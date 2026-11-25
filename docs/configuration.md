@@ -1157,7 +1157,9 @@ message it sends.
 The native app in `mobile/` reads two variables of its own when it is built, from `mobile/.env`:
 `EXPO_PUBLIC_SERVER_URL`, the deployment's public URL (required, `https` outside development, no
 credentials or query string), and `EXPO_PUBLIC_EAS_PROJECT_ID`, the same project id as
-`EXPO_PROJECT_ID` above.
+`EXPO_PROJECT_ID` above. Without a project id the app is built for OpenBot Cloud's own Expo
+project. A build on Expo's build service does not read `mobile/.env`: it takes
+`EXPO_PUBLIC_SERVER_URL` from the build profile in `mobile/eas.json`.
 
 Push to browsers needs nothing set: a person turns notifications on in the web app, in their browser,
 and from then on their Bots' replies, questions and approvals reach that browser the way the person's

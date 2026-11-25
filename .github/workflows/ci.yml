@@ -370,6 +370,18 @@ jobs:
       # existing desktop/server installation contract. CI installs its own reviewed lockfile.
       - run: npm ci --prefix mobile --ignore-scripts
       - run: npm run --prefix mobile typecheck
+      # Expo's own checks of the project: its config, its lockfile, and one version of each native
+      # module. The comparison against Expo's live list of versions is left out: a patch Expo
+      # publishes would fail a pull request that changed nothing. `npm run doctor` on a laptop
+      # still makes it. The checks that remain ask Expo's API for a schema, so an outage there
+      # warns and does not fail.
+      - run: npm run --prefix mobile doctor
+        env:
+          EXPO_DOCTOR_SKIP_DEPENDENCY_VERSION_CHECK: "1"
+          EXPO_DOCTOR_WARN_ON_NETWORK_ERRORS: "1"
+      # The JavaScript both phones load, built the way a release builds it: an import that does not
+      # resolve fails here and not on a phone.
+      - run: npm run --prefix mobile bundle
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
