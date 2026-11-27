@@ -256,15 +256,20 @@ pub fn powershell_with_path(script: &str, variable: &str, path: &Path) -> std::p
 
 /// The all-users install: Windows' approval prompt, then Docker's installer as an administrator,
 /// waited for, its exit code PowerShell's. The installer's path is `INSTALLER_PATH`.
+///
+/// A Start-Process that fails, the prompt declined or the installer missing, exits
+/// `windows::DECLINED` or 1. Without the `catch` the script went on to `exit $p.ExitCode` with no
+/// `$p`, which is exit 0, and a declined prompt read as an installed update.
 pub fn elevated_install(installer: &Path, arguments: &[String]) -> std::process::Command {
     let quoted: Vec<String> = arguments
         .iter()
         .map(|argument| format!("'{}'", argument.replace('\'', "''")))
         .collect();
     let script = format!(
-        "$p = Start-Process -FilePath $env:{INSTALLER_PATH} -ArgumentList {} -Verb RunAs -Wait \
-         -PassThru; exit $p.ExitCode",
-        quoted.join(",")
+        "try {{ $p = Start-Process -FilePath $env:{INSTALLER_PATH} -ArgumentList {} -Verb RunAs \
+         -Wait -PassThru }} catch {{ {}; throw }}; exit $p.ExitCode",
+        quoted.join(","),
+        crate::windows::exit_if_declined()
     );
     powershell_with_path(&script, INSTALLER_PATH, installer)
 }
@@ -786,11 +791,9 @@ fn run_installer(installer: &Path, per_user: bool) -> Installed {
     };
     match output {
         Ok(output) if output.status.success() => Installed::Done,
+        Ok(output) if output.status.code() == Some(crate::windows::DECLINED) => Installed::Declined,
         Ok(output) => {
             let said = crate::quiet::said(&output.stderr);
-            if said.contains("canceled by the user") || said.contains("cancelled by the user") {
-                return Installed::Declined;
-            }
             Installed::Failed(Problem::with(
                 "Docker's installer stopped before it finished.",
                 format!(
@@ -1346,6 +1349,22 @@ Internal requirements count=1 size=180
             script.contains("-ArgumentList 'install','--quiet' -Verb RunAs"),
             "{script}"
         );
+        assert!(script.contains("exit 1223"), "{script}");
+    }
+
+    /// Start-Process failing, as it does when the person declines Windows' prompt, is not an
+    /// installed update. A missing installer fails the same Start-Process, without a prompt.
+    #[test]
+    #[cfg(windows)]
+    fn an_installer_that_does_not_start_is_not_installed() {
+        let missing = std::env::temp_dir()
+            .join(format!("openbot no installer {}", std::process::id()))
+            .join("Docker Desktop Installer.exe");
+        let output = elevated_install(&missing, &install_arguments("windows", false, None))
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{output:?}");
+        assert_ne!(output.status.code(), Some(crate::windows::DECLINED));
     }
 
     /*

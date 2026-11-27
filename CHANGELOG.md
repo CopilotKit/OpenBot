@@ -336,6 +336,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 **OpenBot Desktop.**
 
+- **OpenBot Desktop on Windows: No on the administrator prompt asks again.** Declining Windows'
+  prompt while OpenBot updated Docker Desktop for all users was taken as a finished update: Docker
+  started again at its old version, the downloaded installer was deleted, and setup stopped on
+  Docker being too old. Declining the prompt that turns on Windows Subsystem for Linux showed
+  "OpenBot could not set up Windows Subsystem for Linux". Both now say OpenBot needs the approval and
+  ask again, in every Windows language.
+
 - **The restart screens look like the rest of setup.** Starting OpenBot, an update
   this computer has no room for, OpenBot stopped, and OpenBot needing a newer version of the app
   were one column, so the window changed shape when an update stopped. Now each has the sidebar:
