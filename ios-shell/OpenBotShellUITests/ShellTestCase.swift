@@ -126,16 +126,19 @@ class ShellTestCase: XCTestCase {
 
     enum Tab: String { case conversations, home, bots }
 
-    /// Taps a tab and makes sure it took (a tap right after the first page drew was lost once, in
-    /// run 46156469394): a second tap if the tab is not selected 4 s later.
+    /// Taps a tab once, and a second time only when the shell never took the first tap. The decision
+    /// is the shell's own `tab=` (set by the tap and by the page's `route`), never the tab button's
+    /// isSelected: on a slow runner that lags by seconds, and a second tap on the tab that is already
+    /// current pops it to its root (run 46184884235: the conversation left open in Chats was gone). A lost first
+    /// tap is still retried (run 46156469394).
     func tapTab(_ app: XCUIApplication, _ which: Tab) {
         let button = tab(app, which)
         button.tap()
-        let selected = NSPredicate(format: "isSelected == true")
-        if XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: button)], timeout: 4) != .completed {
-            note("the \(which) tab tap did not take; tapping again")
-            button.tap()
-        }
+        if waitForState(app, "tab=\(which.rawValue)", timeout: 10) { return }
+        let now = stateValue(app, "tab") ?? "?"
+        guard now != which.rawValue else { return }
+        note("the \(which) tab tap did not take (the shell is on \(now)); tapping again")
+        button.tap()
     }
 
     func tab(_ app: XCUIApplication, _ tab: Tab) -> XCUIElement {
