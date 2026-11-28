@@ -46,6 +46,14 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - Long tool results and approval text now offer "Show all". The measurement used to be taken once,
   while the text was still hidden, so the button never appeared and the result stayed clipped.
 
+- **Opening a long conversation no longer scrolls through its history.** Entering a long
+  conversation could show its history scrolling from the earliest message down to the newest
+  before stopping. History still arriving after the conversation opened, the stored thread
+  merging in behind the snapshot, a late voice card, or a turn read back from the roster, was
+  read as a message just sent, and the short glide meant for a sent message animated the jump
+  to the bottom. Now a conversation that opens, and history that arrives later, go straight to
+  the end; only a message sent while the conversation is open glides, with or without files.
+
 ## 1.2.2
 
 **Before upgrading.**
