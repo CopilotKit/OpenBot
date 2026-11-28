@@ -8,6 +8,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- Long tool results and approval text now offer "Show all". The measurement used to be taken once,
+  while the text was still hidden, so the button never appeared and the result stayed clipped.
+
 ## 1.2.2
 
 **Before upgrading.**
