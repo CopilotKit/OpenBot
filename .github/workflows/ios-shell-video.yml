@@ -248,13 +248,15 @@ jobs:
           recorder=$!
           sleep 2
           set +e
+          # A time limit on the test itself (a hang once ate the whole job with no log), and the notes
+          # shown as they come, so a cancelled run still says where it was.
           xcodebuild test-without-building -xctestrun "$XCTESTRUN" -destination "platform=iOS Simulator,id=$SIM_UDID" \
-            -only-testing:"$test_id" > xcodebuild-demo.log 2>&1
-          status=$?
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 420 -maximum-test-execution-time-allowance 420 \
+            -only-testing:"$test_id" 2>&1 | tee xcodebuild-demo.log | grep --line-buffered -E "Test Case|SHELL_NOTE|error:"
+          status=${PIPESTATUS[0]}
           # SIGINT and wait, so the recorder writes a playable file.
           kill -INT "$recorder"
           wait "$recorder"
-          grep -E "Test Case|error:|SHELL_NOTE" xcodebuild-demo.log
           exit $status
 
       - name: Cut the recording and make a phone-size copy
