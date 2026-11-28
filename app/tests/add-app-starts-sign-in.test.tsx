@@ -22,6 +22,10 @@ import userEvent from "@testing-library/user-event";
 import { BrokerDirectory } from "@/components/plugins/broker-directory";
 import { connectionRows } from "@/lib/connections/rows";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import {
+  CONSENT_HANDOFF_PATH,
+  readConsentHandoff,
+} from "@/lib/plugins/consent-handoff";
 import type { PluginsProvider } from "@/lib/plugins/provider-vocabulary";
 import {
   APPS_PATH,
@@ -186,6 +190,23 @@ afterEach(() => {
   window.open = originalOpen;
 });
 
+/** Whether a tab was sent to OpenBot's own step before the sign-in (`/connecting`). */
+function stepShown(url: string | null | undefined): boolean {
+  return url?.includes(`${CONSENT_HANDOFF_PATH}#`) ?? false;
+}
+
+/** Where a tab ends up: the sign-in itself, or the one OpenBot's step was left to go on to. */
+function signInBehind(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const marker = `${CONSENT_HANDOFF_PATH}#`;
+  const at = url.indexOf(marker);
+  if (at < 0) return url;
+  return (
+    readConsentHandoff(decodeURIComponent(url.slice(at + marker.length)))
+      ?.url ?? null
+  );
+}
+
 function draw(edition: "team" | "personal") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -235,9 +256,9 @@ const SIGN_IN_APPS: {
   { provider: "arcade", slug: "Gmail", name: "Gmail" },
 ];
 
-describe("Add in the personal edition", () => {
+describe("Connect in the personal edition", () => {
   for (const target of SIGN_IN_APPS) {
-    test(`Add on ${target.name} adds it and starts the sign-in in a new tab`, async () => {
+    test(`Connect on ${target.name} adds it and starts the sign-in in a new tab`, async () => {
       provider = target.provider;
       apps = [
         app(target.slug, target.name, "consent", false),
@@ -246,13 +267,19 @@ describe("Add in the personal edition", () => {
       const { view, user } = draw("personal");
 
       const row = await view.findByTestId(`directory-${target.slug}`);
-      await user.click(within(row).getByRole("button", { name: "Add" }));
+      await user.click(
+        within(row).getByRole("button", { name: `Connect ${target.name}` }),
+      );
 
       const id = `${target.provider}-${target.slug}`;
       await waitFor(() => {
         expect(writes).toEqual([`add ${target.slug}`, `connect ${id}`]);
         expect(tabs).toHaveLength(1);
-        expect(tabs[0]?.url).toBe(`https://sign-in.example/${id}`);
+        // Through Composio the tab shows OpenBot's step first, which then goes on to the sign-in.
+        expect(stepShown(tabs[0]?.url)).toBe(target.provider === "composio");
+        expect(signInBehind(tabs[0]?.url)).toBe(
+          `https://sign-in.example/${id}`,
+        );
       });
       // Added and not yet signed in: said plainly, while the other tab is open.
       await waitFor(() => {
@@ -273,13 +300,15 @@ describe("Add in the personal edition", () => {
     });
   }
 
-  test("Add on an app that takes a key adds it and opens its key form", async () => {
+  test("Connect on an app that takes a key adds it and opens its key form", async () => {
     provider = "composio";
     apps = [app("posthog", "PostHog", "fields", false)];
     const { view, user, history } = draw("personal");
 
     const row = await view.findByTestId("directory-posthog");
-    await user.click(within(row).getByRole("button", { name: "Add" }));
+    await user.click(
+      within(row).getByRole("button", { name: "Connect PostHog" }),
+    );
 
     await waitFor(() => {
       expect(history.location.pathname).toBe("/connections/composio-posthog");
@@ -326,21 +355,34 @@ describe("an added app nobody has signed in to", () => {
         within(slack).getByRole("button", { name: "Connect Slack" }),
       );
       await waitFor(() => {
-        expect(tabs[0]?.url).toBe("https://sign-in.example/composio-slack");
+        expect(stepShown(tabs[0]?.url)).toBe(true);
+        expect(signInBehind(tabs[0]?.url)).toBe(
+          "https://sign-in.example/composio-slack",
+        );
       });
     });
   }
 
-  test("in the team edition Add stays the admin's act and starts no sign-in", async () => {
+  /*
+   * Admin's Browse apps used to stop at Add, and the admin then had to find a second Connect. Its
+   * one press now adds the app for everyone and starts the admin's own sign-in, as everywhere else.
+   */
+  test("in the team edition Admin's Connect adds it and starts the admin's sign-in", async () => {
     provider = "composio";
     apps = [app("slack", "Slack", "consent", false)];
     const { view, user } = draw("team");
 
     const row = await view.findByTestId("directory-slack");
-    await user.click(within(row).getByRole("button", { name: "Add" }));
-    await waitFor(() => expect(writes).toEqual(["add slack"]));
-    await settleReactWork();
-    expect(tabs).toHaveLength(0);
+    expect(within(row).queryByRole("button", { name: "Add" })).toBeNull();
+    await user.click(
+      within(row).getByRole("button", { name: "Connect Slack" }),
+    );
+    await waitFor(() => {
+      expect(writes).toEqual(["add slack", "connect composio-slack"]);
+      expect(signInBehind(tabs[0]?.url)).toBe(
+        "https://sign-in.example/composio-slack",
+      );
+    });
   });
 });
 

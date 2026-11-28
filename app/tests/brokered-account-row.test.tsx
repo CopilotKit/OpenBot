@@ -30,15 +30,14 @@ import {
   useBrokeredAccount,
 } from "@/components/plugins/brokered-account-row";
 import type { BrokerField } from "@/lib/plugins/mutations";
-import { type AppsFixture, answerAppsApi, type TodayServer } from "./apps-api";
 import { Route as ConnectedAccountRoute } from "@/routes/_authed/_app/connections.$key";
 import { Route as AdminAppRoute } from "@/routes/_authed/admin/plugins/$key";
+import { type AppsFixture, answerAppsApi, type TodayServer } from "./apps-api";
 import {
   APP_ACCESS_REQUESTS_PATH,
   appAccessRequestsResponse,
 } from "./bot-grants-api";
 import { answerBotsList } from "./bots-api";
-import { answerNoTeamGrants } from "./team-grants-api";
 import {
   accountsPage,
   checkResponse,
@@ -51,6 +50,7 @@ import {
   myConnectionPath,
   startResponse,
 } from "./connections-api";
+import { answerNoTeamGrants } from "./team-grants-api";
 
 /**
  * The server's probe outcomes, in the order its `BrokeredProbe` union declares them. The server runs
@@ -488,6 +488,9 @@ function installDeployment(deployment: Deployment): Server {
       if (!state.composioConfigured) {
         return connectionsProblem(503, "Composio is not set up");
       }
+      // The route records what the app answered: an account the app says is connected is kept,
+      // so the connections read lists it from then on.
+      if (state.confirms) state.recorded = true;
       return confirmationResponse(state.confirms);
     }
     /*
@@ -1216,9 +1219,15 @@ test("a consent app's Connect leaves for the vendor's own page", async () => {
     await userEvent.click(await view.findByRole("button", { name: "Connect" }));
 
     /*
-     * The whole of what this press does, and the reason the case below is worth having: the row
-     * hands the browser whatever the route answered with, and there is nothing between the two.
+     * Through Composio, OpenBot's step comes first and says what the next pages will say. Nothing
+     * has left yet; Continue now (or the countdown) hands the browser the route's own answer.
      */
+    const step = await view.findByRole("dialog");
+    expect(within(step).getByText("Connecting Gmail")).toBeTruthy();
+    expect(watched.navigations).toEqual([]);
+    await userEvent.click(
+      within(step).getByRole("button", { name: "Continue now" }),
+    );
     await waitFor(() => expect(watched.navigations).toEqual([CONSENT_URL]));
   } finally {
     watched.restore();
@@ -1246,6 +1255,11 @@ test("in OpenBot Desktop, the page asks again once the window is back in front",
   try {
     const view = renderAccountScreen(queryClient());
     await userEvent.click(await view.findByRole("button", { name: "Connect" }));
+    await userEvent.click(
+      within(await view.findByRole("dialog")).getByRole("button", {
+        name: "Continue now",
+      }),
+    );
     await waitFor(() => expect(watched.navigations).toEqual([CONSENT_URL]));
     const before = server.confirmsAsked;
 
@@ -1339,7 +1353,12 @@ function accountState(overrides: Partial<BrokeredAccount>): BrokeredAccount {
   return {
     configured: true,
     reconnectsInPlace: false,
+    handoff: null,
+    continueHandoff: () => {},
+    cancelHandoff: () => {},
     connect: () => {},
+    connectOnArrival: () => {},
+    keyInstead: false,
     connected: false,
     connecting: false,
     disconnect: () => {},
@@ -2216,7 +2235,9 @@ test("the administrator's connector screen keeps the rest of the page when the c
   // AND THE PAGE IS STILL THERE. The switch is how a server is removed from this deployment, and
   // its absence was the whole cost of collapsing the page.
   expect(
-    view.getByRole("switch", { name: "Enable Gmail for this organization" }),
+    view.getByRole("switch", {
+      name: "Gmail on for everyone in the organization",
+    }),
   ).toBeTruthy();
   expect(view.getByRole("button", { name: "Refresh tools" })).toBeTruthy();
 });
@@ -2977,4 +2998,89 @@ test("arriving to connect a key app opens its key form without a second press", 
   );
 
   expect(await view.findByLabelText("API Key")).toBeTruthy();
+});
+
+/*
+ * FOUND IN DOGFOODING: Reconnect on Fireflies, whose key didn't pass its check, landed on its page
+ * as it was. The account still stood, so the key form never opened and nothing on the page
+ * reconnected it: the only way out was Disconnect and then Connect. A key that didn't pass is now
+ * reconnected in the key form, from a Bot's Reconnect and from the page's own.
+ */
+test("arriving to reconnect a key that didn't pass its check opens the key form over the account that stands", async () => {
+  const server = installDeployment({
+    authScheme: "API_KEY",
+    checkable: true,
+    composioConfigured: true,
+    confirms: true,
+    fields: [PERPLEXITY_KEY],
+    recorded: true,
+    verified: false,
+    verifiedAt: null,
+    probe: PROBE,
+  });
+
+  const view = renderAccountScreen(
+    queryClient(),
+    `/connections/${APP_KEY}?connect=true`,
+  );
+
+  const dialog = await view.findByRole("dialog");
+  await userEvent.type(await view.findByLabelText("API Key"), "pplx-new-key");
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "Connect" }),
+  );
+  await waitFor(() => expect(server.submitted).toHaveLength(1));
+  expect(server.submitted[0]).toEqual({ generic_api_key: "pplx-new-key" });
+});
+
+test("a key that didn't pass its check offers Reconnect, which asks for a new key", async () => {
+  const server = installDeployment({
+    authScheme: "API_KEY",
+    checkable: true,
+    composioConfigured: true,
+    confirms: true,
+    fields: [PERPLEXITY_KEY],
+    recorded: true,
+    verified: false,
+    verifiedAt: null,
+    probe: PROBE,
+  });
+
+  const view = renderAccountScreen(queryClient());
+
+  expect(
+    await view.findByText(/Re-check to try again, or Reconnect with a new key/),
+  ).toBeTruthy();
+  // Nothing opens until it is pressed: the page arrived without being asked to connect.
+  expect(view.queryByRole("dialog")).toBeNull();
+  await userEvent.click(await view.findByRole("button", { name: "Reconnect" }));
+  const dialog = await view.findByRole("dialog");
+  await userEvent.type(await view.findByLabelText("API Key"), "pplx-new-key");
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "Connect" }),
+  );
+  await waitFor(() => expect(server.submitted).toHaveLength(1));
+});
+
+test("a key that passed its check offers no Reconnect and opens no form on arrival", async () => {
+  installDeployment({
+    authScheme: "API_KEY",
+    checkable: true,
+    composioConfigured: true,
+    confirms: true,
+    fields: [PERPLEXITY_KEY],
+    recorded: true,
+    verified: true,
+    verifiedAt: CHECKED_AT,
+    probe: PROBE,
+  });
+
+  const view = renderAccountScreen(
+    queryClient(),
+    `/connections/${APP_KEY}?connect=true`,
+  );
+
+  expect(await view.findByText(/Connected with your key/)).toBeTruthy();
+  expect(view.queryByRole("button", { name: "Reconnect" })).toBeNull();
+  expect(view.queryByRole("dialog")).toBeNull();
 });

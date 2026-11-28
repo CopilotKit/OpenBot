@@ -86,6 +86,7 @@ async function runStart({
     "WORKER_SHARED_SECRET=worker-secret",
     "MANAGED_AGENT_TOKEN=managed-token",
     "AGENT_TOOL_TOKEN=agent-tool-token",
+    "OPENBOT_INSTALL_TOKEN=install-token",
     "MANAGED_AGENT_AG_UI_URL=http://127.0.0.1:4201/",
     "OPENBOT_ONE_COMPUTER_EACH=true",
     "DATABASE_URL=postgres://openbot:openbot@localhost:5432/openbot",
@@ -219,6 +220,8 @@ if [[ "$args" == *"compose up -d --build"* ]]; then printf '%s' "$COMPUTER_LOOPB
 if [[ "$args" == *"up -d --no-deps"*"server"* ]]; then cp "$OPENBOT_SERVER_ENV_FILE" "$SERVER_ENVIRONMENT"; fi
 # What docker-compose.yml would read for the server's way to the Intelligence gateway, kept too.
 if [[ "$args" == *"up -d --no-deps"*"server"* ]]; then printf 'proxy=%s browser=%s container=%s' "\${OPENBOT_GATEWAY_PROXY-unset}" "\${OPENBOT_BROWSER_GATEWAY_WS_URL-unset}" "\${INTELLIGENCE_CONTAINER_GATEWAY_WS_URL-unset}" > "$DOCKER_LOG.gateway"; fi
+# And what it would read for the server's way to the TypeScript LangGraph engine.
+if [[ "$args" == *"up -d --no-deps"*"server"* ]]; then printf '%s' "\${LANGGRAPH_TS_AG_UI_URL-unset}" > "$DOCKER_LOG.engine"; fi
 # What Compose calls this checkout's project, and the services its file defines.
 if [[ "$args" == "compose config" ]]; then printf 'name: fixture-project\\nservices: {}\\n'; fi
 # A routine worker's container, left by a start from when the worker was a Compose service.
@@ -294,6 +297,9 @@ exit 0
     const gatewaySettings = await Bun.file(`${dockerLogPath}.gateway`)
       .text()
       .catch(() => undefined);
+    const engineSetting = await Bun.file(`${dockerLogPath}.engine`)
+      .text()
+      .catch(() => undefined);
     const envFile = await Bun.file(join(directory, ".env")).text();
     return {
       exitCode,
@@ -305,6 +311,7 @@ exit 0
       loopbackRelays,
       serverEnvironment,
       gatewaySettings,
+      engineSetting,
       envFile,
     };
   } finally {
@@ -482,7 +489,8 @@ describe("start.sh and the browser's way to an Intelligence gateway on this mach
     });
     // And the computers still relay that port, so a recording made in a Bot's browser saves.
     expect(result.loopbackRelays).toContain("14401=host.docker.internal:14401");
-  });
+    // The first `docker compose config` on a CI runner takes six to seven seconds, past bun's five.
+  }, 30_000);
 
   test.each([
     ["in .env", { settings: { OPENBOT_PUBLIC_URL: "http://127.0.0.1:3010" } }],
@@ -670,6 +678,70 @@ describe("start.sh runtime health", () => {
   });
 });
 
+/**
+ * The personal edition only admits requests carrying its install's token. start.sh runs the server
+ * in a container, single-user unless `.env` signs people in, so it mints the token once, keeps it in
+ * `.env` like the other secrets it generates, hands it to the server, sends it on its own checks of
+ * the server, and opens a single-user OpenBot through the address that lets a browser in.
+ */
+describe("start.sh and the install's token", () => {
+  test("mints it once, writes it to .env and hands it to the server", async () => {
+    const result = await runStart({ omitFromEnv: ["OPENBOT_INSTALL_TOKEN"] });
+    expect(result.exitCode).toBe(0);
+    const minted = /^OPENBOT_INSTALL_TOKEN=([0-9a-f]{64})$/m.exec(
+      result.envFile,
+    )?.[1];
+    expect(minted).toBeDefined();
+    expect(
+      serverSetting(result.serverEnvironment, "OPENBOT_INSTALL_TOKEN"),
+    ).toBe(minted);
+    expect(result.stdout).toContain(
+      "a secret was generated this run, so the server is restarted",
+    );
+  });
+
+  test("keeps the one .env already has", async () => {
+    const result = await runStart();
+    expect(result.exitCode).toBe(0);
+    expect(result.envFile.match(/^OPENBOT_INSTALL_TOKEN=/gm)).toEqual([
+      "OPENBOT_INSTALL_TOKEN=",
+    ]);
+    expect(
+      serverSetting(result.serverEnvironment, "OPENBOT_INSTALL_TOKEN"),
+    ).toBe("install-token");
+    expect(result.stdout).not.toContain("a secret was generated this run");
+  });
+
+  test("asks the server as its one person with it", async () => {
+    const result = await runStart();
+    expect(result.exitCode).toBe(0);
+    const asked = result.curlLog
+      .split("\n")
+      .filter((line) => line.includes("/api/copilotkit/info"));
+    expect(asked.length).toBeGreaterThan(0);
+    for (const line of asked)
+      expect(line).toContain("X-OpenBot-Install-Token: install-token");
+  });
+
+  test("opens a single-user OpenBot through the address that lets the browser in", async () => {
+    const result = await runStart({
+      settings: { OPENBOT_SINGLE_USER: "true" },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain(
+      "Ready. http://localhost:3010/api/install/enter?token=install-token&to=/",
+    );
+  });
+
+  test("opens one where people sign in at its own address", async () => {
+    const result = await runStart();
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("Ready. http://localhost:3010");
+    expect(result.stdout).not.toContain("/api/install/enter");
+    expect(result.stdout).not.toContain("install-token");
+  });
+});
+
 describe("start.sh under the wrong shell", () => {
   /**
    * THE WRONG INVOCATION SAYS SO, AND SAYING NOTHING IS THE DEFECT.
@@ -838,6 +910,8 @@ describe("start.sh and the managed Bot", () => {
    * The managed Bot is the LangGraph harness (agent-langgraph-agui), on whichever provider
    * BOT_PROVIDER names. agent-bot, an OpenAI-only proof of concept, and the TypeScript
    * agent-langgraph were retired, so neither is started or waited for, whichever provider is picked.
+   * The TypeScript LangGraph engine (agent-langgraph-ts), which new Bots run on, starts beside the
+   * managed Bot, is waited for on its own port, and the server is told where it is.
    */
   test.each([
     ["the default provider", {}],
@@ -855,12 +929,16 @@ describe("start.sh and the managed Bot", () => {
       stderr: "",
     });
     expect(result.dockerLog).toContain(
-      "compose up -d --build postgres supervisor agent-computer agent-langgraph-agui",
+      "compose up -d --build postgres supervisor agent-computer agent-langgraph-agui agent-langgraph-ts",
     );
-    expect(result.dockerLog).not.toMatch(/agent-bot|agent-langgraph(?!-agui)/);
+    expect(result.dockerLog).not.toMatch(
+      /agent-bot|agent-langgraph(?!-agui|-ts)/,
+    );
     expect(result.curlLog).toContain("http://127.0.0.1:4201/health");
+    expect(result.curlLog).toContain("http://127.0.0.1:4215/health");
     expect(result.curlLog).not.toContain(":4200/health");
     expect(result.stdout).toContain("agent-langgraph-agui ready");
+    expect(result.stdout).toContain("agent-langgraph-ts ready");
     expect(result.stdout).not.toMatch(/agent-bot/);
     expect(result.stdout).toContain(
       "managed coworker endpoint: http://127.0.0.1:4201/",
@@ -881,6 +959,67 @@ describe("start.sh and the managed Bot", () => {
     expect(result.exitCode).toBe(1);
     expect(result.curlLog).toContain("http://127.0.0.1:4201/health");
     expect(result.stdout).toContain("agent-langgraph-agui never became ready");
+    expect(result.stdout).not.toContain("Ready. http://localhost:3010");
+  });
+});
+
+describe("start.sh and the TypeScript LangGraph engine", () => {
+  /**
+   * Every Bot runs on agent-langgraph-ts, and the server refuses a Bot whose engine it cannot reach
+   * rather than run it on its built-in agent. So every edition starts the engine, waits for it on
+   * its own port, and tells the server where it is. The personal edition still skips the managed
+   * Bot, whose Personal Assistant runs in the server.
+   */
+  test.each([
+    [
+      "the team edition",
+      {},
+      "compose up -d --build postgres supervisor agent-computer agent-langgraph-agui agent-langgraph-ts tool=",
+    ],
+    [
+      "the personal edition",
+      { OPENBOT_EDITION: "personal", OPENBOT_ONE_COMPUTER_EACH: "false" },
+      "compose up -d --build postgres agent-computer agent-langgraph-ts tool=",
+    ],
+  ])(
+    "%s starts it and points the server at it",
+    async (edition, settings, up) => {
+      const result = await runStart({
+        settings,
+        omitFromEnv:
+          edition === "the personal edition" ? ["MANAGED_AGENT_AG_UI_URL"] : [],
+      });
+
+      expect({ exitCode: result.exitCode, stderr: result.stderr }).toEqual({
+        exitCode: 0,
+        stderr: "",
+      });
+      expect(result.dockerLog).toContain(up);
+      expect(result.curlLog).toContain("http://127.0.0.1:4215/health");
+      expect(result.stdout).toContain("agent-langgraph-ts ready");
+      // What Compose reads for the server's `LANGGRAPH_TS_AG_UI_URL`, and the file it is handed.
+      expect(result.engineSetting).toBe("http://127.0.0.1:4215/");
+      expect(
+        serverSetting(result.serverEnvironment, "LANGGRAPH_TS_AG_UI_URL"),
+      ).toBe("http://127.0.0.1:4215/");
+      if (edition === "the personal edition") {
+        expect(result.dockerLog).not.toContain("agent-langgraph-agui");
+        expect(result.curlLog).not.toContain(":4201/health");
+      }
+    },
+  );
+
+  test("the personal edition stops if the engine never answers", async () => {
+    const result = await runStart({
+      settings: {
+        OPENBOT_EDITION: "personal",
+        OPENBOT_ONE_COMPUTER_EACH: "false",
+      },
+      omitFromEnv: ["MANAGED_AGENT_AG_UI_URL"],
+      unavailableHealthPorts: [4215],
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain("agent-langgraph-ts never became ready");
     expect(result.stdout).not.toContain("Ready. http://localhost:3010");
   });
 });
@@ -981,7 +1120,7 @@ describe("start.sh and the OpenBot images", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.dockerLog).toContain(
-      "compose up -d --build postgres supervisor agent-computer agent-langgraph-agui tool=http://server:3001/api/agent-tools/call network=openbot_default tag=",
+      "compose up -d --build postgres supervisor agent-computer agent-langgraph-agui agent-langgraph-ts tool=http://server:3001/api/agent-tools/call network=openbot_default tag=",
     );
   });
 

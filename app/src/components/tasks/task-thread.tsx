@@ -20,6 +20,7 @@ import { type ReactNode, useContext, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { elapsed, useNow } from "@/lib/elapsed";
+import { type Failure, failureSaid } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
 import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
 import {
@@ -76,20 +77,20 @@ const STATE: Record<
   working: {
     label: "Working",
     icon: IconProgress,
-    dot: "animate-pulse bg-emerald-500",
+    dot: "animate-pulse bg-success",
     text: "text-muted-foreground",
   },
   needs: {
     label: "Needs you",
     icon: IconHandStop,
-    dot: "bg-amber-500",
-    text: "text-amber-700 dark:text-amber-400",
+    dot: "bg-warning",
+    text: "text-warning",
   },
   done: {
     label: TASK_DONE_LABEL,
     icon: IconCircleCheck,
-    dot: "bg-emerald-500",
-    text: "text-emerald-700 dark:text-emerald-400",
+    dot: "bg-success",
+    text: "text-success",
   },
   failed: {
     label: TASK_FAILED_LABEL,
@@ -234,12 +235,13 @@ function StopTask({
   onError,
 }: {
   taskId: string;
-  onError: (message: string | null) => void;
+  /** The failure kept whole, so a hold is drawn calmly (lib/load-failure.tsx). */
+  onError: (failure: Failure | null) => void;
 }) {
   const stop = useMutation({
     ...stopTaskMutationOptions(queryClient),
     onMutate: () => onError(null),
-    onError: (error) => onError(error.message),
+    onError: (error) => onError(error),
   });
   return (
     <Button
@@ -314,7 +316,7 @@ export function TaskCard({
     enabled: Boolean(taskId),
   });
   const state = cardState(taskId ? task.data : undefined);
-  const [stopError, setStopError] = useState<string | null>(null);
+  const [stopError, setStopError] = useState<Failure | null>(null);
   // The card's clock, once there is a task to time: every second while it works, and every half
   // minute otherwise.
   const now = useNow(
@@ -385,7 +387,7 @@ export function TaskCard({
       ) : null}
       {stopError ? (
         <p className="text-destructive text-xs" role="alert">
-          {stopError}
+          {failureSaid(stopError)}
         </p>
       ) : null}
     </TaskFrame>
@@ -458,12 +460,18 @@ export function TaskReport({
   taskId,
   kind,
   words,
+  underCard = false,
   children,
 }: {
   taskId: string;
   kind: DrawnTaskReportKind;
   /** What the report said, as text, to tell a request still waiting from one answered since. */
   words?: string;
+  /**
+   * A result drawn directly under its own task's card (`reportsUnderTheirCards`), which already
+   * says which task it is and leads into its thread.
+   */
+  underCard?: boolean;
   children: ReactNode;
 }) {
   const task = useQuery(taskQueryOptions(taskId));
@@ -482,6 +490,8 @@ export function TaskReport({
      * once, and the link doesn't read as done.
      */
     const failedSince = live === "failed";
+    // A task the person stopped since: its link reads stopped, as its card does, not done.
+    const stoppedSince = live === "stopped";
     const reason =
       failedSince && task.data?.failure
         ? failureSentence(task.data.failure)
@@ -490,7 +500,9 @@ export function TaskReport({
       ? IconHandStop
       : failedSince
         ? IconAlertTriangle
-        : IconCircleCheck;
+        : stoppedSince
+          ? IconPlayerStop
+          : IconCircleCheck;
     return (
       <div
         className="w-full space-y-2"
@@ -500,11 +512,20 @@ export function TaskReport({
         {/*
          * Which task this is, above what it found, and the way into its thread: the words and
          * anything the work drew follow, so the link never lands between a table and a chart.
+         * Directly under the task's own card the card says both, so the task shows once.
          */}
-        {channelId ? (
+        {channelId && !underCard ? (
           <Link
             className="inline-flex max-w-full items-center gap-1.5 rounded-md bg-muted px-2 py-1 text-muted-foreground text-xs transition-colors hover:bg-muted/70 hover:text-foreground"
-            data-state={waiting ? "needs" : failedSince ? "failed" : "done"}
+            data-state={
+              waiting
+                ? "needs"
+                : failedSince
+                  ? "failed"
+                  : stoppedSince
+                    ? "stopped"
+                    : "done"
+            }
             params={{ channelId }}
             to="/channel/$channelId"
           >
@@ -515,7 +536,9 @@ export function TaskReport({
                   ? STATE.needs.text
                   : failedSince
                     ? STATE.failed.text
-                    : "text-emerald-600 dark:text-emerald-400",
+                    : stoppedSince
+                      ? STATE.stopped.text
+                      : "text-success",
               )}
             />
             <span className="truncate">{title ?? "Task"}</span>
@@ -562,7 +585,7 @@ export function TaskReport({
       className={cn(
         "w-full max-w-md rounded-xl border p-3",
         kind === "needs"
-          ? "border-amber-500/30 bg-amber-500/5"
+          ? "border-warning/30 bg-warning/5"
           : stopped
             ? "border-border bg-card dark:border-transparent"
             : "border-destructive/30 bg-destructive/5",
