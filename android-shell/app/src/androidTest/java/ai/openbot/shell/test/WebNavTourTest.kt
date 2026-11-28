@@ -58,16 +58,16 @@ class WebNavTourTest : WebNavTest() {
         step("sign in")
         if (!check(signInThroughCustomTab("tour", shots = false, paceMs = 700), "tour: signing in did not reach the web app")) return
         check(waitPageText(homeText, 30_000), "tour: no Home")
-        pause(1_200)
+        pause(2_500)
         screenshot("1-home")
 
         step("drawer, Conversations, a conversation")
         if (!drawer("tour")) return
-        pause(1_400)
+        pause(2_500)
         screenshot("2-drawer-chats")
         clickInPage("Quarterly forecast")
         waitForState("path=/channel", 15_000)
-        pause(1_400)
+        pause(2_200)
         screenshot("4-conversation")
 
         step("typing")
@@ -76,7 +76,7 @@ class WebNavTourTest : WebNavTest() {
         if (waitKeyboard(true, 4_000)) {
             pause(400)
             shell("input text Thanks%sthat%shelps")
-            pause(1_200)
+            pause(2_200)
             screenshot("5-keyboard-up")
             device.pressBack()
             waitKeyboard(false, 4_000)
@@ -87,11 +87,11 @@ class WebNavTourTest : WebNavTest() {
         if (!drawer("tour-bots")) return
         pause(600)
         clickInPage("Bots")
-        pause(1_500)
+        pause(2_500)
         screenshot("3-drawer-bots")
         clickInPage("Research Bot")
         waitForState("overlay=0", 8_000)
-        pause(1_600)
+        pause(2_600)
 
         step("Settings")
         if (drawer("tour-settings")) {
@@ -100,7 +100,7 @@ class WebNavTourTest : WebNavTest() {
             pause(1_000)
             clickInPage("Settings")
             waitForState("path=/settings", 10_000)
-            pause(1_600)
+            pause(2_800)
             screenshot("6-settings")
         }
 
