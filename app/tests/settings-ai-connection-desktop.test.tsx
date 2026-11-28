@@ -315,21 +315,22 @@ test("a refused switch says why in one sentence, and Desktop settles back to the
  * the dialog shows them behind Technical details instead of dropping them at the IPC boundary.
  */
 test("a prepare failure shows Desktop's sentence and its technical details", async () => {
-  prepareRefusal = {
+  const refusal = {
     said: "Something went wrong while setting OpenBot up. The details below are worth sending to whoever set this up.",
     detail: "compose up: engine refused: port 4202 is already allocated",
   };
+  prepareRefusal = refusal;
   const view = renderProviders();
   const dialog = await signInWithClaude(view);
   await userEvent.click(
     within(dialog).getByRole("button", { name: "Connect" }),
   );
   const alert = await within(dialog).findByRole("alert");
-  expect(alert.textContent).toContain(prepareRefusal.said);
+  expect(alert.textContent).toContain(refusal.said);
   expect(
     within(alert).getByText("Technical details").closest("details"),
   ).toBeDefined();
-  expect(alert.textContent).toContain(prepareRefusal.detail);
+  expect(alert.textContent).toContain(refusal.detail);
   // Prepare refused before the server switch; settle restores the connection still in use.
   expect(aiCalls().map((call) => call.what)).toContain("prepare_ai_connection");
   expect(aiCalls().map((call) => call.what)).not.toContain(
