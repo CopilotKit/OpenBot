@@ -13,6 +13,22 @@ final class WebNavUITests: ShellTestCase {
         }
     }
 
+    /// Opens the drawer: taps the toggle and waits for it to read "Hide sidebar"; taps again only while
+    /// it still reads "Show sidebar" (a tap while a page is settling was lost), so a retry never closes it.
+    @discardableResult
+    private func openDrawer(_ app: XCUIApplication) -> Bool {
+        let hide = app.webViews.buttons["Hide sidebar"]
+        for attempt in 1...3 {
+            if hide.exists { return true }
+            let show = app.webViews.buttons["Show sidebar"]
+            guard show.waitForExistence(timeout: 10) else { return hide.exists }
+            if attempt > 1 { note("the drawer did not open; tapping the toggle again (\(attempt))") }
+            show.tap()
+            if hide.waitForExistence(timeout: 4) { sleep(1); return true }
+        }
+        return hide.exists
+    }
+
     private func sidebarToggle(_ app: XCUIApplication) -> XCUIElement {
         app.webViews.buttons.matching(NSPredicate(format: "label == 'Show sidebar' OR label == 'Hide sidebar'")).firstMatch
     }
@@ -20,8 +36,7 @@ final class WebNavUITests: ShellTestCase {
     /// The account button at the drawer's foot, named "<person>, <organization>" (the mock's "Sam
     /// Rivera, Acme"); never Settings' "Name: Sam Rivera" row. Opens the drawer first.
     private func accountButton(_ app: XCUIApplication) -> XCUIElement? {
-        let toggle = sidebarToggle(app)
-        if toggle.waitForExistence(timeout: 5), toggle.label == "Show sidebar" { toggle.tap() }
+        openDrawer(app)
         return firstExisting([app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Sam Rivera,'")).firstMatch],
                              timeout: 10)
     }
@@ -60,7 +75,7 @@ final class WebNavUITests: ShellTestCase {
         screenshot("2-home")
 
         // The drawer, then a conversation from it.
-        toggle.tap()
+        XCTAssertTrue(openDrawer(app), "the drawer did not open")
         var row = app.webViews.links.matching(NSPredicate(format: "label CONTAINS 'Quarterly forecast'")).firstMatch
         if !row.waitForExistence(timeout: 8) {
             // The drawer opened on another section: Chats first.
@@ -145,8 +160,7 @@ final class WebNavUITests: ShellTestCase {
 
     /// Opens the drawer and taps a section on its strip (Chats, Bots) or a row in its panel.
     private func fromDrawer(_ app: XCUIApplication, _ label: String) -> Bool {
-        let toggle = sidebarToggle(app)
-        if toggle.waitForExistence(timeout: 10), toggle.label == "Show sidebar" { toggle.tap() }
+        guard openDrawer(app) else { return false }
         let item = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
         guard item.waitForExistence(timeout: 10) else { return false }
         sleep(1)
