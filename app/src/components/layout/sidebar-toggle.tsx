@@ -8,7 +8,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { nativeNavigation } from "@/lib/native-shell/shell";
+import { nativeNavigation, nativeShell } from "@/lib/native-shell/shell";
 import { sidebarToggleShown } from "@/lib/sidebar";
 import { cn } from "@/lib/utils";
 import { useSidebarPanelAvailable } from "./sidebar-shell";
@@ -95,7 +95,13 @@ export function SidebarToggle({ className }: { className?: string }) {
         render={
           <Button
             aria-label={label}
-            className={cn("text-muted-foreground", className)}
+            className={cn(
+              "text-muted-foreground",
+              // In the phone app (web navigation, the only one with a sidebar there) a thumb's
+              // 44px, its icon kept where it was.
+              nativeShell() && "-ml-1 size-11",
+              className,
+            )}
             onClick={toggleSidebar}
             size="icon"
             variant="ghost"

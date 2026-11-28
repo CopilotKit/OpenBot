@@ -1401,7 +1401,10 @@ describe("the shell with the web app's own navigation", () => {
       expect(
         view.container.querySelector('[data-slot="sidebar-wrapper"]'),
       ).not.toBeNull();
-      expect(view.getByRole("button", { name: /sidebar/i })).toBeTruthy();
+      // A thumb's 44px, in the band's 48px.
+      expect(
+        view.getByRole("button", { name: /sidebar/i }).className,
+      ).toContain("size-11");
       expect(view.queryByRole("button", { name: "Account" })).toBeNull();
       await act(() =>
         router.navigate({
