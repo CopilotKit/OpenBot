@@ -228,8 +228,9 @@ jobs:
           # which=swipe: only the slide back (SlideBackUITests on the DebugSlide build), no warm-up.
           test_id=OpenBotShellUITests/DemoTourUITests/testDemoTour
           if [ "$WHICH" = "swipe" ]; then
-            # The 3 slide tests: the swipes, the header's Back, the tabs and Settings opened from the Account menu.
-            test_id=OpenBotShellUITests/SlideBackUITests
+            # The tabs and Settings opened from the Account menu, each with a swipe back (the 3 slide
+            # tests together run past the recording's limit; all 3 run in the test workflow's slide job).
+            test_id=OpenBotShellUITests/SlideBackUITests/testSlideAcrossTabs
             export TEST_RUNNER_OPENBOT_SHELL_EXPECT_SLIDE=1
           fi
           if [ "$WHICH" = "selfhosted" ]; then
