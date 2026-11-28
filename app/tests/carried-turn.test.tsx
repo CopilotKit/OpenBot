@@ -493,8 +493,8 @@ test("a turn the server carried on while this page slept shows every step and th
     { timeout: 15_000 },
   );
   // Every step, drawn from the result the server gave it.
-  view.getByText(/computer_write_file answered .*numbers\.txt/);
-  view.getByText(/computer_run_command answered .*1234/);
+  view.getByText(SAVED, { exact: true });
+  view.getByText(PRINTED, { exact: true });
   // No notice, no Carry on, and nothing run here or asked of the Bot again.
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
   expect(view.queryByText(RUN_ENDED_UNHEARD)).toBeNull();
@@ -554,11 +554,7 @@ test("a turn the server carries on in a run of its own is followed here while it
   await send(view, ASKED);
 
   // The server's run streams in here: its step, drawn from its result, while the Bot still works.
-  await view.findByText(
-    /computer_run_command answered .*1234/,
-    {},
-    { timeout: 15_000 },
-  );
+  await view.findByText(PRINTED, { exact: true }, { timeout: 15_000 });
   expect(view.getByRole("button", { name: "Stop the Bot" })).toBeTruthy();
   expect(view.queryByText(DONE)).toBeNull();
 
@@ -569,7 +565,7 @@ test("a turn the server carries on in a run of its own is followed here while it
       expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
     { timeout: 15_000 },
   );
-  view.getByText(/computer_write_file answered .*numbers\.txt/);
+  view.getByText(SAVED, { exact: true });
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
   expect(stepsRunHere).toBe(0);
   expect(runs).toHaveLength(1);
@@ -630,7 +626,7 @@ test("a run whose stream is lost here while it goes on is rejoined and followed 
       expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
     { timeout: 15_000 },
   );
-  view.getByText(/computer_run_command answered .*1234/);
+  view.getByText(PRINTED, { exact: true });
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
   expect(view.queryByText(LOST)).toBeNull();
   expect(stepsRunHere).toBe(0);
@@ -697,12 +693,8 @@ test("a run going on the server whose stream here goes silent is joined again, a
   await send(view, ASKED);
 
   // While the server's run still works: both steps, drawn from their results, and Stop still up.
-  await view.findByText(
-    /computer_run_command answered .*1234/,
-    {},
-    { timeout: 15_000 },
-  );
-  view.getByText(/computer_write_file answered .*numbers\.txt/);
+  await view.findByText(PRINTED, { exact: true }, { timeout: 15_000 });
+  view.getByText(SAVED, { exact: true });
   expect(view.getByRole("button", { name: "Stop the Bot" })).toBeTruthy();
   expect(view.queryByText(DONE)).toBeNull();
   // Nothing said of a stop, and the run was not stopped: it is the server's still.
@@ -788,7 +780,7 @@ test("between two runs of a turn the server carries, the conversation stays work
   });
   endLive();
   expect(await view.findByText(DONE, {}, { timeout: 15_000 })).toBeTruthy();
-  view.getByText(/computer_run_command answered .*1234/);
+  view.getByText(PRINTED, { exact: true });
 
   // The turn is over: the conversation is free again.
   view.rerender(app());
