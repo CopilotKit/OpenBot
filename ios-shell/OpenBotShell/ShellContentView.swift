@@ -7,7 +7,8 @@ import WebKit
 /// frame starts, so nothing of the page sits under the bar; while the bar is hidden (keyboard,
 /// sign-in) the web view takes the whole height. The bar's own background is clear: the page's
 /// colour, painted behind everything by ShellView, shows through it.
-struct ShellContentHost: UIViewRepresentable {
+struct ShellContentHost: UIViewControllerRepresentable {
+    let navigation: ConversationNavigationController
     let webView: WKWebView
     let webVisible: Bool
     let tabBarVisible: Bool
@@ -16,14 +17,18 @@ struct ShellContentHost: UIViewRepresentable {
     let onSelect: (ShellTab) -> Void
     let onLayout: (_ tabBarHeight: CGFloat, _ webFrame: CGRect) -> Void
 
-    func makeUIView(context: Context) -> ShellContentView {
-        let view = ShellContentView(webView: webView)
-        update(view)
-        return view
+    func makeUIViewController(context: Context) -> UIViewController {
+        let host = UIViewController()
+        host.addChild(navigation)
+        let content = ShellContentView(webView: webView, navigationView: navigation.view)
+        host.view = content
+        navigation.didMove(toParent: host)
+        update(content)
+        return host
     }
 
-    func updateUIView(_ view: ShellContentView, context: Context) {
-        update(view)
+    func updateUIViewController(_ host: UIViewController, context: Context) {
+        if let content = host.view as? ShellContentView { update(content) }
     }
 
     private func update(_ view: ShellContentView) {
@@ -39,6 +44,7 @@ struct ShellContentHost: UIViewRepresentable {
 
 final class ShellContentView: UIView, UITabBarDelegate {
     let webView: WKWebView
+    private let navigationView: UIView
     let tabBar = UITabBar()
     var onSelect: ((ShellTab) -> Void)?
     var onLayout: ((CGFloat, CGRect) -> Void)?
@@ -50,13 +56,13 @@ final class ShellContentView: UIView, UITabBarDelegate {
     private var tabBarVisible = false
     private var lastReported: (CGFloat, CGRect)?
 
-    init(webView: WKWebView) {
+    init(webView: WKWebView, navigationView: UIView) {
+        self.navigationView = navigationView
         self.webView = webView
         super.init(frame: .zero)
         observeKeyboard()
         backgroundColor = .clear
-        webView.removeFromSuperview()
-        addSubview(webView)
+        addSubview(navigationView)
 
         // UIKit measures unselected titles when the items are installed, before our first layout.
         // The actual container takes over sizing on layout, including for multitasking and rotation.
@@ -146,7 +152,7 @@ final class ShellContentView: UIView, UITabBarDelegate {
             webBottom = bounds.height - (showBar ? barHeight : bottomInset)
         }
         let webFrame = CGRect(x: 0, y: 0, width: bounds.width, height: max(webBottom, 0))
-        if webView.frame != webFrame { webView.frame = webFrame }
+        if navigationView.frame != webFrame { navigationView.frame = webFrame }
         if lastReported == nil || lastReported!.0 != barHeight || lastReported!.1 != webFrame {
             lastReported = (barHeight, webFrame)
             let report = onLayout

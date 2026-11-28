@@ -10,6 +10,15 @@ final class ShellController: NSObject, WebControllerDelegate {
     let model: AppModel
     let web: WebController
 
+    lazy var conversationNavigation = ConversationNavigationController(web: web.webView) { [weak self] tab in
+        guard let self, self.model.phase == .signedIn else { return }
+        let event = "window.dispatchEvent(new Event('openbot:conversation-back', {cancelable:true}))"
+        self.web.webView.evaluateJavaScript(event) { [weak self] result, _ in
+            guard let self, self.model.phase == .signedIn else { return }
+            if result as? Bool != false { self.web.open(path: tab.path) }
+        }
+    }
+
     private let signInFlow: SignInFlow
     private let network = NetworkMonitor()
     private var started = false
@@ -403,6 +412,7 @@ final class ShellController: NSObject, WebControllerDelegate {
     /// The page says nobody is signed in any more.
     private func sessionEnded(reason: String) {
         diagnostics.log("session-ended", ["reason": reason])
+        conversationNavigation.setEnabled(false)
         web.endEditing()
         model.pageLoading = false
         enterTimeout?.cancel()
@@ -529,14 +539,22 @@ final class ShellController: NSObject, WebControllerDelegate {
         let type = message["type"] as? String ?? ""
         switch type {
         case "ready":
+            conversationNavigation.setEnabled(message["conversationStack"] as? Bool == true)
             checkPageDrawn()
             refreshChrome()
+        case "conversation-transition":
+            if model.phase == .signedIn, let raw = message["tab"] as? String, let tab = ShellTab(rawValue: raw),
+               let action = message["action"] as? String, action == "push" || action == "pop" {
+                conversationNavigation.prepare(push: action == "push", tab: tab)
+            }
         case "route":
             let path = message["path"] as? String ?? ""
             let signedIn = message["signedIn"] as? Bool ?? false
             if let raw = message["tab"] as? String, let tab = ShellTab(rawValue: raw) {
                 model.selectedTab = tab
             }
+            conversationNavigation.settled(path: path, tab: (message["tab"] as? String).flatMap(ShellTab.init(rawValue:)),
+                                           conversation: signedIn && message["conversation"] as? Bool == true)
             if signedIn {
                 if model.phase != .signedIn || renewing || model.signIn == .entering { finishSignIn() }
             } else if path == "/sign" || path.hasPrefix("/sign/") {
@@ -641,6 +659,7 @@ final class ShellController: NSObject, WebControllerDelegate {
     }
 
     func webControllerDidCommit(_ controller: WebController) {
+        if !config.plainWebView { conversationNavigation.setEnabled(false) }
         model.mainFrameCommits += 1
         // Every new document on the web app's origin starts empty: the skeleton covers it until it draws.
         // In the web sign-in, any site's new document (an identity provider's redirects) too.

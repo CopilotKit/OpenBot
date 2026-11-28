@@ -2,6 +2,10 @@
 
 The bottom tabs are Chats, Home and Bots. Chats opens a full-width table with conversation titles, bot names, unread markers and times. Bots groups conversations beneath expandable bot rows. Both screens keep search above the scrolling list. Opening a saved conversation leaves the transcript visible. Its leading Back button restores the originating tab, search and scroll position, including while typing.
 
+Conversation visits from Chats, Bots or Home use a UIKit navigation stack. Drag inward from the leading edge to reveal the list. Let go early to remain in the conversation. Completing the gesture uses the same router history entry as the header Back button. A tab root stops the gesture. The page and shell negotiate support at startup, so either side can be updated independently.
+
+This follows the [37signals Hotwire Native iOS demo](https://github.com/hotwired/hotwire-native-ios/tree/dbc4fc0fec0d2401f0be46015793bfcb29ec07a4/Demo). Its [visitable view](https://github.com/hotwired/hotwire-native-ios/blob/dbc4fc0fec0d2401f0be46015793bfcb29ec07a4/Source/Turbo/Visitable/VisitableView.swift) keeps a temporary screenshot when the shared web view moves to another controller. Here TanStack Router supplies the visit events, UIKit supplies the animation and the live web view keeps the composer and streaming connection.
+
 A small native iOS app around one `WKWebView` showing the OpenBot web app (https://my.open.bot by
 default). It is an experiment, not a product. The Expo app in `mobile/` is unchanged.
 

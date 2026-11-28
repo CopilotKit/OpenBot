@@ -5,6 +5,8 @@ import {
   trackConversationParents,
   isConversationPath,
   conversationParent,
+  returnFromConversation,
+  tabAtRoot,
 } from "./conversation-navigation";
 import { nativeShell } from "./shell";
 
@@ -26,6 +28,8 @@ export function forgetReadyForTests(): void {
 export function useNativeShellRouteReports(): void {
   const router = useRouter();
   const inShell = nativeShell() !== null;
+  const stack =
+    inShell && window.__OPENBOT_NATIVE_SHELL__?.conversationStack === true;
   const settled = useRouterState({
     select: (state) =>
       state.status === "idle" && state.resolvedLocation
@@ -37,12 +41,49 @@ export function useNativeShellRouteReports(): void {
     if (inShell) return trackConversationParents(router.history);
   }, [inShell, router]);
 
+  // Take the outgoing screen before React replaces it. Route reports below confirm the destination.
+  useLayoutEffect(() => {
+    if (!stack) return;
+    const off = router.subscribe(
+      "onBeforeNavigate",
+      ({ fromLocation, toLocation, pathChanged }) => {
+        if (!fromLocation || !pathChanged) return;
+        const parent = tabAtRoot(fromLocation.pathname);
+        const target = tabAtRoot(toLocation.pathname);
+        if (parent && isConversationPath(toLocation.pathname))
+          postToShell({
+            type: "conversation-transition",
+            action: "push",
+            tab: parent,
+          });
+        else if (target && isConversationPath(fromLocation.pathname))
+          postToShell({
+            type: "conversation-transition",
+            action: "pop",
+            tab: target,
+          });
+      },
+    );
+    const back = (event: Event) => {
+      if (!isConversationPath(router.history.location.pathname)) return;
+      event.preventDefault();
+      returnFromConversation(router.history);
+    };
+    window.addEventListener("openbot:conversation-back", back);
+    return () => {
+      off();
+      window.removeEventListener("openbot:conversation-back", back);
+    };
+  }, [router, stack]);
+
   // A layout effect, so `ready` goes before anything a page says from its own effects (`signed-out`).
   useLayoutEffect(() => {
     if (!inShell || readySent) return;
     readySent = true;
-    postToShell({ type: "ready" });
-  }, [inShell]);
+    postToShell(
+      stack ? { type: "ready", conversationStack: true } : { type: "ready" },
+    );
+  }, [inShell, stack]);
 
   useEffect(() => {
     if (!inShell || settled === null) return;
@@ -54,6 +95,9 @@ export function useNativeShellRouteReports(): void {
         ? conversationParent(router.history, router.state.location).tab
         : tabForPath(path),
       signedIn: settled.startsWith("1"),
+      ...(stack && isConversationPath(path)
+        ? { conversation: true as const }
+        : {}),
     });
-  }, [inShell, settled, router]);
+  }, [inShell, settled, router, stack]);
 }
