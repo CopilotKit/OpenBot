@@ -8,6 +8,7 @@ import { answerBotsList } from "./bots-api";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import {
   CONFIRM_PHONE_PATH,
+  CONNECT_EMAIL_PATH,
   LINK_CHAT_PATH,
   notificationsResponse,
   VERIFY_PHONE_PATH,
@@ -51,14 +52,15 @@ const binding = (id: string, agentId: string, address: string) => ({
 });
 
 const writes: { request: string; body: unknown }[] = [];
-function serving(sms = false) {
+function serving(options: { sms?: boolean; email?: boolean } = {}) {
+  const { sms = false, email = false } = options;
   writes.length = 0;
   const today = {
     bindings: [
       binding("b1", "expenses", "finance-bot-dm"),
       binding("b2", "knowledge", "docs-bot-dm"),
     ],
-    available: { slack: true, teams: false, sms, push: false },
+    available: { slack: true, teams: false, sms, email, push: false },
   };
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -75,6 +77,15 @@ function serving(sms = false) {
     if (method === "POST" && url === VERIFY_PHONE_PATH)
       return Response.json({
         verificationId: "challenge-1",
+        expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+      });
+    if (method === "POST" && url === CONNECT_EMAIL_PATH)
+      return Response.json({
+        mailbox: "bot@gmail.com",
+        provider: body?.provider ?? "gmail",
+        code: "email-code",
+        command: "link email-code",
+        sendMode: "draft",
         expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
       });
     const answered = notificationsResponse(method, url, today, body);
@@ -211,8 +222,50 @@ test("a transport the deployment cannot reach says why instead of opening", asyn
   ).toBeTruthy();
 });
 
+test("email takes a Gmail authorization code for the chosen conversation, then shows the link command", async () => {
+  serving({ email: true });
+  const view = draw();
+  const user = userEvent.setup({ document });
+  await view.findByRole("button", { name: "Disconnect" });
+  await user.click(view.getByRole("button", { name: /^Connect Email/ }));
+  await chooseConversation(view, user, "Finance desk");
+  await user.type(
+    view.getByLabelText("Google authorization code"),
+    "4/0AeanS-test-code",
+  );
+  await user.type(
+    view.getByLabelText("OAuth redirect URI"),
+    "https://openbot.example/oauth/gmail/callback",
+  );
+  await user.click(view.getByRole("button", { name: "Connect Email" }));
+  await waitFor(() =>
+    expect(writes).toContainEqual({
+      request: `POST ${CONNECT_EMAIL_PATH}`,
+      body: {
+        provider: "gmail",
+        authorizationCode: "4/0AeanS-test-code",
+        redirectUri: "https://openbot.example/oauth/gmail/callback",
+        conversationId: "channel-expenses",
+        botId: "expenses",
+      },
+    }),
+  );
+  expect(await view.findByText("link email-code")).toBeTruthy();
+  expect(view.getByText(/Outbound is draft mode/)).toBeTruthy();
+});
+
+test("email that the deployment cannot reach says why instead of opening", async () => {
+  serving();
+  const view = draw();
+  await view.findByRole("button", { name: "Disconnect" });
+  expect(view.queryByRole("button", { name: /^Connect Email/ })).toBeNull();
+  expect(
+    view.getByText("Email isn't set up yet. An admin has to turn it on first."),
+  ).toBeTruthy();
+});
+
 test("a phone is verified for the chosen conversation, then asks for its code", async () => {
-  serving(true);
+  serving({ sms: true });
   sessionStorage.clear();
   const view = draw();
   const user = userEvent.setup({ document });

@@ -8,6 +8,17 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **Email as a Reaching you destination (first-party Gmail + IMAP/SMTP fallback).**
+  Connect a mailbox under a Bot's **Reaching you** when the deployment lists
+  email among its notification transports. Gmail uses Google OAuth
+  (`gmail.send`, `gmail.readonly` / `modify`), watch + Pub/Sub with history
+  catch-up, and threaded `messages.send`. IMAP/SMTP with an app password is
+  the fallback. Outbound defaults to draft / send-approval. Allow-listed
+  senders only. The OpenTag-shaped front lives in `channel-email/`; see
+  `docs/channels/email.md`. Distinct from Composio/Arcade Gmail tools and from
+  SES inbound email triggers. The published server image still needs to accept
+  provider `email` and implement `connectEmailDestination`.
+
 ## 1.2.2
 
 **Before upgrading.**

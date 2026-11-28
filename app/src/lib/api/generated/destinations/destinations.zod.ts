@@ -67,8 +67,10 @@ export const ListDestinationsResponse = zod.object({
         .object({
           id: zod.string().describe("The destination's id."),
           transport: zod
-            .enum(["slack", "teams", "sms"])
-            .describe("Slack, Microsoft Teams, or text messages."),
+            .string()
+            .describe(
+              "Slack, Microsoft Teams, email, or text messages. Open so a new way of reaching someone can be named without breaking a client.",
+            ),
           conversationId: zod
             .string()
             .describe("The conversation it continues."),
@@ -76,7 +78,7 @@ export const ListDestinationsResponse = zod.object({
           address: zod
             .string()
             .describe(
-              "Where the Bot sends: the phone number for text messages, or the chat's own id in Slack or Teams.",
+              "Where the Bot sends: the phone number for text messages, the mailbox address for email, or the chat's own id in Slack or Teams.",
             ),
           optedOutAt: zod.iso
             .datetime({ offset: true })
@@ -89,7 +91,7 @@ export const ListDestinationsResponse = zod.object({
             .describe("When it was connected."),
         })
         .describe(
-          "Somewhere outside OpenBot a person continues one conversation with one Bot: a Slack or Microsoft Teams chat, or a phone number.",
+          "Somewhere outside OpenBot a person continues one conversation with one Bot: a Slack or Microsoft Teams chat, an email mailbox, or a phone number.",
         ),
     )
     .describe("The first connected first, then by id."),
@@ -318,14 +320,16 @@ export const ConfirmPhoneDestinationResponse = zod.object({
     .object({
       id: zod.string().describe("The destination's id."),
       transport: zod
-        .enum(["slack", "teams", "sms"])
-        .describe("Slack, Microsoft Teams, or text messages."),
+        .string()
+        .describe(
+          "Slack, Microsoft Teams, email, or text messages. Open so a new way of reaching someone can be named without breaking a client.",
+        ),
       conversationId: zod.string().describe("The conversation it continues."),
       botId: zod.string().describe("The Bot that answers there."),
       address: zod
         .string()
         .describe(
-          "Where the Bot sends: the phone number for text messages, or the chat's own id in Slack or Teams.",
+          "Where the Bot sends: the phone number for text messages, the mailbox address for email, or the chat's own id in Slack or Teams.",
         ),
       optedOutAt: zod.iso
         .datetime({ offset: true })
@@ -338,12 +342,222 @@ export const ConfirmPhoneDestinationResponse = zod.object({
         .describe("When it was connected."),
     })
     .describe(
-      "Somewhere outside OpenBot a person continues one conversation with one Bot: a Slack or Microsoft Teams chat, or a phone number.",
+      "Somewhere outside OpenBot a person continues one conversation with one Bot: a Slack or Microsoft Teams chat, an email mailbox, or a phone number.",
     ),
 });
 
 /**
- * Stop continuing a conversation in that Slack or Teams chat, or by text to that phone. Only the person themselves may disconnect their destinations. A destination already disconnected is not found, which a client can read as done.
+ * Connect a mailbox so the person can continue one conversation with one Bot by email. First-party Gmail is the preferred path: exchange a Google OAuth authorization code for Gmail scopes, store the tokens encrypted, and start watch/history catch-up when the deployment has Pub/Sub configured. IMAP with an app password plus SMTP is the fallback for other providers. Credentials are never returned. Only allow-listed senders may talk afterwards; outbound mail defaults to draft mode until the owner approves a send, unless sendMode is auto. Nothing is connected until they email the one-time link command it answers from an allow-listed address. The conversation must be the person's and the Bot one of its own. Only the person themselves may connect, and only where this deployment reaches people by email. Distinct from Composio/Arcade Gmail tools and from SES inbound email triggers.
+ * @summary Start continuing a conversation by email
+ */
+
+export const connectEmailDestinationPathPersonIdMax = 200;
+
+export const connectEmailDestinationPathPersonIdRegExp = new RegExp("\\S");
+
+export const ConnectEmailDestinationParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(1)
+    .max(connectEmailDestinationPathPersonIdMax)
+    .regex(connectEmailDestinationPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+});
+
+export const connectEmailDestinationHeaderIdempotencyKeyMax = 128;
+
+export const ConnectEmailDestinationHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(connectEmailDestinationHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const connectEmailDestinationBodyAuthorizationCodeMin = 8;
+export const connectEmailDestinationBodyAuthorizationCodeMax = 2048;
+
+export const connectEmailDestinationBodyRedirectUriMax = 2048;
+
+export const connectEmailDestinationBodyEmailAddressMax = 320;
+
+export const connectEmailDestinationBodyImapHostMax = 253;
+
+export const connectEmailDestinationBodyImapPortMax = 65535;
+
+export const connectEmailDestinationBodySmtpHostMax = 253;
+
+export const connectEmailDestinationBodySmtpPortMax = 65535;
+
+export const connectEmailDestinationBodyPasswordMin = 8;
+export const connectEmailDestinationBodyPasswordMax = 512;
+
+export const connectEmailDestinationBodyAllowFromItemMax = 320;
+
+export const connectEmailDestinationBodyAllowFromMax = 32;
+
+export const connectEmailDestinationBodyLabelMax = 100;
+
+export const connectEmailDestinationBodyConversationIdMax = 200;
+
+export const connectEmailDestinationBodyConversationIdRegExp = new RegExp(
+  "\\S",
+);
+export const connectEmailDestinationBodyBotIdMax = 200;
+
+export const connectEmailDestinationBodyBotIdRegExp = new RegExp("\\S");
+
+export const ConnectEmailDestinationBody = zod.object({
+  provider: zod
+    .enum(["gmail", "imap"])
+    .describe(
+      "gmail: first-party Gmail API with OAuth. imap: IMAP poll plus SMTP with an app password.",
+    ),
+  authorizationCode: zod
+    .string()
+    .min(connectEmailDestinationBodyAuthorizationCodeMin)
+    .max(connectEmailDestinationBodyAuthorizationCodeMax)
+    .optional()
+    .describe(
+      "Gmail only - the OAuth authorization code from Google's consent screen. OpenBot exchanges it for tokens, stores them encrypted, and never returns them.",
+    ),
+  redirectUri: zod
+    .url()
+    .max(connectEmailDestinationBodyRedirectUriMax)
+    .optional()
+    .describe(
+      "Gmail only - the redirect URI registered for the OAuth client that minted authorizationCode.",
+    ),
+  emailAddress: zod
+    .email()
+    .max(connectEmailDestinationBodyEmailAddressMax)
+    .optional()
+    .describe("IMAP only - the mailbox address to poll and send as."),
+  imapHost: zod
+    .string()
+    .min(1)
+    .max(connectEmailDestinationBodyImapHostMax)
+    .optional()
+    .describe("IMAP only - the IMAP server hostname."),
+  imapPort: zod
+    .int()
+    .min(1)
+    .max(connectEmailDestinationBodyImapPortMax)
+    .optional()
+    .describe("IMAP only - the IMAP port (usually 993)."),
+  imapSecure: zod
+    .boolean()
+    .optional()
+    .describe("IMAP only - TLS from the first byte. Defaults to true."),
+  smtpHost: zod
+    .string()
+    .min(1)
+    .max(connectEmailDestinationBodySmtpHostMax)
+    .optional()
+    .describe("IMAP only - the SMTP server hostname."),
+  smtpPort: zod
+    .int()
+    .min(1)
+    .max(connectEmailDestinationBodySmtpPortMax)
+    .optional()
+    .describe("IMAP only - the SMTP port (usually 587 or 465)."),
+  smtpSecure: zod
+    .boolean()
+    .optional()
+    .describe(
+      "IMAP only: TLS from the first byte on SMTP. Defaults to false (STARTTLS on 587).",
+    ),
+  password: zod
+    .string()
+    .min(connectEmailDestinationBodyPasswordMin)
+    .max(connectEmailDestinationBodyPasswordMax)
+    .optional()
+    .describe(
+      "IMAP only: the app password. OpenBot stores it encrypted and never returns it.",
+    ),
+  allowFrom: zod
+    .array(zod.email().max(connectEmailDestinationBodyAllowFromItemMax))
+    .max(connectEmailDestinationBodyAllowFromMax)
+    .optional()
+    .describe(
+      "Addresses allowed to talk on this destination. When omitted, only the connected mailbox may send inbound mail that runs the Bot.",
+    ),
+  label: zod
+    .string()
+    .min(1)
+    .max(connectEmailDestinationBodyLabelMax)
+    .optional()
+    .describe(
+      "Gmail only - optional label whose mail the Bot handles. Unset means INBOX, still filtered by the allow-list.",
+    ),
+  sendMode: zod
+    .enum(["draft", "auto"])
+    .optional()
+    .describe(
+      "draft (default): outbound replies stay as drafts until the owner approves a send. auto: send without that step when the deployment allows it.",
+    ),
+  conversationId: zod
+    .string()
+    .min(1)
+    .max(connectEmailDestinationBodyConversationIdMax)
+    .regex(connectEmailDestinationBodyConversationIdRegExp)
+    .describe("One of the person's conversations, by its id."),
+  botId: zod
+    .string()
+    .min(1)
+    .max(connectEmailDestinationBodyBotIdMax)
+    .regex(connectEmailDestinationBodyBotIdRegExp)
+    .describe("A Bot in that conversation, by its id."),
+});
+
+export const connectEmailDestinationResponseMailboxMax = 320;
+
+export const ConnectEmailDestinationResponse = zod
+  .object({
+    mailbox: zod
+      .email()
+      .max(connectEmailDestinationResponseMailboxMax)
+      .describe("The connected mailbox address."),
+    provider: zod
+      .enum(["gmail", "imap"])
+      .describe(
+        "gmail: first-party Gmail API with OAuth. imap: IMAP poll plus SMTP with an app password.",
+      ),
+    code: zod
+      .string()
+      .describe(
+        "The code. It works once, and only for the person it was made for.",
+      ),
+    command: zod
+      .string()
+      .describe(
+        "The subject (or body) to email the mailbox with, the code in it, from an allow-listed address.",
+      ),
+    sendMode: zod
+      .enum(["draft", "auto"])
+      .describe(
+        "draft (default): outbound replies stay as drafts until the owner approves a send. auto: send without that step when the deployment allows it.",
+      ),
+    expiresAt: zod.iso
+      .datetime({ offset: true })
+      .describe("When the code stops working."),
+  })
+  .describe(
+    "A one-time code the person emails from an allow-listed address after OpenBot accepted their mailbox credentials.",
+  );
+
+/**
+ * Stop continuing a conversation in that Slack or Teams chat, by email, or by text to that phone. Only the person themselves may disconnect their destinations. A destination already disconnected is not found, which a client can read as done.
  * @summary Disconnect a destination
  */
 

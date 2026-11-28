@@ -856,6 +856,13 @@ and from then on their Bots' replies, questions and approvals reach that browser
 notification settings route push. On iPhone and iPad a browser gets them only from OpenBot added to
 the Home Screen, on iOS or iPadOS 16.4 or later.
 
+## Email as a Reaching you channel
+
+Two-way personal messaging by email (first-party Gmail preferred; IMAP/SMTP fallback) is a
+**destination**, not a tool plugin and not an email trigger. See [channels/email.md](channels/email.md)
+and the `channel-email/` front. Distinct from Composio/Arcade Gmail tools and from the SES inbound
+triggers below. Outbound defaults to draft / send-approval.
+
 ## Inbound email triggers
 
 An email trigger gets its own address, `trigger-<triggerId>@<OPENBOT_INBOUND_EMAIL_DOMAIN>`. Mail

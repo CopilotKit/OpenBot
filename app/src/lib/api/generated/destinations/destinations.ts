@@ -21,11 +21,14 @@ import type {
   ChatLinkCode,
   ConfirmPhoneDestinationHeaders,
   ConfirmPhoneDestinationRequest,
+  ConnectEmailDestinationHeaders,
+  ConnectEmailDestinationRequest,
   DeleteDestinationHeaders,
   DestinationForbiddenResponse,
   DestinationNotFoundResponse,
   DestinationPage,
   DestinationResponse,
+  EmailLinkCode,
   IdempotencyConflictResponse,
   InvalidDestinationResponse,
   InvalidRequestResponse,
@@ -821,6 +824,169 @@ export const useConfirmPhoneDestination = <
     queryClient,
   );
 };
+export const getConnectEmailDestinationUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/destinations/connect-email`;
+};
+
+/**
+ * Connect a mailbox so the person can continue one conversation with one Bot by email. First-party Gmail is the preferred path: exchange a Google OAuth authorization code for Gmail scopes, store the tokens encrypted, and start watch/history catch-up when the deployment has Pub/Sub configured. IMAP with an app password plus SMTP is the fallback for other providers. Credentials are never returned. Only allow-listed senders may talk afterwards; outbound mail defaults to draft mode until the owner approves a send, unless sendMode is auto. Nothing is connected until they email the one-time link command it answers from an allow-listed address. The conversation must be the person's and the Bot one of its own. Only the person themselves may connect, and only where this deployment reaches people by email. Distinct from Composio/Arcade Gmail tools and from SES inbound email triggers.
+ * @summary Start continuing a conversation by email
+ */
+export const connectEmailDestination = async (
+  organizationId: string,
+  personId: string,
+  connectEmailDestinationRequest: ConnectEmailDestinationRequest,
+  headers: ConnectEmailDestinationHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<EmailLinkCode> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<EmailLinkCode>(
+    getConnectEmailDestinationUrl(organizationId, personId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(connectEmailDestinationRequest),
+    },
+  );
+};
+
+export const getConnectEmailDestinationMutationKey = () =>
+  ["connectEmailDestination"] as const;
+
+export const getConnectEmailDestinationMutationOptions = <
+  TError =
+    | InvalidDestinationResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | TransportUnavailableResponse
+    | IdempotencyConflictResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof connectEmailDestination>>,
+    TError,
+    ConnectEmailDestinationMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof connectEmailDestination>>,
+  TError,
+  ConnectEmailDestinationMutationVariables,
+  TContext
+> => {
+  const mutationKey = getConnectEmailDestinationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof connectEmailDestination>>,
+    ConnectEmailDestinationMutationVariables
+  > = (props) => {
+    const { organizationId, personId, data, headers } = props ?? {};
+
+    return connectEmailDestination(
+      organizationId,
+      personId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ConnectEmailDestinationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof connectEmailDestination>>
+>;
+export type ConnectEmailDestinationMutationBody =
+  ConnectEmailDestinationRequest;
+export type ConnectEmailDestinationMutationError =
+  | InvalidDestinationResponse
+  | UnauthenticatedResponse
+  | OwnOnlyResponse
+  | TransportUnavailableResponse
+  | IdempotencyConflictResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type ConnectEmailDestinationMutationVariables = {
+  organizationId: string;
+  personId: string;
+  data: ConnectEmailDestinationRequest;
+  headers: ConnectEmailDestinationHeaders;
+};
+
+/**
+ * @summary Start continuing a conversation by email
+ */
+export const useConnectEmailDestination = <
+  TError =
+    | InvalidDestinationResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | TransportUnavailableResponse
+    | IdempotencyConflictResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof connectEmailDestination>>,
+      TError,
+      ConnectEmailDestinationMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof connectEmailDestination>>,
+  TError,
+  ConnectEmailDestinationMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getConnectEmailDestinationMutationOptions(options),
+    queryClient,
+  );
+};
 export const getDeleteDestinationUrl = (
   organizationId: string,
   personId: string,
@@ -830,7 +996,7 @@ export const getDeleteDestinationUrl = (
 };
 
 /**
- * Stop continuing a conversation in that Slack or Teams chat, or by text to that phone. Only the person themselves may disconnect their destinations. A destination already disconnected is not found, which a client can read as done.
+ * Stop continuing a conversation in that Slack or Teams chat, by email, or by text to that phone. Only the person themselves may disconnect their destinations. A destination already disconnected is not found, which a client can read as done.
  * @summary Disconnect a destination
  */
 export const deleteDestination = async (

@@ -44,6 +44,7 @@ const TRANSPORTS: Record<string, string> = {
   push: "Push",
   slack: "Slack",
   teams: "Microsoft Teams",
+  email: "Email",
   sms: "SMS",
 };
 const TRANSPORT_ORDER = Object.keys(TRANSPORTS);

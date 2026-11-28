@@ -3,6 +3,7 @@ import {
   IconBrandTeams,
   IconChevronRight,
   IconDeviceMobileMessage,
+  IconMail,
   IconSend,
 } from "@tabler/icons-react";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
@@ -47,16 +48,17 @@ import { channelListQueryOptions } from "@/lib/channels/queries";
 import {
   type ChatLink,
   confirmSmsMutationOptions,
-  type Destination,
   destinationsQueryOptions,
+  type EmailLink,
   removeDeliveryBindingMutationOptions,
   startChatLinkMutationOptions,
+  startEmailMutationOptions,
   startSmsMutationOptions,
   type Transports,
   transportsQueryOptions,
 } from "@/lib/delivery";
-import { queryClient } from "@/query-client";
 import { failureSaid } from "@/lib/load-failure";
+import { queryClient } from "@/query-client";
 
 /**
  * The phone verification waiting for its code, kept for the tab.
@@ -82,7 +84,8 @@ function writePending(id: string) {
   }
 }
 
-type Transport = Destination["transport"];
+/** Ways a person can connect a conversation from Reaching you. */
+type ConnectTransport = "slack" | "teams" | "sms" | "email";
 type ChatPlatform = ChatLink["platform"];
 
 /** A one-time link message, the conversation and Bot it links, and when it stops working. */
@@ -91,34 +94,58 @@ type HeldLink = ChatLink & {
   agentId: string;
 };
 
+type HeldEmail = EmailLink & {
+  channelId: string;
+  agentId: string;
+};
+
 const TRANSPORT: Record<
-  Transport,
-  { link: string; icon: typeof IconBrandSlack; summary: string }
+  ConnectTransport,
+  { link: string; icon: typeof IconBrandSlack; summary: string; title: string }
 > = {
   slack: {
     link: "Link Slack",
     icon: IconBrandSlack,
     summary: "Continue a conversation from Slack.",
+    title: "Slack",
   },
   teams: {
     link: "Link Microsoft Teams",
     icon: IconBrandTeams,
     summary: "Continue a conversation from Microsoft Teams.",
+    title: "Microsoft Teams",
+  },
+  email: {
+    link: "Connect Email",
+    icon: IconMail,
+    summary: "Continue a conversation by email (Gmail or IMAP).",
+    title: "Email",
   },
   sms: {
     link: "Connect a phone",
     icon: IconDeviceMobileMessage,
     summary: "Continue a conversation by text message.",
+    title: "SMS",
   },
 };
 
+function destinationLook(transport: string) {
+  if (transport in TRANSPORT) return TRANSPORT[transport as ConnectTransport];
+  return {
+    link: transport,
+    icon: IconSend,
+    summary: transport,
+    title: transport,
+  };
+}
+
 /**
- * Continuing a conversation in Slack, Microsoft Teams or by text message. Given a Bot, only that
- * Bot's conversations and destinations, and no Bot to pick.
+ * Continuing a conversation in Slack, Microsoft Teams, by email or by text message. Given a Bot,
+ * only that Bot's conversations and destinations, and no Bot to pick.
  *
  * The destinations already connected are rows with a Disconnect each. Connecting one is a row per
- * transport that opens a dialog, because it is several inputs — a conversation, then an account or
- * a phone number — and the answer is a code to send back.
+ * transport that opens a dialog, because it is several inputs — a conversation, then an account, a
+ * bot token or a phone number — and the answer is a code to send back.
  */
 export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
   const connected = useQuery(destinationsQueryOptions());
@@ -127,7 +154,7 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
   const botName = useBotNames();
   const [challengeId, setChallengeId] = useState(readPending);
   useEffect(() => writePending(challengeId), [challengeId]);
-  const [connecting, setConnecting] = useState<Transport | null>(null);
+  const [connecting, setConnecting] = useState<ConnectTransport | null>(null);
   /*
    * The last link message per platform, held here rather than in the dialog: the dialog unmounts
    * when it closes, and the code is only useful once it has been sent from Slack or Teams, which is
@@ -136,8 +163,14 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
   const [links, setLinks] = useState<Partial<Record<ChatPlatform, HeldLink>>>(
     {},
   );
-  const heldLink = (transport: Transport) => {
+  const [emailLink, setEmailLink] = useState<HeldEmail | undefined>();
+  const heldLink = (transport: ConnectTransport) => {
     if (transport === "sms") return undefined;
+    if (transport === "email") {
+      return emailLink && emailLink.expiresAt > Date.now()
+        ? emailLink
+        : undefined;
+    }
     const held = links[transport];
     return held && held.expiresAt > Date.now() ? held : undefined;
   };
@@ -151,10 +184,10 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
    * dialog whose every button is disabled. A phone with a code already on its way stays reachable,
    * so the code can still be confirmed.
    */
-  const open = (transport: Transport) =>
+  const open = (transport: ConnectTransport) =>
     !!transports.data?.[transport] ||
     (transport === "sms" && challengeId !== "");
-  const summary = (transport: Transport) => {
+  const summary = (transport: ConnectTransport) => {
     if (transport === "sms" && challengeId) {
       return "A verification code is on its way. Enter it to finish.";
     }
@@ -162,9 +195,11 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
       return "Your link code is ready to send. Open this to see it again.";
     }
     if (open(transport)) return TRANSPORT[transport].summary;
-    return transport === "sms"
-      ? "Text messages aren't set up yet. An admin has to turn them on first."
-      : "Not set up yet. An admin has to turn on Slack and Teams first.";
+    if (transport === "sms")
+      return "Text messages aren't set up yet. An admin has to turn them on first.";
+    if (transport === "email")
+      return "Email isn't set up yet. An admin has to turn it on first.";
+    return "Not set up yet. An admin has to turn on Slack and Teams first.";
   };
 
   return (
@@ -194,7 +229,8 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
         ) : (
           <PageRows>
             {destinations.map((binding, index) => {
-              const Icon = TRANSPORT[binding.transport].icon;
+              const look = destinationLook(binding.transport);
+              const Icon = look.icon;
               return (
                 <Fragment key={binding.id}>
                   {index > 0 ? <Separator /> : null}
@@ -204,11 +240,9 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
                     </ItemMedia>
                     <ItemContent>
                       <ItemTitle>
-                        {binding.transport === "slack"
-                          ? "Slack"
-                          : binding.transport === "teams"
-                            ? "Microsoft Teams"
-                            : binding.address}
+                        {binding.transport === "sms"
+                          ? binding.address
+                          : look.title}
                       </ItemTitle>
                       <ItemDescription>
                         {botName(binding.botId)}
@@ -240,39 +274,41 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
       >
         {transports.data ? (
           <PageRows>
-            {(Object.keys(TRANSPORT) as Transport[]).map((transport, index) => {
-              const Icon = TRANSPORT[transport].icon;
-              const opens = open(transport);
-              return (
-                <Fragment key={transport}>
-                  {index > 0 ? <Separator /> : null}
-                  <Item
-                    render={
-                      opens ? (
-                        <button
-                          onClick={() => setConnecting(transport)}
-                          type="button"
-                        />
-                      ) : undefined
-                    }
-                    size="sm"
-                  >
-                    <ItemMedia variant="icon">
-                      <Icon />
-                    </ItemMedia>
-                    <ItemContent>
-                      <ItemTitle>{TRANSPORT[transport].link}</ItemTitle>
-                      <ItemDescription>{summary(transport)}</ItemDescription>
-                    </ItemContent>
-                    {opens ? (
-                      <ItemActions>
-                        <IconChevronRight className="size-4 text-muted-foreground" />
-                      </ItemActions>
-                    ) : null}
-                  </Item>
-                </Fragment>
-              );
-            })}
+            {(Object.keys(TRANSPORT) as ConnectTransport[]).map(
+              (transport, index) => {
+                const Icon = TRANSPORT[transport].icon;
+                const opens = open(transport);
+                return (
+                  <Fragment key={transport}>
+                    {index > 0 ? <Separator /> : null}
+                    <Item
+                      render={
+                        opens ? (
+                          <button
+                            onClick={() => setConnecting(transport)}
+                            type="button"
+                          />
+                        ) : undefined
+                      }
+                      size="sm"
+                    >
+                      <ItemMedia variant="icon">
+                        <Icon />
+                      </ItemMedia>
+                      <ItemContent>
+                        <ItemTitle>{TRANSPORT[transport].link}</ItemTitle>
+                        <ItemDescription>{summary(transport)}</ItemDescription>
+                      </ItemContent>
+                      {opens ? (
+                        <ItemActions>
+                          <IconChevronRight className="size-4 text-muted-foreground" />
+                        </ItemActions>
+                      ) : null}
+                    </Item>
+                  </Fragment>
+                );
+              },
+            )}
           </PageRows>
         ) : null}
       </PageSection>
@@ -282,11 +318,21 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
           botName={botName}
           challengeId={challengeId}
           fixedBot={fixedBot}
-          linked={heldLink(connecting)}
+          linked={
+            connecting === "email" || connecting === "sms"
+              ? undefined
+              : (heldLink(connecting) as HeldLink | undefined)
+          }
           onChallenge={setChallengeId}
           onClose={() => setConnecting(null)}
           onLinked={(link) =>
             setLinks((prior) => ({ ...prior, [link.platform]: link }))
+          }
+          onEmailLinked={setEmailLink}
+          emailLinked={
+            connecting === "email"
+              ? (heldLink("email") as HeldEmail | undefined)
+              : undefined
           }
           transport={connecting}
         />
@@ -296,8 +342,8 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
 }
 
 /**
- * Choose the conversation, then link an account or verify a phone. Linking an account answers with a
- * one-time `link <code>` message to send to the OpenBot app; a phone answers with a text carrying a
+ * Choose the conversation, then link an account, connect email, or verify a phone. Linking
+ * an account answers with a one-time `link <code>` message to send to the OpenBot app; email answers with the same kind of message for that bot; a phone answers with a text carrying a
  * code to type back here.
  */
 function ConnectDialog({
@@ -307,32 +353,47 @@ function ConnectDialog({
   botName,
   challengeId,
   linked,
+  emailLinked,
   onChallenge,
   onLinked,
+  onEmailLinked,
   onClose,
 }: {
-  transport: Transport;
+  transport: ConnectTransport;
   available: Transports;
   fixedBot: string | undefined;
   botName: (id: string) => string;
   challengeId: string;
   /** The link message this platform last answered with, while it still works. */
   linked: HeldLink | undefined;
+  emailLinked: HeldEmail | undefined;
   onChallenge: (id: string) => void;
   onLinked: (link: HeldLink) => void;
+  onEmailLinked: (link: HeldEmail) => void;
   onClose: () => void;
 }) {
   const formId = useId();
   const channels = useInfiniteQuery(channelListQueryOptions());
   // Reopened with a link message still held, the dialog shows the conversation it links.
-  const [channelId, setChannelId] = useState(linked?.channelId ?? "");
-  const [pickedBot, setAgentId] = useState(linked?.agentId ?? "");
+  const prior = linked ?? emailLinked;
+  const [channelId, setChannelId] = useState(prior?.channelId ?? "");
+  const [pickedBot, setAgentId] = useState(prior?.agentId ?? "");
   const agentId = fixedBot ?? pickedBot;
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
+  const [emailProvider, setEmailProvider] = useState<"gmail" | "imap">("gmail");
+  const [authorizationCode, setAuthorizationCode] = useState("");
+  const [redirectUri, setRedirectUri] = useState("");
+  const [mailboxAddress, setMailboxAddress] = useState("");
+  const [imapHost, setImapHost] = useState("");
+  const [imapPort, setImapPort] = useState("993");
+  const [smtpHost, setSmtpHost] = useState("");
+  const [smtpPort, setSmtpPort] = useState("587");
+  const [mailboxPassword, setMailboxPassword] = useState("");
   const [copied, setCopied] = useState(false);
   const link = useMutation(startChatLinkMutationOptions());
   const sms = useMutation(startSmsMutationOptions());
+  const email = useMutation(startEmailMutationOptions());
   const confirm = useMutation(confirmSmsMutationOptions(queryClient));
   const startLink = (platform: ChatPlatform) =>
     link.mutate(
@@ -352,7 +413,9 @@ function ConnectDialog({
     ) ?? [];
   const selected = channels.data?.find((channel) => channel.id === channelId);
   const chosen = !!agentId && !!channelId;
-  const error = channels.error ?? link.error ?? sms.error ?? confirm.error;
+  const error =
+    channels.error ?? link.error ?? sms.error ?? email.error ?? confirm.error;
+  const pendingEmail = emailLinked;
 
   return (
     <Dialog onOpenChange={(next) => !next && onClose()} open>
@@ -360,8 +423,8 @@ function ConnectDialog({
         <DialogHeader>
           <DialogTitle>{TRANSPORT[transport].link}</DialogTitle>
           <DialogDescription>
-            Each account or phone number works with one conversation at a time.
-            Linking it here moves it from the one it's linked to now.
+            Each account, mailbox or phone number works with one conversation at
+            a time. Linking it here moves it from the one it's linked to now.
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4 grid gap-4 overflow-y-auto">
@@ -505,6 +568,231 @@ function ConnectDialog({
                 </form>
               ) : null}
             </>
+          ) : transport === "email" ? (
+            pendingEmail ? (
+              <Item size="sm" variant="muted">
+                <ItemContent>
+                  <ItemDescription className="line-clamp-none">
+                    Email this subject to {pendingEmail.mailbox} from an
+                    allow-listed address within{" "}
+                    {Math.ceil((pendingEmail.expiresAt - Date.now()) / 60_000)}{" "}
+                    minutes. Outbound is {pendingEmail.sendMode} mode. Only
+                    allow-listed senders can talk on this conversation and Bot.
+                  </ItemDescription>
+                  <ItemTitle className="break-all font-mono">
+                    {pendingEmail.command}
+                  </ItemTitle>
+                </ItemContent>
+                <ItemActions>
+                  <Button
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(pendingEmail.command);
+                      setCopied(true);
+                    }}
+                    size="sm"
+                    variant="outline"
+                  >
+                    {copied ? "Copied" : "Copy"}
+                  </Button>
+                </ItemActions>
+              </Item>
+            ) : (
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  email.mutate(
+                    {
+                      channelId,
+                      agentId,
+                      provider: emailProvider,
+                      authorizationCode:
+                        emailProvider === "gmail"
+                          ? authorizationCode
+                          : undefined,
+                      redirectUri:
+                        emailProvider === "gmail" ? redirectUri : undefined,
+                      emailAddress:
+                        emailProvider === "imap" ? mailboxAddress : undefined,
+                      imapHost: emailProvider === "imap" ? imapHost : undefined,
+                      imapPort:
+                        emailProvider === "imap" && imapPort
+                          ? Number(imapPort)
+                          : undefined,
+                      smtpHost: emailProvider === "imap" ? smtpHost : undefined,
+                      smtpPort:
+                        emailProvider === "imap" && smtpPort
+                          ? Number(smtpPort)
+                          : undefined,
+                      password:
+                        emailProvider === "imap" ? mailboxPassword : undefined,
+                    },
+                    {
+                      onSuccess: (result) => {
+                        onEmailLinked({ ...result, channelId, agentId });
+                        setAuthorizationCode("");
+                        setMailboxPassword("");
+                        setCopied(false);
+                      },
+                    },
+                  );
+                }}
+              >
+                <Field>
+                  <FieldLabel htmlFor={`${formId}-provider`}>
+                    Provider
+                  </FieldLabel>
+                  <Select
+                    items={{
+                      gmail: "Gmail (first-party)",
+                      imap: "IMAP / SMTP",
+                    }}
+                    onValueChange={(next) =>
+                      setEmailProvider(next === "imap" ? "imap" : "gmail")
+                    }
+                    value={emailProvider}
+                  >
+                    <SelectTrigger className="w-full" id={`${formId}-provider`}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="gmail">Gmail (first-party)</SelectItem>
+                      <SelectItem value="imap">IMAP / SMTP</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+                {emailProvider === "gmail" ? (
+                  <>
+                    <Field>
+                      <FieldLabel htmlFor={`${formId}-code`}>
+                        Google authorization code
+                      </FieldLabel>
+                      <Input
+                        autoComplete="off"
+                        id={`${formId}-code`}
+                        onChange={(event) =>
+                          setAuthorizationCode(event.target.value)
+                        }
+                        required
+                        spellCheck={false}
+                        value={authorizationCode}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor={`${formId}-redirect`}>
+                        OAuth redirect URI
+                      </FieldLabel>
+                      <Input
+                        autoComplete="off"
+                        id={`${formId}-redirect`}
+                        onChange={(event) => setRedirectUri(event.target.value)}
+                        placeholder="https://openbot.example/oauth/gmail/callback"
+                        required
+                        value={redirectUri}
+                      />
+                    </Field>
+                  </>
+                ) : (
+                  <>
+                    <Field>
+                      <FieldLabel htmlFor={`${formId}-mailbox`}>
+                        Mailbox address
+                      </FieldLabel>
+                      <Input
+                        id={`${formId}-mailbox`}
+                        onChange={(event) =>
+                          setMailboxAddress(event.target.value)
+                        }
+                        required
+                        type="email"
+                        value={mailboxAddress}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor={`${formId}-imap`}>
+                        IMAP host
+                      </FieldLabel>
+                      <Input
+                        id={`${formId}-imap`}
+                        onChange={(event) => setImapHost(event.target.value)}
+                        required
+                        value={imapHost}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor={`${formId}-imap-port`}>
+                        IMAP port
+                      </FieldLabel>
+                      <Input
+                        id={`${formId}-imap-port`}
+                        onChange={(event) => setImapPort(event.target.value)}
+                        required
+                        value={imapPort}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor={`${formId}-smtp`}>
+                        SMTP host
+                      </FieldLabel>
+                      <Input
+                        id={`${formId}-smtp`}
+                        onChange={(event) => setSmtpHost(event.target.value)}
+                        required
+                        value={smtpHost}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor={`${formId}-smtp-port`}>
+                        SMTP port
+                      </FieldLabel>
+                      <Input
+                        id={`${formId}-smtp-port`}
+                        onChange={(event) => setSmtpPort(event.target.value)}
+                        required
+                        value={smtpPort}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor={`${formId}-password`}>
+                        App password
+                      </FieldLabel>
+                      <Input
+                        autoComplete="off"
+                        id={`${formId}-password`}
+                        onChange={(event) =>
+                          setMailboxPassword(event.target.value)
+                        }
+                        required
+                        type="password"
+                        value={mailboxPassword}
+                      />
+                    </Field>
+                  </>
+                )}
+                <Button
+                  className="mt-2"
+                  disabled={
+                    !chosen ||
+                    !available.email ||
+                    email.isPending ||
+                    (emailProvider === "gmail"
+                      ? !authorizationCode || !redirectUri
+                      : !mailboxAddress ||
+                        !imapHost ||
+                        !smtpHost ||
+                        !mailboxPassword)
+                  }
+                  size="sm"
+                  type="submit"
+                >
+                  Connect Email
+                </Button>
+                <p className="mt-2 text-muted-foreground text-xs">
+                  OpenBot keeps OAuth tokens and app passwords encrypted and
+                  never shows them again. Outbound mail defaults to draft mode.
+                  Only allow-listed senders can talk to this Bot.
+                </p>
+              </form>
+            )
           ) : linked ? (
             <Item size="sm" variant="muted">
               <ItemContent>
@@ -542,8 +830,8 @@ function ConnectDialog({
           <Button onClick={onClose} size="sm" variant="outline">
             Close
           </Button>
-          {/* A phone's two steps each submit their own field, beside it. */}
-          {transport === "sms" ? null : (
+          {/* A phone's and email's steps each submit their own field. */}
+          {transport === "sms" || transport === "email" ? null : (
             <Button
               disabled={!chosen || !available[transport] || link.isPending}
               onClick={() => startLink(transport)}

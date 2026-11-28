@@ -27,6 +27,7 @@ function serving(available: {
   slack: boolean;
   teams: boolean;
   sms: boolean;
+  email?: boolean;
   push: boolean;
 }) {
   global.fetch = (async (input: RequestInfo | URL) => {

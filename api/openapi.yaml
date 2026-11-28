@@ -10052,6 +10052,79 @@ paths:
           $ref: '#/components/responses/TextMessagesUnavailable'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/destinations/connect-email:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    post:
+      tags:
+        - Destinations
+      operationId: connectEmailDestination
+      summary: Start continuing a conversation by email
+      description: 'Connect a mailbox so the person can continue one conversation with one Bot by email. First-party Gmail is the preferred path: exchange a Google OAuth authorization code for Gmail scopes, store the tokens encrypted, and start watch/history catch-up when the deployment has Pub/Sub configured. IMAP with an app password plus SMTP is the fallback for other providers. Credentials are never returned. Only allow-listed senders may talk afterwards; outbound mail defaults to draft mode until the owner approves a send, unless sendMode is auto. Nothing is connected until they email the one-time link command it answers from an allow-listed address. The conversation must be the person''s and the Bot one of its own. Only the person themselves may connect, and only where this deployment reaches people by email. Distinct from Composio/Arcade Gmail tools and from SES inbound email triggers.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - destinations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectEmailDestinationRequest'
+            examples:
+              gmail:
+                value:
+                  provider: gmail
+                  authorizationCode: 4/0AeanS…
+                  redirectUri: https://openbot.example/oauth/gmail/callback
+                  conversationId: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+                  botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                  sendMode: draft
+              imap:
+                value:
+                  provider: imap
+                  emailAddress: person@example.com
+                  imapHost: imap.example.com
+                  imapPort: 993
+                  smtpHost: smtp.example.com
+                  smtpPort: 587
+                  password: app-password-here
+                  conversationId: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+                  botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                  sendMode: draft
+      responses:
+        '200':
+          description: The mailbox, the code, and the command to email with it.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailLinkCode'
+              examples:
+                pending:
+                  $ref: '#/components/examples/EmailLinkCodeExample'
+        '400':
+          $ref: '#/components/responses/InvalidDestination'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/TransportUnavailable'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/destinations/{destinationId}:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -10062,7 +10135,7 @@ paths:
         - Destinations
       operationId: deleteDestination
       summary: Disconnect a destination
-      description: Stop continuing a conversation in that Slack or Teams chat, or by text to that phone. Only the person themselves may disconnect their destinations. A destination already disconnected is not found, which a client can read as done.
+      description: Stop continuing a conversation in that Slack or Teams chat, by email, or by text to that phone. Only the person themselves may disconnect their destinations. A destination already disconnected is not found, which a client can read as done.
       security:
         - webSession: []
         - appOAuth:
@@ -32583,14 +32656,15 @@ components:
           $ref: '#/components/schemas/Device'
     DestinationTransport:
       type: string
-      enum:
+      x-extensible-enum:
         - slack
         - teams
         - sms
-      description: Slack, Microsoft Teams, or text messages.
+        - email
+      description: Slack, Microsoft Teams, email, or text messages. Open so a new way of reaching someone can be named without breaking a client.
     Destination:
       type: object
-      description: 'Somewhere outside OpenBot a person continues one conversation with one Bot: a Slack or Microsoft Teams chat, or a phone number.'
+      description: 'Somewhere outside OpenBot a person continues one conversation with one Bot: a Slack or Microsoft Teams chat, an email mailbox, or a phone number.'
       required:
         - id
         - transport
@@ -32613,7 +32687,7 @@ components:
           description: The Bot that answers there.
         address:
           type: string
-          description: 'Where the Bot sends: the phone number for text messages, or the chat''s own id in Slack or Teams.'
+          description: 'Where the Bot sends: the phone number for text messages, the mailbox address for email, or the chat''s own id in Slack or Teams.'
         optedOutAt:
           type:
             - string
@@ -32749,6 +32823,124 @@ components:
       properties:
         destination:
           $ref: '#/components/schemas/Destination'
+    EmailProvider:
+      type: string
+      enum:
+        - gmail
+        - imap
+      description: 'gmail: first-party Gmail API with OAuth. imap: IMAP poll plus SMTP with an app password.'
+    EmailSendMode:
+      type: string
+      enum:
+        - draft
+        - auto
+      description: 'draft (default): outbound replies stay as drafts until the owner approves a send. auto: send without that step when the deployment allows it.'
+    ConnectEmailDestinationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - provider
+        - conversationId
+        - botId
+      properties:
+        provider:
+          $ref: '#/components/schemas/EmailProvider'
+        authorizationCode:
+          type: string
+          minLength: 8
+          maxLength: 2048
+          description: Gmail only - the OAuth authorization code from Google's consent screen. OpenBot exchanges it for tokens, stores them encrypted, and never returns them.
+        redirectUri:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Gmail only - the redirect URI registered for the OAuth client that minted authorizationCode.
+        emailAddress:
+          type: string
+          format: email
+          maxLength: 320
+          description: IMAP only - the mailbox address to poll and send as.
+        imapHost:
+          type: string
+          minLength: 1
+          maxLength: 253
+          description: IMAP only - the IMAP server hostname.
+        imapPort:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          description: IMAP only - the IMAP port (usually 993).
+        imapSecure:
+          type: boolean
+          description: IMAP only - TLS from the first byte. Defaults to true.
+        smtpHost:
+          type: string
+          minLength: 1
+          maxLength: 253
+          description: IMAP only - the SMTP server hostname.
+        smtpPort:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          description: IMAP only - the SMTP port (usually 587 or 465).
+        smtpSecure:
+          type: boolean
+          description: 'IMAP only: TLS from the first byte on SMTP. Defaults to false (STARTTLS on 587).'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 512
+          description: 'IMAP only: the app password. OpenBot stores it encrypted and never returns it.'
+        allowFrom:
+          type: array
+          maxItems: 32
+          uniqueItems: true
+          items:
+            type: string
+            format: email
+            maxLength: 320
+          description: Addresses allowed to talk on this destination. When omitted, only the connected mailbox may send inbound mail that runs the Bot.
+        label:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Gmail only - optional label whose mail the Bot handles. Unset means INBOX, still filtered by the allow-list.
+        sendMode:
+          $ref: '#/components/schemas/EmailSendMode'
+        conversationId:
+          $ref: '#/components/schemas/DestinationConversationId'
+        botId:
+          $ref: '#/components/schemas/DestinationBotId'
+    EmailLinkCode:
+      type: object
+      description: A one-time code the person emails from an allow-listed address after OpenBot accepted their mailbox credentials.
+      required:
+        - mailbox
+        - provider
+        - code
+        - command
+        - sendMode
+        - expiresAt
+      properties:
+        mailbox:
+          type: string
+          format: email
+          maxLength: 320
+          description: The connected mailbox address.
+        provider:
+          $ref: '#/components/schemas/EmailProvider'
+        code:
+          type: string
+          description: The code. It works once, and only for the person it was made for.
+        command:
+          type: string
+          description: The subject (or body) to email the mailbox with, the code in it, from an allow-listed address.
+        sendMode:
+          $ref: '#/components/schemas/EmailSendMode'
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the code stops working.
     NotificationTransport:
       type: string
       enum:
@@ -32756,7 +32948,8 @@ components:
         - slack
         - teams
         - sms
-      description: 'A way OpenBot reaches a person outside it: push notifications to their phones and browsers, Slack, Microsoft Teams, or text messages.'
+        - email
+      description: 'A way OpenBot reaches a person outside it: push notifications to their phones and browsers, Slack, Microsoft Teams, email, or text messages.'
     DeliveryKind:
       type: string
       enum:
@@ -32839,7 +33032,7 @@ components:
           enum:
             - all
         - type: array
-          maxItems: 4
+          maxItems: 5
           uniqueItems: true
           items:
             $ref: '#/components/schemas/NotificationTransport'
@@ -32933,7 +33126,7 @@ components:
       properties:
         notificationTransports:
           type: array
-          description: Push, then Slack, Microsoft Teams and text messages, as set up.
+          description: Push, then Slack, Microsoft Teams, email and text messages, as set up.
           items:
             $ref: '#/components/schemas/NotificationTransportOption'
         nextCursor:
@@ -46015,7 +46208,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     TransportUnavailable:
-      description: 'This deployment hasn''t set up that way of reaching people: push notifications, the Slack and Teams pairing, or text messages. Or the organization does not exist.'
+      description: 'This deployment hasn''t set up that way of reaching people: push notifications, the Slack and Teams pairing, email, or text messages. Or the organization does not exist.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -52451,6 +52644,15 @@ components:
           address: '+14155550123'
           optedOutAt: null
           createdAt: '2026-11-10T08:03:19.000Z'
+    EmailLinkCodeExample:
+      summary: A code to email from an allow-listed address.
+      value:
+        mailbox: person@gmail.com
+        provider: gmail
+        code: 6f2b9d4e-1a3c-4e5f-8b7a-0c9d2e1f3a4b
+        command: link 6f2b9d4e-1a3c-4e5f-8b7a-0c9d2e1f3a4b
+        sendMode: draft
+        expiresAt: '2026-11-14T09:15:00.000Z'
     DeliveryPageLast:
       summary: A push notification and a text message.
       value:

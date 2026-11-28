@@ -157,7 +157,7 @@ test("with no channel set up, it says updates stay in OpenBot, and whoever can s
   expect(view.queryAllByRole("switch")).toHaveLength(0);
   expect(
     view.getByText(
-      "Push, Slack, Microsoft Teams and text messages show up here once they're set up where OpenBot runs.",
+      "Push, Slack, Microsoft Teams, email and text messages show up here once they're set up where OpenBot runs.",
     ),
   ).toBeTruthy();
   const how = view.getByRole("link", { name: "How to set them up" });
@@ -193,7 +193,7 @@ test("in OpenBot Desktop, where these channels can't reach anyone, it says so an
     const view = draw({ role: "member", localEvaluation: true });
     expect(
       await view.findByText(
-        "Push, Slack, Microsoft Teams and text messages need OpenBot running on a server.",
+        "Push, Slack, Microsoft Teams, email and text messages need OpenBot running on a server.",
       ),
     ).toBeTruthy();
     expect(view.queryByRole("link", { name: "How to set them up" })).toBeNull();
@@ -217,7 +217,7 @@ test("a member who can't set channels up is told their admin does, with no link"
   const view = draw({ role: "member", localEvaluation: false });
   expect(
     await view.findByText(
-      "Push, Slack, Microsoft Teams and text messages show up here once your admin sets them up.",
+      "Push, Slack, Microsoft Teams, email and text messages show up here once your admin sets them up.",
     ),
   ).toBeTruthy();
   expect(view.queryByRole("link", { name: "How to set them up" })).toBeNull();
