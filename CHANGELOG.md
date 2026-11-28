@@ -8,6 +8,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- The management agent no longer loses a handled command or a promotion phase when a signed command
+  arrives while it is writing the upgrade journal, which could leave an install waiting for a person
+  to clear the journal by hand.
+
 - The Recorder ties a step to the save that carries what you typed when the text has an
   apostrophe. A form post spells `Let's` as `Let%27s`, and the Recorder only looked for spellings
   that leave the apostrophe as it is, so a comment like "Let's meet at noon" posted from a form was
