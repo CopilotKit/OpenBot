@@ -1,4 +1,4 @@
-import type { ReactNode, SyntheticEvent } from "react";
+import { type ReactNode, type SyntheticEvent, useState } from "react";
 import { useToolPlace } from "@/lib/copilot/tool-place";
 
 /**
@@ -115,6 +115,10 @@ export function ToolLine({
 }) {
   const place = useToolPlace();
   const key = openKey ?? place?.toolCallId;
+  // Whether the line is folded, for what it shows beneath itself only then (`live`).
+  const [folded, setFolded] = useState(
+    () => !(key !== undefined && opened.has(key)),
+  );
   const tone = refused
     ? "text-destructive"
     : failed
@@ -179,16 +183,17 @@ export function ToolLine({
 
   if (!children) return <div className="my-1.5">{text}</div>;
 
-  const remember = key
-    ? (event: SyntheticEvent<HTMLDetailsElement>) => {
-        if (event.currentTarget.open) opened.add(key);
-        else opened.delete(key);
-      }
-    : undefined;
+  const remember = (event: SyntheticEvent<HTMLDetailsElement>) => {
+    const open = event.currentTarget.open;
+    setFolded(!open);
+    if (!key) return;
+    if (open) opened.add(key);
+    else opened.delete(key);
+  };
 
   const line = (
     <details
-      className={`tool-line min-w-0 ${live ? "peer mt-1.5" : "my-1.5"}`}
+      className={`tool-line min-w-0 ${live ? "mt-1.5" : "my-1.5"}`}
       // Folded until the person opens it, and open again if it is drawn anew while they read it.
       open={key !== undefined && opened.has(key)}
       onToggle={remember}
@@ -218,10 +223,11 @@ export function ToolLine({
     </details>
   );
   if (!live) return line;
+  // Only while folded: opened, the line's own rows say the same, and nothing is said twice.
   return (
     <div className="mb-1.5 min-w-0">
       {line}
-      <div className="mt-1 peer-open:hidden">{live}</div>
+      {folded ? <div className="mt-1">{live}</div> : null}
     </div>
   );
 }
