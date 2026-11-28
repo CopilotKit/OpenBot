@@ -1,5 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { nativeShell } from "./shell";
 
 /**
  * The phone's keyboard, inside the phone app's native shell (`shell.ts`). The shell ends the web
@@ -74,10 +75,14 @@ export const KEEPS_KEYBOARD = [
 const TAP_SLOP_PX = 10;
 const TAP_MS = 500;
 
-/** Mounted once, by the shell's frame. */
+/**
+ * Mounted once, at the root: in either navigation (`shell.ts`), since with the web app's own the
+ * page is laid out by the web view all the same. Nothing outside the shell.
+ */
 export function useShellKeyboard(): void {
   const router = useRouter();
   useEffect(() => {
+    if (!nativeShell()) return;
     // Before the next page renders, so a field it focuses as it opens keeps that focus.
     const off = router.subscribe("onBeforeNavigate", (event) => {
       if (event.pathChanged) dropKeyboard();

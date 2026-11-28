@@ -10,7 +10,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { nativeShell } from "@/lib/native-shell/shell";
+import { nativeNavigation } from "@/lib/native-shell/shell";
 import { useSettingsItems } from "./settings-sidebar";
 
 /**
@@ -19,7 +19,7 @@ import { useSettingsItems } from "./settings-sidebar";
  * order, General left out since this is it. Each page leads back here.
  */
 export function SettingsPageRows() {
-  if (!nativeShell()) return null;
+  if (!nativeNavigation()) return null;
   return <SettingsPageRowsList />;
 }
 

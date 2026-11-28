@@ -2,7 +2,7 @@ import { IconChevronLeft } from "@tabler/icons-react";
 import { Link, type LinkProps, useRouter } from "@tanstack/react-router";
 import type * as React from "react";
 import { createContext, useContext } from "react";
-import { nativeShell } from "@/lib/native-shell/shell";
+import { nativeNavigation } from "@/lib/native-shell/shell";
 import { rootTabOf } from "@/lib/native-shell/tab-stacks";
 import {
   currentTabRoot,
@@ -69,7 +69,7 @@ export function PageShell({
    * none (Settings, Admin, opened from the Account menu): its tab's stack popped once, where the
    * link's own address is only the fallback (`lib/native-shell/use-tab-navigation.ts`).
    */
-  const shell = nativeShell() !== null;
+  const shell = nativeNavigation();
   /*
    * Read only in the shell, and from a router only where there is one: a screen drawn without a
    * router (a test of a settings page) draws exactly as before, outside the shell.
@@ -150,7 +150,13 @@ export function PageShell({
         <div
           className={cn(
             "shrink-0 px-4",
-            nativeShell() ? (bar ? "pt-4" : "pt-6") : bar ? "pt-8" : "pt-12",
+            nativeNavigation()
+              ? bar
+                ? "pt-4"
+                : "pt-6"
+              : bar
+                ? "pt-8"
+                : "pt-12",
           )}
         >
           {header}

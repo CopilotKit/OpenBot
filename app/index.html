@@ -35,7 +35,8 @@
       try {
         // Inside the phone app's native shell (lib/native-shell/shell.ts works this out the same
         // way, and app/tests/native-shell.test.ts holds the two together): what the shell
-        // injects, then its user agent, then ?native-shell=ios for testing, kept for the tab, only
+        // injects (and whether the web app navigates: navigation "web"), then its user agent, then
+        // ?native-shell=ios (or ios-web) for testing, kept for the tab, only
         // in a development build or on a development host (?native-shell=off forgets it anywhere).
         // Marked for the styles, and the page takes the whole web view, which the shell lays out
         // between its own bars. A browser's viewport is left as it is.
@@ -51,28 +52,37 @@
           host.endsWith(".test");
         const param = new URLSearchParams(window.location.search).get("native-shell");
         const asked = param === "off" || overridable ? param : null;
+        // `-web` asks for the web app's own navigation in place of the app's tab bar.
+        const askedNative = asked === "ios" || asked === "android" || asked === "test";
+        const askedWeb = asked === "ios-web" || asked === "android-web" || asked === "test-web";
         try {
           if (asked === "off") window.sessionStorage.removeItem("openbot-native-shell");
-          else if (asked === "ios" || asked === "android" || asked === "test")
-            window.sessionStorage.setItem("openbot-native-shell", "test");
+          else if (askedNative) window.sessionStorage.setItem("openbot-native-shell", "test");
+          else if (askedWeb) window.sessionStorage.setItem("openbot-native-shell", "test-web");
           remembered = window.sessionStorage.getItem("openbot-native-shell");
         } catch {}
         const injected = window.__OPENBOT_NATIVE_SHELL__;
         const mark = /OpenBotShell-(\w+)/.exec(window.navigator.userAgent);
-        const platform =
-          injected && (injected.platform === "ios" || injected.platform === "android")
-            ? injected.platform
-            : mark
-              ? mark[1].toLowerCase() === "android"
-                ? "android"
-                : "ios"
-              : asked === "ios" || asked === "android" || asked === "test"
-                ? "test"
-                : overridable && asked !== "off" && remembered === "test"
-                  ? "test"
-                  : null;
+        const fromApp =
+          injected && (injected.platform === "ios" || injected.platform === "android");
+        const kept = overridable && asked !== "off" ? remembered : null;
+        const platform = fromApp
+          ? injected.platform
+          : mark
+            ? mark[1].toLowerCase() === "android"
+              ? "android"
+              : "ios"
+            : askedNative || askedWeb || kept === "test" || kept === "test-web"
+              ? "test"
+              : null;
+        const webNavigation = fromApp
+          ? injected.navigation === "web"
+          : mark
+            ? false
+            : askedWeb || (!askedNative && kept === "test-web");
         if (platform) {
           document.documentElement.dataset.nativeShell = platform;
+          if (webNavigation) document.documentElement.dataset.nativeShellNavigation = "web";
           const viewport = document.querySelector('meta[name="viewport"]');
           if (viewport && !viewport.content.includes("viewport-fit"))
             viewport.content += ", viewport-fit=cover";

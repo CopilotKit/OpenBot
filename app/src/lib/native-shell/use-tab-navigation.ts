@@ -2,7 +2,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { type NativeTab, shellListens, tabForPath } from "./bridge";
 import { tellShell } from "./route-reports";
-import { nativeShell } from "./shell";
+import { nativeNavigation, nativeShell } from "./shell";
 import {
   canGoBack,
   cleared,
@@ -179,12 +179,76 @@ export const NAVIGATE_OK = "openbot:navigate-ok";
 export const NAVIGATE_OK_MS = 120;
 
 /**
+ * What is drawn over the page for a moment: a menu, a select's list, a popover, a tooltip, a sheet
+ * or a dialog, as the primitives portal them (Base UI). The toasts' region, always there, is not.
+ */
+const OVERLAY =
+  '[data-base-ui-portal] :is([role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"], [role="tooltip"], [data-slot$="-content"], [data-slot$="-popup"])';
+
+function overlayOnScreen(): Element | null {
+  for (const element of document.querySelectorAll(OVERLAY))
+    if (!element.closest('[data-slot="toast-viewport"]')) return element;
+  return null;
+}
+
+/** How long a navigation may be held for an overlay to go, at most, and in frames. */
+const OVERLAY_MS = 100;
+const OVERLAY_FRAMES = 2;
+
+/**
+ * Runs `then` once no overlay is on screen and that has been drawn, so the app's picture of the page
+ * at `will-navigate` has no menu open in it. With none, at once. An item's own press usually closes
+ * its menu by the next frame; one still open then is sent Escape, as a person would close it.
+ * Never more than `OVERLAY_FRAMES` frames and the frame that draws its going, and never more than
+ * `OVERLAY_MS`. Its exit animation is off in the shell (styles.css), so it goes at once.
+ */
+function withoutOverlays(then: () => void): void {
+  if (!overlayOnScreen()) {
+    then();
+    return;
+  }
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    clearTimeout(cap);
+    then();
+  };
+  const cap = setTimeout(finish, OVERLAY_MS);
+  let frames = 0;
+  const tick = () => {
+    if (done) return;
+    const open = overlayOnScreen();
+    // Gone: one more frame, so its going is drawn before the app takes its picture.
+    if (!open) return void requestAnimationFrame(finish);
+    frames += 1;
+    if (frames === 1)
+      open.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          code: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    if (frames > OVERLAY_FRAMES) return finish();
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+/**
  * Tells the app a navigation the page started is coming (`will-navigate`), then runs `go`: at once,
  * or on iOS, where the app takes a snapshot of the page for its swipe back, once the app answers
  * `openbot:navigate-ok` or after `NAVIGATE_OK_MS`, whichever is first. Never waits where nothing
  * received the message, nor on Android, which does not answer.
  */
 function announce(direction: Direction, next: TabStacks, go: () => void): void {
+  withoutOverlays(() => say(direction, next, go));
+}
+
+/** `announce`, once nothing is drawn over the page. */
+function say(direction: Direction, next: TabStacks, go: () => void): void {
   const message = {
     type: "will-navigate",
     tab: next.current,
@@ -218,7 +282,8 @@ function scrollListToTop() {
 export function useTabNavigation(): void {
   const router = useRouter();
   useEffect(() => {
-    if (!nativeShell()) return;
+    // Only where the app's tab bar navigates: with the web app's own navigation, its history is it.
+    if (!nativeNavigation()) return;
     const history = router.history;
     const here = () =>
       `${history.location.pathname}${history.location.search}${history.location.hash}`;
