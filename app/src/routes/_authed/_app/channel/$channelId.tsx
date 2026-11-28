@@ -33,7 +33,7 @@ import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
 import { useNoBotComputers } from "@/lib/deployment/queries";
 import { useConnectionLost } from "@/lib/desktop/connection-lost";
 import { loadFailure } from "@/lib/load-failure";
-import { nativeNavigation } from "@/lib/native-shell/shell";
+import { nativeShell } from "@/lib/native-shell/shell";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { loadFirstScreen } from "@/lib/route-data";
 import { taskListQueryOptions } from "@/lib/tasks/queries";
@@ -198,7 +198,7 @@ function RouteComponent() {
           className={cn(
             "min-h-12 border-b border-border sticky top-0 flex flex-row flex-wrap items-center justify-between px-3 py-2 gap-2",
             // In the phone app the buttons are 44px, as Back and Account are, and the bar keeps its 48px.
-            nativeNavigation() && "py-0.5 [&_[data-slot=button]]:size-11",
+            nativeShell() && "py-0.5 [&_[data-slot=button]]:size-11",
           )}
           data-slot="conversation-header"
         >

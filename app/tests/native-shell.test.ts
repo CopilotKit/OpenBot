@@ -506,10 +506,6 @@ describe("the shell's fields", () => {
   });
 });
 
-/** The shell's look, which only the app's tab bar has: the web navigation is a phone's browser. */
-const NATIVE =
-  'html[data-native-shell]:not([data-native-shell-navigation="web"])';
-
 describe("the shell's type", () => {
   const styles = readFileSync(
     join(import.meta.dir, "..", "src", "styles.css"),
@@ -522,9 +518,15 @@ describe("the shell's type", () => {
   };
 
   test("body text is on Tailwind's own 16px base", () => {
-    expect(rule(`${NATIVE} .text-sm {`)).toContain("font-size: 0.875rem;");
-    expect(rule(`${NATIVE} .text-xs {`)).toContain("font-size: 0.75rem;");
-    expect(rule(`${NATIVE} .text-base {`)).toContain("font-size: 1rem;");
+    expect(rule("html[data-native-shell] .text-sm {")).toContain(
+      "font-size: 0.875rem;",
+    );
+    expect(rule("html[data-native-shell] .text-xs {")).toContain(
+      "font-size: 0.75rem;",
+    );
+    expect(rule("html[data-native-shell] .text-base {")).toContain(
+      "font-size: 1rem;",
+    );
   });
 
   /*
@@ -545,6 +547,8 @@ describe("the shell's type", () => {
         used.add(found);
     expect(used.size).toBeGreaterThan(0);
     for (const variant of used)
-      expect(styles).toContain(`${NATIVE} .${variant.replace(":", "\\:")} {`);
+      expect(styles).toContain(
+        `html[data-native-shell] .${variant.replace(":", "\\:")} {`,
+      );
   });
 });
