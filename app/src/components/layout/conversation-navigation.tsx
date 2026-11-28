@@ -1,7 +1,10 @@
 import { IconArrowLeft, IconChevronLeft } from "@tabler/icons-react";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
-import { conversationParent } from "@/lib/native-shell/conversation-navigation";
+import {
+  conversationParent,
+  returnFromConversation,
+} from "@/lib/native-shell/conversation-navigation";
 import { nativeShell } from "@/lib/native-shell/shell";
 import { SidebarToggle } from "./sidebar-toggle";
 
@@ -24,14 +27,7 @@ function ConversationBack({ android }: { android: boolean }) {
     <Button
       aria-label={`Back to ${parent.label}`}
       className="size-11 shrink-0"
-      onClick={() => {
-        const index = location.state.__TSR_index;
-        if (parent.index !== undefined && parent.index < index) {
-          router.history.go(parent.index - index);
-        } else {
-          void router.navigate({ to: parent.path, replace: true });
-        }
-      }}
+      onClick={() => returnFromConversation(router.history)}
       size="icon"
       variant="ghost"
     >

@@ -29,6 +29,7 @@ export type InjectedNativeShell = {
   platform: "ios" | "android";
   version: string;
   bridge: 1;
+  conversationStack?: true;
 };
 
 declare global {

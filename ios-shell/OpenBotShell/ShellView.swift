@@ -68,6 +68,7 @@ struct ShellView: View {
                     WebSignInBar(background: Color(uiColor: model.chromeBackground), cancel: { shell.cancelWebSignIn() })
                 }
                 ShellContentHost(
+                    navigation: shell.conversationNavigation,
                     webView: shell.web.webView,
                     webVisible: model.webVisible,
                     tabBarVisible: model.showsTabBar,

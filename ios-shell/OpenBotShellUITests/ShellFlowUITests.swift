@@ -154,6 +154,37 @@ final class ShellFlowUITests: ShellTestCase {
         screenshot("signed-in-after-consent")
     }
 
+    func testInteractiveConversationBack() throws {
+        let app = launchSignedIn()
+        XCTAssertTrue(webText(app, "Start a conversation").waitForExistence(timeout: 30))
+        let commits = stateValue(app, "commits")
+        let web = app.webViews.firstMatch
+        for section in [Tab.conversations, Tab.bots] {
+            let entry = tab(app, section)
+            entry.tap()
+            let row = webText(app, "Competitor pricing notes")
+            XCTAssertTrue(row.waitForExistence(timeout: 15))
+            row.tap()
+            let back = app.webViews.buttons[section == .bots ? "Back to Bots" : "Back to Chats"].firstMatch
+            XCTAssertTrue(back.waitForExistence(timeout: 10))
+            let detail = app.descendants(matching: .any)["native-conversation-detail"].firstMatch
+            XCTAssertTrue(detail.waitForExistence(timeout: 5), "expected a real UIKit conversation destination")
+            let edge = web.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.53))
+            edge.press(forDuration: 0.12, thenDragTo: web.coordinate(withNormalizedOffset: CGVector(dx: 0.17, dy: 0.53)),
+                       withVelocity: .slow, thenHoldForDuration: 0.35)
+            XCTAssertTrue(back.isHittable && detail.exists, "a cancelled swipe left the conversation")
+            edge.press(forDuration: 0.12, thenDragTo: web.coordinate(withNormalizedOffset: CGVector(dx: 0.86, dy: 0.53)),
+                       withVelocity: .slow, thenHoldForDuration: 0.25)
+            XCTAssertTrue(row.waitForExistence(timeout: 10), "edge Back did not restore the originating list")
+            XCTAssertTrue(back.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(entry.isSelected)
+            XCTAssertEqual(commits, stateValue(app, "commits"), "a gesture reloaded the web app")
+            // An edge drag at a root cannot go back into another tab's browsing history.
+            edge.press(forDuration: 0.1, thenDragTo: web.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.53)))
+            XCTAssertTrue(row.isHittable && entry.isSelected)
+        }
+    }
+
     // c.
     func testTabsRouteTheWebView() throws {
         let app = launchSignedIn()

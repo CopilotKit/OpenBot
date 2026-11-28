@@ -124,7 +124,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         return """
         (function () {
           if (location.origin !== \(jsString(origin))) return;
-          window.__OPENBOT_NATIVE_SHELL__ = Object.freeze({ platform: "ios", version: \(version), bridge: 1 });
+          window.__OPENBOT_NATIVE_SHELL__ = Object.freeze({ platform: "ios", version: \(version), bridge: 1, conversationStack: true });
         })();
         """
     }

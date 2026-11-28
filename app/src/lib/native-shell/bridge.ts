@@ -18,12 +18,14 @@
 export type NativeTab = "conversations" | "home" | "bots";
 
 export type ShellMessage =
-  | { type: "ready" }
+  | { type: "ready"; conversationStack?: true }
+  | { type: "conversation-transition"; action: "push" | "pop"; tab: NativeTab }
   | {
       type: "route";
       path: string;
       tab: NativeTab | null;
       signedIn: boolean;
+      conversation?: true;
     }
   | { type: "signed-out" };
 

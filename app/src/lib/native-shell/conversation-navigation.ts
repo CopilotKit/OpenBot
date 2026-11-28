@@ -40,10 +40,7 @@ export function trackConversationParents(history: RouterHistory) {
     const key = location.state.__TSR_key;
     if (!key || !isConversationPath(location.pathname)) return;
     if (action.type === "PUSH" || action.type === "REPLACE") {
-      const root = (Object.keys(sections) as NativeTab[]).find(
-        (tab) =>
-          sections[tab].path === (from.pathname.replace(/\/+$/, "") || "/"),
-      );
+      const root = tabAtRoot(from.pathname);
       const parent = root
         ? { tab: root, index: from.state.__TSR_index }
         : entries.get(from.state.__TSR_key ?? "");
@@ -67,4 +64,21 @@ export function conversationParent(
   const parent = parents.get(history)?.get(location.state.__TSR_key ?? "");
   const tab = parent?.tab ?? "conversations";
   return { ...sections[tab], tab, index: parent?.index };
+}
+
+/** The tab root and the prior history entry are shared by the header and iOS edge Back. */
+export function returnFromConversation(history: RouterHistory) {
+  const here = history.location;
+  if (!isConversationPath(here.pathname)) return;
+  const parent = conversationParent(history, here);
+  const distance =
+    here.state.__TSR_index - (parent.index ?? here.state.__TSR_index);
+  if (distance > 0) history.go(-distance);
+  else history.replace(parent.path);
+}
+
+export function tabAtRoot(path: string) {
+  return (Object.keys(sections) as NativeTab[]).find(
+    (tab) => sections[tab].path === (path.replace(/\/+$/, "") || "/"),
+  );
 }

@@ -398,6 +398,46 @@ describe("the Conversations page", () => {
 });
 
 describe("what the shell is told", () => {
+  test("an iOS stack returns a conversation to its originating tab once", async () => {
+    inShell(true);
+    Object.assign(window.__OPENBOT_NATIVE_SHELL__!, {
+      conversationStack: true,
+    });
+    const heard = listen();
+    serve([]);
+    const { router, view } = renderApp("/bots");
+    await view.findByRole("heading", { name: "Bots" });
+    await act(() =>
+      router.navigate({
+        to: "/channel/$channelId",
+        params: { channelId: "c-1" },
+      }),
+    );
+    await view.findByText("A conversation");
+    expect(heard).toContainEqual({
+      type: "conversation-transition",
+      action: "push",
+      tab: "bots",
+    });
+    const back = new Event("openbot:conversation-back", { cancelable: true });
+    act(() => {
+      window.dispatchEvent(back);
+    });
+    expect(back.defaultPrevented).toBe(true);
+    await view.findByRole("heading", { name: "Bots" });
+    expect(heard).toContainEqual({
+      type: "conversation-transition",
+      action: "pop",
+      tab: "bots",
+    });
+    expect(
+      window.dispatchEvent(
+        new Event("openbot:conversation-back", { cancelable: true }),
+      ),
+    ).toBe(true);
+    expect(router.history.location.pathname).toBe("/bots");
+  });
+
   test("ready once, then each page's path, tab and sign-in, and openbot:open moves the page", async () => {
     inShell(true);
     const heard = listen();
