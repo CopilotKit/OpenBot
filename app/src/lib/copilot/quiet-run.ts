@@ -50,6 +50,25 @@ export const UNANSWERED_TRIES = 3;
  */
 export type RunLiveness = "live" | "over" | "unreachable";
 
+/**
+ * How a quiet watch ends: the run is over, the server can't be asked, or (for a watch told to look
+ * for it, `silentAfter`) the run is going on the server while nothing of it reaches this browser.
+ */
+export type QuietEnding = Exclude<RunLiveness, "live"> | "silent";
+
+/**
+ * A RUN GOING THAT THIS BROWSER CANNOT HEAR IS JOINED AGAIN. Found on OpenBot Cloud, in a phone's
+ * browser: a long answer with a subagent for each row of a table stopped reaching the page about a
+ * minute in, on a step still marked "In progress", with Stop up. The run went on for thirteen more
+ * minutes on the server, ran its subagents and answered, and every 45 seconds the page asked the
+ * server, heard "a run is going", and went on waiting on a stream that brought nothing. The run's
+ * events reach this browser by a service that can stop sending them without closing anything, so
+ * waiting is no remedy. So when a quiet run is going on the server, the page joins the thread again:
+ * what it missed is replayed and the rest streams in. Joining again is harmless when the run was only
+ * thinking or waiting on an app: nothing is replayed, and the join goes on carrying the run.
+ */
+export const SILENT_AFTER_ASKS = 1;
+
 /** Said under a turn whose run ended without telling this browser. */
 export const RUN_ENDED_UNHEARD =
   "The Bot stopped before it finished. What it saved is shown here.";
@@ -255,6 +274,12 @@ export function watchQuietRun(options: {
   /** How many asks in a row it may not answer before the turn is ended as unreachable. */
   unansweredTries?: number;
   /**
+   * How many asks in a row may answer that the run is going, with nothing of it heard here, before
+   * the watch ends `silent` so the caller can join the thread again (`SILENT_AFTER_ASKS`). Unset,
+   * a run going is waited on for as long as the server says so.
+   */
+  silentAfter?: number;
+  /**
    * Calls `wake` whenever the page is shown again after it was hidden, and returns how to stop.
    * The page's own visibility unless a test gives its own.
    */
@@ -268,22 +293,25 @@ export function watchQuietRun(options: {
    */
   rest: () => void;
   stop: () => void;
-  over: Promise<Exclude<RunLiveness, "live">>;
+  over: Promise<QuietEnding>;
 } {
   const quietMs = options.quietMs ?? QUIET_RUN_MS;
   const retryMs = options.retryMs ?? UNANSWERED_RETRY_MS;
   const unansweredTries = options.unansweredTries ?? UNANSWERED_TRIES;
+  const silentAfter = options.silentAfter;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   let asking = false;
   let resting = false;
   // The asks in a row the server could not answer.
   let unanswered = 0;
+  // The asks in a row that said the run is going, with nothing of it heard here in between.
+  let goingUnheard = 0;
   // Whether anything arrived (or the run came to rest) while the server was being asked: its
   // answer is then about a moment that has passed.
   let heardSince = false;
-  let settle: (outcome: Exclude<RunLiveness, "live">) => void = () => {};
-  const over = new Promise<Exclude<RunLiveness, "live">>((resolve) => {
+  let settle: (outcome: QuietEnding) => void = () => {};
+  const over = new Promise<QuietEnding>((resolve) => {
     settle = resolve;
   });
   const wait = (ms = quietMs) => {
@@ -301,12 +329,23 @@ export function watchQuietRun(options: {
           if (stopped) return;
           if (heardSince) {
             unanswered = 0;
+            goingUnheard = 0;
             return wait();
           }
           // While resting no run is expected: a server that answers at all is still taking the step.
-          if (answer === "live" || (askedResting && answer === "over")) {
+          if (askedResting && (answer === "live" || answer === "over")) {
             unanswered = 0;
             return wait();
+          }
+          // A run going that this browser has not heard a word of since: see `SILENT_AFTER_ASKS`.
+          if (answer === "live") {
+            unanswered = 0;
+            if (silentAfter === undefined || ++goingUnheard < silentAfter)
+              return wait();
+            stopped = true;
+            forgetWakes();
+            settle("silent");
+            return;
           }
           // Not answered: asked again soon, and only a server that stays silent ends the turn.
           if (answer === "unreachable" && ++unanswered < unansweredTries)
@@ -331,11 +370,13 @@ export function watchQuietRun(options: {
     heard: () => {
       resting = false;
       unanswered = 0;
+      goingUnheard = 0;
       if (asking) heardSince = true;
       else wait();
     },
     rest: () => {
       resting = true;
+      goingUnheard = 0;
       if (asking) heardSince = true;
       else wait();
     },

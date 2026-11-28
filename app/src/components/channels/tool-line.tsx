@@ -45,8 +45,14 @@ export function ToolLine({
   bare,
   detailOnOneLine,
   openKey,
+  live,
   children,
 }: {
+  /**
+   * What is under way right now, shown beneath the line while it is folded and hidden once it is
+   * opened, where the full list says the same and more. Only for a line that opens.
+   */
+  live?: ReactNode;
   /** Drawn before the label, small and muted. A group of steps puts its kinds here. */
   icon?: ReactNode;
   /** What was done, in a couple of words: "Searched Slack", "Filled in", "Read the page". */
@@ -180,9 +186,9 @@ export function ToolLine({
       }
     : undefined;
 
-  return (
+  const line = (
     <details
-      className="tool-line my-1.5 min-w-0"
+      className={`tool-line min-w-0 ${live ? "peer mt-1.5" : "my-1.5"}`}
       // Folded until the person opens it, and open again if it is drawn anew while they read it.
       open={key !== undefined && opened.has(key)}
       onToggle={remember}
@@ -210,5 +216,12 @@ export function ToolLine({
         {children}
       </div>
     </details>
+  );
+  if (!live) return line;
+  return (
+    <div className="mb-1.5 min-w-0">
+      {line}
+      <div className="mt-1 peer-open:hidden">{live}</div>
+    </div>
   );
 }
