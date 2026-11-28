@@ -760,13 +760,13 @@ class WebController(
 
         /**
          * Web navigation only: tells the app whether the page has its drawer, a dialog or a menu open
-         * (Radix marks them `data-state="open"`), so system Back closes that first and the back
+         * (Base UI marks an open popup `data-open`; Radix `data-state="open"`), so system Back closes that first and the back
          * callback is on while it is open, even on the first page.
          */
         val OVERLAY_WATCH = """
           (function () {
             var last = null;
-            var selector = '[role="dialog"][data-state="open"],[role="menu"][data-state="open"],[role="listbox"][data-state="open"]';
+            var selector = '[role="dialog"][data-open],[role="alertdialog"][data-open],[role="menu"][data-open],[role="listbox"][data-open],[role="dialog"][data-state="open"],[role="menu"][data-state="open"]';
             function report() {
               var open = !!document.querySelector(selector);
               if (open === last) return;
@@ -774,7 +774,7 @@ class WebController(
               try { OpenBotShellAndroid.postMessage(JSON.stringify({ type: "overlay", open: open })); } catch (e) {}
             }
             function watch() {
-              new MutationObserver(report).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-state"] });
+              new MutationObserver(report).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-state", "data-open"] });
               report();
             }
             if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", watch); else watch();
