@@ -42,7 +42,7 @@ import {
   shouldClaimPaste,
 } from "@/lib/channels/attachments";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
-import { nativeShell } from "@/lib/native-shell/shell";
+import { nativeNavigation } from "@/lib/native-shell/shell";
 import { newId } from "@/lib/new-id";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { cn } from "@/lib/utils";
@@ -1830,7 +1830,7 @@ export function Composer({
   const actionClassName = cn(
     "rounded-full p-0",
     // The phone app draws Home's at the conversation's 32px, the easier size to hit.
-    compact ? "size-8 self-end" : nativeShell() ? "size-8" : "size-7",
+    compact ? "size-8 self-end" : nativeNavigation() ? "size-8" : "size-7",
   );
   const primaryAction = canStop ? (
     <Button
@@ -2142,7 +2142,7 @@ export function Composer({
                   aria-label="Attach a file"
                   className={cn(
                     "rounded-full p-0",
-                    nativeShell() ? "size-8" : "size-7",
+                    nativeNavigation() ? "size-8" : "size-7",
                   )}
                   data-slot="composer-attach"
                   disabled={disabled}

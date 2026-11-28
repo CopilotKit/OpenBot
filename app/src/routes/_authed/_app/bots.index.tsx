@@ -32,7 +32,7 @@ import {
   deploymentCapabilitiesQueryOptions,
   useOffersMemory,
 } from "@/lib/deployment/queries";
-import { nativeShell } from "@/lib/native-shell/shell";
+import { nativeNavigation } from "@/lib/native-shell/shell";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import {
   organizationHasOthersQueryOptions,
@@ -76,7 +76,7 @@ export const Route = createFileRoute("/_authed/_app/bots/")({
  * (`ShellBots`); in a browser and OpenBot Desktop, the page below.
  */
 function BotsRoute() {
-  return nativeShell() ? <ShellBotsRoute /> : <BotsPage />;
+  return nativeNavigation() ? <ShellBotsRoute /> : <BotsPage />;
 }
 
 function ShellBotsRoute() {

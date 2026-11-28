@@ -8,7 +8,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { nativeShell } from "@/lib/native-shell/shell";
+import { nativeNavigation } from "@/lib/native-shell/shell";
 import { sidebarToggleShown } from "@/lib/sidebar";
 import { cn } from "@/lib/utils";
 import { useSidebarPanelAvailable } from "./sidebar-shell";
@@ -135,7 +135,7 @@ export function SidebarToggleBar({ children }: { children?: ReactNode }) {
    * theirs, and nothing when that draws nothing (`empty:hidden`). A skin's frame with no sidebar
    * (OpenDuet, OpenDots) keeps the band, as before the shell.
    */
-  if (nativeShell()) {
+  if (nativeNavigation()) {
     return children ? (
       <div className="flex shrink-0 items-center justify-end gap-2 px-4 pt-6 empty:hidden">
         {children}

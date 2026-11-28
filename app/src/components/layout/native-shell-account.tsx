@@ -1,5 +1,5 @@
 import { StripAccount } from "@/components/app-sidebar/section-strip";
-import { nativeShell } from "@/lib/native-shell/shell";
+import { nativeNavigation } from "@/lib/native-shell/shell";
 
 /** The account button's name in the native shell, the same whoever is signed in. */
 export const SHELL_ACCOUNT_LABEL = "Account";
@@ -11,6 +11,6 @@ export const SHELL_ACCOUNT_LABEL = "Account";
  * button and the rows at a thumb's size.
  */
 export function ShellAccountMenu() {
-  if (!nativeShell()) return null;
+  if (!nativeNavigation()) return null;
   return <StripAccount label={SHELL_ACCOUNT_LABEL} large side="bottom" />;
 }

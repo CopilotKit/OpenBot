@@ -68,13 +68,19 @@ function beforeFirstPaint(environment: NativeShellEnvironment) {
       selector === 'meta[name="viewport"]' ? viewport : null,
   };
   new Function("window", "document", inline)(window, document);
-  return { platform: dataset.nativeShell ?? null, viewport: viewport.content };
+  return {
+    platform: dataset.nativeShell ?? null,
+    navigation: dataset.nativeShellNavigation ?? null,
+    viewport: viewport.content,
+  };
 }
 
 const CASES: {
   name: string;
   environment: () => NativeShellEnvironment;
   platform: "ios" | "android" | "test" | null;
+  /** Who navigates, where it is not the app's tab bar. */
+  web?: true;
 }[] = [
   {
     name: "a plain browser",
@@ -256,12 +262,88 @@ CASES.push(
   },
 );
 
+CASES.push(
+  {
+    name: "what the shell injects, navigation web",
+    environment: () => ({
+      injected: {
+        platform: "ios",
+        version: "0.1",
+        bridge: 1,
+        navigation: "web",
+      },
+      userAgent: `${IPHONE} OpenBotShell-iOS/0.1`,
+      search: "",
+      hostname: PRODUCTION,
+      storage: memoryStorage(),
+    }),
+    platform: "ios",
+    web: true,
+  },
+  {
+    name: "what the shell injects, navigation native",
+    environment: () => ({
+      injected: {
+        platform: "android",
+        version: "0.1",
+        bridge: 1,
+        navigation: "native",
+      },
+      userAgent: "Mozilla/5.0 (Linux; Android 15)",
+      search: "",
+      hostname: PRODUCTION,
+      storage: memoryStorage(),
+    }),
+    platform: "android",
+  },
+  {
+    name: "?native-shell=ios-web for testing",
+    environment: () => ({
+      injected: undefined,
+      userAgent: IPHONE,
+      search: "?native-shell=ios-web",
+      hostname: LOCAL,
+      storage: memoryStorage(),
+    }),
+    platform: "test",
+    web: true,
+  },
+  {
+    name: "the web override remembered by the tab",
+    environment: () => ({
+      injected: undefined,
+      userAgent: IPHONE,
+      search: "",
+      hostname: LOCAL,
+      storage: memoryStorage({ [NATIVE_SHELL_STORAGE_KEY]: "test-web" }),
+    }),
+    platform: "test",
+    web: true,
+  },
+  {
+    name: "?native-shell=ios-web on a production host",
+    environment: () => ({
+      injected: undefined,
+      userAgent: IPHONE,
+      search: "?native-shell=ios-web",
+      hostname: PRODUCTION,
+      storage: memoryStorage(),
+    }),
+    platform: null,
+  },
+);
+
 describe("which shell the page is in", () => {
-  for (const { name, environment, platform } of CASES) {
-    test(`${name}: ${platform ?? "none"}, the same before the first paint`, () => {
-      expect(detectNativeShell(environment())?.platform ?? null).toBe(platform);
+  for (const { name, environment, platform, web } of CASES) {
+    test(`${name}: ${platform ?? "none"}${web ? ", web navigation" : ""}, the same before the first paint`, () => {
+      const detected = detectNativeShell(environment());
+      expect(detected?.platform ?? null).toBe(platform);
+      expect(detected?.navigation ?? null).toBe(
+        platform === null ? null : web ? "web" : "native",
+      );
       const painted = beforeFirstPaint(environment());
       expect(painted.platform as string | null).toBe(platform);
+      expect(painted.navigation as string | null).toBe(web ? "web" : null);
       // The viewport takes the whole web view in the shell, and is left alone in a browser.
       expect(painted.viewport.includes("viewport-fit=cover")).toBe(
         platform !== null,
@@ -424,6 +506,10 @@ describe("the shell's fields", () => {
   });
 });
 
+/** The shell's look, which only the app's tab bar has: the web navigation is a phone's browser. */
+const NATIVE =
+  'html[data-native-shell]:not([data-native-shell-navigation="web"])';
+
 describe("the shell's type", () => {
   const styles = readFileSync(
     join(import.meta.dir, "..", "src", "styles.css"),
@@ -436,15 +522,9 @@ describe("the shell's type", () => {
   };
 
   test("body text is on Tailwind's own 16px base", () => {
-    expect(rule("html[data-native-shell] .text-sm {")).toContain(
-      "font-size: 0.875rem;",
-    );
-    expect(rule("html[data-native-shell] .text-xs {")).toContain(
-      "font-size: 0.75rem;",
-    );
-    expect(rule("html[data-native-shell] .text-base {")).toContain(
-      "font-size: 1rem;",
-    );
+    expect(rule(`${NATIVE} .text-sm {`)).toContain("font-size: 0.875rem;");
+    expect(rule(`${NATIVE} .text-xs {`)).toContain("font-size: 0.75rem;");
+    expect(rule(`${NATIVE} .text-base {`)).toContain("font-size: 1rem;");
   });
 
   /*
@@ -465,8 +545,6 @@ describe("the shell's type", () => {
         used.add(found);
     expect(used.size).toBeGreaterThan(0);
     for (const variant of used)
-      expect(styles).toContain(
-        `html[data-native-shell] .${variant.replace(":", "\\:")} {`,
-      );
+      expect(styles).toContain(`${NATIVE} .${variant.replace(":", "\\:")} {`);
   });
 });

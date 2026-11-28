@@ -11,13 +11,13 @@ import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
 import { MovedElsewhereBanner } from "@/components/moves/moved-elsewhere-banner";
 import { LeftOrganizationBanner } from "@/components/organizations/left-organization-banner";
 import { SidebarInset } from "@/components/ui/sidebar";
+import { nativeNavigation } from "@/lib/native-shell/shell";
 import {
   CONVERSATIONS,
   SectionProvider,
   sectionHasPanel,
   useOpenSection,
 } from "@/lib/sections";
-import { nativeShell } from "@/lib/native-shell/shell";
 import { useActiveSkin } from "@/skins/registry";
 
 export const Route = createFileRoute("/_authed/_app")({
@@ -31,7 +31,7 @@ function RouteComponent() {
    * Inside the phone app's native shell, which draws the navigation itself: the page alone. Before
    * the skin's frame, since the shell is this device's, the skin the account's.
    */
-  if (nativeShell()) {
+  if (nativeNavigation()) {
     return (
       <NativeShellFrame>
         <PageArrival>

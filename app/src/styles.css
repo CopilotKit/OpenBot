@@ -617,43 +617,50 @@ html[data-native-shell] [data-slot="combobox-chip-input"]::placeholder {
  * The sidebar's panels as the phone app's Chats and Bots tabs (components/layout/native-shell-panels):
  * the same rows as on Desktop, at a thumb's height, 44px. Only the sizes change: the title's buttons,
  * the search field, each conversation's row, each Bot's row and its fold caret, and the rows under a
- * Bot (New conversation, Show more).
+ * Bot (New conversation, Show more). Only with the app's tab bar: with the web app's own navigation
+ * (`data-native-shell-navigation="web"`) the page is laid out as in a phone's browser, and so are the
+ * rules below.
  */
-html[data-native-shell] [data-slot="section-panel-header"] {
+html[data-native-shell]:not([data-native-shell-navigation="web"])
+[data-slot="section-panel-header"] {
   height: 3.5rem;
 }
-html[data-native-shell]
+html[data-native-shell]:not([data-native-shell-navigation="web"])
   [data-slot="section-panel-header"]
   [data-slot="button"] {
   width: 2.75rem;
   height: 2.75rem;
 }
-html[data-native-shell] [data-slot="section-panel"] [data-slot="input-group"] {
+html[data-native-shell]:not([data-native-shell-navigation="web"])
+  [data-slot="section-panel"]
+  [data-slot="input-group"] {
   height: 2.75rem;
 }
-html[data-native-shell]
+html[data-native-shell]:not([data-native-shell-navigation="web"])
   [data-slot="section-panel"]
   :is(a[href^="/channel/"], a[href^="/group/"]) {
   min-height: 2.75rem;
 }
-html[data-native-shell]
+html[data-native-shell]:not([data-native-shell-navigation="web"])
   [data-slot="section-panel"]
   [data-slot="bot-row"]
   > *
   > a,
-html[data-native-shell]
+html[data-native-shell]:not([data-native-shell-navigation="web"])
   [data-slot="section-panel"]
   [data-slot="bot-row"]
   > button {
   height: 2.75rem;
 }
-html[data-native-shell]
+html[data-native-shell]:not([data-native-shell-navigation="web"])
   [data-slot="section-panel"]
   [data-slot="bot-row"]
   > button {
   width: 2.75rem;
 }
-html[data-native-shell] [data-slot="section-panel"] [data-bot-list-action] {
+html[data-native-shell]:not([data-native-shell-navigation="web"])
+  [data-slot="section-panel"]
+  [data-bot-list-action] {
   height: 2.75rem;
 }
 
@@ -668,23 +675,25 @@ html[data-native-shell] [data-slot="section-panel"] [data-bot-list-action] {
  * `md:text-sm`) are given the shell's size at their own widths, on an iPad or a phone held sideways.
  * A new responsive text size needs its line here.
  */
-html[data-native-shell] body,
-html[data-native-shell] .text-base {
+html[data-native-shell]:not([data-native-shell-navigation="web"]) body,
+html[data-native-shell]:not([data-native-shell-navigation="web"]) .text-base {
   font-size: 1rem;
 }
-html[data-native-shell] .text-sm {
+html[data-native-shell]:not([data-native-shell-navigation="web"]) .text-sm {
   font-size: 0.875rem;
 }
-html[data-native-shell] .text-xs {
+html[data-native-shell]:not([data-native-shell-navigation="web"]) .text-xs {
   font-size: 0.75rem;
 }
 @media (width >= 40rem) {
-  html[data-native-shell] .sm\:text-sm {
+  html[data-native-shell]:not([data-native-shell-navigation="web"])
+    .sm\:text-sm {
     font-size: 0.875rem;
   }
 }
 @media (width >= 48rem) {
-  html[data-native-shell] .md\:text-sm {
+  html[data-native-shell]:not([data-native-shell-navigation="web"])
+    .md\:text-sm {
     font-size: 0.875rem;
   }
 }
@@ -694,7 +703,9 @@ html[data-native-shell] .text-xs {
  * when it closes, without its fade: the app takes a picture of the page as a navigation starts, for
  * its swipe back, and a menu half faded would be in it (lib/native-shell/use-tab-navigation.ts).
  */
-html[data-native-shell] [data-base-ui-portal] [data-closed] {
+html[data-native-shell]:not([data-native-shell-navigation="web"])
+  [data-base-ui-portal]
+  [data-closed] {
   animation: none;
   transition: none;
 }

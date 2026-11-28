@@ -2,7 +2,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { type NativeTab, shellListens, tabForPath } from "./bridge";
 import { tellShell } from "./route-reports";
-import { nativeShell } from "./shell";
+import { nativeNavigation, nativeShell } from "./shell";
 import {
   canGoBack,
   cleared,
@@ -282,7 +282,8 @@ function scrollListToTop() {
 export function useTabNavigation(): void {
   const router = useRouter();
   useEffect(() => {
-    if (!nativeShell()) return;
+    // Only where the app's tab bar navigates: with the web app's own navigation, its history is it.
+    if (!nativeNavigation()) return;
     const history = router.history;
     const here = () =>
       `${history.location.pathname}${history.location.search}${history.location.hash}`;
