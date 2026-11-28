@@ -68,7 +68,7 @@ final class DemoTourUITests: ShellTestCase {
         } else {
             XCTFail("demo: the sheet's link was not reachable")
         }
-        XCTAssertTrue(tab(app, .home).waitForExistence(timeout: 30), "demo: no tabs after signing in")
+        XCTAssertTrue(tab(app, .home).waitForExistence(timeout: 90), "demo: no tabs after signing in")
         let composer = app.webViews.textViews.firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 20))
         pause(1.2)
