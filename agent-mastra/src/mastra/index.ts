@@ -16,6 +16,7 @@ import { Agent } from "@mastra/core/agent";
 import { Mastra } from "@mastra/core/mastra";
 import { registerApiRoute } from "@mastra/core/server";
 import { listenPort } from "../../../shared/listen-port";
+import { signingFetch } from "./gemini-signatures";
 import {
   apiKeyOrPlaceholder,
   botSettings,
@@ -79,6 +80,9 @@ async function buildModel(runKey?: string) {
       (compatible
         ? apiKeyOrPlaceholder(process.env[spec.keyVariable])
         : undefined),
+    // A compatible address may serve Gemini, which refuses a handed-back call without its
+    // thought signature (gemini-signatures.ts).
+    ...(compatible ? { fetch: signingFetch() } : {}),
   });
   // Compatible endpoints commonly expose Chat Completions; OpenAI keeps its Responses default.
   return compatible ? openai.chat(model) : openai(model);

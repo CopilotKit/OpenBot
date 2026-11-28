@@ -21,6 +21,11 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from model_providers import bot_settings
 from run_model_key import RunModelKey
+import gemini_signatures
+
+# A call the thread brings back with no thought signature goes to Gemini 3 with Google's
+# placeholder. One it brings back with its signature goes with that (`_sealed`).
+gemini_signatures.install()
 
 import ag_ui_crewai.endpoint as crewai_endpoint
 from ag_ui.core import Message, Tool
@@ -87,22 +92,47 @@ def _strip_none(message: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in message.items() if value is not None}
 
 
+def _google_signature(tool_call: Mapping) -> str | None:
+    """Gemini's thought signature on a call from its OpenAI-compatible endpoint, if it gave one."""
+    extra = tool_call.get("extra_content")
+    google = extra.get("google") if isinstance(extra, Mapping) else None
+    signature = google.get("thought_signature") if isinstance(google, Mapping) else None
+    return signature if isinstance(signature, str) and signature else None
+
+
+def _sealed(message: dict[str, Any]) -> dict[str, Any]:
+    """The model's message, each call Gemini signed carrying its signature as its `encryptedValue`.
+
+    Gemini 3 refuses the run that brings a tool's result unless the call comes back with the
+    thought signature it gave it. The call leaves in the run's snapshot and comes back in the
+    thread, which keeps a call's `encryptedValue` and nothing else a provider put on it.
+    """
+    for tool_call in message.get("tool_calls") or []:
+        if isinstance(tool_call, dict) and _google_signature(tool_call):
+            tool_call["encrypted_value"] = _google_signature(tool_call)
+    return message
+
+
 def _provider_tool_calls(tool_calls: Any) -> Any:
     if not isinstance(tool_calls, list):
         return deepcopy(tool_calls)
+    # A call's `encryptedValue` goes back only to Gemini, the one provider that can read it.
+    gemini = gemini_signatures.checks_signatures(_model())
     projected = []
     for tool_call in tool_calls:
         if not isinstance(tool_call, Mapping):
             tool_call = tool_call.model_dump()
-        projected.append(
-            _strip_none(
-                {
-                    key: deepcopy(tool_call[key])
-                    for key in ("id", "type", "function")
-                    if key in tool_call
-                }
-            )
+        call = _strip_none(
+            {
+                key: deepcopy(tool_call[key])
+                for key in ("id", "type", "function")
+                if key in tool_call
+            }
         )
+        sealed = tool_call.get("encrypted_value") or tool_call.get("encryptedValue")
+        if gemini and isinstance(sealed, str) and sealed:
+            call["extra_content"] = {"google": {"thought_signature": sealed}}
+        projected.append(call)
     return projected
 
 
@@ -173,7 +203,7 @@ class OpenBotFlow(Flow):
             stream=False,
         )
         self.state.setdefault("messages", []).append(
-            response.choices[0].message.model_dump()
+            _sealed(response.choices[0].message.model_dump())
         )
 
 
