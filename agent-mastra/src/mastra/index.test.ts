@@ -2,11 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  buildOpenBotInstructions,
-  normalizeChatCompletionChunk,
-  openbotBaseInstructions,
-} from "./index";
+import { buildOpenBotInstructions, openbotBaseInstructions } from "./index";
+import { normalizeChatCompletionChunk } from "./tool-call-index";
 
 type ModelCase = {
   name: string;
@@ -947,21 +944,16 @@ describe("OpenBot Mastra compatible-endpoint tool-call chunks", () => {
           "--no-env-file",
           "-e",
           [
-            // Only HTTP is replaced: the real Mastra Agent and provider SDK build the request.
-            "const networkFetch = globalThis.fetch;",
-            "globalThis.fetch = (input, init) => {",
-            "  const request = new Request(input, init);",
-            "  const url = new URL(request.url);",
-            `  return networkFetch(new Request(${JSON.stringify(provider.url.toString())} + url.pathname.slice(1) + url.search, request));`,
-            "};",
+            // The real Mastra Agent streams the run, with the tool a caller hands it, as OpenBot's
+            // run reaches it through `@ag-ui/mastra`.
             'const { mastra } = await import("./agent-mastra/src/mastra/index.ts");',
-            'const model = mastra.getAgent("openbot").model;',
-            "const { stream } = await model.doStream({",
-            '  prompt: [{ role: "user", content: [{ type: "text", text: "List the folders" }] }],',
-            '  tools: [{ type: "function", name: "host_list_folders", description: "List the folders", inputSchema: { type: "object", properties: {} } }],',
+            'const output = await mastra.getAgent("openbot").stream("List the folders", {',
+            '  clientTools: { host_list_folders: { id: "host_list_folders", description: "List the folders", inputSchema: { type: "object", properties: {} } } },',
             "});",
             "const parts = [];",
-            "for await (const part of stream) parts.push(part);",
+            "for await (const part of output.fullStream)",
+            "  if (part.type === 'tool-call' || part.type === 'error')",
+            "    parts.push({ type: part.type, toolName: part.payload?.toolName, args: part.payload?.args, error: part.payload?.error ? String(part.payload.error) : undefined });",
             "console.log(JSON.stringify({ parts }));",
           ].join("\n"),
         ],
@@ -971,9 +963,11 @@ describe("OpenBot Mastra compatible-endpoint tool-call chunks", () => {
           DO_NOT_TRACK: "1",
           NODE_ENV: "test",
           BOT_PROVIDER: "openai",
-          BOT_MODEL: "gemini-2.0-flash",
-          OPENAI_BASE_URL: "http://compatible.test/v1",
+          BOT_MODEL: "gemini-2.5-flash",
+          OPENAI_BASE_URL: `${provider.url.toString().replace(/\/+$/, "")}/v1`,
           OPENAI_API_KEY: "test-key",
+          ANTHROPIC_API_KEY: "",
+          ANTHROPIC_BASE_URL: "",
         },
         10_000,
       );
@@ -987,17 +981,15 @@ describe("OpenBot Mastra compatible-endpoint tool-call chunks", () => {
         .reverse()
         .find((line: string) => line.startsWith("{"));
       if (!line) throw new Error(`provider probe produced no JSON:\n${stdout}`);
-      const parts = (JSON.parse(line).parts ?? []) as Record<string, unknown>[];
-      expect(parts).toContainEqual(
-        expect.objectContaining({
+      expect(JSON.parse(line).parts).toEqual([
+        {
           type: "tool-call",
           toolName: "host_list_folders",
-          input: "{}",
-        }),
-      );
+          args: {},
+        },
+      ]);
     } finally {
       await provider.stop(true);
     }
   }, 15_000);
 });
-
