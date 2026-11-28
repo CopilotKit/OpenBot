@@ -8,6 +8,47 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- A Mastra Bot on a Gemini model through an OpenAI-compatible endpoint no longer fails when the
+  model makes a tool call. Gemini streams the call without the index the chat stream expects,
+  and the run failed before the call landed; the missing index is now filled in from the call's
+  place in the list.
+
+- **A plan sign-in that ends says what ended it.** A ChatGPT or Claude plan sign-in in OpenBot
+  Desktop that ended without finishing said one sentence for every way it could end: "That sign-in
+  did not finish. Start it again and approve the request in your browser." A sign-in that took too
+  long, one whose port another app took (the Codex CLI asks for port 1455 back), and one this
+  computer could not listen for each say so now, and the Desktop's log says which one it was.
+
+- A relative time in the app that rounds up to the end of its unit now reads in the next unit: 59.7 seconds ago is "1 minute ago" and 23 hours 45 minutes ago is "yesterday", where they read "60 seconds ago" and "24 hours ago".
+
+- Confirming a character with an input method editor no longer submits a free-text answer to a
+  Bot question.
+
+- The Recorder keeps capturing a recording's requests when one of its tabs can't take the page
+  hook. When Chrome would not let the Recorder use its debugger, one recorded tab it could not reach,
+  such as a tab closed since or one showing a `chrome://` page, stopped request capture for every
+  tab, for the rest of the recording, and after the extension's background woke up again. That tab
+  is now skipped, and picked up once it shows a website.
+
+- The management agent no longer loses a handled command or a promotion phase when a signed command
+  arrives while it is writing the upgrade journal, which could leave an install waiting for a person
+  to clear the journal by hand.
+
+- The Recorder ties a step to the save that carries what you typed when the text has an
+  apostrophe. A form post spells `Let's` as `Let%27s`, and the Recorder only looked for spellings
+  that leave the apostrophe as it is, so a comment like "Let's meet at noon" posted from a form was
+  not recognised as carrying it, and the step could be recorded without its save request.
+
+- The Recorder records a page's requests at the address the browser sends them to. When Chrome
+  would not let the Recorder use its debugger, it watched requests from inside the page and
+  resolved a relative address against the page's own address, though a browser resolves it against
+  the page's `<base href>`. On a site that sets one, such as many Angular apps, a step's request was
+  recorded at an address that was never called. It is now the address the debugger reports.
+
+- The management agent refuses an HTTP management URL at start-up instead of silently sending its
+  heartbeats without a client certificate, and stops reading an answer from the management service
+  once it grows past the size a real reply can have.
+
 - **A run of rereads is one line.** When a Bot reads back several earlier results in a row, its
   work opens to one line, "Reread 12 earlier results", where it used to list "Reread an earlier
   result" once for each. The folded line counts them the same way ("Used Gmail and reread 12
@@ -15,6 +56,14 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   upgrade read the same way when opened again.
 - Long tool results and approval text now offer "Show all". The measurement used to be taken once,
   while the text was still hidden, so the button never appeared and the result stayed clipped.
+
+- **Opening a long conversation no longer scrolls through its history.** Entering a long
+  conversation could show its history scrolling from the earliest message down to the newest
+  before stopping. History still arriving after the conversation opened, the stored thread
+  merging in behind the snapshot, a late voice card, or a turn read back from the roster, was
+  read as a message just sent, and the short glide meant for a sent message animated the jump
+  to the bottom. Now a conversation that opens, and history that arrives later, go straight to
+  the end; only a message sent while the conversation is open glides, with or without files.
 
 ## 1.2.2
 
@@ -7547,7 +7596,7 @@ Two catalogue entries reach Parallel's public-web search and extraction at
 granted automatically. When a Bot holds both `web_search` and `web_fetch`, the built-in Bot guidance
 describes them for public-web research, and the fintech example's Research Desk ships a
 `research-public-web` skill that declares them. See
-[Public-web research with Parallel](docs/parallel-research.md).
+[Public-web research with Parallel](docs/web-research.md).
 
 ### `lodash-es` is pinned to the patched 4.18.0
 
