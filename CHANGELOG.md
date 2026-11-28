@@ -8,6 +8,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- A Mastra Bot on a Gemini model through an OpenAI-compatible endpoint no longer fails when the
+  model makes a tool call. Gemini streams the call without the index the chat stream expects,
+  and the run failed before the call landed; the missing index is now filled in from the call's
+  place in the list.
+
 - **A plan sign-in that ends says what ended it.** A ChatGPT or Claude plan sign-in in OpenBot
   Desktop that ended without finishing said one sentence for every way it could end: "That sign-in
   did not finish. Start it again and approve the request in your browser." A sign-in that took too
