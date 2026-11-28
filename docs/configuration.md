@@ -467,6 +467,7 @@ policies apply. See [OpenAI WebRTC](https://developers.openai.com/api/docs/guide
 | `OKTA_OAUTH_CLIENT_ID`       | Okta client id.                                                                        |
 | `OKTA_OAUTH_CLIENT_SECRET`   | Okta client secret.                                                                    |
 | `OKTA_OAUTH_ISSUER`          | Which Okta, for example `https://example.okta.com/oauth2/default`.                     |
+| `OKTA_OAUTH_SCOPES`          | Optional. The scopes sign-in asks for, separated by spaces or commas, always including `openid`. Unset, it asks for `openid profile email`; set `openid` for a provider that grants nothing else. |
 | `BETTER_AUTH_SECRET`         | At least 32 characters. Required with any provider.                                    |
 | `BETTER_AUTH_URL`            | Public API server base URL, where OAuth callbacks return. Required with any provider.  |
 | `TRUSTED_ORIGINS`            | Comma-separated app origins accepted by the API, plus every host in a registered OIDC provider's discovery document. Unset, sign-in accepts the app on port 3010 at `127.0.0.1`, `[::1]` and `localhost`. |
@@ -590,8 +591,8 @@ from OpenBot, and a person's recordings stay in Intelligence after they are remo
 secret must be set together, Okta additionally needs its issuer, and any of them requires
 `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `INITIAL_ADMIN_EMAILS`. Every incomplete combination is
 refused at start-up rather than at somebody's first attempt to sign in, and so are the leftovers of
-one: `BETTER_AUTH_SECRET` or `BETTER_AUTH_URL` with no provider, and `OKTA_OAUTH_ISSUER` without
-Okta's id and secret.
+one: `BETTER_AUTH_SECRET` or `BETTER_AUTH_URL` with no provider, and `OKTA_OAUTH_ISSUER` or
+`OKTA_OAUTH_SCOPES` without Okta's id and secret.
 
 `INITIAL_ADMIN_EMAILS` is required because nothing else grants the administrator role at first: an
 address it names becomes an administrator at every sign-in and cannot be demoted from the People

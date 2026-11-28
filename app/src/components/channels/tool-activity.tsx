@@ -5,6 +5,7 @@ import {
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
+import { RECALL_EARLIER_RESULTS } from "@openbot/shared/recall-earlier-results";
 import { researchRoleOfTool } from "@openbot/shared/research";
 import {
   readSubagentResult,
@@ -36,6 +37,7 @@ import {
 } from "react";
 import { PendingApprovals } from "@/components/approvals/inline-approval";
 import { settingsToolCardFor } from "@/components/settings-tools/settings-tool-card";
+import { useOverflows } from "@/hooks/use-overflows";
 import { codingLook, foreignCodingCall } from "@/lib/copilot/coding-calls";
 import {
   type FolderNames,
@@ -350,6 +352,11 @@ export type StepDetails = {
    * session id) and its output was the provider's JSON.
    */
   sources?: ResearchSource[];
+  /**
+   * How many earlier results this step read back: one for a single reread, more once `foldRereads`
+   * has drawn a run of them as one row. Unset for every other step.
+   */
+  rereads?: number;
   /** A subtask's own facts, which its row reads to find and draw the steps it took. */
   subtask?: {
     toolCallId: string;
@@ -527,6 +534,7 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
           ? ownToolAttempt(name)
           : null) ?? readToolName(name, outcome.pending).label,
       ...(folderSubject ? { detail: folderSubject } : {}),
+      ...(name === RECALL_EARLIER_RESULTS ? { rereads: 1 } : {}),
       pages: 0,
     };
 
@@ -649,6 +657,52 @@ function siteOf(href: string | undefined): string {
   }
 }
 
+/** "reread an earlier result", "reread 12 earlier results", or the same while the last one runs. */
+function rereadsPhrase(count: number, running: boolean): string {
+  if (running)
+    return count === 1
+      ? "rereading an earlier result"
+      : "rereading earlier results";
+  return count === 1
+    ? "reread an earlier result"
+    : `reread ${count} earlier results`;
+}
+
+/**
+ * A run of rereads, drawn as one row: "Reread 12 earlier results".
+ *
+ * A Bot that lost track of a long task could reread earlier results dozens of times in a row, and
+ * each one was a line of its own reading "Reread an earlier result". A reread opens to nothing (what
+ * it read back was for the model), so the one row stands for all of them. Only rereads next to each
+ * other join: any other step between them ends the run. One that was blocked, didn't work or was cut
+ * off keeps its own row, so its status still reads beside it.
+ */
+export function foldRereads(steps: readonly StepDetails[]): StepDetails[] {
+  const folded: StepDetails[] = [];
+  const joins = (step: StepDetails) =>
+    step.rereads !== undefined &&
+    !step.failed &&
+    !step.refused &&
+    !step.interrupted;
+  for (const step of steps) {
+    const last = folded.at(-1);
+    if (!last || !joins(step) || !joins(last)) {
+      folded.push(step);
+      continue;
+    }
+    const count = (last.rereads ?? 1) + (step.rereads ?? 1);
+    const pending = last.pending || step.pending;
+    const phrase = rereadsPhrase(count, pending);
+    folded[folded.length - 1] = {
+      ...last,
+      label: phrase.charAt(0).toUpperCase() + phrase.slice(1),
+      pending,
+      rereads: count,
+    };
+  }
+  return folded;
+}
+
 /**
  * What a group of steps did, as one phrase: "Searched the web and read 2 pages".
  *
@@ -705,8 +759,10 @@ export function summarise(all: readonly StepDetails[]): string {
   const subtasks = of("subtask").length;
   if (subtasks)
     phrases.push(subtasks === 1 ? "ran a subtask" : `ran ${subtasks} subtasks`);
-  const tools = of("tool").length;
+  const rereads = steps.reduce((sum, step) => sum + (step.rereads ?? 0), 0);
+  const tools = of("tool").filter((step) => !step.rereads).length;
   if (tools) phrases.push(`used ${plural(tools, "tool", "tools")}`);
+  if (rereads) phrases.push(rereadsPhrase(rereads, false));
   const sentence = joinPhrases(phrases);
   return sentence.charAt(0).toUpperCase() + sentence.slice(1);
 }
@@ -889,15 +945,12 @@ export function StepOutput({
   verbatim?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [long, setLong] = useState(false);
-  const measure = useCallback((element: HTMLDivElement | null) => {
-    if (element) setLong(element.scrollHeight > element.clientHeight + 1);
-  }, []);
+  const { ref, long } = useOverflows<HTMLDivElement>();
   return (
     <div className="rounded-md bg-muted/50 px-3 py-2">
       <div
         className={`relative ${open ? "" : "max-h-40 overflow-hidden"}`}
-        ref={measure}
+        ref={ref}
       >
         {verbatim ? (
           <pre className="font-mono whitespace-pre-wrap break-words">
@@ -940,8 +993,10 @@ export function ToolActivity({
 }) {
   const folders = useContext(FolderNamesContext);
   const steps = group.steps.map(stepDetailsIn(folders));
+  // What the line opens to: a run of rereads is one row. See `foldRereads`.
+  const rows = foldRereads(steps);
   const running = active && steps.some((step) => step.pending);
-  const current = steps.find((step) => step.pending);
+  const current = rows.find((step) => step.pending);
   const working = steps.filter(
     (step) => step.pending && step.kind === "subtask",
   ).length;
@@ -975,7 +1030,7 @@ export function ToolActivity({
         running={running}
       >
         <ol className="space-y-2 py-1">
-          {steps.map((step) => (
+          {rows.map((step) => (
             <StepRow key={step.id} step={step} active={active} />
           ))}
         </ol>
