@@ -7,6 +7,7 @@ import { TurnInFlightContext } from "@/components/gallery/streaming";
 import { subagentStepsQueryOptions } from "@/lib/subagents/queries";
 import { toVisibleChatItems, type VisibleChatItem } from "./chat-messages";
 import {
+  foldRereads,
   type StepDetails,
   StepIcon,
   StepOutput,
@@ -117,7 +118,7 @@ export function SubtaskStep({
           {step.output ? <StepOutput output={step.output} /> : null}
           {steps.length ? (
             <ol className="space-y-2">
-              {steps.map((inner) => (
+              {foldRereads(steps).map((inner) => (
                 <StepRow active={running} key={inner.id} step={inner} />
               ))}
             </ol>
@@ -162,11 +163,7 @@ function SubtaskStatus({
   if (handedBack)
     return <span className="shrink-0 text-muted-foreground">Handed back</span>;
   if (step.failed)
-    return (
-      <span className="shrink-0 text-amber-600 dark:text-amber-500">
-        Didn't finish
-      </span>
-    );
+    return <span className="shrink-0 text-warning">Didn't finish</span>;
   const said = steps || (answered ? ANSWERED_DIRECTLY : "");
   return said ? (
     <span className="shrink-0 text-muted-foreground">{said}</span>

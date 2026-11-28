@@ -12,16 +12,18 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { isOrganizationAdmin } from "@/lib/auth/roles";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
-import { desktopShell } from "@/lib/desktop/shell";
 import {
   type AddServerByUrlOutcome,
   addServerByUrlMutationOptions,
 } from "@/lib/apps/mutations";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { desktopShell } from "@/lib/desktop/shell";
+import { useAppsOpen } from "@/lib/enterprise/apps-open";
 import { setEnterpriseSettingMutationOptions } from "@/lib/enterprise/mutations";
 import { enterpriseOverviewQueryOptions } from "@/lib/enterprise/queries";
+import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import {
   type AddServerFormValues,
   addServerFormSchema,
@@ -32,27 +34,75 @@ import { queryClient } from "@/query-client";
 type Refusal = Extract<AddServerByUrlOutcome, { added: false }>;
 
 /**
- * Connections, Add server: an MCP server OpenBot doesn't list, added by its address.
+ * Connections, Add custom MCP: an MCP server OpenBot doesn't list, added by its address.
  *
  * Its own screen rather than a dialog over the tiles, because it takes a name, an address and, for
  * some servers, a key (the layout skill's Procedure 5). The server decides the rest. OpenBot asks it
  * how it is reached: one that signs people in sends this person straight to its sign-in page, and
  * one that needs nothing opens on its tools. A refusal it can offer a step for (a key, an admin's
  * approval) is drawn under the form with that step beside it.
+ *
+ * `from` is the list it was opened from: Connections, or Admin's Apps page, which offers the same
+ * form so an admin finds it where the apps are set up. Back, Cancel and a server added with nothing
+ * more to do go to that list, and a server's own page is that list's page for it.
+ *
+ * `reconnect` is a moved app's id, when the list of apps to reconnect after a move opened the form
+ * for a server the person had added by its address on their computer: its name (`title`) is filled
+ * in, and Back, Cancel and a server added with nothing more to do go back to that list. The move
+ * doesn't bring the address or the key, so those are the admin's to type.
  */
-export function AddServerPage() {
+export function AddServerPage({
+  from = "connections",
+  title = "",
+  reconnect,
+}: {
+  from?: "connections" | "admin";
+  title?: string;
+  reconnect?: string;
+} = {}) {
   const navigate = useNavigate();
-  const back = {
-    label: "Connections",
-    linkProps: { to: "/connections" as const },
-  };
+  const admin = from === "admin";
+  const back = reconnect
+    ? {
+        label: "Your apps to reconnect",
+        linkProps: { to: "/reconnect" as const },
+      }
+    : admin
+      ? { label: "Apps", linkProps: { to: "/admin/plugins" as const } }
+      : { label: "Connections", linkProps: { to: "/connections" as const } };
+  /** A server's own page, under the list this form was opened from. */
+  const openServer = (key: string) =>
+    admin
+      ? navigate({ to: "/admin/plugins/$key", params: { key } })
+      : navigate({ to: "/connections/$key", params: { key } });
+  /**
+   * Added with nothing more to do: Connections opens it, Admin goes back to Apps, where it's listed,
+   * and the list of apps to reconnect takes the person back to it, where it reads done.
+   */
+  const added = (key: string) =>
+    reconnect
+      ? navigate({ to: "/reconnect" })
+      : admin
+        ? navigate({ to: "/admin/plugins" })
+        : openServer(key);
   const me = useQuery(currentUserQueryOptions()).data;
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
-  /* A key is used by every Bot that uses the server, so only an admin gives one. Personal: the one person. */
+  /*
+   * A server is added for everyone in the organization. Locked down, only an admin adds one; with
+   * apps open (the organization's switch) anybody does. Its key is always an admin's to give: a key
+   * typed here would be every Bot's, so a member's would become everybody's. Personal: the one
+   * person. Read as allowed until the role and the switch are known, so the form doesn't flash away;
+   * the server refuses anybody else whatever is drawn.
+   */
+  const open = useAppsOpen();
   const mayGiveKey = personal || isOrganizationAdmin(me?.role);
+  const mayAdd = mayGiveKey || me === undefined || open !== false;
   const add = useMutation(addServerByUrlMutationOptions(queryClient));
-  const connect = useMutation(connectAccountMutationOptions("settings"));
+  // The sign-in comes back to the server's page under the same list.
+  const connect = useMutation(
+    connectAccountMutationOptions(admin ? "admin" : "settings"),
+  );
   const approve = useMutation(setEnterpriseSettingMutationOptions(queryClient));
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [signingIn, setSigningIn] = useState<string | null>(null);
@@ -65,11 +115,15 @@ export function AddServerPage() {
     } catch (thrown) {
       setSigningIn(null);
       // Added, and the sign-in could not start: its page says so and offers Connect again.
-      setRefusal({ added: false, error: (thrown as Error).message, serverId });
+      setRefusal({
+        added: false,
+        error: failureOf(thrown, "Couldn't connect that account."),
+        serverId,
+      });
       return;
     }
     if (!start || !("authorizationUrl" in start)) {
-      await navigate({ to: "/connections/$key", params: { key: serverId } });
+      await openServer(serverId);
       return;
     }
     /*
@@ -77,19 +131,20 @@ export function AddServerPage() {
      * waits on the server's page; the sign-in hands the person back to it when they are done.
      */
     if (desktopShell()) {
-      await navigate({ to: "/connections/$key", params: { key: serverId } });
+      await openServer(serverId);
     }
     window.location.href = start.authorizationUrl;
   }
 
   async function submit(value: AddServerFormValues) {
     setRefusal(null);
+    const token = mayGiveKey ? value.token.trim() : "";
+    const tokenHeader = token ? value.tokenHeader.trim() : "";
     const outcome = await add.mutateAsync({
       title: value.title.trim(),
       url: value.url.trim(),
-      ...(mayGiveKey && value.token.trim()
-        ? { token: value.token.trim() }
-        : {}),
+      ...(token ? { token } : {}),
+      ...(tokenHeader ? { tokenHeader } : {}),
     });
     if (!outcome.added) {
       setRefusal(outcome);
@@ -99,13 +154,15 @@ export function AddServerPage() {
       await signIn(outcome.server.id, outcome.server.title);
       return;
     }
-    await navigate({
-      to: "/connections/$key",
-      params: { key: outcome.server.id },
-    });
+    await added(outcome.server.id);
   }
 
-  const defaultValues: AddServerFormValues = { title: "", url: "", token: "" };
+  const defaultValues: AddServerFormValues = {
+    title,
+    url: "",
+    token: "",
+    tokenHeader: "",
+  };
   const form = useForm({
     defaultValues,
     validators: { onSubmit: addServerFormSchema },
@@ -131,11 +188,27 @@ export function AddServerPage() {
 
   const busy = add.isPending || connect.isPending || approve.isPending;
 
+  if (!mayAdd)
+    return (
+      <PageShell backButton={back} title="Add custom MCP">
+        <PageCard>
+          <p className="text-sm" data-testid="add-server-admin-only">
+            Only an admin can add a server, because it's added for everyone in
+            the organization. Ask an admin to add it.
+          </p>
+        </PageCard>
+      </PageShell>
+    );
+
   return (
     <PageShell
       backButton={back}
-      description="Give your Bots the tools of an MCP server OpenBot doesn't list, from its address. If it asks you to sign in, you'll go to its sign-in page next."
-      title="Add server"
+      description={
+        reconnect && title
+          ? `${title} was added by its address in OpenBot on your computer. Add it here with the same address, and its key if it needs one.`
+          : "Give your Bots the tools of an MCP server OpenBot doesn't list, from its address. If it asks you to sign in, you'll go to its sign-in page next."
+      }
+      title="Add custom MCP"
     >
       <form
         noValidate
@@ -148,7 +221,7 @@ export function AddServerPage() {
           footer={
             <>
               <Button
-                render={(props) => <Link {...props} to="/connections" />}
+                render={(props) => <Link {...props} {...back.linkProps} />}
                 variant="outline"
               >
                 Cancel
@@ -165,7 +238,7 @@ export function AddServerPage() {
                       ? "Opening sign-in…"
                       : isSubmitting || add.isPending
                         ? "Adding…"
-                        : "Add server"}
+                        : "Add custom MCP"}
                   </Button>
                 )}
               </form.Subscribe>
@@ -264,10 +337,59 @@ export function AddServerPage() {
                 )}
               </form.Field>
             ) : null}
+            {mayGiveKey ? (
+              // Asked only once there is a key to send. Most servers read it as Authorization: Bearer.
+              <form.Subscribe selector={(state) => !!state.values.token.trim()}>
+                {(hasKey) =>
+                  hasKey ? (
+                    <form.Field name="tokenHeader">
+                      {(field) => {
+                        const isInvalid =
+                          field.state.meta.isTouched &&
+                          !field.state.meta.isValid;
+                        return (
+                          <Field data-invalid={isInvalid}>
+                            <FieldLabel htmlFor={field.name}>
+                              Key header{" "}
+                              <span className="font-normal text-muted-foreground">
+                                (optional)
+                              </span>
+                            </FieldLabel>
+                            <FieldDescription>
+                              Leave it empty to send the key as Authorization:
+                              Bearer. Set it when the server reads its key from
+                              its own header, such as x-api-key.
+                            </FieldDescription>
+                            <Input
+                              aria-invalid={isInvalid}
+                              autoCapitalize="off"
+                              autoComplete="off"
+                              id={field.name}
+                              name={field.name}
+                              onBlur={field.handleBlur}
+                              onChange={(event) =>
+                                field.handleChange(event.target.value)
+                              }
+                              placeholder="x-api-key"
+                              spellCheck={false}
+                              value={field.state.value}
+                            />
+                            {isInvalid ? (
+                              <FieldError errors={field.state.meta.errors} />
+                            ) : null}
+                          </Field>
+                        );
+                      }}
+                    </form.Field>
+                  ) : null
+                }
+              </form.Subscribe>
+            ) : null}
           </FieldGroup>
 
           {refusal ? (
             <RefusalNotice
+              admin={admin}
               busy={busy}
               mayGiveKey={mayGiveKey}
               onApprove={() => void approveAndAdd()}
@@ -276,7 +398,7 @@ export function AddServerPage() {
           ) : null}
           {approve.error ? (
             <p className="mt-5 text-destructive text-sm" role="alert">
-              {approve.error.message}
+              {failureSaid(approve.error)}
             </p>
           ) : null}
           {signingIn && desktopShell() ? (
@@ -293,18 +415,24 @@ export function AddServerPage() {
 /** Why the server wasn't added, and the one step that would let it be, where there is one. */
 function RefusalNotice({
   refusal,
+  admin,
   mayGiveKey,
   busy,
   onApprove,
 }: {
   refusal: Refusal;
+  /** Opened from Admin's Apps page, so "Open it" opens the server's page there. */
+  admin: boolean;
   mayGiveKey: boolean;
   busy: boolean;
   onApprove: () => void;
 }) {
-  const sentence =
+  const sentence: Failure =
     refusal.code === "needs-key" && !mayGiveKey
-      ? "This server needs a key, and only an admin can add one. Ask an admin to add it."
+      ? {
+          message:
+            "This server needs a key, and only an admin can add one. Ask an admin to add it.",
+        }
       : refusal.error;
   return (
     <div
@@ -312,7 +440,7 @@ function RefusalNotice({
       data-testid="add-server-refusal"
     >
       <p className="break-words text-destructive text-sm" role="alert">
-        {sentence}
+        {failureSaid(sentence)}
       </p>
       {refusal.code === "not-approved" && mayGiveKey ? (
         <Button
@@ -330,7 +458,7 @@ function RefusalNotice({
             <Link
               {...props}
               params={{ key: refusal.serverId ?? "" }}
-              to="/connections/$key"
+              to={admin ? "/admin/plugins/$key" : "/connections/$key"}
             />
           )}
           size="sm"

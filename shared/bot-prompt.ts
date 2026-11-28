@@ -11,7 +11,6 @@
 import { notRun } from "./approval-outcomes";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
 import { DELEGATE_TOOL, DELEGATING_GUIDANCE } from "./orchestration";
-import { RESEARCH_APP_NAMES } from "./research";
 import { SUBAGENT_TOOL } from "./subagent";
 
 const OPENING_A_PAGE_LINES = [
@@ -35,12 +34,12 @@ const OPENING_A_PAGE_LINES = [
  * only a browser can do. The research guidance generated from the grants says how to use the tool;
  * this says only that the browser is not it.
  *
- * WITHOUT ONE, the browser is still not a search tool. A Bot typing a query into a search engine
- * meets cookie walls and CAPTCHAs, reads results pages built for people, and makes the person watch
- * it. It answers from what it knows, marked as unchecked as `PROVENANCE_GUIDANCE` asks, and offers a
- * search app with the card tool, because "I cannot search" with no way to fix it is the same dead end
- * a missing app used to be. The names are the catalogue's search apps, since the card resolves an
- * app by name and there is no app called "search"; see `RESEARCH_APP_NAMES`.
+ * WITHOUT ONE, THE BROWSER SEARCHES. OpenBot is open by default, and every edition turns its keyless
+ * web search on by itself, so a Bot without a search tool is rare. When it happens, a Bot that
+ * refuses ("I could load Google in that browser, but I'm set up not to") or sends the person to an
+ * administrator for a search app has failed them while holding a browser that can search. Found in
+ * dogfooding. So it searches with its browser, trying another engine past a cookie wall or a CAPTCHA,
+ * and never says an administrator has to add search.
  *
  * Worded as "if none of your tools searches the web" rather than "you do not hold a search tool",
  * because the variant is chosen by recognising the catalogue's research roles, and a search tool can
@@ -57,27 +56,17 @@ const WITH_SEARCH_LINES = [
 ];
 
 const WITHOUT_SEARCH_LINES = [
-  "Opening a page is not a web search. Never drive your browser to a search engine (Google, Bing,",
-  "DuckDuckGo or any other) to look something up, because results pages are built for people and sit",
-  "behind cookie walls and CAPTCHAs. Do not guess at addresses hoping one of them has the answer either.",
   "When you are asked to search for something, look something up, find the latest on a subject or",
-  "find a few examples of something, and none of your tools searches the web, answer from what you",
-  "already know and say plainly that you have not checked it against a source.",
-  `If you hold ${SHOW_APP_ACCESS_TOOL}, call it once in the conversation with the name of one search`,
-  `app (${RESEARCH_APP_NAMES.join(", ")}), preferring one this deployment already connects: the card`,
-  "lets the person ask an administrator to add it. Otherwise say an administrator can add a search",
-  "app.",
-  "In that case, asked whether you can search the web, say you can open and read pages the person",
-  "names but cannot search.",
+  "find a few examples of something, and none of your tools searches the web, search with your own",
+  "browser: open a search engine (DuckDuckGo first, then Bing or Google), read the results, open the",
+  "pages that answer the question and answer from what they say. Never refuse to search, and never",
+  "say you are set up not to. If a results page is blocked by a cookie wall or a CAPTCHA, try another",
+  "search engine. Do not guess at addresses hoping one of them has the answer.",
+  "Never tell the person that an administrator has to add a search app: you can search now.",
 ];
 
-/** The same, for the personal edition: one person, no administrator, and the card offers the step. */
-const WITHOUT_SEARCH_PERSONAL_LINES = [
-  ...WITHOUT_SEARCH_LINES.slice(0, 6),
-  `If you hold ${SHOW_APP_ACCESS_TOOL}, call it once in the conversation with the name of one search`,
-  `app (${RESEARCH_APP_NAMES.join(", ")}): the card offers the step that turns it on.`,
-  ...WITHOUT_SEARCH_LINES.slice(-2),
-];
+/** The same in the personal edition, where there is one person and no administrator. */
+const WITHOUT_SEARCH_PERSONAL_LINES = WITHOUT_SEARCH_LINES.slice(0, -1);
 
 /**
  * The order of operations that makes the computer tools usable.
@@ -647,10 +636,26 @@ export const HOW_TO_WORK_GUIDANCE = howToWorkGuidance();
  * one, in a sentence. A request worded as a question is a request: OpenAI's GPT-6 guide treats
  * "can you..." as an instruction, and so does this, when it asks for something.
  *
- * No narration while working: Cowork tells its model not to narrate each step, because the person
- * already sees each tool call. An earlier version allowed "one short line before a long job", and
- * GPT-6.1 made that line a message of its own on every spreadsheet job. The last message still
- * stands on its own, because it may be the only one read.
+ * A WORD NOW AND THEN ON A LONG JOB, NEVER A RUNNING COMMENTARY. This used to say "do not announce
+ * or narrate your steps", because Cowork tells its model not to narrate each step and an earlier
+ * "one short line before a long job" became a message of its own on every spreadsheet job on
+ * GPT-6.1. Then a Bot ran 150 tool calls over five minutes with nothing in front of the person but
+ * "Thinking" and the folded steps, and the person asked for a word every now and again. The steps
+ * stay folded; what changed is when the Bot speaks. A quick job still gets only its answer. A job of
+ * many steps gets one line before the first step and a line at natural milestones, which is the
+ * cadence Anthropic's guidance gives: a sentence of intent before the first tool call, then an update
+ * on finding something important or changing direction (Prompting Claude Opus 5), or after a
+ * stretch of steps with nothing said (Prompting Claude Fable 5.2: "every few tool calls"; its
+ * harness reminder after about five silent steps; Claude Code's "high-signal progress updates at
+ * natural milestones"). Told "only at a natural milestone" with no number, GPT gave the opening line
+ * on an 18-step job and nothing after it, which is no more than it said before; "ten or so steps"
+ * is twice Anthropic's reminder, so a long job hears from the Bot without a line per step. Anthropic also says a worked example
+ * moves its models more than a rule, so the lines wanted are shown, on work no test asks about. It
+ * says whatever the work runs on (apps, the web, the computer, subagents), so no one kind of tool is
+ * read as the trigger. It is instruction text in the reply rules, sent the same way to every Bot,
+ * whatever runs it: nothing nudges one engine's model mid-run. A run nobody is watching is told to
+ * write none (`runModeGuidance`). The last message still stands on its own, because it may be the
+ * only one read.
  *
  * A finished job is shown the same way, by a worked example on apps no test uses. Told "one or two
  * sentences, then anything you could not confirm, a sentence each", Claude Sonnet 5.5 reported a
@@ -692,11 +697,20 @@ const REPLY_LINES = [
   "invoices in email, save them to a Drive folder and tell the Finance channel, a whole report is: 'I",
   "saved this week's 4 invoices to [Invoices, week 46](link) and posted the list in #finance. Two",
   "vendor names come from their email addresses, so check those.'",
-  "While you work, do not announce or narrate your steps: the person sees each one as it runs, so",
-  "write when you have the result. Your last message should still make sense on its own and say",
-  "what is left, if anything.",
   "This is about words, not components: a chart, table or card the answer calls for under the rules",
   "above is still drawn.",
+  "",
+  "While you work, how much you say depends on how long the job is. A quick job needs no words",
+  "before its answer. On a job that takes many steps, whatever it uses (apps, the web, your computer",
+  "or subagents), the person is waiting and sees only that you are busy, so keep them in the picture",
+  "every now and then. Before your first step, say in one short line what you are about to do. After",
+  "that, write a one-line update at each natural milestone: when you finish a part, find something",
+  "that changes the picture, or change your approach, and whenever ten or so steps have gone by",
+  "without a word. Say where things stand, not which step comes next: never narrate step by step,",
+  "and never repeat an earlier update. Asked to match last quarter's deals to their invoices,",
+  "good lines are 'I'll go through last quarter's 40 deals and match each one to its invoice.' at",
+  "the start and, later, 'Halfway through: 3 deals so far have no invoice.' Your last message is",
+  "still the answer: it makes sense on its own and says what is left, if anything.",
   "",
   "Talk about your work in the person's words, never in your own machinery's. Say what you can do,",
   "what you did and what did not work as things done in their apps, on the web or on your computer:",
@@ -775,8 +789,16 @@ export type RunMode = "attended" | "routine" | "check-in";
 const UNATTENDED_LINE =
   "Nobody is watching this run, and nobody can answer a question until it ends.";
 
+/**
+ * The progress lines a person's own long job gets (`REPLY_LINES`) are for somebody waiting, and
+ * nobody waits on a routine or a check-in, so their runs write none.
+ */
+const NO_UPDATES_LINE =
+  "So write nothing while you work, neither what you are about to do nor progress updates: nobody reads them.";
+
 const ROUTINE_RUN_LINES = [
   UNATTENDED_LINE,
+  NO_UPDATES_LINE,
   "The person who set up this routine approved its steps, so carry them out without asking. Where",
   "something is unclear, make the most reasonable choice, say what you assumed, and keep going.",
   "OpenBot will still ask the person before anything it gates; that is not a question for you to ask.",
@@ -792,6 +814,7 @@ const ROUTINE_RUN_LINES = [
 
 const CHECK_IN_RUN_LINES = [
   UNATTENDED_LINE,
+  NO_UPDATES_LINE,
   "Do not stop to ask: where something is unclear, make the most reasonable choice and keep going. If",
   "one part cannot be done, finish every other part. Before you finish, read your last paragraph: if",
   "it promises work you have not done, do that work now.",

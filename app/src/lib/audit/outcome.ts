@@ -47,6 +47,8 @@ export const REFUSED_EVENT_TYPES = [
   "session.refused",
   /** A Bot asked for a computer of its own by somebody without "Isolated Bots", or that has no owner. */
   "bot.isolation_refused",
+  /** A Bot that runs on somebody's own server, shared with everyone by a member, not an admin. */
+  "bot.share_refused",
   /** A run that would have sent more tools than its model accepts, never sent to it. */
   "agent.tool_limit_refused",
   /**
@@ -54,6 +56,12 @@ export const REFUSED_EVENT_TYPES = [
    * OpenBot's own. Nothing was started.
    */
   "computer.limit_reached",
+  /**
+   * A run refused before it started because its model isn't allowed: by the organization's allowed
+   * models, or the person's teams' (`rule` says which). It was drawn as "Allowed", and the Blocked
+   * view, which asks for these types, never showed one.
+   */
+  "model.refused",
 ] as const;
 
 /**

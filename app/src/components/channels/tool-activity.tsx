@@ -1,9 +1,11 @@
 import { CopilotKitContext } from "@copilotkit/react-core/v2/context";
 import { outcomeForPerson } from "@openbot/shared/approval-outcomes";
 import {
+  readAnotherAccountPrompt,
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
+import { RECALL_EARLIER_RESULTS } from "@openbot/shared/recall-earlier-results";
 import { researchRoleOfTool } from "@openbot/shared/research";
 import {
   readSubagentResult,
@@ -14,6 +16,7 @@ import {
   answersTheModel,
   connectorName,
   ownToolAttempt,
+  ownToolFailedLabel,
   readToolName,
 } from "@openbot/shared/tool-name";
 import {
@@ -33,6 +36,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import { PendingApprovals } from "@/components/approvals/inline-approval";
+import { settingsToolCardFor } from "@/components/settings-tools/settings-tool-card";
+import { useOverflows } from "@/hooks/use-overflows";
 import { codingLook, foreignCodingCall } from "@/lib/copilot/coding-calls";
 import {
   type FolderNames,
@@ -190,6 +195,8 @@ function foldable(item: ToolItem, isDrawn: (name: string) => boolean): boolean {
    * card would land inside a group and then jump out of it.
    */
   if (name === SHOW_APP_ACCESS_TOOL) return false;
+  // An OpenBot settings tool with a card of its own is drawn as that card, never inside a fold.
+  if (settingsToolCardFor(name)) return false;
   return !asksThePerson(item.result);
 }
 
@@ -239,7 +246,12 @@ export function asksThePerson(result: string | undefined): boolean {
   return readTeamBotConsent(body) !== null || readConnectPrompt(body) !== null;
 }
 
-/** The app a tool item draws a card for, or null when it draws none. */
+/**
+ * The card a tool item draws, as the Bot and app it is about, or null when it draws none.
+ *
+ * The Bot is part of it because a conversation several Bots answer in may show one app's card for
+ * each of them, and those are different questions with different buttons.
+ */
 function cardApp(item: ToolItem): string | null {
   if (item.result === undefined) return null;
   const answer = asText(item.result);
@@ -248,30 +260,52 @@ function cardApp(item: ToolItem): string | null {
     : item.toolCall.function.name === SHOW_APP_ACCESS_TOOL
       ? readConnectPrompt(answer)
       : null;
-  return prompt?.serverId ?? null;
+  if (prompt) return `${prompt.agentId ?? ""}\u0000${prompt.serverId}`;
+  // The card for one more account is a question of its own, kept apart from the app's own card.
+  const another =
+    item.toolCall.function.name === SHOW_APP_ACCESS_TOOL
+      ? readAnotherAccountPrompt(answer)
+      : null;
+  return another
+    ? `another\u0000${another.agentId ?? ""}\u0000${another.serverId}`
+    : null;
 }
 
 /**
- * One card per app per turn.
+ * One card per app in a conversation: the first one the latest reply drew for it.
  *
- * A refused call already draws the app's card, and a Bot told to show the card for an app it cannot
- * use often calls `show_app_access` for the same app straight after, which drew the same card again.
- * The refused call is kept, because it is what the Bot did; a later `show_app_access` for an app
- * whose card that turn already drew is dropped. A person's next message starts a new turn.
+ * WITHIN A REPLY. Every call to an app the person cannot use yet is refused with the app's card,
+ * and so is `show_app_access`. A Bot that searched and found two Google Ads tools called both, and
+ * both were refused, so the reply showed the same Google Ads card twice (reported in dogfooding,
+ * 1.2.0-rc.3). The second card adds nothing and reads as a second thing to do. The first card the
+ * reply drew stays where it was drawn; every later one for the same app is left out, whichever
+ * call drew it.
+ *
+ * ACROSS REPLIES. A card asks the server for the app's state when it is drawn, so two cards for
+ * one app always say the same thing and pressing either settles both. Two of them on screen still
+ * read as two things to do. When a later reply draws the app's card again, that one is kept, under
+ * the reply that is asking now, and the earlier one is left out.
  */
 export function dropRepeatedAppCards(
   items: readonly VisibleChatItem[],
 ): VisibleChatItem[] {
+  const turnOf: number[] = [];
+  const latestTurn = new Map<string, number>();
+  let turn = 0;
+  for (const item of items) {
+    if (item.kind === "text" && item.role === "user") turn += 1;
+    turnOf.push(turn);
+    const app = item.kind === "tool" ? cardApp(item) : null;
+    if (app !== null) latestTurn.set(app, turn);
+  }
   const drawn = new Set<string>();
-  return items.filter((item) => {
-    if (item.kind === "text" && item.role === "user") drawn.clear();
+  return items.filter((item, index) => {
     if (item.kind !== "tool") return true;
     const app = cardApp(item);
     if (app === null) return true;
-    const repeat =
-      drawn.has(app) && item.toolCall.function.name === SHOW_APP_ACCESS_TOOL;
+    if (latestTurn.get(app) !== turnOf[index] || drawn.has(app)) return false;
     drawn.add(app);
-    return !repeat;
+    return true;
   });
 }
 
@@ -318,6 +352,11 @@ export type StepDetails = {
    * session id) and its output was the provider's JSON.
    */
   sources?: ResearchSource[];
+  /**
+   * How many earlier results this step read back: one for a single reread, more once `foldRereads`
+   * has drawn a run of them as one row. Unset for every other step.
+   */
+  rereads?: number;
   /** A subtask's own facts, which its row reads to find and draw the steps it took. */
   subtask?: {
     toolCallId: string;
@@ -489,10 +528,13 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
       ...outcome,
       kind: "tool",
       // Beside "Blocked", what was tried: "Save a file", not "Saved a file", which did not happen.
+      // So too beside "Didn't work", for a step that then did not happen: "Draw an interface".
       label:
-        (refused ? ownToolAttempt(name) : null) ??
-        readToolName(name, outcome.pending).label,
+        (refused || (outcome.failed && ownToolFailedLabel(name))
+          ? ownToolAttempt(name)
+          : null) ?? readToolName(name, outcome.pending).label,
       ...(folderSubject ? { detail: folderSubject } : {}),
+      ...(name === RECALL_EARLIER_RESULTS ? { rereads: 1 } : {}),
       pages: 0,
     };
 
@@ -615,6 +657,52 @@ function siteOf(href: string | undefined): string {
   }
 }
 
+/** "reread an earlier result", "reread 12 earlier results", or the same while the last one runs. */
+function rereadsPhrase(count: number, running: boolean): string {
+  if (running)
+    return count === 1
+      ? "rereading an earlier result"
+      : "rereading earlier results";
+  return count === 1
+    ? "reread an earlier result"
+    : `reread ${count} earlier results`;
+}
+
+/**
+ * A run of rereads, drawn as one row: "Reread 12 earlier results".
+ *
+ * A Bot that lost track of a long task could reread earlier results dozens of times in a row, and
+ * each one was a line of its own reading "Reread an earlier result". A reread opens to nothing (what
+ * it read back was for the model), so the one row stands for all of them. Only rereads next to each
+ * other join: any other step between them ends the run. One that was blocked, didn't work or was cut
+ * off keeps its own row, so its status still reads beside it.
+ */
+export function foldRereads(steps: readonly StepDetails[]): StepDetails[] {
+  const folded: StepDetails[] = [];
+  const joins = (step: StepDetails) =>
+    step.rereads !== undefined &&
+    !step.failed &&
+    !step.refused &&
+    !step.interrupted;
+  for (const step of steps) {
+    const last = folded.at(-1);
+    if (!last || !joins(step) || !joins(last)) {
+      folded.push(step);
+      continue;
+    }
+    const count = (last.rereads ?? 1) + (step.rereads ?? 1);
+    const pending = last.pending || step.pending;
+    const phrase = rereadsPhrase(count, pending);
+    folded[folded.length - 1] = {
+      ...last,
+      label: phrase.charAt(0).toUpperCase() + phrase.slice(1),
+      pending,
+      rereads: count,
+    };
+  }
+  return folded;
+}
+
 /**
  * What a group of steps did, as one phrase: "Searched the web and read 2 pages".
  *
@@ -671,8 +759,10 @@ export function summarise(all: readonly StepDetails[]): string {
   const subtasks = of("subtask").length;
   if (subtasks)
     phrases.push(subtasks === 1 ? "ran a subtask" : `ran ${subtasks} subtasks`);
-  const tools = of("tool").length;
+  const rereads = steps.reduce((sum, step) => sum + (step.rereads ?? 0), 0);
+  const tools = of("tool").filter((step) => !step.rereads).length;
   if (tools) phrases.push(`used ${plural(tools, "tool", "tools")}`);
+  if (rereads) phrases.push(rereadsPhrase(rereads, false));
   const sentence = joinPhrases(phrases);
   return sentence.charAt(0).toUpperCase() + sentence.slice(1);
 }
@@ -742,11 +832,7 @@ export function StepStatus({
   if (step.refused)
     return <span className="shrink-0 text-destructive">Blocked</span>;
   if (step.failed)
-    return (
-      <span className="shrink-0 text-amber-600 dark:text-amber-500">
-        Didn't work
-      </span>
-    );
+    return <span className="shrink-0 text-warning">Didn't work</span>;
   return null;
 }
 
@@ -859,15 +945,12 @@ export function StepOutput({
   verbatim?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [long, setLong] = useState(false);
-  const measure = useCallback((element: HTMLDivElement | null) => {
-    if (element) setLong(element.scrollHeight > element.clientHeight + 1);
-  }, []);
+  const { ref, long } = useOverflows<HTMLDivElement>();
   return (
     <div className="rounded-md bg-muted/50 px-3 py-2">
       <div
         className={`relative ${open ? "" : "max-h-40 overflow-hidden"}`}
-        ref={measure}
+        ref={ref}
       >
         {verbatim ? (
           <pre className="font-mono whitespace-pre-wrap break-words">
@@ -910,8 +993,10 @@ export function ToolActivity({
 }) {
   const folders = useContext(FolderNamesContext);
   const steps = group.steps.map(stepDetailsIn(folders));
+  // What the line opens to: a run of rereads is one row. See `foldRereads`.
+  const rows = foldRereads(steps);
   const running = active && steps.some((step) => step.pending);
-  const current = steps.find((step) => step.pending);
+  const current = rows.find((step) => step.pending);
   const working = steps.filter(
     (step) => step.pending && step.kind === "subtask",
   ).length;
@@ -931,6 +1016,7 @@ export function ToolActivity({
       <ToolLine
         bare
         icon={<IconStack kinds={kinds} />}
+        openKey={group.id}
         label={
           running && working
             ? working === 1
@@ -944,7 +1030,7 @@ export function ToolActivity({
         running={running}
       >
         <ol className="space-y-2 py-1">
-          {steps.map((step) => (
+          {rows.map((step) => (
             <StepRow key={step.id} step={step} active={active} />
           ))}
         </ol>
