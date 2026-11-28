@@ -32,4 +32,12 @@ export interface ReplaceAppRequest {
    * @pattern ^\S+$
    */
   entraScope?: string | null;
+  /**
+   * The header the key is sent in, for a server that reads its key from a header of its own, such as x-api-key, rather than Authorization. The key is sent in it as given, with no Bearer in front. A header HTTP itself uses (Host, Content-Length, Cookie, Connection, Transfer-Encoding and the like) is refused. Null sends the key as Authorization: Bearer again; absent keeps what the server has.
+   * @minLength 1
+   * @maxLength 100
+   * @nullable
+   * @pattern ^[!#$%&'*+.^_`|~0-9A-Za-z-]+$
+   */
+  tokenHeader?: string | null;
 }
