@@ -167,6 +167,29 @@ export class FakeServer {
     for (const times of this.refusedForMove.values()) refused += times;
     return refused;
   }
+  /** Each wait for the hold's next refusal, called when it comes. */
+  private refusalWaiters: (() => void)[] = [];
+  /** Settles when the hold refuses its next request, from any address; fails after `ms` without one. */
+  nextRefusal(ms: number): Promise<void> {
+    const before = this.refusedInAll();
+    return new Promise((resolve, reject) => {
+      const waiter = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        this.refusalWaiters = this.refusalWaiters.filter(
+          (one) => one !== waiter,
+        );
+        reject(
+          new Error(
+            `Nothing was asked again within ${ms} ms of being refused ${before} times.`,
+          ),
+        );
+      }, ms);
+      this.refusalWaiters.push(waiter);
+    });
+  }
   /** How an address refuses somebody removed from Northwind; undefined while they are a member. */
   removed: "404" | "403" | undefined;
   /** Every organization the app asked the session to work in. */
@@ -219,6 +242,7 @@ export class FakeServer {
         this.holdFromFirstRefusalMs = undefined;
       }
       this.refusedForMove.set(rest, (this.refusedForMove.get(rest) ?? 0) + 1);
+      for (const waiter of this.refusalWaiters.splice(0)) waiter();
       return {
         status: 503,
         json: problemBody(503, this.holdSaid, "SERVICE_UNAVAILABLE"),

@@ -158,15 +158,7 @@ describe.skipIf(!asked)("a hold longer than one Retry-After", () => {
               .waitFor({ timeout: 5_000 });
             // Longer than one Retry-After: the gate asks again once it has waited, is refused again,
             // and still says the hold, not terms.
-            const refused = server.refusedInAll();
-            const deadline = Date.now() + 5_000;
-            while (server.refusedInAll() <= refused) {
-              if (Date.now() > deadline)
-                throw new Error(
-                  `The gate did not ask again within 5 s of being refused ${refused} times.`,
-                );
-              await page.waitForTimeout(100);
-            }
+            await server.nextRefusal(5_000);
             await shoot(
               page,
               "organization-held",
