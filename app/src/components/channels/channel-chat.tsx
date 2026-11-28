@@ -96,6 +96,7 @@ import {
   followCarriedRun,
   followServerTurn,
   isTurnWork,
+  letGoHere,
   serverCarriesTurn,
   stopCarriedTurn,
   turnAnswered,
@@ -107,9 +108,11 @@ import {
   askRunEnding,
   askRunGoing,
   askRunLiveness,
+  type QuietEnding,
   quietRunPeriod,
   RUN_ENDED_UNHEARD,
   RUN_UNREACHABLE,
+  SILENT_AFTER_ASKS,
   startedRunId,
   watchQuietRun,
 } from "@/lib/copilot/quiet-run";
@@ -953,7 +956,7 @@ export function ChannelChat({
     void (async () => {
       let joined: "connected" | "deadline" | "gave up" = "deadline";
       // How a kept join's turn was found to have ended, and how to stop watching it.
-      let keptEnded: "over" | "unreachable" | null = null;
+      let keptEnded: QuietEnding | null = null;
       // The run the join last heard start, to ask how it ended.
       let keptRunId: string | null = null;
       let stopKept = () => {};
@@ -1003,6 +1006,8 @@ export function ChannelChat({
             const quiet = watchQuietRun({
               ask: () => askRunLiveness(channel.id),
               quietMs: quietRunPeriod.ms,
+              // Going on the server with nothing heard here: followed by a join of its own below.
+              silentAfter: SILENT_AFTER_ASKS,
             });
             const hearing = agent.subscribe({
               onEvent: ({ event }) => {
@@ -1046,7 +1051,12 @@ export function ChannelChat({
        */
       // What this join said of a turn that ended unheard, for a turn it then finds went on.
       let saidStopped: Failure | null = null;
-      if (keptEnded !== null && current && turnsRef.current === 0) {
+      if (
+        keptEnded !== null &&
+        keptEnded !== "silent" &&
+        current &&
+        turnsRef.current === 0
+      ) {
         setRestoring(false);
         const finished =
           keptEnded === "over" &&
@@ -1192,7 +1202,8 @@ export function ChannelChat({
         const followed = await followServerTurn({
           agent,
           conversationId: channel.id,
-          heard: keptRunId,
+          // A run this join stopped hearing is followed too, by a join of its own.
+          heard: keptEnded === "silent" ? null : keptRunId,
           join: () => {
             if (!following) {
               following = true;
@@ -1972,6 +1983,8 @@ export function ChannelChat({
             return going.liveness;
           },
           quietMs: quietRunPeriod.ms,
+          // This run going on the server with nothing of it heard here: joined again below.
+          silentAfter: SILENT_AFTER_ASKS,
         });
         const hearing = target.subscribe({
           /*
@@ -2013,6 +2026,12 @@ export function ChannelChat({
           hearing.unsubscribe();
         });
         if (ended !== "ran") {
+          /*
+           * THIS RUN IS GOING ON THE SERVER AND NOTHING OF IT REACHES HERE (`SILENT_AFTER_ASKS`).
+           * Not stopped: its stream is let go of, and the thread is joined again below, which
+           * replays what this browser missed and streams the rest of the run in.
+           */
+          const silent = ended === "silent";
           // The run is let go of here; whatever it does later is not this turn's any more.
           run.catch(() => undefined);
           /*
@@ -2023,20 +2042,23 @@ export function ChannelChat({
            */
           stoppedHere.current = true;
           // Not while the server carries the turn on: a stop reaches the thread's run, which is its.
-          if (carried === null) {
+          // Nor a run going that this browser only stopped hearing: it is followed below.
+          if (carried === null && !silent) {
             try {
               copilotkit.stopAgent({ agent: target });
             } catch {
               // Nothing left to stop.
             }
-          }
+          } else letGoHere(copilotkit, target);
           const detached = target.detachActiveRun().catch(() => undefined);
           awaitingReply.current = false;
           // What the thread holds is what was saved: read back when the runtime can be asked.
-          if (ended === "over") {
-            let ending = heardRunId
-              ? await askRunEnding(channel.id, heardRunId)
-              : "unknown";
+          if (ended === "over" || silent) {
+            // A run still going has no ending yet: it is asked for once the run is followed to it.
+            let ending =
+              heardRunId && !silent
+                ? await askRunEnding(channel.id, heardRunId)
+                : "unknown";
             /*
              * A TURN THE SERVER CARRIED ON IS FOLLOWED, AND JUDGED BY ITS LAST RUN. The server runs a
              * Bot's computer steps itself and carries a turn on in runs of its own: past a run's step
@@ -2048,7 +2070,7 @@ export function ChannelChat({
              * judged by the last run the thread holds. What a replay says of a run that failed
              * along the way is not this turn's last word, so it is not said (`quietReplay`).
              */
-            if (carried !== null || ending !== "finished") {
+            if (carried !== null || silent || ending !== "finished") {
               await detached;
               quietReplay.current = true;
               let last: string | null = null;
@@ -2076,8 +2098,8 @@ export function ChannelChat({
               } finally {
                 quietReplay.current = false;
               }
-              last ??= carried;
-              if (last !== null && last !== heardRunId)
+              last ??= carried ?? (silent ? heardRunId : null);
+              if (last !== null && (last !== heardRunId || silent))
                 ending = await askRunEnding(channel.id, last);
             }
             const whole = await readBackFromThread(target, existingMessageIds);
@@ -2117,7 +2139,8 @@ export function ChannelChat({
            */
           if (carriedByServerRef.current) break;
           setRunError({
-            message: ended === "over" ? RUN_ENDED_UNHEARD : RUN_UNREACHABLE,
+            message:
+              ended === "unreachable" ? RUN_UNREACHABLE : RUN_ENDED_UNHEARD,
           });
           break;
         }

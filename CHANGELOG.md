@@ -10,6 +10,32 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 - Confirming a character with an input method editor no longer submits a free-text answer to a
   Bot question.
+
+- The Recorder keeps capturing a recording's requests when one of its tabs can't take the page
+  hook. When Chrome would not let the Recorder use its debugger, one recorded tab it could not reach,
+  such as a tab closed since or one showing a `chrome://` page, stopped request capture for every
+  tab, for the rest of the recording, and after the extension's background woke up again. That tab
+  is now skipped, and picked up once it shows a website.
+
+- The management agent no longer loses a handled command or a promotion phase when a signed command
+  arrives while it is writing the upgrade journal, which could leave an install waiting for a person
+  to clear the journal by hand.
+
+- The Recorder ties a step to the save that carries what you typed when the text has an
+  apostrophe. A form post spells `Let's` as `Let%27s`, and the Recorder only looked for spellings
+  that leave the apostrophe as it is, so a comment like "Let's meet at noon" posted from a form was
+  not recognised as carrying it, and the step could be recorded without its save request.
+
+- The Recorder records a page's requests at the address the browser sends them to. When Chrome
+  would not let the Recorder use its debugger, it watched requests from inside the page and
+  resolved a relative address against the page's own address, though a browser resolves it against
+  the page's `<base href>`. On a site that sets one, such as many Angular apps, a step's request was
+  recorded at an address that was never called. It is now the address the debugger reports.
+
+- The management agent refuses an HTTP management URL at start-up instead of silently sending its
+  heartbeats without a client certificate, and stops reading an answer from the management service
+  once it grows past the size a real reply can have.
+
 - **A run of rereads is one line.** When a Bot reads back several earlier results in a row, its
   work opens to one line, "Reread 12 earlier results", where it used to list "Reread an earlier
   result" once for each. The folded line counts them the same way ("Used Gmail and reread 12
@@ -7549,7 +7575,7 @@ Two catalogue entries reach Parallel's public-web search and extraction at
 granted automatically. When a Bot holds both `web_search` and `web_fetch`, the built-in Bot guidance
 describes them for public-web research, and the fintech example's Research Desk ships a
 `research-public-web` skill that declares them. See
-[Public-web research with Parallel](docs/parallel-research.md).
+[Public-web research with Parallel](docs/web-research.md).
 
 ### `lodash-es` is pinned to the patched 4.18.0
 
