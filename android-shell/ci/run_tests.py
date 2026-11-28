@@ -108,6 +108,7 @@ WEB_NAV_SUITE = [
     "WebNavTest#testSignOutAndRelaunch",
     "WebNavTest#testSignOutAndRelaunch_2_relaunch",
     "WebNavTest#testLockScreen",
+    "WebNavTest#testDrawerTitleRendering",
 ]
 # On mock stack A, in the lighter shard ("other") to keep the two shards even.
 HARDENING = [
