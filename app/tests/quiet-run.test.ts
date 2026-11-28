@@ -119,6 +119,47 @@ test("a quiet run is asked about, kept while the server says it is going, and en
 });
 
 /*
+ * FOUND ON OPENBOT CLOUD, in a phone's browser: a run the server said was going for thirteen minutes,
+ * of which nothing reached the page after its first minute. A watch told to look for that ends
+ * `silent` once the server says the run is going with nothing heard, so the page can join again.
+ */
+test("a run the server says is going, with nothing of it heard, ends the watch as silent when asked to", async () => {
+  let asked = 0;
+  const watch = watchQuietRun({
+    quietMs: 20,
+    silentAfter: 2,
+    ask: async () => {
+      asked += 1;
+      return "live";
+    },
+  });
+  expect(await watch.over).toBe("silent");
+  expect(asked).toBe(2);
+
+  // Anything heard between the asks starts the count over.
+  let between = 0;
+  const speaking = watchQuietRun({
+    quietMs: 20,
+    silentAfter: 2,
+    ask: async () => {
+      between += 1;
+      if (between === 1) setTimeout(() => speaking.heard(), 5);
+      return "live";
+    },
+  });
+  expect(await speaking.over).toBe("silent");
+  expect(between).toBe(3);
+
+  // Not asked to look for it: a run going is waited on for as long as the server says so.
+  const answers: RunLiveness[] = ["live", "live", "live", "over"];
+  const waiting = watchQuietRun({
+    quietMs: 20,
+    ask: async () => answers.shift() ?? "over",
+  });
+  expect(await waiting.over).toBe("over");
+});
+
+/*
  * FOUND ON OPENBOT CLOUD. A long answer went quiet on a slow app, the one ask about it never reached
  * a server, and the turn ended "lost touch" with the run still going.
  */
