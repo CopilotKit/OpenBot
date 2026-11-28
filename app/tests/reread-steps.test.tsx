@@ -121,7 +121,13 @@ test("while the last reread runs, the one row says it is rereading", () => {
     true,
   );
   expect(view.getByText("Rereading earlier results…")).toBeDefined();
-  fireEvent.click(view.getByText("Rereading earlier results…"));
+  // Opened, as a person's click opens it: the line's own rows say it, and once.
+  const line = view
+    .getByText("Rereading earlier results…")
+    .closest("details") as HTMLDetailsElement;
+  line.open = true;
+  fireEvent(line, new Event("toggle"));
+  expect(view.queryByRole("list", { name: "Working now" })).toBeNull();
   expect(view.getByText("Rereading earlier results")).toBeDefined();
   expect(view.getByText("In progress")).toBeDefined();
   expect(view.queryByText("Reread an earlier result")).toBeNull();
