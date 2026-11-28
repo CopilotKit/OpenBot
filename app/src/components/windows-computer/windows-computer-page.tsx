@@ -37,6 +37,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import type { WindowsComputerRecording } from "@/lib/api/generated/model";
+import { failureSaid } from "@/lib/load-failure";
 import {
   releaseWindowsComputerMutationOptions,
   startWindowsComputerRecordingMutationOptions,
@@ -405,7 +406,7 @@ function RecordDialog({
             </Field>
             {start.error ? (
               <p className="text-destructive text-sm" role="alert">
-                {start.error.message}
+                {failureSaid(start.error)}
               </p>
             ) : null}
           </DialogBody>
@@ -456,7 +457,7 @@ function StopDialog({
         {stop.error ? (
           <DialogBody className="mt-4">
             <p className="text-destructive text-sm" role="alert">
-              {stop.error.message}
+              {failureSaid(stop.error)}
             </p>
           </DialogBody>
         ) : null}
