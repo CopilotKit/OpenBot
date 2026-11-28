@@ -17,6 +17,9 @@ import {
 
 type ToolItem = Extract<VisibleChatItem, { kind: "tool" }>;
 
+/** How often a closed subtask's line reads its thread while it works. */
+export const SUBTASK_LINE_EVERY_MS = 5_000;
+
 /**
  * A piece of work a Bot gave to a subagent, as one step of the line its turn's work folds into.
  *
@@ -61,10 +64,17 @@ export function SubtaskStep({
     threadId: result?.threadId,
     agentId: chat?.agentId ?? "default",
     live: running,
+    // Opened, its steps are followed closely; closed, often enough for its line to keep up.
+    every: open ? undefined : SUBTASK_LINE_EVERY_MS,
   });
+  /*
+   * READ WHILE IT WORKS, OPEN OR NOT. FOUND ON OPENBOT CLOUD: a Bot gave each row of a table to a
+   * subtask, and for minutes the conversation showed nothing but "Working" beside each one, which
+   * looked the same as a Bot that had stopped. Its line now counts its steps as it takes them.
+   */
   const thread = useQuery({
     ...options,
-    enabled: open && options.enabled !== false,
+    enabled: (open || running) && options.enabled !== false,
   });
   const steps = (thread.data ? toVisibleChatItems(thread.data.messages) : [])
     .filter((item): item is ToolItem => item.kind === "tool")
@@ -125,6 +135,47 @@ export function SubtaskStep({
           ) : null}
         </div>
       </details>
+    </li>
+  );
+}
+
+/**
+ * A subtask at work, as the folded line of its turn shows it while folded: what it was asked, the
+ * step it is on, and how many it has taken, read from its own thread as it works. The same read its
+ * row makes, so the two never disagree and never read twice.
+ */
+export function SubtaskLiveLine({ step }: { step: StepDetails }) {
+  const chat = useCopilotChatConfiguration();
+  const toolCallId = step.subtask?.toolCallId ?? step.id;
+  const thread = useQuery(
+    subagentStepsQueryOptions({
+      toolCallId,
+      parentThreadId: chat?.threadId,
+      threadId: step.subtask?.result?.threadId,
+      agentId: chat?.agentId ?? "default",
+      live: true,
+      every: SUBTASK_LINE_EVERY_MS,
+    }),
+  );
+  const steps = (thread.data ? toVisibleChatItems(thread.data.messages) : [])
+    .filter((item): item is ToolItem => item.kind === "tool")
+    .map(stepDetails);
+  const doing = steps.at(-1);
+  return (
+    <li className="flex min-w-0 items-center gap-2">
+      <StepIcon kind="subtask" />
+      {/* What it was asked gives way first: the step it is on is what says it is moving. */}
+      <span className="min-w-0 truncate">
+        {step.subtask?.task ?? step.label}
+      </span>
+      <span className="max-w-[45%] shrink-0 truncate text-foreground/80 tool-line-running">
+        {doing ? doing.label : "Starting"}
+      </span>
+      {steps.length ? (
+        <span className="shrink-0">
+          {steps.length === 1 ? "1 step" : `${steps.length} steps`}
+        </span>
+      ) : null}
     </li>
   );
 }

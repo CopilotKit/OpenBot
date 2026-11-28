@@ -1,4 +1,4 @@
-import type { ReactNode, SyntheticEvent } from "react";
+import { type ReactNode, type SyntheticEvent, useState } from "react";
 import { useToolPlace } from "@/lib/copilot/tool-place";
 
 /**
@@ -45,8 +45,14 @@ export function ToolLine({
   bare,
   detailOnOneLine,
   openKey,
+  live,
   children,
 }: {
+  /**
+   * What is under way right now, shown beneath the line while it is folded and hidden once it is
+   * opened, where the full list says the same and more. Only for a line that opens.
+   */
+  live?: ReactNode;
   /** Drawn before the label, small and muted. A group of steps puts its kinds here. */
   icon?: ReactNode;
   /** What was done, in a couple of words: "Searched Slack", "Filled in", "Read the page". */
@@ -109,6 +115,10 @@ export function ToolLine({
 }) {
   const place = useToolPlace();
   const key = openKey ?? place?.toolCallId;
+  // Whether the line is folded, for what it shows beneath itself only then (`live`).
+  const [folded, setFolded] = useState(
+    () => !(key !== undefined && opened.has(key)),
+  );
   const tone = refused
     ? "text-destructive"
     : failed
@@ -173,16 +183,17 @@ export function ToolLine({
 
   if (!children) return <div className="my-1.5">{text}</div>;
 
-  const remember = key
-    ? (event: SyntheticEvent<HTMLDetailsElement>) => {
-        if (event.currentTarget.open) opened.add(key);
-        else opened.delete(key);
-      }
-    : undefined;
+  const remember = (event: SyntheticEvent<HTMLDetailsElement>) => {
+    const open = event.currentTarget.open;
+    setFolded(!open);
+    if (!key) return;
+    if (open) opened.add(key);
+    else opened.delete(key);
+  };
 
-  return (
+  const line = (
     <details
-      className="tool-line my-1.5 min-w-0"
+      className={`tool-line min-w-0 ${live ? "mt-1.5" : "my-1.5"}`}
       // Folded until the person opens it, and open again if it is drawn anew while they read it.
       open={key !== undefined && opened.has(key)}
       onToggle={remember}
@@ -210,5 +221,13 @@ export function ToolLine({
         {children}
       </div>
     </details>
+  );
+  if (!live) return line;
+  // Only while folded: opened, the line's own rows say the same, and nothing is said twice.
+  return (
+    <div className="mb-1.5 min-w-0">
+      {line}
+      {folded ? <div className="mt-1">{live}</div> : null}
+    </div>
   );
 }

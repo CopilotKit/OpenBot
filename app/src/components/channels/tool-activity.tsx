@@ -75,7 +75,7 @@ import {
 import type { VisibleChatItem } from "./chat-messages";
 import { codingOutcome, lookStep } from "./coding-tool-cards";
 import { ResearchResults } from "./research-results";
-import { SubtaskStep } from "./subtask-step";
+import { SubtaskLiveLine, SubtaskStep } from "./subtask-step";
 import { ToolLine } from "./tool-line";
 
 type ToolItem = Extract<VisibleChatItem, { kind: "tool" }>;
@@ -983,6 +983,53 @@ export function StepOutput({
   );
 }
 
+/**
+ * The steps under way right now, one line each, under a folded line that holds them: a step of the
+ * Bot's own with what it is doing, and a subtask with what it was asked, the step it is on and how
+ * many it has taken (`SubtaskLiveLine`). Each shimmers, as a running step does.
+ */
+export function WorkingNow({ steps }: { steps: readonly StepDetails[] }) {
+  return (
+    <ol
+      aria-label="Working now"
+      className="space-y-1 pl-5 text-xs text-muted-foreground"
+    >
+      {steps.map((step) =>
+        step.kind === "subtask" ? (
+          <SubtaskLiveLine key={step.id} step={step} />
+        ) : (
+          <li className="flex min-w-0 items-center gap-2" key={step.id}>
+            <StepIcon kind={step.kind} />
+            <span className="shrink-0 text-foreground/80 tool-line-running">
+              {step.label}
+            </span>
+            {step.detail ? (
+              <span className="truncate">{step.detail}</span>
+            ) : null}
+          </li>
+        ),
+      )}
+    </ol>
+  );
+}
+
+/** The steps of `items` still under way, as `WorkingNow` draws them. */
+export function stepsUnderWay(
+  items: readonly TranscriptItem[],
+  folders: FolderNames,
+): StepDetails[] {
+  const details = stepDetailsIn(folders);
+  return items.flatMap((item) =>
+    item.kind === "tools"
+      ? foldRereads(item.steps.map(details)).filter(
+          (step) => step.pending && !step.interrupted,
+        )
+      : item.kind === "tool" && item.result === undefined
+        ? [details(item)]
+        : [],
+  );
+}
+
 export function ToolActivity({
   group,
   active,
@@ -1010,6 +1057,16 @@ export function ToolActivity({
     interrupted ? `${interrupted} interrupted` : null,
   ].filter(Boolean);
   const kinds = [...new Set(steps.map((step) => step.kind))];
+  /*
+   * WHAT IS HAPPENING NOW, UNDER THE FOLDED LINE. FOUND ON OPENBOT CLOUD, in a phone's browser: a
+   * Bot gave each row of a table to a subtask, and for minutes the conversation showed one folded
+   * line and nothing moving, which reads the same as a Bot that has stopped. While the group works,
+   * each step under way is a line of its own beneath it: the Bot's own, and each subtask with what it
+   * was asked, the step it is on and how many it has taken. Opened, the group lists everything.
+   */
+  const live = running
+    ? rows.filter((step) => step.pending && !step.interrupted)
+    : [];
   // The folded line draws its own steps, so a waiting approval gets its card beside it, not inside.
   return (
     <>
@@ -1017,6 +1074,7 @@ export function ToolActivity({
         bare
         icon={<IconStack kinds={kinds} />}
         openKey={group.id}
+        live={live.length ? <WorkingNow steps={live} /> : undefined}
         label={
           running && working
             ? working === 1
