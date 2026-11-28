@@ -1,0 +1,121 @@
+name: iOS slide back spike
+
+# A spike, on its own branch only: the native iOS back swipe (UINavigationController's interactive
+# pop) for a single web view.
+# - example: Hotwire Native iOS's Demo app (MIT, hotwired/hotwire-native-ios, cloned at a pinned
+#   commit in this job only), a slow edge swipe recorded on a simulator.
+# - web + openbot-build + openbot: the OpenBot shell with OpenBotSlideBack on, against mock stack A,
+#   the same slow swipes recorded.
+# Which jobs run is chosen by the commit message: [spike:example], [spike:openbot] or [spike:all].
+# No secrets.
+on:
+  push:
+    branches:
+      - ios-slide-back-spike
+    paths:
+      - ios-shell/**
+      - .github/workflows/ios-slide-back-spike.yml
+
+permissions: {}
+
+concurrency:
+  group: ios-slide-back-spike-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # hotwired/hotwire-native-ios, main on 2026-08-14 ("Merge pull request #261").
+  HOTWIRE_SHA: dbc4fc0fec0d2401f0be46015793bfcb29ec07a4
+
+jobs:
+  example:
+    name: Hotwire Native demo, slow edge swipe
+    if: github.repository == 'CopilotKit/OpenBot' && (contains(github.event.head_commit.message, '[spike:example]') || contains(github.event.head_commit.message, '[spike:all]'))
+    runs-on: macos-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Boot a simulator in the background
+        run: |
+          picked="$(python3 ios-shell/ci/pick_simulator.py)"
+          echo "picked: $picked"
+          udid="$(printf '%s' "$picked" | cut -f1)"
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          nohup bash -c 'xcrun simctl boot "$1" || true; xcrun simctl bootstatus "$1" -b; sleep 10; touch "$2"' \
+            boot "$udid" "$RUNNER_TEMP/simulator.ready" > "$RUNNER_TEMP/boot.log" 2>&1 &
+          xcodebuild -version
+
+      - name: Clone the example at its pinned commit
+        run: |
+          mkdir -p "$RUNNER_TEMP/hotwire"
+          cd "$RUNNER_TEMP/hotwire"
+          git init -q
+          git remote add origin https://github.com/hotwired/hotwire-native-ios.git
+          git fetch -q --depth 1 origin "$HOTWIRE_SHA"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %s'
+          cp "$GITHUB_WORKSPACE/ios-shell/SlideSpike/Example/project.yml" .
+          cp -R "$GITHUB_WORKSPACE/ios-shell/SlideSpike/Example/ExampleUITests" .
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/xcodegen-dist
+          key: ios-slide-back-spike-xcodegen-v1
+
+      - name: Generate the Xcode project
+        run: |
+          if [ ! -x ~/xcodegen-dist/xcodegen/bin/xcodegen ]; then
+            mkdir -p ~/xcodegen-dist
+            curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip \
+              && unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d ~/xcodegen-dist || true
+          fi
+          cd "$RUNNER_TEMP/hotwire"
+          if [ -x ~/xcodegen-dist/xcodegen/bin/xcodegen ]; then
+            ~/xcodegen-dist/xcodegen/bin/xcodegen generate
+          else
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
+            xcodegen generate
+          fi
+
+      - name: Build the demo and its UI test
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          cd "$RUNNER_TEMP/hotwire"
+          xcodebuild build-for-testing -project HotwireDemoSpike.xcodeproj -scheme Demo -configuration Debug \
+            -destination "generic/platform=iOS Simulator" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee "$RUNNER_TEMP/build.log" | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "TEST BUILD SUCCEEDED\|BUILD SUCCEEDED" "$RUNNER_TEMP/build.log"
+
+      - name: Record the slow edge swipe
+        timeout-minutes: 6
+        run: |
+          mkdir -p artifacts
+          for _ in $(seq 1 300); do [ -f "$RUNNER_TEMP/simulator.ready" ] && break; sleep 1; done
+          [ -f "$RUNNER_TEMP/simulator.ready" ] || { cat "$RUNNER_TEMP/boot.log"; exit 1; }
+          xctestrun="$(ls "$RUNNER_TEMP"/dd/Build/Products/*.xctestrun | head -1)"
+          xcrun simctl io "$SIM_UDID" recordVideo --codec h264 --force artifacts/example-swipe.mp4 > artifacts/record.log 2>&1 &
+          recorder=$!
+          sleep 2
+          set +e
+          xcodebuild test-without-building -xctestrun "$xctestrun" -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -only-testing:DemoUITests/SwipeBackUITests/testSlowEdgeSwipeBack 2>&1 | tee artifacts/test.log \
+            | grep --line-buffered -E "Test Case|SPIKE_MARK|error:"
+          status=${PIPESTATUS[0]}
+          kill -INT "$recorder"
+          wait "$recorder"
+          ls -la artifacts
+          exit $status
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: slide-spike-example-${{ github.run_id }}
+          path: artifacts/
+          retention-days: 7
+          if-no-files-found: warn
