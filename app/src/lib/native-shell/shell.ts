@@ -16,21 +16,38 @@
  *    signed in with no navigation, until the tab closed. `?native-shell=off` forgets it anywhere, so
  *    a tab that kept it from before can be freed.
  *
+ * The injected object's `navigation: "web"` (or `?native-shell=ios-web`) asks for the web app's own
+ * navigation in place of the app's tab bar (`ShellNavigation`).
+ *
  * index.html's inline script runs the same detection before the first paint and marks
- * `<html data-native-shell="…">` for the styles, and widens the viewport to the whole web view
- * (`viewport-fit=cover`) only there. `app/tests/native-shell.test.ts` holds the two to one answer.
+ * `<html data-native-shell="…">` for the styles (and `data-native-shell-navigation="web"` with the
+ * web navigation), and widens the viewport to the whole web view (`viewport-fit=cover`) only there. `app/tests/native-shell.test.ts` holds the two to one answer.
  */
 
 /** Which shell: its own platform, or "test" for the query-parameter override. */
 export type NativeShellPlatform = "ios" | "android" | "test";
 
-export type NativeShell = { platform: NativeShellPlatform };
+/**
+ * Who navigates. "native": the app's tab bar, with the web app's tab stacks, Back and the sidebar's
+ * panels as tab roots, and no sidebar (the default). "web": no tab bar; the web app keeps its own
+ * layout and navigation exactly as a phone's browser gets it (its sidebar drawer, its history), and
+ * only what is about being inside the app stays on (the bridge, sign-in, no web push, fields that iOS
+ * does not zoom into, the keyboard).
+ */
+export type ShellNavigation = "native" | "web";
+
+export type NativeShell = {
+  platform: NativeShellPlatform;
+  navigation: ShellNavigation;
+};
 
 /** What the shell injects at document start. */
 export type InjectedNativeShell = {
   platform: "ios" | "android";
   version: string;
   bridge: 1;
+  /** Who navigates: the app's tab bar ("native", or absent) or the web app itself ("web"). */
+  navigation?: ShellNavigation;
 };
 
 declare global {
@@ -79,9 +96,14 @@ export type NativeShellEnvironment = {
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
 };
 
+/** The testing override's values: the tab bar's layout, and with `-web` the web app's own. */
+const ASKED_NATIVE = new Set(["ios", "android", "test"]);
+const ASKED_WEB = new Set(["ios-web", "android-web", "test-web"]);
+
 /**
- * Applies `?native-shell=` to the tab's memory: `ios` (or `android`, `test`) remembers it, `off`
- * forgets it. Then answers which shell this page is in, or null in a plain browser.
+ * Applies `?native-shell=` to the tab's memory: `ios` (or `android`, `test`) remembers it, `ios-web`
+ * (or `android-web`, `test-web`) remembers it with the web app's own navigation, `off` forgets it.
+ * Then answers which shell this page is in, or null in a plain browser.
  */
 export function detectNativeShell(
   environment: NativeShellEnvironment,
@@ -94,8 +116,10 @@ export function detectNativeShell(
   const asked = param === "off" || overridable ? param : null;
   try {
     if (asked === "off") storage?.removeItem(NATIVE_SHELL_STORAGE_KEY);
-    else if (asked === "ios" || asked === "android" || asked === "test")
+    else if (asked && ASKED_NATIVE.has(asked))
       storage?.setItem(NATIVE_SHELL_STORAGE_KEY, "test");
+    else if (asked && ASKED_WEB.has(asked))
+      storage?.setItem(NATIVE_SHELL_STORAGE_KEY, "test-web");
   } catch {
     // Storage refused: the override lasts for this page only.
   }
@@ -105,19 +129,31 @@ export function detectNativeShell(
     "platform" in injected &&
     (injected.platform === "ios" || injected.platform === "android")
   )
-    return { platform: injected.platform };
+    return {
+      platform: injected.platform,
+      navigation:
+        "navigation" in injected && injected.navigation === "web"
+          ? "web"
+          : "native",
+    };
   const mark = USER_AGENT_MARK.exec(userAgent);
   if (mark)
     return {
       platform: mark[1].toLowerCase() === "android" ? "android" : "ios",
+      navigation: "native",
     };
-  if (asked === "ios" || asked === "android" || asked === "test")
-    return { platform: "test" };
+  if (asked && ASKED_NATIVE.has(asked))
+    return { platform: "test", navigation: "native" };
+  if (asked && ASKED_WEB.has(asked))
+    return { platform: "test", navigation: "web" };
   if (asked === "off" || !overridable) return null;
   try {
-    return storage?.getItem(NATIVE_SHELL_STORAGE_KEY) === "test"
-      ? { platform: "test" }
-      : null;
+    const remembered = storage?.getItem(NATIVE_SHELL_STORAGE_KEY);
+    return remembered === "test"
+      ? { platform: "test", navigation: "native" }
+      : remembered === "test-web"
+        ? { platform: "test", navigation: "web" }
+        : null;
   } catch {
     return null;
   }
@@ -162,6 +198,15 @@ export function nativeShell(): NativeShell | null {
   return detected;
 }
 
+/**
+ * Whether the app's tab bar navigates: inside the native shell with its default navigation. What
+ * replaces the web app's own navigation and layout (no sidebar, tab stacks, Back, the panels as tab
+ * roots, the shell's sizes) asks this; what is about being inside the app at all asks `nativeShell()`.
+ */
+export function nativeNavigation(): boolean {
+  return nativeShell()?.navigation === "native";
+}
+
 /** For tests: forget the answer, so the next call works it out again. */
 export function forgetNativeShellForTests(): void {
   detected = undefined;
@@ -173,5 +218,7 @@ export function forgetNativeShellForTests(): void {
  */
 export function markNativeShell(root: HTMLElement = document.documentElement) {
   const shell = nativeShell();
-  if (shell) root.dataset.nativeShell = shell.platform;
+  if (!shell) return;
+  root.dataset.nativeShell = shell.platform;
+  if (shell.navigation === "web") root.dataset.nativeShellNavigation = "web";
 }
