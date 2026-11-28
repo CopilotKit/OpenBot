@@ -133,6 +133,8 @@ final class AppModel: ObservableObject {
     var showsTabBar: Bool { phase == .signedIn && !keyboardVisible && !webNavigation }
     /// Info.plist's OpenBotNavigation is `web`: no tab bar, the web view runs to the bottom edge.
     @Published var webNavigation = false
+    /// WebKit's own history after the page's last `route`: "<canGoBack 1|0>/<entries behind>".
+    @Published var webKitBack = "-"
     var showsSkeleton: Bool { pageLoading && webVisible && !showsSignInScreen && !showsLock }
     var showsWebSignInBar: Bool { phase == .signedOut && signIn == .webFallback }
 
@@ -154,6 +156,6 @@ final class AppModel: ObservableObject {
 
     /// For UI tests (DEBUG only on screen).
     var debugState: String {
-        "phase=\(phase.rawValue) signIn=\(signIn.rawValue) tab=\(selectedTab.rawValue) nav=\(lastNavigation) commits=\(mainFrameCommits) restarts=\(contentRestarts) skeletons=\(skeletonsShown) cleared=\(siteDataClears) back=\(backMode) navmode=\(webNavigation ? "web" : "tabs") slide=\(slideState) server=\(serverHost) lock=\(lockReason) loading=\(pageLoading ? 1 : 0) keyboard=\(keyboardVisible ? 1 : 0) path=\(webPathRoot) dark=\(pageIsDark.map { $0 ? "1" : "0" } ?? "-")"
+        "phase=\(phase.rawValue) signIn=\(signIn.rawValue) tab=\(selectedTab.rawValue) nav=\(lastNavigation) commits=\(mainFrameCommits) restarts=\(contentRestarts) skeletons=\(skeletonsShown) cleared=\(siteDataClears) back=\(backMode) navmode=\(webNavigation ? "web" : "tabs") wkback=\(webKitBack) slide=\(slideState) server=\(serverHost) lock=\(lockReason) loading=\(pageLoading ? 1 : 0) keyboard=\(keyboardVisible ? 1 : 0) path=\(webPathRoot) dark=\(pageIsDark.map { $0 ? "1" : "0" } ?? "-")"
     }
 }

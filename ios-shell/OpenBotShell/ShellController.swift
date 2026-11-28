@@ -800,6 +800,18 @@ final class ShellController: NSObject, WebControllerDelegate {
             // view's own back as before.
             web.updateBack(canGoBack: message["canGoBack"] as? Bool, depth: message["depth"] as? Int,
                            tab: message["tab"] as? String)
+            // WebKit's own history, now and once a pushState has settled (debug state, diagnostics).
+            let readBack = { [weak self] in
+                guard let self = self else { return }
+                let view = self.web.webView
+                let value = "\(view.canGoBack ? 1 : 0)/\(view.backForwardList.backList.count)"
+                if self.model.webKitBack != value {
+                    self.model.webKitBack = value
+                    self.diagnostics.log("webkit-back", ["canGoBack": view.canGoBack, "behind": view.backForwardList.backList.count])
+                }
+            }
+            readBack()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: readBack)
             switch web.backMode {
             case .webHistory: model.backMode = "web"
             case .sendToPage: model.backMode = "page"

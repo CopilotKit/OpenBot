@@ -19,7 +19,7 @@ final class WebNavUITests: ShellTestCase {
 
     private func accountButton(_ app: XCUIApplication) -> XCUIElement? {
         firstExisting([webElement(app, label: "Account"),
-                       app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS 'Sam Rivera'")).firstMatch],
+                       app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Sam Rivera'")).firstMatch],
                       timeout: 10)
     }
 
@@ -77,10 +77,20 @@ final class WebNavUITests: ShellTestCase {
         screenshot("4-conversation")
         XCTAssertTrue(waitForState(app, "back=web ", timeout: 5), "not WebKit's own back: \(debugState(app))")
 
-        // Back by WebKit's own edge swipe: Home again.
+        // Back by WebKit's own edge swipe: Home again. A quick swipe first, then a person's slow drag
+        // if the quick one did nothing; the notes say which (and WebKit's own history: wkback=).
         let commits = stateValue(app, "commits")
+        note("before the edge swipe: \(debugState(app))")
         edgeSwipe(app)
-        let home = webText(app, "Start a conversation").waitForExistence(timeout: 10)
+        var home = webText(app, "Start a conversation").waitForExistence(timeout: 8)
+        note("after the quick edge swipe: Home \(home)")
+        if !home {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.0, dy: 0.45))
+                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.47)),
+                       withVelocity: XCUIGestureVelocity(rawValue: 250), thenHoldForDuration: 0.2)
+            home = webText(app, "Start a conversation").waitForExistence(timeout: 8)
+            note("after the slow edge drag: Home \(home)")
+        }
         sleep(1)
         screenshot("5-after-edge-swipe")
         note("after the edge swipe: Home \(home); \(debugState(app))")
