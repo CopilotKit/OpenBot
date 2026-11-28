@@ -151,6 +151,22 @@ export class FakeServer {
     this.holdFromFirstRefusalMs = ms;
     this.movingUntil = Number.POSITIVE_INFINITY;
   }
+  /** Hold Northwind from now until `release`, however long the test takes to look at the hold. */
+  holdUntilReleased(): void {
+    this.holdFromFirstRefusalMs = undefined;
+    this.movingUntil = Number.POSITIVE_INFINITY;
+  }
+  /** End the hold: Northwind answers again from the next request. */
+  release(): void {
+    this.holdFromFirstRefusalMs = undefined;
+    this.movingUntil = 0;
+  }
+  /** How many requests the hold has refused, every address together. */
+  refusedInAll(): number {
+    let refused = 0;
+    for (const times of this.refusedForMove.values()) refused += times;
+    return refused;
+  }
   /** How an address refuses somebody removed from Northwind; undefined while they are a member. */
   removed: "404" | "403" | undefined;
   /** Every organization the app asked the session to work in. */
