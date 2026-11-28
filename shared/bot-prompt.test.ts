@@ -487,7 +487,7 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       "before your first step, say in one short line what you are about to do",
     );
     expect(said).toContain(
-      "write a one-line update only at a natural milestone: you finished a part, found something that changes the picture, changed your approach, or have worked through a long stretch of steps without saying anything",
+      "write a one-line update at each natural milestone: when you finish a part, find something that changes the picture, or change your approach, and whenever ten or so steps have gone by without a word",
     );
     expect(said).toContain("never narrate step by step");
     expect(said).toContain("never repeat an earlier update");

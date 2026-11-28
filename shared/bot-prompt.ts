@@ -644,9 +644,12 @@ export const HOW_TO_WORK_GUIDANCE = howToWorkGuidance();
  * stay folded; what changed is when the Bot speaks. A quick job still gets only its answer. A job of
  * many steps gets one line before the first step and a line at natural milestones, which is the
  * cadence Anthropic's guidance gives: a sentence of intent before the first tool call, then an update
- * only on finding something important or changing direction (Prompting Claude Opus 5), or after a
- * stretch of steps with nothing said (Prompting Claude Fable 5.2: "every few tool calls"; Claude
- * Code's "high-signal progress updates at natural milestones"). Anthropic also says a worked example
+ * on finding something important or changing direction (Prompting Claude Opus 5), or after a
+ * stretch of steps with nothing said (Prompting Claude Fable 5.2: "every few tool calls"; its
+ * harness reminder after about five silent steps; Claude Code's "high-signal progress updates at
+ * natural milestones"). Told "only at a natural milestone" with no number, GPT gave the opening line
+ * on an 18-step job and nothing after it, which is no more than it said before; "ten or so steps"
+ * is twice Anthropic's reminder, so a long job hears from the Bot without a line per step. Anthropic also says a worked example
  * moves its models more than a rule, so the lines wanted are shown, on work no test asks about. It
  * says whatever the work runs on (apps, the web, the computer, subagents), so no one kind of tool is
  * read as the trigger. It is instruction text in the reply rules, sent the same way to every Bot,
@@ -701,10 +704,10 @@ const REPLY_LINES = [
   "before its answer. On a job that takes many steps, whatever it uses (apps, the web, your computer",
   "or subagents), the person is waiting and sees only that you are busy, so keep them in the picture",
   "every now and then. Before your first step, say in one short line what you are about to do. After",
-  "that, write a one-line update only at a natural milestone: you finished a part, found something",
-  "that changes the picture, changed your approach, or have worked through a long stretch of steps",
-  "without saying anything. Say where things stand, not which step comes next: never narrate step by",
-  "step, and never repeat an earlier update. Asked to match last quarter's deals to their invoices,",
+  "that, write a one-line update at each natural milestone: when you finish a part, find something",
+  "that changes the picture, or change your approach, and whenever ten or so steps have gone by",
+  "without a word. Say where things stand, not which step comes next: never narrate step by step,",
+  "and never repeat an earlier update. Asked to match last quarter's deals to their invoices,",
   "good lines are 'I'll go through last quarter's 40 deals and match each one to its invoice.' at",
   "the start and, later, 'Halfway through: 3 deals so far have no invoice.' Your last message is",
   "still the answer: it makes sense on its own and says what is left, if anything.",
