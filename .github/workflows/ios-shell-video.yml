@@ -90,14 +90,18 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: DerivedData-Debug
-          key: ios-shell-video-dd-Debug-${{ steps.dd-key.outputs.tree }}
-          restore-keys: ios-shell-video-dd-Debug-
+          # which=swipe builds DebugSlide (the slide back on) into the same folder: its own cache.
+          key: ios-shell-video-dd-${{ inputs.which == 'swipe' && 'DebugSlide' || 'Debug' }}-${{ steps.dd-key.outputs.tree }}
+          restore-keys: ios-shell-video-dd-${{ inputs.which == 'swipe' && 'DebugSlide' || 'Debug' }}-
 
       - name: Build the Debug app and its UI tests
+        env:
+          # which=swipe records the slide back: the DebugSlide configuration (Info.plist's OpenBotSlideBack on).
+          BUILD_CONFIG: ${{ inputs.which == 'swipe' && 'DebugSlide' || 'Debug' }}
         run: |
           set -o pipefail
           xcodebuild build-for-testing -project ios-shell/OpenBotShell.xcodeproj -scheme OpenBotShell \
-            -configuration Debug -destination "generic/platform=iOS Simulator" -derivedDataPath DerivedData-Debug \
+            -configuration "$BUILD_CONFIG" -destination "generic/platform=iOS Simulator" -derivedDataPath DerivedData-Debug \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee xcodebuild-build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "TEST BUILD SUCCEEDED\|BUILD SUCCEEDED" xcodebuild-build.log
           tar -C DerivedData-Debug/Build -czf products.tgz Products
@@ -221,9 +225,13 @@ jobs:
         run: |
           for _ in $(seq 1 300); do [ -f "$RUNNER_TEMP/simulator.ready" ] && break; sleep 1; done
           [ -f "$RUNNER_TEMP/simulator.ready" ] || { cat "$RUNNER_TEMP/boot.log"; exit 1; }
-          # which=swipe: only the slide back (its own test), no warm-up, a short clip.
+          # which=swipe: only the slide back (SlideBackUITests on the DebugSlide build), no warm-up.
           test_id=OpenBotShellUITests/DemoTourUITests/testDemoTour
-          if [ "$WHICH" = "swipe" ]; then test_id=OpenBotShellUITests/ShellFlowUITests/testSwipeBackSlidesToTheList; fi
+          if [ "$WHICH" = "swipe" ]; then
+            # The 3 slide tests: the swipes, the header's Back, the tabs and Settings opened from the Account menu.
+            test_id=OpenBotShellUITests/SlideBackUITests
+            export TEST_RUNNER_OPENBOT_SHELL_EXPECT_SLIDE=1
+          fi
           if [ "$WHICH" = "selfhosted" ]; then
             # The self-hosted OpenBot: mock stack C on 3014, someone else signed in.
             test_id=OpenBotShellUITests/SelfHostedUITests/testSelfHostedSignInAndBackToCloud

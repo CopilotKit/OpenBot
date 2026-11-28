@@ -115,7 +115,6 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         hideKeyboardAccessory(when: "init")
         installKeyboardDragDismiss()
         installBackSwipe()
-        installTouchDown()
         // Also sees the page's own route changes, which no navigation delegate call reports.
         urlObservation = webView.observe(\.url, options: [.new]) { [weak self] webView, _ in
             let url = webView.url
@@ -316,8 +315,6 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
                 self.considerKeyboardDismiss()
             }
         case .changed, .ended:
-            // A drag may have scrolled the page: a fresh picture once it has come to rest.
-            if pan.state == .ended, WebController.slideBack { transition.refresh(after: 0.8) }
             dragFinger = pan.location(in: nil)
             dragMove = pan.translation(in: webView)
             considerKeyboardDismiss()
@@ -342,48 +339,41 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
 
     // MARK: - Back
 
-    /// The slide back (BackTransition.swift) is off unless Info.plist's `OpenBotSlideBack` is true (or
-    /// a DEBUG build's OPENBOT_SHELL_SLIDE_BACK=1): until it has been seen working end to end, a swipe
-    /// past a third of the width simply goes back when it ends.
+    /// The slide back (SlideBackStack.swift, UIKit's own interactive pop) is off unless Info.plist's
+    /// `OpenBotSlideBack` is on. It is a shipped setting with no launch-time override: project.yml
+    /// fills it from the build setting `OPENBOT_SLIDE_BACK` (NO; YES in the DebugSlide configuration,
+    /// which the slide tests run on). Off, nothing of the slide runs, and a swipe past a third of the
+    /// width simply goes back when it ends.
     static let slideBack: Bool = {
-        #if DEBUG
-        if ProcessInfo.processInfo.environment["OPENBOT_SHELL_SLIDE_BACK"] == "1" { return true }
-        #endif
-        return (Bundle.main.object(forInfoDictionaryKey: "OpenBotSlideBack") as? Bool) ?? false
+        let value = Bundle.main.object(forInfoDictionaryKey: "OpenBotSlideBack")
+        if let on = value as? Bool { return on }
+        if let text = value as? String { return ["yes", "true", "1"].contains(text.lowercased()) }
+        return false
     }()
 
     /// What the left-edge swipe does now (from the page's last `route`: `ShellBack`).
     private(set) var backMode: ShellBack = .webHistory
     private var backSwipe: UIScreenEdgePanGestureRecognizer?
-    /// The slide over the previous page's snapshot (BackTransition.swift).
-    private(set) lazy var transition = BackTransition(webView: webView, diagnostics: diagnostics)
-    /// The swipe in progress plays the slide.
-    private var swipeSlides = false
+    /// The native stack the web view lives in when the slide back is on; nil when it is off.
+    private(set) lazy var slideStack: SlideBackStack? = {
+        // Not in DEBUG's plain mode: there SwiftUI holds the bare web view, and a push would take it
+        // off the screen.
+        guard WebController.slideBack, !config.plainWebView else { return nil }
+        let stack = SlideBackStack(webView: webView, diagnostics: diagnostics)
+        stack.sendBack = { [weak self] in self?.sendBack() }
+        return stack
+    }()
 
     /// The page's last `route` said `canGoBack` (or nothing): WebKit's own back gesture for a page
     /// that keeps no stacks, the shell's own edge swipe sending `openbot:back` for one that does.
     func updateBack(canGoBack: Bool?, depth: Int? = nil, tab: String? = nil) {
-        if let tab = tab { transition.route(tab: tab, depth: depth) }
-        // A fresh picture of the new page once it has settled, for the next push.
-        if WebController.slideBack { transition.refresh(after: 0.3) }
-        // The page has its new route: once it has drawn, a cover left by a back goes.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.transition.pageDrawn() }
+        slideStack?.route(tab: tab, depth: depth, canGoBack: canGoBack)
         let mode = ShellBack.decide(canGoBack: canGoBack)
         guard mode != backMode else { return }
         backMode = mode
         webView.allowsBackForwardNavigationGestures = mode.usesWebKitGesture
         backSwipe?.isEnabled = !mode.usesWebKitGesture
         diagnostics.log("back-mode", ["mode": "\(mode)"])
-    }
-
-    private func installTouchDown() {
-        let touch = TouchDownRecognizer(target: nil, action: nil)
-        touch.cancelsTouchesInView = false
-        touch.delaysTouchesBegan = false
-        touch.delaysTouchesEnded = false
-        touch.delegate = self
-        touch.onTouchDown = { [weak self] in if WebController.slideBack { self?.transition.touchDown() } }
-        webView.addGestureRecognizer(touch)
     }
 
     private func installBackSwipe() {
@@ -399,45 +389,33 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         let move = edge.translation(in: webView)
         let width = max(webView.bounds.width, 1)
         switch edge.state {
-        case .began:
-            swipeSlides = WebController.slideBack && backMode == .sendToPage && transition.canSlide
-            if swipeSlides { transition.begin() }
-        case .changed:
-            if swipeSlides { transition.update(progress: move.x / width) }
         case .ended:
             let velocity = edge.velocity(in: webView).x
             let through = move.x > width / 3 || (velocity > 500 && move.x > 30)
-            diagnostics.log("back-swipe", ["mode": "\(backMode)", "slide": swipeSlides, "through": through])
-            if swipeSlides {
-                transition.end(through: through && backMode == .sendToPage) { [weak self] in self?.sendBack() }
-            } else if backMode == .sendToPage, through, move.x > abs(move.y) * 1.5 {
-                // No picture to slide over: the page changes when the swipe ends.
+            diagnostics.log("back-swipe", ["mode": "\(backMode)", "through": through])
+            if backMode == .sendToPage, through, move.x > abs(move.y) * 1.5 {
+                // No slide (off, or nothing to slide over): the page changes when the swipe ends.
                 sendBack()
             }
-            swipeSlides = false
-        case .cancelled, .failed:
-            if swipeSlides { transition.end(through: false) {} }
-            swipeSlides = false
         default:
             break
         }
     }
 
-    /// The page asked to go somewhere in this tab (`will-navigate`): a picture first, or the slide
-    /// for a back, then `openbot:navigate-ok` lets it go ahead (it waits 120 ms at most).
+    /// The page asked to go somewhere in this tab (`will-navigate`): the native stack takes its
+    /// picture (push) or starts its pop (back), synchronously, then `openbot:navigate-ok` lets the
+    /// page go ahead (it waits 120 ms at most).
     private func willNavigate(_ body: [String: Any]) {
-        let direction = body["direction"] as? String ?? ""
-        let tab = body["tab"] as? String ?? transition.currentTab
-        let ok: () -> Void = { [weak self] in
-            self?.webView.evaluateJavaScript("window.dispatchEvent(new CustomEvent(\"openbot:navigate-ok\"))", completionHandler: nil)
+        if let stack = slideStack {
+            let direction = body["direction"] as? String ?? ""
+            let tab = body["tab"] as? String ?? stack.tab
+            switch direction {
+            case "push": stack.willPush(tab: tab)
+            case "back": stack.willGoBackByControl(tab: tab)
+            default: break
+            }
         }
-        // With the slide off nothing is kept: the page goes ahead at once.
-        guard WebController.slideBack else { ok(); return }
-        switch direction {
-        case "push": transition.willPush(tab: tab, completion: ok)
-        case "back": if WebController.slideBack { transition.playBack(back: ok) } else { ok() }
-        default: ok()
-        }
+        webView.evaluateJavaScript("window.dispatchEvent(new CustomEvent(\"openbot:navigate-ok\"))", completionHandler: nil)
     }
 
     /// Asks the page to pop the current tab's stack (main frame, own origin only).
@@ -1013,13 +991,20 @@ extension WebController: UIGestureRecognizerDelegate {
         true
     }
 
+    /// With the slide on and a page to slide over, the edge belongs to UIKit's interactive pop
+    /// (SlideBackStack): the shell's instant back steps aside.
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === backSwipe, let stack = slideStack else { return true }
+        return !stack.canSlide
+    }
+
     /// A drag from the left edge belongs to the swipe back: WebKit's own recognizers (text selection
     /// took a slow edge drag in take 5) wait until the edge recognizer has failed, which it does at
     /// once for a touch away from the edge.
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
         guard gestureRecognizer === backSwipe, gestureRecognizer.isEnabled else { return false }
-        return !(other is TouchDownRecognizer) && !(other is UIPanGestureRecognizer && other.view === webView)
+        return !(other is UIPanGestureRecognizer && other.view === webView)
     }
 }
 

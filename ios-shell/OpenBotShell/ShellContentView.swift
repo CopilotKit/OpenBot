@@ -9,6 +9,9 @@ import WebKit
 /// colour, painted behind everything by ShellView, shows through it.
 struct ShellContentHost: UIViewRepresentable {
     let webView: WKWebView
+    /// The native stack the web view lives in when the slide back is on (SlideBackStack.swift).
+    var slideStack: SlideBackStack?
+    var background: UIColor = .systemBackground
     let webVisible: Bool
     let tabBarVisible: Bool
     let selected: ShellTab
@@ -17,7 +20,7 @@ struct ShellContentHost: UIViewRepresentable {
     let onLayout: (_ tabBarHeight: CGFloat, _ webFrame: CGRect) -> Void
 
     func makeUIView(context: Context) -> ShellContentView {
-        let view = ShellContentView(webView: webView)
+        let view = ShellContentView(webView: webView, slideStack: slideStack)
         update(view)
         return view
     }
@@ -34,11 +37,13 @@ struct ShellContentHost: UIViewRepresentable {
         view.setTabBarVisible(tabBarVisible)
         view.select(selected)
         view.setDark(isDark)
+        if let stack = slideStack, stack.background != background { stack.background = background }
     }
 }
 
 final class ShellContentView: UIView, UITabBarDelegate {
     let webView: WKWebView
+    let slideStack: SlideBackStack?
     let tabBar = UITabBar()
     var onSelect: ((ShellTab) -> Void)?
     var onLayout: ((CGFloat, CGRect) -> Void)?
@@ -50,13 +55,19 @@ final class ShellContentView: UIView, UITabBarDelegate {
     private var tabBarVisible = false
     private var lastReported: (CGFloat, CGRect)?
 
-    init(webView: WKWebView) {
+    init(webView: WKWebView, slideStack: SlideBackStack? = nil) {
         self.webView = webView
+        self.slideStack = slideStack
         super.init(frame: .zero)
         observeKeyboard()
         backgroundColor = .clear
-        webView.removeFromSuperview()
-        addSubview(webView)
+        if let stack = slideStack {
+            // The web view lives in the native stack's top page (SlideBackStack.swift).
+            addSubview(stack.navigation.view)
+        } else {
+            webView.removeFromSuperview()
+            addSubview(webView)
+        }
 
         tabBar.items = ShellTab.allCases.enumerated().map { index, tab in
             let item = UITabBarItem(
@@ -90,6 +101,7 @@ final class ShellContentView: UIView, UITabBarDelegate {
         if webView.isHidden == visible {
             webView.isHidden = !visible
             webView.accessibilityElementsHidden = !visible
+            slideStack?.navigation.view.isHidden = !visible
         }
     }
 
@@ -137,18 +149,33 @@ final class ShellContentView: UIView, UITabBarDelegate {
             webBottom = bounds.height - (showBar ? barHeight : bottomInset)
         }
         let webFrame = CGRect(x: 0, y: 0, width: bounds.width, height: max(webBottom, 0))
-        // Bounds and centre, not frame: the slide back moves the web view with a transform, and
-        // setting the frame of a transformed view moves its centre (the page slid the wrong way).
-        let size = CGSize(width: webFrame.width, height: webFrame.height)
-        let center = CGPoint(x: webFrame.midX, y: webFrame.midY)
-        if webView.bounds.size != size { webView.bounds = CGRect(origin: webView.bounds.origin, size: size) }
-        if webView.center != center { webView.center = center }
+        if let stack = slideStack {
+            // The native stack takes the web view's place; its pages fill it.
+            if stack.navigation.view.frame != webFrame { stack.navigation.view.frame = webFrame }
+            stack.layoutWidth(webFrame.width)
+        } else if webView.frame != webFrame {
+            webView.frame = webFrame
+        }
         if lastReported == nil || lastReported!.0 != barHeight || lastReported!.1 != webFrame {
             lastReported = (barHeight, webFrame)
             let report = onLayout
             let global = convert(webFrame, to: nil)
             DispatchQueue.main.async { report?(barHeight, global) }
         }
+    }
+
+    /// The native stack's controller joins the view controller this view is shown in, so UIKit's
+    /// transitions (the interactive pop) run as they do in any app.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard let stack = slideStack, window != nil else { return }
+        var responder: UIResponder? = next
+        while let current = responder, !(current is UIViewController) { responder = current.next }
+        guard let parent = responder as? UIViewController, stack.navigation.parent !== parent else { return }
+        stack.navigation.willMove(toParent: nil)
+        stack.navigation.removeFromParent()
+        parent.addChild(stack.navigation)
+        stack.navigation.didMove(toParent: parent)
     }
 
     // MARK: - The keyboard

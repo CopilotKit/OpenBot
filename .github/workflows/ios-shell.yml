@@ -1,12 +1,14 @@
 name: iOS shell
 
-# Builds the experimental iOS shell in ios-shell/ for the simulator and runs its UI tests in 4
+# Builds the experimental iOS shell in ios-shell/ for the simulator and runs its UI tests in 5
 # parallel jobs, each on its own simulator:
 # - real: suite 1, against the hosted web app at my.open.bot (a Release build, a fresh install per
 #   test, and the Debug-only session-cookie journey), plus the Release and store build checks;
 # - flow-a, flow-b: suite 2, ShellFlowUITests in 2 halves, against two mock
 #   stacks of the real built web app (app/workbench/mock-server.ts);
-# - edges: the hardening tests, the probe site (ios-shell/Probe) and the unit tests.
+# - edges: the hardening tests, the probe site (ios-shell/Probe) and the unit tests;
+# - slide: SlideBackUITests on the DebugSlide configuration (the same app with Info.plist's
+#   OpenBotSlideBack on), on mock stack A; slide_repeat runs them more than once.
 #
 # Artifacts per job: ios-shell-shots-<run id>-<job> (downscaled screenshots, SUMMARY.md,
 # diagnostics.jsonl), ios-shell-<run id>-<job> (everything else that is not a real account's) and,
@@ -41,6 +43,10 @@ on:
         description: Run only the real-backend suite (skip the mock suite, the probe and the demo)
         type: boolean
         default: false
+      slide_repeat:
+        description: How many times the slide job runs each slide test (xcodebuild -test-iterations)
+        type: string
+        default: "1"
       device:
         description: The simulator to run on (an iPad runs everything but the real-backend suites)
         type: choice
@@ -58,16 +64,19 @@ jobs:
     name: Test on the iOS simulator (${{ matrix.shard }})
     if: github.repository == 'CopilotKit/OpenBot'
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: ${{ matrix.shard == 'slide' && 75 || 40 }}
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
         # real_backend_only: suite 1 alone. An iPad: everything but the real-backend suites.
-        shard: ${{ fromJSON(inputs.real_backend_only && '["real"]' || (inputs.device == 'ipad' && '["flow-a","flow-b","edges"]' || '["real","flow-a","flow-b","edges"]')) }}
+        shard: ${{ fromJSON(inputs.real_backend_only && '["real"]' || (inputs.device == 'ipad' && '["flow-a","flow-b","edges","slide"]' || '["real","flow-a","flow-b","edges","slide"]')) }}
     env:
       SHARD: ${{ matrix.shard }}
+      # The slide job's app has the slide back on (project.yml's DebugSlide); every other job's has it off.
+      BUILD_CONFIG: ${{ matrix.shard == 'slide' && 'DebugSlide' || 'Debug' }}
+      SLIDE_REPEAT: ${{ inputs.slide_repeat || '1' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -126,14 +135,14 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: DerivedData
-          key: ios-shell-dd-Debug-${{ steps.dd-key-1.outputs.tree }}
-          restore-keys: ios-shell-dd-Debug-
+          key: ios-shell-dd-${{ matrix.shard == 'slide' && 'DebugSlide' || 'Debug' }}-${{ steps.dd-key-1.outputs.tree }}
+          restore-keys: ios-shell-dd-${{ matrix.shard == 'slide' && 'DebugSlide' || 'Debug' }}-
 
       # The app builds while the web app does.
       - name: Start the Debug build in the background
         run: |
           nohup bash -c 'xcodebuild build-for-testing -project ios-shell/OpenBotShell.xcodeproj -scheme OpenBotShell \
-            -configuration Debug -destination "generic/platform=iOS Simulator" -derivedDataPath DerivedData \
+            -configuration "$BUILD_CONFIG" -destination "generic/platform=iOS Simulator" -derivedDataPath DerivedData \
             CODE_SIGNING_ALLOWED=NO > xcodebuild-build.log 2>&1; echo $? > "$2"' build "$SIM_UDID" \
             "$RUNNER_TEMP/build.status" > /dev/null 2>&1 &
 
@@ -306,7 +315,7 @@ jobs:
 
       - name: Run the UI tests (Debug)
         if: always() && steps.build.outcome == 'success'
-        timeout-minutes: 30
+        timeout-minutes: ${{ matrix.shard == 'slide' && 60 || 30 }}
         env:
           # xcodebuild hands TEST_RUNNER_* to the test runner without the prefix. Empty: those tests skip.
           TEST_RUNNER_OPENBOT_SHELL_TEST_SESSION: ${{ secrets.OPENBOT_SHELL_TEST_SESSION }}
@@ -334,12 +343,16 @@ jobs:
             edges) only=(-only-testing:$t/HardeningUITests -only-testing:$t/ShellUITests -only-testing:$t/SelfHostedUITests
                          -only-testing:$t/HandoffConfigTests -only-testing:$t/ShellURLsTests -only-testing:$t/ShellBackTests -only-testing:$t/ServerAddressTests
                          -skip-testing:$t/ShellUITests/testLoadsHostedWebApp) ;;
+            slide) export TEST_RUNNER_OPENBOT_SHELL_EXPECT_SLIDE=1
+                   # And the probe in plain mode: with the slide on, plain mode must still show its page.
+                   only=(-only-testing:$t/SlideBackUITests -only-testing:$t/ShellUITests/testProbeSite)
+                   if [ "$SLIDE_REPEAT" -gt 1 ] 2>/dev/null; then only+=(-test-iterations "$SLIDE_REPEAT"); fi ;;
           esac
           set -o pipefail
           xcodebuild test-without-building "${only[@]}" \
             -project ios-shell/OpenBotShell.xcodeproj \
             -scheme OpenBotShell \
-            -configuration Debug \
+            -configuration "$BUILD_CONFIG" \
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
             -derivedDataPath DerivedData \
             -resultBundlePath TestResults.xcresult \

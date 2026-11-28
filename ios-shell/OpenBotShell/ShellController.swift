@@ -52,6 +52,9 @@ final class ShellController: NSObject, WebControllerDelegate {
         signInFlow = SignInFlow(diagnostics: diagnostics)
         super.init()
         web.delegate = self
+        if let stack = web.slideStack {
+            stack.onChange = { [weak model = self.model, weak stack] in model?.slideState = stack?.debugSummary ?? "-" }
+        }
         phaseWatch = model.$phase.sink { [weak web = self.web] phase in web?.signedIn = phase == .signedIn }
         if config.plainWebView { model.phase = .plain }
         model.serverHost = ServerAddress.display(config.baseURL)

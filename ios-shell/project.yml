@@ -6,8 +6,18 @@ options:
   deploymentTarget:
     iOS: "17.0"
   createIntermediateGroups: true
+# DebugSlide is Debug with the slide back on (OPENBOT_SLIDE_BACK below): the slide tests run on it.
+configs:
+  Debug: debug
+  DebugSlide: debug
+  Release: release
 settings:
+  configs:
+    DebugSlide:
+      OPENBOT_SLIDE_BACK: "YES"
   base:
+    # The slide back (SlideBackStack.swift), Info.plist's OpenBotSlideBack: NO ships it off.
+    OPENBOT_SLIDE_BACK: "NO"
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1"
     CURRENT_PROJECT_VERSION: "1"
@@ -47,17 +57,19 @@ targets:
         # false brings back the keyboard's form-assistant bar (KeyboardAccessory.swift swaps a private
         # WebKit class to hide it; turn this off if App Review objects).
         OpenBotHideKeyboardAccessory: true
-        # true turns on the slide back over a picture of the previous page (BackTransition.swift).
-        OpenBotSlideBack: false
+        # YES turns on the native slide back: UIKit's interactive pop over a picture of the previous
+        # page (SlideBackStack.swift). Set by the build setting OPENBOT_SLIDE_BACK (NO above; YES in
+        # the DebugSlide configuration).
+        OpenBotSlideBack: $(OPENBOT_SLIDE_BACK)
         NSMicrophoneUsageDescription: OpenBot uses the microphone when you talk to a Bot.
         NSCameraUsageDescription: OpenBot uses the camera when you share a photo or video with a Bot.
     postBuildScripts:
-      # Plain http to localhost (the probe and the mock stacks) only in Debug builds. A Release build
+      # Plain http to localhost (the probe and the mock stacks) only in Debug and DebugSlide builds. A Release build
       # keeps App Transport Security with no exception at all.
       - name: Allow local networking in Debug
         basedOnDependencyAnalysis: false
         script: |
-          if [ "$CONFIGURATION" = "Debug" ]; then
+          if [ "$CONFIGURATION" = "Debug" ] || [ "$CONFIGURATION" = "DebugSlide" ]; then
             plist="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
             /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$plist" 2>/dev/null || true
             /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity:NSAllowsLocalNetworking" "$plist" 2>/dev/null || true
@@ -113,6 +125,20 @@ schemes:
           isEnabled: false
     test:
       config: Debug
+      gatherCoverageData: false
+      targets:
+        - name: OpenBotShellUITests
+          parallelizable: false
+  # The same app with the slide back on (configuration DebugSlide), for SlideBackUITests.
+  OpenBotShellSlide:
+    build:
+      targets:
+        OpenBotShell: all
+        OpenBotShellUITests: [test]
+    run:
+      config: DebugSlide
+    test:
+      config: DebugSlide
       gatherCoverageData: false
       targets:
         - name: OpenBotShellUITests

@@ -70,6 +70,8 @@ final class SelfHostedUITests: ShellTestCase {
     // clears its session and Sign in reaches Cloud.
     func testSelfHostedSignInAndBackToCloud() throws {
         var app = launch(base: ShellTestCase.mockA, moment: "choose", auto: true)
+        // The video workflow's which=selfhosted recording checks its length between these marks.
+        note("video-mark start \(Date().timeIntervalSince1970)")
         open(app)
         submit(app, Self.selfHosted)
         let host = app.staticTexts["server-host"]
@@ -131,5 +133,6 @@ final class SelfHostedUITests: ShellTestCase {
         app.buttons["sign-in-button"].tap()
         XCTAssertTrue(tab(app, .home).waitForExistence(timeout: 45), "signing in to Cloud did not reach the tabs")
         XCTAssertEqual(stateValue(app, "server"), "127.0.0.1:3010")
+        note("video-mark end \(Date().timeIntervalSince1970)")
     }
 }
