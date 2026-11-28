@@ -8,6 +8,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- The management agent no longer loses a handled command or a promotion phase when a signed command
+  arrives while it is writing the upgrade journal, which could leave an install waiting for a person
+  to clear the journal by hand.
+
 - **A run of rereads is one line.** When a Bot reads back several earlier results in a row, its
   work opens to one line, "Reread 12 earlier results", where it used to list "Reread an earlier
   result" once for each. The folded line counts them the same way ("Used Gmail and reread 12
