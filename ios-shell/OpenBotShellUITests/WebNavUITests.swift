@@ -13,20 +13,26 @@ final class WebNavUITests: ShellTestCase {
         }
     }
 
-    /// Opens the drawer: taps the toggle and waits for it to read "Hide sidebar"; taps again only while
-    /// it still reads "Show sidebar" (a tap while a page is settling was lost), so a retry never closes it.
+    /// The open drawer: a modal web dialog named "Sidebar" (the page hides everything outside it,
+    /// its toggle included, so "Hide sidebar" is never there while it is open).
+    private func drawer(_ app: XCUIApplication) -> XCUIElement {
+        app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Sidebar'")).firstMatch
+    }
+
+    /// Opens the drawer: taps "Show sidebar" and waits for the dialog; taps again only while the
+    /// dialog is not there and the toggle still is (a tap while a page is settling was lost).
     @discardableResult
     private func openDrawer(_ app: XCUIApplication) -> Bool {
-        let hide = app.webViews.buttons["Hide sidebar"]
+        let sheet = drawer(app)
         for attempt in 1...3 {
-            if hide.exists { return true }
+            if sheet.exists { return true }
             let show = app.webViews.buttons["Show sidebar"]
-            guard show.waitForExistence(timeout: 10) else { return hide.exists }
+            guard show.waitForExistence(timeout: 10) else { return sheet.exists }
             if attempt > 1 { note("the drawer did not open; tapping the toggle again (\(attempt))") }
             show.tap()
-            if hide.waitForExistence(timeout: 4) { sleep(1); return true }
+            if sheet.waitForExistence(timeout: 4) { sleep(1); return true }
         }
-        return hide.exists
+        return sheet.exists
     }
 
     private func sidebarToggle(_ app: XCUIApplication) -> XCUIElement {
@@ -113,7 +119,7 @@ final class WebNavUITests: ShellTestCase {
         screenshot("5-after-edge-swipe")
         note("after the edge swipe: Home \(home); \(debugState(app))")
         XCTAssertTrue(home, "the edge swipe did not go back to Home: \(debugState(app))")
-        XCTAssertFalse(app.webViews.buttons["Hide sidebar"].exists, "the edge swipe opened the drawer")
+        XCTAssertFalse(drawer(app).exists, "the edge swipe opened the drawer")
 
         // At the first page the swipe goes nowhere: never the launch page, the hand-off or /sign.
         edgeSwipe(app)
