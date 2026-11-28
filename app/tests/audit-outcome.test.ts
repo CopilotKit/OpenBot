@@ -31,6 +31,10 @@ describe("what the trail says a row was", () => {
     expect(outcomeOf("bot.isolation_refused")).toBe("refused");
   });
 
+  test("names a Bot on its own server shared with everyone by a member as a refusal", () => {
+    expect(outcomeOf("bot.share_refused")).toBe("refused");
+  });
+
   test("names an endpoint this deployment would not dial as a refusal", () => {
     expect(outcomeOf("agent.dial_refused")).toBe("refused");
   });
