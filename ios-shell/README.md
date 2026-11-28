@@ -91,7 +91,10 @@ What is native:
     plain-mode probe (`slide_repeat` runs them more than once); on any other build they skip. The video
     workflow's `which=swipe` records them.
   - What a simulator cannot tell: how it feels under a finger at 120 Hz, and what the pictures cost
-    in memory on an older phone.
+    in memory on an older phone. Also open: in a recording (run 46191657874) about 4.5 s pass
+    between the Account menu closing and Settings drawing, while the page's `route /settings` came
+    0.19 s after `will-navigate` (the web side's waits are capped near 220 ms). The rest is after the
+    page settled: the simulator's paint, or how long the picture is kept. Not seen on a phone.
 - **A self-hosted OpenBot.** Under Sign in, a quiet "Or sign in to a self-hosted OpenBot" opens an
   address field in place (the same wording as the Android app). The address is checked first
   (`GET <origin>/api/auth/shell/config?platform=ios`, 10 s, no cookies, no redirects): only an
