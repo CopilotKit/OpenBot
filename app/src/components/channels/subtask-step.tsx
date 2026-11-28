@@ -7,6 +7,7 @@ import { TurnInFlightContext } from "@/components/gallery/streaming";
 import { subagentStepsQueryOptions } from "@/lib/subagents/queries";
 import { toVisibleChatItems, type VisibleChatItem } from "./chat-messages";
 import {
+  foldRereads,
   type StepDetails,
   StepIcon,
   StepOutput,
@@ -117,7 +118,7 @@ export function SubtaskStep({
           {step.output ? <StepOutput output={step.output} /> : null}
           {steps.length ? (
             <ol className="space-y-2">
-              {steps.map((inner) => (
+              {foldRereads(steps).map((inner) => (
                 <StepRow active={running} key={inner.id} step={inner} />
               ))}
             </ol>
