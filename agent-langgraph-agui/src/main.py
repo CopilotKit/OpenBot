@@ -24,7 +24,7 @@ from langchain.chat_models import init_chat_model
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import START, MessagesState, StateGraph
 
-from . import chatgpt_models
+from . import chatgpt_models, progress_updates
 from .thought_signatures import SignedChatOpenAI, is_gemini, signed
 from .tool_runtime import (
     ToolAwareAgent,
@@ -147,7 +147,9 @@ def _provider_kwargs(provider: str, model: str, effort: str):
     are not supported for gpt-5.6-terra in /v1/chat/completions." The built-in Bots decide the
     same way (`chooseOpenAIApi` on the server). An operator who set `COPILOTKIT_OPENAI_API=chat`
     has decided, as there.
-    - Anthropic: `output_config.effort`, through langchain-anthropic's `effort`.
+    - Anthropic: `output_config.effort`, through langchain-anthropic's `effort`. And on a model that
+      writes progress updates, `thinking: {"type": "adaptive", "display": "updates"}` with its beta
+      header (progress_updates.py).
     - Google: `thinkingConfig.thinkingLevel`, through langchain-google-genai's `thinking_level`.
     """
     if provider == "openai":
@@ -158,8 +160,13 @@ def _provider_kwargs(provider: str, model: str, effort: str):
                 **({"reasoning": {"effort": effort}} if effort else {}),
             }
         return {"reasoning_effort": effort} if effort else {}
-    if provider == "anthropic" and effort in ANTHROPIC_EFFORTS:
-        return {"effort": effort}
+    if provider == "anthropic":
+        # A model that writes progress updates is asked for them (progress_updates.py), beside the
+        # run's effort.
+        return {
+            **({"effort": effort} if effort in ANTHROPIC_EFFORTS else {}),
+            **progress_updates.anthropic_kwargs(model),
+        }
     if provider == "google_genai" and effort in GOOGLE_EFFORTS:
         return {"thinking_level": effort}
     return {}
@@ -338,6 +345,8 @@ async def answer(state: MessagesState):
 
     try:
         model = await _plan_model()
+        if progress_updates.asks_for_updates(model):
+            current_tools().progress.asked = True
         messages = model_messages(state["messages"])
         if is_gemini(model):
             # Only Gemini can read one: no other provider is sent a call's sealed value.
