@@ -17,10 +17,13 @@ final class WebNavUITests: ShellTestCase {
         app.webViews.buttons.matching(NSPredicate(format: "label == 'Show sidebar' OR label == 'Hide sidebar'")).firstMatch
     }
 
+    /// The account button at the drawer's foot, named "<person>, <organization>" (the mock's "Sam
+    /// Rivera, Acme"); never Settings' "Name: Sam Rivera" row. Opens the drawer first.
     private func accountButton(_ app: XCUIApplication) -> XCUIElement? {
-        firstExisting([webElement(app, label: "Account"),
-                       app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Sam Rivera'")).firstMatch],
-                      timeout: 10)
+        let toggle = sidebarToggle(app)
+        if toggle.waitForExistence(timeout: 5), toggle.label == "Show sidebar" { toggle.tap() }
+        return firstExisting([app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Sam Rivera,'")).firstMatch],
+                             timeout: 10)
     }
 
     /// A swipe from the left edge, as a person does it.
@@ -113,16 +116,11 @@ final class WebNavUITests: ShellTestCase {
         screenshot("7-relaunched")
 
         // Sign out from the web app's Account menu: the native first screen.
-        if let account = accountButton(app) {
-            account.tap()
-        } else {
-            sidebarToggle(app).tap()
-            guard let account = accountButton(app) else {
-                XCTFail("no Account button on Home or in the drawer")
-                return
-            }
-            account.tap()
+        guard let account = accountButton(app) else {
+            XCTFail("no account button in the drawer")
+            return
         }
+        account.tap()
         let signOut = firstExisting([webElement(app, label: "Sign out"), webText(app, "Sign out")], timeout: 10)
         sleep(1)
         screenshot("8-account-menu")
@@ -192,8 +190,7 @@ final class WebNavUITests: ShellTestCase {
         screenshot("tour-bot")
 
         var account = accountButton(app)
-        if account == nil, sidebarToggle(app).exists { sidebarToggle(app).tap(); account = accountButton(app) }
-        XCTAssertNotNil(account, "no Account button")
+        XCTAssertNotNil(account, "no account button in the drawer")
         account?.tap()
         let settings = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == 'Settings'")).firstMatch
         if settings.waitForExistence(timeout: 8) {
@@ -203,7 +200,6 @@ final class WebNavUITests: ShellTestCase {
         }
 
         account = accountButton(app)
-        if account == nil, sidebarToggle(app).exists { sidebarToggle(app).tap(); account = accountButton(app) }
         account?.tap()
         let signOut = firstExisting([webElement(app, label: "Sign out"), webText(app, "Sign out")], timeout: 10)
         XCTAssertNotNil(signOut, "the Account menu has no Sign out")
