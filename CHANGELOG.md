@@ -13,6 +13,16 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   that leave the apostrophe as it is, so a comment like "Let's meet at noon" posted from a form was
   not recognised as carrying it, and the step could be recorded without its save request.
 
+- The Recorder records a page's requests at the address the browser sends them to. When Chrome
+  would not let the Recorder use its debugger, it watched requests from inside the page and
+  resolved a relative address against the page's own address, though a browser resolves it against
+  the page's `<base href>`. On a site that sets one, such as many Angular apps, a step's request was
+  recorded at an address that was never called. It is now the address the debugger reports.
+
+- The management agent refuses an HTTP management URL at start-up instead of silently sending its
+  heartbeats without a client certificate, and stops reading an answer from the management service
+  once it grows past the size a real reply can have.
+
 - **A run of rereads is one line.** When a Bot reads back several earlier results in a row, its
   work opens to one line, "Reread 12 earlier results", where it used to list "Reread an earlier
   result" once for each. The folded line counts them the same way ("Used Gmail and reread 12
