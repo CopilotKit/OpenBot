@@ -8,6 +8,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **OpenBot Desktop's Self-Contained install says the browser opens next.** Beside Install, the
+  first screen now says your browser opens so you can sign in and get a free license key. The
+  Account step still opens the browser as soon as it appears.
+
 ## 1.2.18
 
 **Before upgrading.**
@@ -614,7 +618,6 @@ When an app's sign-in comes back without a connection, the Apps page, OpenBot De
 **Skills.**
 
 - **Fixed: on a new account, Your skills said it couldn't read your skills.** With no skills yet, Settings, Skills, Your skills now says "No skills yet. Write one with New skill, or teach a Bot a task."
-
 ## 1.2.13
 
 **Before upgrading.**
