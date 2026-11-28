@@ -640,6 +640,8 @@ describe("the app's swipe back", () => {
     path?: string;
     at: number;
     showing: string;
+    /** Whether a menu was drawn over the page when the app heard it. */
+    menu: boolean;
   };
   /**
    * What the app hears, with when and what the page was showing at that moment. On iOS through its
@@ -656,6 +658,7 @@ describe("the app's swipe back", () => {
         ...(message as { type: string }),
         at: performance.now(),
         showing: document.body.textContent ?? "",
+        menu: document.querySelector('[role="menu"]') !== null,
       });
       if (answer && message.type === "will-navigate")
         window.dispatchEvent(new CustomEvent("openbot:navigate-ok"));
@@ -801,6 +804,31 @@ describe("the app's swipe back", () => {
     await act(() => router.navigate(toConversation("c-1")));
     await view.findByText("A conversation");
     expect(heard).toEqual([]);
+  });
+
+  test("a page opened from the Account menu is announced only once the menu is gone", async () => {
+    inShell(true);
+    const heard = hear("ios", true);
+    serve([]);
+    const { view, router } = renderApp("/");
+    await view.findByRole("heading", { name: "Home" });
+    await userEvent
+      .setup({ document: view.container.ownerDocument })
+      .click(view.getByRole("button", { name: "Account" }));
+    const settings = await within(document.body).findByRole("menuitem", {
+      name: "Settings",
+    });
+    expect(document.querySelector('[role="menu"]')).not.toBeNull();
+    await userEvent
+      .setup({ document: view.container.ownerDocument })
+      .click(settings);
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/settings"),
+    );
+    const announced = of(heard, "will-navigate");
+    expect(announced).toHaveLength(1);
+    // The app's picture of the page has no menu open in it.
+    expect(announced[0]?.menu).toBe(false);
   });
 
   test("Back the app asks for is not announced back to it", async () => {
