@@ -688,3 +688,13 @@ html[data-native-shell] .text-xs {
     font-size: 0.875rem;
   }
 }
+
+/*
+ * In the phone app, what opens over the page (a menu, a popover, a sheet, a dialog) leaves at once
+ * when it closes, without its fade: the app takes a picture of the page as a navigation starts, for
+ * its swipe back, and a menu half faded would be in it (lib/native-shell/use-tab-navigation.ts).
+ */
+html[data-native-shell] [data-base-ui-portal] [data-closed] {
+  animation: none;
+  transition: none;
+}
