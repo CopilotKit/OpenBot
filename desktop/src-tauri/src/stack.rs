@@ -1644,6 +1644,40 @@ fn refused_folder_in(said: &str, root: &Path) -> Option<PathBuf> {
     })
 }
 
+/**
+The folder Docker says does not exist, when the computer has it: the same stale file sharing, in the
+daemon's other words.
+
+Seen on a Mac with Docker Desktop on 1.2.2's first Start (#2388): the sign-in folder was there, the
+person could read it, and `up` still failed in under a second with `invalid mount config for type
+"bind": bind source path does not exist: /Users/<name>/OpenBot/.openbot`. Docker Desktop's sharing
+was looking at a folder that was not this one, so to the daemon the path was empty. The
+troubleshooting log shows the home folder as `~` (its own redaction), which reads like the `~` was
+never expanded; the daemon named the real path.
+
+Only a folder inside `root` that the computer itself has counts, so a path that is genuinely missing
+still fails at once: waiting and refreshing cannot make a real folder appear.
+*/
+fn missing_folder_in(said: &str, root: &Path) -> Option<PathBuf> {
+    let roots = [Some(root.to_path_buf()), std::fs::canonicalize(root).ok()];
+    said.lines().find_map(|line| {
+        let (_, after) = line.split_once(
+            "invalid mount config for type \"bind\": bind source path does not exist: ",
+        )?;
+        let mut said_path = after.trim_end();
+        if let Some(on_the_mac) = said_path.strip_prefix("/host_mnt") {
+            said_path = on_the_mac;
+        }
+        let folder = PathBuf::from(said_path);
+        let folder = folder.is_absolute().then_some(folder)?;
+        roots
+            .iter()
+            .flatten()
+            .any(|root| root.parent().is_some() && folder.starts_with(root) && folder.exists())
+            .then_some(folder)
+    })
+}
+
 /// The image the installation's database runs, which is on the computer before any `up`.
 fn local_image_for_share_refresh(
     engine: &Address,
@@ -1726,7 +1760,10 @@ const DOCKER_DESKTOP_STALE_FOLDER: &str = "Docker Desktop is still using an olde
 
 On a Mac with Docker Desktop, a refusal for a folder of this installation first makes Docker Desktop
 look at that folder again (`refresh_docker_desktop_share`) and tries `up` at once, before any wait.
-If the waits then run out, the person is told to restart Docker Desktop, which is what clears it.
+The daemon refuses a folder it cannot open two ways: `stat /host_mnt/…: operation not permitted`
+(`folder_not_shared_yet`), and `bind source path does not exist` for a folder the computer itself
+has (`missing_folder_in`). If the waits then run out, the person is told to restart Docker Desktop,
+which is what clears it.
 */
 fn up_retrying(
     engine: &Address,
@@ -1740,13 +1777,21 @@ fn up_retrying(
     let mut refreshed = false;
     let mut waits = waits.iter();
     loop {
+        let missing = |said: &str| missing_folder_in(said, root).is_some();
         match up_now(engine, root, harness, secrets) {
-            Err(problem) if problem.detail.as_deref().is_some_and(folder_not_shared_yet) => {
+            Err(problem)
+                if problem
+                    .detail
+                    .as_deref()
+                    .is_some_and(|said| folder_not_shared_yet(said) || missing(said)) =>
+            {
                 let refused = problem
                     .detail
                     .as_deref()
                     .filter(|_| docker_desktop)
-                    .and_then(|said| refused_folder_in(said, root));
+                    .and_then(|said| {
+                        refused_folder_in(said, root).or_else(|| missing_folder_in(said, root))
+                    });
                 if let (Some(folder), false) = (&refused, refreshed) {
                     refreshed = true;
                     log::warn!(
@@ -8020,6 +8065,35 @@ fn main() {
         }
         return;
     }
+    // The same stale file sharing in the daemon's other words, from #2388 on 1.2.2's first Start:
+    // `bind source path does not exist` for a folder the computer has. Same markers, same cure.
+    if scenario == "stale-share-missing" {
+        if args.iter().any(|arg| arg == "config") {
+            assert!(args.ends_with(&["--images".to_string(), "postgres".to_string()]), "{args:?}");
+            println!("pgvector/pgvector:pg17");
+            return;
+        }
+        if args.first().map(String::as_str) == Some("run") {
+            let mut record = std::fs::read_to_string(".fixture-refresh").unwrap_or_default();
+            record.push_str(&args.join(" "));
+            record.push('\n');
+            std::fs::write(".fixture-refresh", record).unwrap();
+            if !std::path::Path::new(".fixture-stale-stays").exists() {
+                std::fs::remove_file(".fixture-stale").ok();
+            }
+            return;
+        }
+        assert!(args.iter().any(|arg| arg == "up"), "unexpected command: {args:?}");
+        let tries = std::fs::read_to_string(".fixture-up-tries").unwrap_or_default().len() + 1;
+        std::fs::write(".fixture-up-tries", "x".repeat(tries)).unwrap();
+        if std::path::Path::new(".fixture-stale").exists() {
+            let here = std::env::current_dir().unwrap();
+            let said = format!("Error response from daemon: invalid mount config for type \"bind\": bind source path does not exist: {}/.openbot", here.display());
+            eprint!("Network openbot-desktop_data Creating \n Container openbot-desktop-server-1 Creating \n Container openbot-desktop-server-1 {said} \n{said}\n");
+            std::process::exit(1);
+        }
+        return;
+    }
     if scenario == "computer-stop" {
         let root = std::path::PathBuf::from(std::env::var("OPENBOT_TEST_ENGINE_RECORD").unwrap()).with_extension("");
         let race = root.join(".fixture-race").exists();
@@ -10878,6 +10952,54 @@ fn main() {
     }
 
     /**
+    The daemon's other stale-sharing words, from #2388 on 1.2.2's first Start: `bind source path
+    does not exist` for the sign-in folder, which the computer itself has. Only a folder inside the
+    installation that the computer can see counts: a path that is genuinely missing is nobody's to
+    wait for.
+    */
+    #[test]
+    fn a_folder_the_daemon_says_is_missing_is_the_stale_share_when_the_computer_has_it() {
+        let root = temp_root("missing-folder-in");
+        std::fs::create_dir_all(root.join(".openbot")).unwrap();
+        let said = format!(
+            "Error response from daemon: invalid mount config for type \"bind\": bind source path does not exist: {}/.openbot",
+            root.display()
+        );
+        assert_eq!(
+            missing_folder_in(&said, &root),
+            Some(root.join(".openbot")),
+            "the daemon's own words, for a folder the computer has"
+        );
+        // The same folder named the way the daemon names the Mac inside its VM.
+        let host_mnt = format!(
+            "Error response from daemon: invalid mount config for type \"bind\": bind source path does not exist: /host_mnt{}/.openbot",
+            root.display()
+        );
+        assert_eq!(
+            missing_folder_in(&host_mnt, &root),
+            Some(root.join(".openbot"))
+        );
+        // A path the computer genuinely lacks: not the stale share, and not OpenBot's to wait for.
+        let absent = format!(
+            "Error response from daemon: invalid mount config for type \"bind\": bind source path does not exist: {}/gone",
+            root.display()
+        );
+        assert_eq!(missing_folder_in(&absent, &root), None);
+        // Somebody else's installation: on the computer, but not inside this one's folder.
+        let elsewhere = root.parent().unwrap().join("elsewhere");
+        std::fs::create_dir_all(elsewhere.join(".openbot")).unwrap();
+        let elsewhere_said = format!(
+            "Error response from daemon: invalid mount config for type \"bind\": bind source path does not exist: {}/.openbot",
+            elsewhere.display()
+        );
+        assert_eq!(missing_folder_in(&elsewhere_said, &root), None);
+        std::fs::remove_dir_all(elsewhere).unwrap();
+        // Not this refusal at all.
+        assert_eq!(missing_folder_in(STALE_SHARE_SAID, &root), None);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /**
     OpenBot Desktop 1.0.2-rc.1 on a Mac with Docker Desktop: `~/OpenBot` went to the Trash and
     OpenBot was installed again. Docker Desktop's file sharing still pointed at the old folder, so
     every `up` was refused for the new sign-in folder, Retry and relaunching repeated it, and the
@@ -10956,6 +11078,74 @@ fn main() {
             up_retrying(&docker, &root, false, &Secrets::new(), &zero, "linux").unwrap_err();
         assert_eq!(read(".fixture-refresh"), "");
         assert_eq!(read(".fixture-up-tries").len(), 5);
+        assert_ne!(problem.said, DOCKER_DESKTOP_STALE_FOLDER);
+    }
+
+    /**
+    The same stale file sharing, in the daemon's other words (#2388 on 1.2.2's first Start): `bind
+    source path does not exist` for a sign-in folder the computer has. The cure is the same: one
+    read of the folder through its parent, then the waits, then restart Docker Desktop.
+    */
+    #[cfg(unix)]
+    #[test]
+    fn up_refreshes_docker_desktops_view_of_a_folder_it_says_does_not_exist() {
+        if crate::test_support::isolated_process(
+            "stack::tests::up_refreshes_docker_desktops_view_of_a_folder_it_says_does_not_exist",
+        ) {
+            return;
+        }
+        let path = PathFixture::with_fake_engine("stale-share-missing");
+        let [docker, _] = computer_stop_addresses(&path);
+        let (root, _) = computer_stop_root(&path, "OpenBot", "{}");
+        // The folder the daemon says does not exist, which this computer does have.
+        std::fs::create_dir_all(root.join(".openbot")).unwrap();
+        let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap_or_default();
+        let reset = || {
+            for name in [
+                ".fixture-up-tries",
+                ".fixture-refresh",
+                ".fixture-stale-stays",
+            ] {
+                std::fs::remove_file(root.join(name)).ok();
+            }
+            std::fs::write(root.join(".fixture-stale"), "").unwrap();
+        };
+        let zero = [std::time::Duration::ZERO; 4];
+
+        // Refused, refreshed once with the database image and never a pull, then mounted at once.
+        reset();
+        let services = up_retrying(&docker, &root, false, &Secrets::new(), &zero, "macos").unwrap();
+        assert_eq!(services, selected_services(&root, false));
+        assert_eq!(read(".fixture-up-tries").len(), 2);
+        let refresh = read(".fixture-refresh");
+        assert_eq!(refresh.lines().count(), 1, "{refresh}");
+        let parent = root.parent().unwrap().display().to_string();
+        assert!(
+            refresh.contains(&format!("--volume {parent}:/openbot-share:ro")),
+            "{refresh}"
+        );
+
+        // Still refused after the refresh: one refresh, the waits as before, then restart Docker
+        // Desktop, with the daemon's own words kept as the detail.
+        reset();
+        std::fs::write(root.join(".fixture-stale-stays"), "").unwrap();
+        let problem =
+            up_retrying(&docker, &root, false, &Secrets::new(), &zero, "macos").unwrap_err();
+        assert_eq!(read(".fixture-refresh").lines().count(), 1);
+        assert_eq!(read(".fixture-up-tries").len(), 6);
+        assert_eq!(problem.said, DOCKER_DESKTOP_STALE_FOLDER);
+        assert!(problem
+            .detail
+            .unwrap()
+            .contains("bind source path does not exist"));
+
+        // A path that is genuinely missing is not the stale share: it fails at once.
+        reset();
+        std::fs::remove_dir_all(root.join(".openbot")).unwrap();
+        let problem =
+            up_retrying(&docker, &root, false, &Secrets::new(), &zero, "macos").unwrap_err();
+        assert_eq!(read(".fixture-refresh"), "");
+        assert_eq!(read(".fixture-up-tries").len(), 1);
         assert_ne!(problem.said, DOCKER_DESKTOP_STALE_FOLDER);
     }
 

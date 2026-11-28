@@ -8,6 +8,12 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **Start recovers when Docker Desktop says the OpenBot folder does not exist.** On a Mac, Docker
+  Desktop's file sharing can be looking at an older folder, and `compose up` then failed at once
+  saying the bind source path does not exist — though the folder is right there. Start now takes
+  that refusal for the stale view it is, makes Docker Desktop look at the folder again, tries again,
+  and only asks for a Docker Desktop restart once the tries run out.
+
 - Long tool results and approval text now offer "Show all". The measurement used to be taken once,
   while the text was still hidden, so the button never appeared and the result stayed clipped.
 
