@@ -62,6 +62,7 @@ final class SlideBackStack: NSObject, UINavigationControllerDelegate, UIGestureR
         navigation.delegate = self
         // Hiding the bar turns the edge swipe off unless the recognizer has a delegate.
         navigation.interactivePopGestureRecognizer?.delegate = self
+        navigation.interactivePopGestureRecognizer?.addTarget(self, action: #selector(popGestureChanged(_:)))
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             // iOS 26's back swipe from anywhere in the content would take the page's horizontal
@@ -255,6 +256,20 @@ final class SlideBackStack: NSObject, UINavigationControllerDelegate, UIGestureR
             from.setPicture(nil)
             if self.routeDuringPop { self.routeDuringPop = false; self.revealAfterRoute() }
             self.diagnostics.log("slide-pop", ["cancelled": false, "interactive": interactive, "pages": self.pages.count])
+        }
+    }
+
+    /// The edge swipe's start and end, for the diagnostics (where it was, how fast).
+    @objc private func popGestureChanged(_ recognizer: UIGestureRecognizer) {
+        guard let pan = recognizer as? UIPanGestureRecognizer, let view = pan.view else { return }
+        switch pan.state {
+        case .began, .ended, .cancelled, .failed:
+            let move = pan.translation(in: view)
+            let width = max(view.bounds.width, 1)
+            diagnostics.log("slide-swipe", ["state": pan.state.rawValue, "fraction": Double(move.x / width),
+                                            "velocity": Double(pan.velocity(in: view).x)])
+        default:
+            break
         }
     }
 

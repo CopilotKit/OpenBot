@@ -56,27 +56,31 @@ What is native:
   the page decides (another tab: back where it was left; the current tab: its root). Without
   `canGoBack` (production today) the web view's own back gesture works as before, with the guards
   above.
-- **The slide back** (`BackTransition.swift`; 1 live web view, the web app still owning the stacks).
-  Off by default (Info.plist `OpenBotSlideBack`, a DEBUG build's `OPENBOT_SHELL_SLIDE_BACK=1`):
-  in 5 recorded takes it was never seen working end to end (the wrong direction, a stale picture,
-  no picture, and a slow edge drag taken by WebKit's text selection), so a swipe past a third of
-  the width goes back when it ends, which works and is tested. With it on:
-  - For each tab the app keeps a picture of every page under the current one. The picture is taken
-    when a finger comes down on the page and again after each route settles, and is filed under the
-    page when it says `will-navigate` (direction "push"); a picture taken when `will-navigate`
-    arrives would be too late (the page waits for `openbot:navigate-ok` 120 ms at most). A picture
-    of another page is never used: no slide instead. `route.depth` trims or pads the list.
-  - A swipe from the left edge moves the live web view with the finger over the previous page's
-    picture (moved 30% left, dimmed, the web view casting a shadow). Past a third of the width, or a
-    quick flick, it completes: the picture goes on top, the app sends `openbot:back`, and the picture
-    fades in 0.15 s once the page's next `route` has come (2 s at most). Shorter, it springs back.
-  - The header's Back (`will-navigate`, direction "back") plays the same slide without a finger.
-  - Tab switches never slide; the tab bar stays put.
-  - No picture (production, a page without `depth`, a cold start into a deep page, memory pressure)
-    or Reduce Motion: no slide; a swipe past a third of the width goes back when it ends.
-  - What a simulator cannot tell: how the slide feels under a finger at 120 Hz, whether the picture
-    and the live page line up to the pixel on every device, and what the pictures cost in memory on
-    an older phone.
+- **The slide back** (`SlideBackStack.swift`; 1 live web view, the web app still owning the stacks).
+  Off by default (Info.plist `OpenBotSlideBack`, a DEBUG build's `OPENBOT_SHELL_SLIDE_BACK=1`); off,
+  a swipe past a third of the width goes back when it ends, as above. On, it is the technique Hotwire
+  Native iOS uses, so the animation is UIKit's own:
+  - A `UINavigationController` with its bar hidden fills the web view's place, with 1 light view
+    controller per page of the current tab's stack (`route.depth`). The web view lives in the top
+    one. When the page says `will-navigate` "push", the page on screen is pictured with
+    `snapshotView(afterScreenUpdates: false)` (synchronous, so never a stale page), the picture stays
+    in its controller, and a new controller takes the web view (pushed without animation; the page
+    then draws the new page and the app answers `openbot:navigate-ok` at once).
+  - A swipe from the left edge is UIKit's `interactivePopGestureRecognizer` (its delegate re-enables
+    it with the bar hidden; WebKit's press-and-hold recognizers wait for it, so a slow drag is not a
+    text selection). The live page follows the finger over the previous page's picture with UIKit's
+    parallax, dimming and shadow. Released short: UIKit cancels and nothing has changed. Completed:
+    the web view moves under the revealed picture, the page gets `openbot:back`, and the picture fades
+    once the page's next `route` has come (2 s at most). iOS 26's full-width content swipe is off.
+  - The header's Back (`will-navigate` "back"): the current page's picture goes on the top
+    controller, the web view moves under the previous page's picture, and UIKit plays its animated pop
+    while the page changes underneath.
+  - Tab switches never animate: each tab's pictures are kept, and a `route` in another tab, or one
+    whose depth disagrees with the native stack (a deep link, a pop to root by a tab tap), rebuilds
+    the stack without animation. A page with no picture (a cold start into a deep page, memory
+    pressure), Reduce Motion, or a page without `canGoBack`: no slide, the instant back.
+  - What a simulator cannot tell: how it feels under a finger at 120 Hz, and what the pictures cost
+    in memory on an older phone.
 - **A self-hosted OpenBot.** Under Sign in, a quiet "Or sign in to a self-hosted OpenBot" opens an
   address field in place (the same wording as the Android app). The address is checked first
   (`GET <origin>/api/auth/shell/config?platform=ios`, 10 s, no cookies, no redirects): only an
