@@ -191,8 +191,12 @@ final class HardeningUITests: ShellTestCase {
         var gap: TimeInterval?
         var locked = false
         while Date().timeIntervalSince(start) < 35 {
+            // The skeleton first, then the lock: each query is its own snapshot, and the app swaps
+            // the two in one main-thread turn. Asked lock-first, a swap between the two queries read
+            // as "neither" (run 46178626030); asked in this order, only a real gap reads as one.
+            let skeletonUp = skeleton.exists
             if lockScreen(app).exists { locked = true; break }
-            if !skeleton.exists && gap == nil { gap = Date().timeIntervalSince(start) }
+            if !skeletonUp && gap == nil { gap = Date().timeIntervalSince(start) }
             Thread.sleep(forTimeInterval: 0.5)
         }
         let waited = Date().timeIntervalSince(start)
