@@ -8,6 +8,14 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **A run of rereads is one line.** When a Bot reads back several earlier results in a row, its
+  work opens to one line, "Reread 12 earlier results", where it used to list "Reread an earlier
+  result" once for each. The folded line counts them the same way ("Used Gmail and reread 12
+  earlier results"). Any other step between two runs keeps them apart. Conversations from before the
+  upgrade read the same way when opened again.
+- Long tool results and approval text now offer "Show all". The measurement used to be taken once,
+  while the text was still hidden, so the button never appeared and the result stayed clipped.
+
 ## 1.2.2
 
 **Before upgrading.**
@@ -2734,6 +2742,8 @@ or a script has to say.
   it, so its pages sent `OpenBot-Client: web/<previous>` and an `OPENBOT_MINIMUM_CLIENTS` naming
   this release refused its own web app. `openbot release` prints it.
 - A step a rule refused, or one that failed, shows its whole reason, wrapped, where it was cut off.
+- A command id repeated in one management-agent heartbeat now runs once, and a malformed command
+  no longer uses up its id, so a later valid command with that id is not dropped.
 
 ## 1.1.0
 
@@ -4436,6 +4446,17 @@ deployment:
 - LangChain is called **LangChain**, with LangChain's own mark, where it said "LangChain
   (LangGraph)": in New Bot, a Bot's "Powered by" subtitle and its Runs on row, and OpenBot Desktop's
   note under a ChatGPT plan.
+- A browser action waiting for your approval is named the way its card names it. A Bot's Activity
+  row read "Approve computer_click" with "write" beside it, and now reads "Click the link “Python”
+  on en.wikipedia.org". The Needs you card names the link too and lists what the action would send
+  by label, without the page handles a click carried as raw JSON. An approval in Slack says it the
+  same way ("Research Bot wants to click the link “Python” on en.wikipedia.org"), and a saved rule
+  is titled "Click" or "Send email on Gmail" instead of its tool id. The line under it names the
+  folder and the Bot by name and the kind of action in words ("changes in share for Shop"), where
+  it read "write on host-grant-15407-… for shopper-bot".
+- The CrewAI, Agno, LlamaIndex, ADK, Strands and Langroid Bots now run on Google. Choosing
+  Google sent litellm the provider name `google`, which it does not know, so every message failed
+  with "LLM Provider NOT provided"; it now gets `gemini`. `GOOGLE_API_KEY` is still the key.
 - Settings → Activity and Admin → Audit reach past the newest 50 events. **Show older events** under
   the last row loads the next page, and the count reads "Newest 50 events", growing as more load,
   until nothing older is left. They stopped at the newest 50 and counted them as if that were
