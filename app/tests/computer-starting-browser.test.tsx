@@ -610,8 +610,14 @@ describe.skipIf(!asked)("a Bot's computer starting", () => {
 
             // Try again asks for the computer once more; still unreachable, it still says so.
             await again.click();
-            await page.waitForTimeout(300);
+            for (let tries = 0; wakes < 1 && tries < 100; tries++)
+              await new Promise((done) => setTimeout(done, 50));
             expect(wakes).toBe(1);
+            // Answered: the button is back, and the problem is still said.
+            await failed
+              .getByRole("button", { name: "Try again" })
+              .and(failed.locator("button:enabled"))
+              .waitFor({ timeout: 5_000 });
             expect(await failed.count()).toBe(1);
 
             // Back: the screen takes its place, with no reload.
