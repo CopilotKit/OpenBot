@@ -745,6 +745,17 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   },
   save_bot: { running: "Proposing a new Bot", done: "Proposed a new Bot" },
 
+  // Check extraction: validate structured fields, then a review card before any spreadsheet write.
+  validate_check_extraction: {
+    running: "Checking the extracted check",
+    done: "Checked the extracted check",
+    answersTheModel: true,
+  },
+  review_check_extraction: {
+    running: "Asking you to review a check",
+    done: "Asked you to review a check",
+  },
+
   // Its memory of you.
   recall_personal_memory: {
     running: "Checking its memory of you",

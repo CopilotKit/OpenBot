@@ -9,9 +9,9 @@ delete one you do not want, send one to somebody. Nothing here is a grant. A cow
 a skill names tools, and what it may actually call is what an administrator has granted it, so a
 file copied into `../agents/` adds an instruction and no capability.
 
-These ten are meant to give you somewhere to start rather than to cover a matrix, and they are
-deliberately unlike each other: finance, meetings, releases, support, onboarding, research, hiring,
-reliability, procurement and product feedback.
+These are meant to give you somewhere to start rather than to cover a matrix, and they are
+deliberately unlike each other: finance (expense review and check ledger), meetings, releases,
+support, onboarding, research, hiring, reliability, procurement and product feedback.
 
 Each file has two pieces of text, for two readers. `role_description` is the one sentence a person
 reads under the Bot's name, and what OpenBot reads when it picks a Bot for a message. A Bot that

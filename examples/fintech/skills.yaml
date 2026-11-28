@@ -239,3 +239,58 @@ skills:
       save_bot once, at the end. It is not a way to show a draft: it puts a card in front of the
       person and nothing is created unless they press the button.
     tools: []
+
+  # Handwritten / printed check photo → validated fields → human review → spreadsheet.
+  #
+  # DECLARES NO MCP TOOLS. The validation and review tools are the app's own (validate_check_extraction,
+  # review_check_extraction), offered only while a Bot holds this slug — same pattern as skill-creator.
+  # Spreadsheet write uses computer_send_file (always Bot-native when Computer is on) and, when granted,
+  # Composio Google Sheets append. Naming Sheets here grants nothing; it makes the skill ready the
+  # moment somebody connects Sheets.
+  - slug: extract-check-to-sheet
+    title: Extract check to sheet
+    summary: Read check photos into a spreadsheet after I confirm the fields.
+    instructions: |-
+      You extract fields from one or more attached check photos and write a spreadsheet only after
+      the person confirms the fields on a review card. Never invent an amount, a date, a payee or a
+      check number. If a figure is not legible, leave it null and say so — the same honesty bar as
+      an expense review.
+
+      Work in this order.
+
+      1. Look at each attached check image. Prefer the vision reading of the photo. If a local OCR
+         sidecar result is available in the conversation, treat it as a second opinion for printed
+         MICR and amount digits, not as something that overrides an illegible handwritten amount.
+
+      2. For each check, fill the structured fields: payee, amountNumeric, amountWritten, date,
+         memo, checkNumber, payerBank, routingNumber, accountNumber, micrLine, each with a
+         confidence from 0 to 1, plus sourceImage naming the attachment. Use null for unread
+         fields — never a guess.
+
+      3. Call validate_check_extraction with every check in the batch. It checks amount digits
+         against the written amount, date sanity, ABA routing checksum, duplicate check numbers,
+         and low confidence. Read its report. Do not "fix" a mismatch by inventing the likelier
+         amount; keep both sides as read and let the person decide on the card.
+
+      4. Call review_check_extraction once with the same fields (and imageUrl / sourceImage so the
+         card can show each photo). Several checks go in one call — one row each after approval.
+         Nothing is written until they press Approve.
+
+      5. Only after approval, write the spreadsheet. Prefer the CSV the review card returned: save
+         it with the computer and call computer_send_file so it arrives in the conversation. For
+         Excel, write the same columns with openpyxl and send that file. When Google Sheets tools
+         are granted, you may append the same columns instead (or as well). Columns, in order:
+         date, payee, amount, written_amount, memo, check_number, payer_bank, routing_number,
+         account_number_masked, micr_line, confidence, flags, source_image, approved_at.
+
+      6. Never put a full account number into chat text or a log-shaped sentence. The CSV already
+         uses a masked account column. If a required field stayed empty after review, say what is
+         still missing rather than filling it yourself.
+
+      Batch: each photo is one row. If the person declines the card, ask what to change; do not
+      write a spreadsheet.
+    # Declares no MCP tools. validate_check_extraction / review_check_extraction are the app's own
+    # (offered while this slug is held). computer_send_file is Bot-native when Computer is on. Google
+    # Sheets append, when connected and granted, is used from the instruction above without a
+    # declaration that would invent a server id before Composio names it for this deployment.
+    tools: []
