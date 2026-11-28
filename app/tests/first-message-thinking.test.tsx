@@ -563,7 +563,11 @@ async function open(
   return page;
 }
 
-/** One frame as the page drew it: when, and what it showed. */
+/**
+ * One frame as the page drew it: when, and what it showed. `at` is the moment the page read it,
+ * just before drawing it, not the frame's own timestamp: that is when the browser began the frame,
+ * which can be before Send though the frame is drawn after it.
+ */
 type Frame = { at: number; path: string; thinking: boolean; words: boolean };
 
 /** How a first message is sent: written and sent with Enter, or a starter task clicked. */
@@ -574,11 +578,16 @@ type By = "typing" | "starter";
  * drawn: whether the "Thinking" line is on screen, and whether the Bot's words are. `sent` is when
  * the page took the Enter, or the click.
  *
- * Frames starve while a page is busy: on a loaded runner several browsers draw at once, and the
- * first frame that reads "Thinking" can land a few hundred ms after Send even though the line was
- * in the layout at once. So a `MutationObserver` also reads the moment the line first had a box,
- * which is what the within-Send bound asks; the frames keep saying it stayed and went with the
- * words.
+ * The page also says when its own work for the line was done, so the bound is on that and not on
+ * when the browser next got round to a frame. `laidOut` is when the line was first in the page with
+ * a box (read by a `MutationObserver`, which runs once the code that changed the page has); `free`
+ * is when the page next took up a task after that, so whatever the page did straight after putting
+ * the line in, before it could be drawn, counts too. What is left between `free` and the frame that
+ * draws the line is the browser's wait for its next frame, which is what stretches on a loaded
+ * runner (eight files at once, Chromium and WebKit each). The bound used to be read off the frames'
+ * own timestamps, and Chromium stamps a frame with when it began it: a frame begun just before Send
+ * and drawn after the line was in was left out as too early, and the next frame, a starved frame's
+ * length later, counted instead, so the more starved the frames, the later the line seemed.
  */
 async function watchFrames(page: Page, by: By) {
   await page.evaluate(
@@ -587,24 +596,39 @@ async function watchFrames(page: Page, by: By) {
         frames: Frame[];
         sent: number | null;
         watching: boolean;
-        laidOutAt: number | null;
+        laidOut: number | null;
+        free: number | null;
         observer: MutationObserver | null;
       };
       watch.frames = [];
       watch.sent = null;
       watch.watching = true;
-      watch.laidOutAt = null;
+      watch.laidOut = null;
+      watch.free = null;
       watch.observer?.disconnect();
       watch.observer = new MutationObserver(() => {
-        if (!watch.watching || watch.laidOutAt !== null) return;
+        if (watch.sent === null || watch.laidOut !== null) return;
         const thinking = [...document.querySelectorAll('[role="status"]')].some(
           (line) =>
             line.textContent?.trim() === "Thinking" &&
             line.getClientRects().length > 0,
         );
-        if (thinking) watch.laidOutAt = performance.now();
+        if (!thinking) return;
+        watch.laidOut = performance.now();
+        watch.observer?.disconnect();
+        const next = new MessageChannel();
+        next.port1.onmessage = () => {
+          watch.free = performance.now();
+          next.port1.close();
+        };
+        next.port2.postMessage(null);
       });
-      watch.observer.observe(document.body, { childList: true, subtree: true });
+      watch.observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributes: true,
+      });
       document.addEventListener(
         by === "typing" ? "keydown" : "click",
         (event) => {
@@ -616,8 +640,9 @@ async function watchFrames(page: Page, by: By) {
         },
         { capture: true },
       );
-      const frame = (at: number) => {
+      const frame = () => {
         if (!watch.watching) return;
+        const at = performance.now();
         const thinking = [...document.querySelectorAll('[role="status"]')].some(
           (line) =>
             line.textContent?.trim() === "Thinking" &&
@@ -634,6 +659,36 @@ async function watchFrames(page: Page, by: By) {
     },
     { firstWord: FIRST_WORD, by },
   );
+}
+
+/** How long the page keeps itself busy once "Thinking" is in, for the test that it is caught. */
+const BUSY_MS = 400;
+
+/**
+ * Make the page keep itself busy for `ms` the moment the "Thinking" line is in, before the browser
+ * can draw it: the work an app does straight after putting the line in, in the same turn.
+ */
+async function busyOnceThinking(page: Page, ms: number) {
+  await page.evaluate((ms) => {
+    const observer = new MutationObserver(() => {
+      const thinking = [...document.querySelectorAll('[role="status"]')].some(
+        (line) => line.textContent?.trim() === "Thinking",
+      );
+      if (!thinking) return;
+      observer.disconnect();
+      queueMicrotask(() => {
+        const until = performance.now() + ms;
+        while (performance.now() < until) {
+          // Busy on purpose.
+        }
+      });
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+  }, ms);
 }
 
 /** Send a first message, written and sent with Enter or a starter task clicked, watching every frame. */
@@ -703,47 +758,54 @@ async function framesToWords(page: Page) {
       frames: Frame[];
       sent: number;
       watching: boolean;
-      laidOutAt: number | null;
+      laidOut: number | null;
+      free: number | null;
     };
     watch.watching = false;
     return {
       frames: watch.frames,
       sent: watch.sent,
-      laidOutAt: watch.laidOutAt,
+      laidOut: watch.laidOut,
+      free: watch.free,
     };
   });
 }
 
 /**
- * What the frames say: how long after Send "Thinking" first showed, the frames between then and
- * the Bot's first words that did not show it (with where the page was), and whether it went once
- * the words were there.
+ * What the page and its frames say: how long after Send the page had put "Thinking" in and was free
+ * to draw it, and how long until a frame drew it; the frames between then and the Bot's first words
+ * that did not show it (with where the page was), and whether it went once the words were there.
  */
 function read({
   frames,
   sent,
-  laidOutAt,
+  laidOut,
+  free,
 }: {
   frames: Frame[];
   sent: number;
-  laidOutAt: number | null;
+  laidOut: number | null;
+  free: number | null;
 }) {
   const after = frames.filter((frame) => frame.at >= sent);
   const first = after.find((frame) => frame.thinking);
   const words = after.findIndex((frame) => frame.words);
   const before = words === -1 ? after : after.slice(0, words);
-  const from = first ? before.indexOf(first) : before.length;
+  // From the first frame read once the line was in, or the first that showed it if that is sooner.
+  const fromIn =
+    laidOut === null ? -1 : before.findIndex((frame) => frame.at >= laidOut);
+  const fromFirst = first ? before.indexOf(first) : before.length;
+  const from = fromIn === -1 ? fromFirst : Math.min(fromIn, fromFirst);
   const wordsAt = words === -1 ? Number.POSITIVE_INFINITY : after[words].at;
   const handOver = new Set(
     words === -1 ? [] : before.slice(-REVEAL_HANDOFF_FRAMES),
   );
-  const laidOutAfterMs =
-    laidOutAt !== null && laidOutAt >= sent
-      ? Math.round(laidOutAt - sent)
-      : null;
+  const since = (at: number | null) =>
+    at === null ? null : Math.round(at - sent);
   return {
-    shownAfterMs: first ? Math.round(first.at - sent) : null,
-    laidOutAfterMs,
+    laidOutAfterMs: since(laidOut),
+    freeAfterMs: since(free),
+    shownAfterMs: since(first?.at ?? null),
     framesWithout: before
       .slice(Math.max(from, 0))
       .filter(
@@ -756,6 +818,15 @@ function read({
     wordsDrawn: words !== -1,
     goneWithWords: words !== -1 && !after.at(-1)?.thinking,
   };
+}
+
+/**
+ * The page's own part of showing "Thinking": from Send until the line was in and the page was free
+ * to draw it. The bound is on this. The wait after it for the browser's next frame is not the
+ * page's to shorten, and it is what grows when a loaded runner starves frames.
+ */
+function ownWork(seen: ReturnType<typeof read>) {
+  return seen.freeAfterMs ?? Number.POSITIVE_INFINITY;
 }
 
 /**
@@ -816,21 +887,35 @@ describe.skipIf(!asked)(
             expect(new URL(page.url()).pathname).toMatch(OPENS(sent.adds));
             expect(seen.wordsDrawn).toBe(true);
             expect(seen.shownAfterMs).not.toBeNull();
-            // Painted within the bound, or laid out within it: a frame read is only as often as
-            // the page draws, and a loaded runner starves frames, so the layout read stands in
-            // for the paint when the two disagree.
-            expect(
-              Math.min(
-                seen.shownAfterMs ?? Number.POSITIVE_INFINITY,
-                seen.laidOutAfterMs ?? Number.POSITIVE_INFINITY,
-              ),
-            ).toBeLessThanOrEqual(SHOWN_WITHIN_MS);
+            // The page's own part, strictly: in, and free to be drawn, within the bound. Every
+            // frame from then on shows it (`framesWithout`), however late the browser draws one.
+            expect(ownWork(seen)).toBeLessThanOrEqual(SHOWN_WITHIN_MS);
             expect(seen.framesWithout).toEqual([]);
             expect(seen.goneWithWords).toBe(true);
           } finally {
             await page.close();
           }
         }, 60_000);
+
+    /*
+     * The bound is on the page's own work, all of it: a page that puts the line in at once and then
+     * keeps itself busy before it can draw it still misses the bound, though the line is in.
+     */
+    for (const engine of engines)
+      test(`a page busy after "Thinking" is in, before it can draw it, misses the ${SHOWN_WITHIN_MS} ms, in ${engine}`, async () => {
+        pace = PACE;
+        const page = await open(engine, `/channel/new?agent=${BOT.id}`);
+        try {
+          await still(page);
+          await busyOnceThinking(page, BUSY_MS);
+          await sendWatched(page, "typing");
+          const seen = read(await framesToWords(page));
+          expect(seen.wordsDrawn).toBe(true);
+          expect(ownWork(seen)).toBeGreaterThan(SHOWN_WITHIN_MS);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
 
     /*
      * A starter task from home that cannot start goes back home, as a written message does, with
