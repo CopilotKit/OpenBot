@@ -8,6 +8,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- Confirming a character with an input method editor no longer submits a free-text answer to a
+  Bot question.
+
 - The Recorder keeps capturing a recording's requests when one of its tabs can't take the page
   hook. When Chrome would not let the Recorder use its debugger, one recorded tab it could not reach,
   such as a tab closed since or one showing a `chrome://` page, stopped request capture for every
