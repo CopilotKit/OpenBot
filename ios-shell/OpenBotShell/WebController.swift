@@ -114,7 +114,8 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         webView.uiDelegate = self
         hideKeyboardAccessory(when: "init")
         installKeyboardDragDismiss()
-        installBackSwipe()
+        // The web navigation has no stacks to send `openbot:back` to: WebKit's own back gesture only.
+        if !config.webNavigation { installBackSwipe() }
         // Also sees the page's own route changes, which no navigation delegate call reports.
         urlObservation = webView.observe(\.url, options: [.new]) { [weak self] webView, _ in
             let url = webView.url
@@ -128,10 +129,12 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
     static func shellMarkerScript(config: ShellConfig) -> String {
         let origin = config.baseURL.absoluteString
         let version = jsString(config.version)
+        // `navigation: "web"`: the web app's own sidebar and history, no tab bar (absent: the tab bar).
+        let navigation = config.webNavigation ? ", navigation: \"web\"" : ""
         return """
         (function () {
           if (location.origin !== \(jsString(origin))) return;
-          window.__OPENBOT_NATIVE_SHELL__ = Object.freeze({ platform: "ios", version: \(version), bridge: 1 });
+          window.__OPENBOT_NATIVE_SHELL__ = Object.freeze({ platform: "ios", version: \(version), bridge: 1\(navigation) });
         })();
         """
     }
@@ -358,7 +361,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
     private(set) lazy var slideStack: SlideBackStack? = {
         // Not in DEBUG's plain mode: there SwiftUI holds the bare web view, and a push would take it
         // off the screen.
-        guard WebController.slideBack, !config.plainWebView else { return nil }
+        guard WebController.slideBack, !config.plainWebView, !config.webNavigation else { return nil }
         let stack = SlideBackStack(webView: webView, diagnostics: diagnostics)
         stack.sendBack = { [weak self] in self?.sendBack() }
         return stack
@@ -368,7 +371,8 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
     /// that keeps no stacks, the shell's own edge swipe sending `openbot:back` for one that does.
     func updateBack(canGoBack: Bool?, depth: Int? = nil, tab: String? = nil) {
         slideStack?.route(tab: tab, depth: depth, canGoBack: canGoBack)
-        let mode = ShellBack.decide(canGoBack: canGoBack)
+        // The web navigation's page keeps real history: always WebKit's own back gesture.
+        let mode = config.webNavigation ? ShellBack.webHistory : ShellBack.decide(canGoBack: canGoBack)
         guard mode != backMode else { return }
         backMode = mode
         webView.allowsBackForwardNavigationGestures = mode.usesWebKitGesture

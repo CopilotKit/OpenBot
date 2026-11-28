@@ -92,6 +92,16 @@ What is native:
     workflow's `which=swipe` records them.
   - What a simulator cannot tell: how it feels under a finger at 120 Hz, and what the pictures cost
     in memory on an older phone.
+- **The web navigation (a variant, off by default).** Info.plist's `OpenBotNavigation`, from the
+  build setting `OPENBOT_NAVIGATION`: `tabs` (the native tab bar, the default) or `web` (the
+  `DebugWebNav` configuration, scheme `OpenBotShellWebNav`). A shipped setting with no launch-time
+  override. With `web` the injected object says `navigation: "web"`; there is no tab bar, and the web
+  view runs from under the status bar to the screen's bottom edge (the page keeps clear of the home
+  indicator with `env(safe-area-inset-bottom)`, `viewport-fit=cover`); there are no tab stacks, no
+  slide stack, no `openbot:back`; back is WebKit's own gesture over the page's real history, with the
+  guards above. Everything else (first screen, sign-in, skeleton, lock, self-hosted, data stores,
+  downloads, keyboard) is the same. Tests: `WebNavUITests`, in the test workflow's `webnav` job;
+  recording: the video workflow's `which=webnav`.
 - **A self-hosted OpenBot.** Under Sign in, a quiet "Or sign in to a self-hosted OpenBot" opens an
   address field in place (the same wording as the Android app). The address is checked first
   (`GET <origin>/api/auth/shell/config?platform=ios`, 10 s, no cookies, no redirects): only an

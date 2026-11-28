@@ -90,6 +90,7 @@ struct ShellView: View {
                     background: model.chromeBackground,
                     webVisible: model.webVisible,
                     tabBarVisible: model.showsTabBar,
+                    fillsToBottom: model.webNavigation,
                     selected: model.selectedTab,
                     isDark: model.pageIsDark,
                     onSelect: { tab in shell.selectTab(tab) },

@@ -58,6 +58,7 @@ final class ShellController: NSObject, WebControllerDelegate {
         phaseWatch = model.$phase.sink { [weak web = self.web] phase in web?.signedIn = phase == .signedIn }
         if config.plainWebView { model.phase = .plain }
         model.serverHost = ServerAddress.display(config.baseURL)
+        model.webNavigation = config.webNavigation
         model.selfHosted = config.isSelfHosted
         diagnostics.log("launch", [
             "baseURL": Diagnostics.redact(config.baseURL),

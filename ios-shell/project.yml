@@ -7,15 +7,22 @@ options:
     iOS: "17.0"
   createIntermediateGroups: true
 # DebugSlide is Debug with the slide back on (OPENBOT_SLIDE_BACK below): the slide tests run on it.
+# DebugWebNav is Debug with the web app's own navigation (OPENBOT_NAVIGATION web): no tab bar.
 configs:
   Debug: debug
   DebugSlide: debug
+  DebugWebNav: debug
   Release: release
 settings:
   configs:
     DebugSlide:
       OPENBOT_SLIDE_BACK: "YES"
+    DebugWebNav:
+      OPENBOT_NAVIGATION: web
   base:
+    # Who navigates, Info.plist's OpenBotNavigation: tabs (the native tab bar, the default) or web
+    # (the web app's sidebar and history in a full-height web view).
+    OPENBOT_NAVIGATION: tabs
     # The slide back (SlideBackStack.swift), Info.plist's OpenBotSlideBack: NO ships it off.
     OPENBOT_SLIDE_BACK: "NO"
     SWIFT_VERSION: "5.0"
@@ -61,15 +68,17 @@ targets:
         # page (SlideBackStack.swift). Set by the build setting OPENBOT_SLIDE_BACK (NO above; YES in
         # the DebugSlide configuration).
         OpenBotSlideBack: $(OPENBOT_SLIDE_BACK)
+        # tabs or web, from the build setting OPENBOT_NAVIGATION (tabs above; web in DebugWebNav).
+        OpenBotNavigation: $(OPENBOT_NAVIGATION)
         NSMicrophoneUsageDescription: OpenBot uses the microphone when you talk to a Bot.
         NSCameraUsageDescription: OpenBot uses the camera when you share a photo or video with a Bot.
     postBuildScripts:
-      # Plain http to localhost (the probe and the mock stacks) only in Debug and DebugSlide builds. A Release build
+      # Plain http to localhost (the probe and the mock stacks) only in the Debug configurations. A Release build
       # keeps App Transport Security with no exception at all.
       - name: Allow local networking in Debug
         basedOnDependencyAnalysis: false
         script: |
-          if [ "$CONFIGURATION" = "Debug" ] || [ "$CONFIGURATION" = "DebugSlide" ]; then
+          if [ "$CONFIGURATION" = "Debug" ] || [ "$CONFIGURATION" = "DebugSlide" ] || [ "$CONFIGURATION" = "DebugWebNav" ]; then
             plist="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
             /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$plist" 2>/dev/null || true
             /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity:NSAllowsLocalNetworking" "$plist" 2>/dev/null || true
@@ -139,6 +148,20 @@ schemes:
       config: DebugSlide
     test:
       config: DebugSlide
+      gatherCoverageData: false
+      targets:
+        - name: OpenBotShellUITests
+          parallelizable: false
+  # The same app with the web app's own navigation (configuration DebugWebNav), for WebNavUITests.
+  OpenBotShellWebNav:
+    build:
+      targets:
+        OpenBotShell: all
+        OpenBotShellUITests: [test]
+    run:
+      config: DebugWebNav
+    test:
+      config: DebugWebNav
       gatherCoverageData: false
       targets:
         - name: OpenBotShellUITests

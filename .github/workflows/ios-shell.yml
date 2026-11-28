@@ -1,12 +1,14 @@
 name: iOS shell
 
-# Builds the experimental iOS shell in ios-shell/ for the simulator and runs its UI tests in 5
+# Builds the experimental iOS shell in ios-shell/ for the simulator and runs its UI tests in 6
 # parallel jobs, each on its own simulator:
 # - real: suite 1, against the hosted web app at my.open.bot (a Release build, a fresh install per
 #   test, and the Debug-only session-cookie journey), plus the Release and store build checks;
 # - flow-a, flow-b: suite 2, ShellFlowUITests in 2 halves, against two mock
 #   stacks of the real built web app (app/workbench/mock-server.ts);
 # - edges: the hardening tests, the probe site (ios-shell/Probe) and the unit tests;
+# - webnav: WebNavUITests on the DebugWebNav configuration (no tab bar, the web app's own
+#   navigation), on mock stack A;
 # - slide: SlideBackUITests on the DebugSlide configuration (the same app with Info.plist's
 #   OpenBotSlideBack on), on mock stack A; slide_repeat runs them more than once.
 #
@@ -24,6 +26,7 @@ on:
     branches:
       - ios-webview-shell
       - ios-webview-shell/**
+      - ios-shell-web-nav
     paths:
       - ios-shell/**
       - .github/workflows/ios-shell.yml
@@ -71,11 +74,11 @@ jobs:
       fail-fast: false
       matrix:
         # real_backend_only: suite 1 alone. An iPad: everything but the real-backend suites.
-        shard: ${{ fromJSON(inputs.real_backend_only && '["real"]' || (inputs.device == 'ipad' && '["flow-a","flow-b","edges","slide"]' || '["real","flow-a","flow-b","edges","slide"]')) }}
+        shard: ${{ fromJSON(inputs.real_backend_only && '["real"]' || (inputs.device == 'ipad' && '["flow-a","flow-b","edges","slide","webnav"]' || '["real","flow-a","flow-b","edges","slide","webnav"]')) }}
     env:
       SHARD: ${{ matrix.shard }}
       # The slide job's app has the slide back on (project.yml's DebugSlide); every other job's has it off.
-      BUILD_CONFIG: ${{ matrix.shard == 'slide' && 'DebugSlide' || 'Debug' }}
+      BUILD_CONFIG: ${{ matrix.shard == 'slide' && 'DebugSlide' || (matrix.shard == 'webnav' && 'DebugWebNav' || 'Debug') }}
       SLIDE_REPEAT: ${{ inputs.slide_repeat || '1' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -135,8 +138,8 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: DerivedData
-          key: ios-shell-dd-${{ matrix.shard == 'slide' && 'DebugSlide' || 'Debug' }}-${{ steps.dd-key-1.outputs.tree }}
-          restore-keys: ios-shell-dd-${{ matrix.shard == 'slide' && 'DebugSlide' || 'Debug' }}-
+          key: ios-shell-dd-${{ matrix.shard == 'slide' && 'DebugSlide' || (matrix.shard == 'webnav' && 'DebugWebNav' || 'Debug') }}-${{ steps.dd-key-1.outputs.tree }}
+          restore-keys: ios-shell-dd-${{ matrix.shard == 'slide' && 'DebugSlide' || (matrix.shard == 'webnav' && 'DebugWebNav' || 'Debug') }}-
 
       # The app builds while the web app does.
       - name: Start the Debug build in the background
@@ -343,6 +346,8 @@ jobs:
             edges) only=(-only-testing:$t/HardeningUITests -only-testing:$t/ShellUITests -only-testing:$t/SelfHostedUITests
                          -only-testing:$t/HandoffConfigTests -only-testing:$t/ShellURLsTests -only-testing:$t/ShellBackTests -only-testing:$t/ServerAddressTests
                          -skip-testing:$t/ShellUITests/testLoadsHostedWebApp) ;;
+            webnav) export TEST_RUNNER_OPENBOT_SHELL_EXPECT_WEBNAV=1
+                    only=(-only-testing:$t/WebNavUITests) ;;
             slide) export TEST_RUNNER_OPENBOT_SHELL_EXPECT_SLIDE=1
                    # And the probe in plain mode: with the slide on, plain mode must still show its page.
                    only=(-only-testing:$t/SlideBackUITests -only-testing:$t/ShellUITests/testProbeSite)
