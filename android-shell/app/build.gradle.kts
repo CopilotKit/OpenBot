@@ -16,6 +16,13 @@ android {
         // The only server a release build knows. Tests point the debug and releaseTest builds
         // elsewhere with an intent extra (TEST_OVERRIDES); a release build cannot be pointed anywhere.
         buildConfigField("String", "BASE_URL", "\"https://my.open.bot\"")
+        // Who navigates, chosen when the app is built (`-Popenbot.navigation=web`), shipped in every
+        // build type (or the OPENBOT_NAVIGATION environment variable, as CI sets it): "tabs" (the default) is the app's own bottom bar over the web app's per-tab
+        // stacks; "web" is no bar, the web app's own sidebar drawer and its real history.
+        val navigation = (project.findProperty("openbot.navigation") as String?)
+            ?: System.getenv("OPENBOT_NAVIGATION")?.takeIf { it.isNotEmpty() } ?: "tabs"
+        require(navigation == "tabs" || navigation == "web") { "openbot.navigation must be tabs or web, not $navigation" }
+        buildConfigField("String", "NAVIGATION", "\"$navigation\"")
     }
 
     buildFeatures {

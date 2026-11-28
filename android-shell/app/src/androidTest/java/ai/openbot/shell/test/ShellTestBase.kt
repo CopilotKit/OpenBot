@@ -202,10 +202,21 @@ abstract class ShellTestBase {
         return bar.findObject(By.desc(tab.title)) ?: bar.findObject(By.text(tab.title))?.parent
     }
 
+    /** The build has no tab bar: the web app's own navigation (BuildConfig.NAVIGATION "web"). */
+    val webNavigation: Boolean get() = variant == "debug" && ai.openbot.shell.BuildConfig.NAVIGATION == "web"
+
+    /**
+     * A tab of the bar, once it shows. With the web navigation there is no bar: Home stands for
+     * "signed in with the web app showing", answered with the WebView itself.
+     */
     fun waitForTab(tab: Tab, timeoutMs: Long): UiObject2? {
         val deadline = SystemClock.uptimeMillis() + timeoutMs
         do {
-            tab(tab)?.let { return it }
+            if (webNavigation && tab == Tab.HOME) {
+                if (stateValue("phase") == "signedIn" && stateValue("skeleton") == "0") find("openbot_webview")?.let { return it }
+            } else {
+                tab(tab)?.let { return it }
+            }
             sleep(300)
         } while (SystemClock.uptimeMillis() < deadline)
         return null

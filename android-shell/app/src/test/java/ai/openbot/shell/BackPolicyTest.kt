@@ -41,4 +41,14 @@ class BackPolicyTest {
         assertTrue(BackPolicy.handles(Action.PAGE_BACK))
         assertTrue(BackPolicy.handles(Action.WEBVIEW_HISTORY))
     }
+
+    @Test
+    fun webNavigationClosesTheDrawerFirstThenHistoryThenLeaves() {
+        assertEquals(Action.CLOSE_KEYBOARD, BackPolicy.decide(true, null, true, overlayOpen = true))
+        assertEquals(Action.CLOSE_OVERLAY, BackPolicy.decide(false, null, false, overlayOpen = true))
+        assertEquals(Action.CLOSE_OVERLAY, BackPolicy.decide(false, null, true, overlayOpen = true))
+        assertTrue(BackPolicy.handles(Action.CLOSE_OVERLAY))
+        assertEquals(Action.WEBVIEW_HISTORY, BackPolicy.decide(false, null, true, overlayOpen = false))
+        assertEquals(Action.LEAVE_APP, BackPolicy.decide(false, null, false, overlayOpen = false))
+    }
 }

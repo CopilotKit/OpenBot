@@ -19,6 +19,7 @@ on:
   push:
     branches:
       - android-webview-shell
+      - android-shell-web-nav
     paths:
       - android-shell/**
       - .github/workflows/android-shell.yml
@@ -43,6 +44,10 @@ permissions: {}
 concurrency:
   group: android-shell-${{ github.ref }}-${{ inputs.api_level || '35' }}
   cancel-in-progress: true
+
+# This branch builds the web-navigation variant: no tab bar, the web app's own drawer and history.
+env:
+  OPENBOT_NAVIGATION: web
 
 jobs:
   build:
