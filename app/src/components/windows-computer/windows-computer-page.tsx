@@ -283,7 +283,7 @@ export function WindowsComputerView({
               The screen takes everything but a column beside it for who is using it (under it in a narrow window),
               as large as the window allows at a desktop's shape; in a short window the card grows and scrolls.
             */}
-            <div className="relative m-auto flex min-h-[calc(100svh-1rem)] w-full min-w-0 shrink-0 flex-col gap-4 rounded-2xl bg-background p-3 shadow-2xl ring-1 ring-black/5 sm:min-h-[calc(100svh-2rem)] lg:h-[calc(100svh-2rem)] lg:flex-row dark:ring-white/10">
+            <div className="relative m-auto flex min-h-[calc(100svh-1rem)] w-full min-w-0 shrink-0 flex-col gap-4 rounded-xl border border-border bg-background p-3 shadow-2xl sm:min-h-[calc(100svh-2rem)] lg:h-[calc(100svh-2rem)] lg:flex-row">
               <div className="flex justify-end lg:absolute lg:top-3 lg:right-3 lg:z-10">
                 <button
                   aria-label="Close your Windows computer's screen"
