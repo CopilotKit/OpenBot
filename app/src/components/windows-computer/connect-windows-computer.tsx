@@ -6,6 +6,7 @@ import { copyText } from "@/components/settings/linked-accounts";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { failureSaid } from "@/lib/load-failure";
 import { createWindowsComputerEnrollmentCodeMutationOptions } from "@/lib/windows-computer/mutations";
 import type { WindowsComputer } from "@/lib/windows-computer/queries";
 
@@ -99,7 +100,7 @@ export function ConnectWindowsComputer({
           </Button>
           {make.error ? (
             <p className="text-destructive text-sm" role="alert">
-              {make.error.message}
+              {failureSaid(make.error)}
             </p>
           ) : null}
         </div>
