@@ -8,6 +8,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **A run of rereads is one line.** When a Bot reads back several earlier results in a row, its
+  work opens to one line, "Reread 12 earlier results", where it used to list "Reread an earlier
+  result" once for each. The folded line counts them the same way ("Used Gmail and reread 12
+  earlier results"). Any other step between two runs keeps them apart. Conversations from before the
+  upgrade read the same way when opened again.
 - Long tool results and approval text now offer "Show all". The measurement used to be taken once,
   while the text was still hidden, so the button never appeared and the result stayed clipped.
 
