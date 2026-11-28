@@ -2191,9 +2191,7 @@ const SEND_SCROLL_MS = 700;
  * the stored thread merges in once the restore gate lifts (a join still answering at its deadline
  * shows what has arrived so far); a slow voice service delivers its cards late; a roster re-read
  * can add a turn. Any of those can bring a newer user message, which is the same signal a send
- * gives — so the glide also watches how much arrived with the new id. A send is one row arriving.
- * History arrives in batches: the snapshot, the stored merge, the voice archive, a re-read. One row
- * is a send; more than one is history, and history never glides.
+ * gives, so the glide also asks what arrived with the new id: see `arrivedAsOneSend`.
  *
  * Exported so it can be checked without mounting anything.
  */
@@ -2202,14 +2200,14 @@ export function shouldGlideOnSend({
   next,
   restoring,
   reducedMotion,
-  arrivedRows,
+  oneSend,
 }: {
   previous: string | null;
   next: string | null;
   restoring: boolean;
   reducedMotion: boolean;
-  /** How many rows arrived with the new id: one for a send, a batch for history. */
-  arrivedRows: number;
+  /** Whether the rows that arrived with the new id are one send: see `arrivedAsOneSend`. */
+  oneSend: boolean;
 }): boolean {
   return (
     !restoring &&
@@ -2217,7 +2215,31 @@ export function shouldGlideOnSend({
     previous !== null &&
     next !== null &&
     previous !== next &&
-    arrivedRows === 1
+    oneSend
+  );
+}
+
+/**
+ * Whether the rows that arrived in one commit are a single send from the person.
+ *
+ * A send is one turn of the person's own: their words, and the files sent with them, which are a
+ * row of their own (`${messageId}:attachments`), so a send with a file and words is two rows. The
+ * Bot's answer arrives after it, in renders of its own. History is anything else arriving at once:
+ * more than one of the person's turns (the stored thread merging in), or the Bot's rows alongside
+ * theirs (a turn read back with its answer). That never glides.
+ *
+ * `arrived` is the rows whose ids were not in the transcript at the last commit, in order.
+ * Exported so it can be checked without mounting anything.
+ */
+export function arrivedAsOneSend(arrived: readonly TranscriptItem[]): boolean {
+  const first = arrived[0];
+  if (first === undefined) return false;
+  const turn = turnOf(first);
+  return arrived.every(
+    (item) =>
+      turnOf(item) === turn &&
+      (item.kind === "attachments" ||
+        (item.kind === "text" && isPersonSentMessage(item.role, item.text))),
   );
 }
 
@@ -2226,7 +2248,7 @@ function useSmoothSendScroll(
   newestUserMessageId: string | null,
   restoring: boolean,
   onSend: () => void,
-  itemIds: readonly string[],
+  items: readonly TranscriptItem[],
 ) {
   const reducedMotion = useReducedMotion();
   const seenRef = useRef<string | null>(null);
@@ -2237,23 +2259,24 @@ function useSmoothSendScroll(
    */
   const openRef = useRef(false);
   /*
-   * How many rows arrived with this render, decided here rather than in the effect below: the
-   * effect only runs when the newest person-sent id changes, but by then the rows that arrived
-   * with it are any number of renders back. A ref, not state: it is read once, in that effect,
-   * and setting it must not re-render anything. The previous set is the last render's, so the
-   * count is exactly what this commit brought.
+   * The rows on screen at the last commit, and whether what this commit added is one send.
+   *
+   * WORKED OUT IN AN EFFECT THAT RUNS ON EVERY COMMIT, NOT IN RENDER. Render can run more than once
+   * for one commit (StrictMode does it on every update in development), and a count kept in render
+   * saw the send the first time and nothing the second, so a send never glided. A commit happens
+   * once. And on every commit, not only when the newest person-sent id changes: the Bot's rows
+   * arrive in commits of their own, and must be counted as seen by the time the next send lands.
+   * Declared before the glide's effect, so it has run by the time that one reads it.
    */
-  const previousIdsRef = useRef<ReadonlySet<string> | null>(null);
-  const arrivedRowsRef = useRef(0);
-  const previousIds = previousIdsRef.current;
-  arrivedRowsRef.current =
-    previousIds === null
-      ? itemIds.length
-      : itemIds.reduce(
-          (count, id) => count + (previousIds.has(id) ? 0 : 1),
-          0,
-        );
-  previousIdsRef.current = new Set(itemIds);
+  const committedIdsRef = useRef<ReadonlySet<string> | null>(null);
+  const oneSendRef = useRef(false);
+  useLayoutEffect(() => {
+    const committed = committedIdsRef.current;
+    oneSendRef.current =
+      committed !== null &&
+      arrivedAsOneSend(items.filter((item) => !committed.has(item.id)));
+    committedIdsRef.current = new Set(items.map((item) => item.id));
+  });
 
   useLayoutEffect(() => {
     const element = viewport.current;
@@ -2280,7 +2303,7 @@ function useSmoothSendScroll(
         next: newestUserMessageId,
         restoring,
         reducedMotion: reducedMotion ?? false,
-        arrivedRows: arrivedRowsRef.current,
+        oneSend: oneSendRef.current,
       })
     ) {
       return;
@@ -2501,7 +2524,7 @@ export function ChatTranscript({
     newestUserMessageId,
     restoring,
     followOnSend,
-    items.map((item) => item.id),
+    items,
   );
 
   /* Which tool calls are still the latest thing, for an app card: see `latestFrom`. */
