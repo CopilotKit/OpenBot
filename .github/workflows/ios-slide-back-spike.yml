@@ -61,6 +61,24 @@ jobs:
           git log -1 --format='%H %s'
           cp "$GITHUB_WORKSPACE/ios-shell/SlideSpike/Example/project.yml" .
           cp -R "$GITHUB_WORKSPACE/ios-shell/SlideSpike/Example/ExampleUITests" .
+          # The demo's own local mode (http://localhost:3000) on a 2-page static Turbo site served
+          # here: the remote demo site took over a minute to draw from the runner (run 46179085138).
+          sed -i '' 's/^        remote$/        local/' Demo/Demo.swift
+          grep -n 'local\|remote' Demo/Demo.swift
+          plutil -insert NSAppTransportSecurity -json '{"NSAllowsLocalNetworking":true}' Demo/Info.plist
+
+      - name: Serve the static Turbo site on port 3000
+        run: |
+          site="$RUNNER_TEMP/site"
+          cp -R ios-shell/SlideSpike/Example/site "$site"
+          cd "$RUNNER_TEMP"
+          npm pack -s @hotwired/turbo@8 > turbo-pack.txt
+          tar -xzf "$(tail -1 turbo-pack.txt)"
+          cp package/dist/turbo.es2017-umd.js "$site/turbo.js"
+          nohup python3 -m http.server 3000 --bind 127.0.0.1 --directory "$site" > "$RUNNER_TEMP/site.log" 2>&1 &
+          sleep 2
+          curl -fsS -o /dev/null -w '%{http_code} index\n' http://127.0.0.1:3000/index.html
+          curl -fsS -o /dev/null -w '%{http_code} turbo\n' http://127.0.0.1:3000/turbo.js
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -116,6 +134,193 @@ jobs:
         if: always()
         with:
           name: slide-spike-example-${{ github.run_id }}
+          path: artifacts/
+          retention-days: 7
+          if-no-files-found: warn
+
+  web:
+    name: Build the web app (for mock stack A)
+    if: github.repository == 'CopilotKit/OpenBot' && (contains(github.event.head_commit.message, '[spike:openbot]') || contains(github.event.head_commit.message, '[spike:all]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+
+      - name: Build the web app
+        run: |
+          bun install --frozen-lockfile
+          cp .env.example .env
+          (cd app && bun run build)
+          tar -czf web.tgz app/dist
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: slide-spike-web-${{ github.run_id }}
+          path: web.tgz
+          retention-days: 1
+
+  openbot-build:
+    name: Build the shell and its UI tests
+    if: github.repository == 'CopilotKit/OpenBot' && (contains(github.event.head_commit.message, '[spike:openbot]') || contains(github.event.head_commit.message, '[spike:all]'))
+    runs-on: macos-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/xcodegen-dist
+          key: ios-slide-back-spike-xcodegen-v1
+
+      - name: Generate the Xcode project
+        run: |
+          if [ ! -x ~/xcodegen-dist/xcodegen/bin/xcodegen ]; then
+            mkdir -p ~/xcodegen-dist
+            curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip \
+              && unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d ~/xcodegen-dist || true
+          fi
+          if [ -x ~/xcodegen-dist/xcodegen/bin/xcodegen ]; then
+            (cd ios-shell && ~/xcodegen-dist/xcodegen/bin/xcodegen generate)
+          else
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
+            (cd ios-shell && xcodegen generate)
+          fi
+
+      - name: Build the Debug app and its UI tests
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild build-for-testing -project ios-shell/OpenBotShell.xcodeproj -scheme OpenBotShell \
+            -configuration Debug -destination "generic/platform=iOS Simulator" -derivedDataPath DerivedData-Debug \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee xcodebuild-build.log | grep -E "error:|warning: .*SlideBack|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "TEST BUILD SUCCEEDED\|BUILD SUCCEEDED" xcodebuild-build.log
+          tar -C DerivedData-Debug/Build -czf products.tgz Products
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: slide-spike-products-${{ github.run_id }}
+          path: products.tgz
+          retention-days: 1
+
+  openbot:
+    name: The shell's slide back on the mock, recorded
+    needs: [web, openbot-build]
+    if: github.repository == 'CopilotKit/OpenBot' && (contains(github.event.head_commit.message, '[spike:openbot]') || contains(github.event.head_commit.message, '[spike:all]'))
+    runs-on: macos-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Boot a simulator in the background
+        run: |
+          picked="$(python3 ios-shell/ci/pick_simulator.py)"
+          echo "picked: $picked"
+          udid="$(printf '%s' "$picked" | cut -f1)"
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          nohup bash -c 'xcrun simctl boot "$1" || true; xcrun simctl bootstatus "$1" -b \
+            && xcrun simctl spawn "$1" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true; \
+            xcrun simctl spawn "$1" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true; \
+            sleep 10; touch "$2"' boot "$udid" "$RUNNER_TEMP/simulator.ready" > "$RUNNER_TEMP/boot.log" 2>&1 &
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: slide-spike-products-${{ github.run_id }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: slide-spike-web-${{ github.run_id }}
+
+      - name: Unpack
+        run: |
+          mkdir -p built && tar -C built -xzf products.tgz
+          tar -xzf web.tgz
+          echo "XCTESTRUN=$(ls "$PWD"/built/Products/*.xctestrun | head -1)" >> "$GITHUB_ENV"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+
+      - name: Start mock stack A
+        timeout-minutes: 8
+        run: |
+          mkdir -p artifacts
+          bun install --frozen-lockfile
+          cp .env.example .env
+          MOCK_SIGNED_OUT=1 SERVER_PORT=3001 nohup bun app/workbench/mock-server.ts > artifacts/mock-a.log 2>&1 &
+          APP_PORT=3010 SERVER_PORT=3001 nohup bun app/serve.ts > artifacts/app-a.log 2>&1 &
+          for _ in $(seq 1 60); do
+            if [ "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:3010/api/auth/shell/config?platform=ios' || true)" = 200 ]; then
+              for _ in 1 2 3; do
+                for path in deployment people/me conversations "bots?limit=50" plan; do
+                  curl -s -o /dev/null -b better-auth.session_token=mock "http://127.0.0.1:3010/api/v2/organizations/default/$path" || true
+                done
+              done
+              exit 0
+            fi
+            sleep 1
+          done
+          tail -n 40 artifacts/mock-a.log artifacts/app-a.log
+          exit 1
+
+      - name: Record the slide back tests (switch on)
+        timeout-minutes: 8
+        run: |
+          for _ in $(seq 1 300); do [ -f "$RUNNER_TEMP/simulator.ready" ] && break; sleep 1; done
+          [ -f "$RUNNER_TEMP/simulator.ready" ] || { cat "$RUNNER_TEMP/boot.log"; exit 1; }
+          python3 -c 'import time; print(time.time())' > artifacts/record-started.txt
+          xcrun simctl io "$SIM_UDID" recordVideo --codec h264 --force artifacts/openbot-swipe.mp4 > artifacts/record.log 2>&1 &
+          recorder=$!
+          sleep 2
+          set +e
+          xcodebuild test-without-building -xctestrun "$XCTESTRUN" -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -resultBundlePath Slide.xcresult \
+            -only-testing:OpenBotShellUITests/SlideBackUITests 2>&1 | tee artifacts/test-slide.log \
+            | grep --line-buffered -E "Test Case|SPIKE_MARK|SHELL_NOTE|error:"
+          status=${PIPESTATUS[0]}
+          kill -INT "$recorder"
+          wait "$recorder"
+          xcrun xcresulttool export attachments --path Slide.xcresult --output-path artifacts/attachments-slide > /dev/null 2>&1 || true
+          c="$(xcrun simctl get_app_container "$SIM_UDID" ai.openbot.shell data 2>/dev/null || true)"
+          if [ -n "$c" ]; then cp "$c/Documents/diagnostics.jsonl" artifacts/diagnostics-slide.jsonl 2>/dev/null || true; fi
+          grep -h '"slide-\|"back-' artifacts/diagnostics-slide.jsonl 2>/dev/null | tail -n 80 || true
+          echo "SLIDE_STATUS=$status" >> "$GITHUB_ENV"
+
+      - name: The navigation tests with the switch off
+        timeout-minutes: 8
+        run: |
+          set +e
+          xcodebuild test-without-building -xctestrun "$XCTESTRUN" -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -only-testing:OpenBotShellUITests/ShellFlowUITests/testChatsStackBackByControlAndSwipe \
+            -only-testing:OpenBotShellUITests/ShellFlowUITests/testBotsStackKeepsBotsHighlighted \
+            -only-testing:OpenBotShellUITests/ShellFlowUITests/testTabsRememberWhereTheyWereLeft \
+            -only-testing:OpenBotShellUITests/ShellFlowUITests/testSlowEdgeDragGoesBackWithTheSlideOff \
+            2>&1 | tee artifacts/test-off.log | grep --line-buffered -E "Test Case|error:"
+          status=${PIPESTATUS[0]}
+          echo "slide tests: $SLIDE_STATUS, switch-off tests: $status"
+          [ "$SLIDE_STATUS" = 0 ] && [ "$status" = 0 ]
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: slide-spike-openbot-${{ github.run_id }}
           path: artifacts/
           retention-days: 7
           if-no-files-found: warn

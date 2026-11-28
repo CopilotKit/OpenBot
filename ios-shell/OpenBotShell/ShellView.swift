@@ -86,6 +86,8 @@ struct ShellView: View {
                 }
                 ShellContentHost(
                     webView: shell.web.webView,
+                    slideStack: shell.web.slideStack,
+                    background: model.chromeBackground,
                     webVisible: model.webVisible,
                     tabBarVisible: model.showsTabBar,
                     selected: model.selectedTab,

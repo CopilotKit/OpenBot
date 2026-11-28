@@ -38,7 +38,7 @@ final class SwipeBackUITests: XCTestCase {
         // A link that pushes another web page (not a modal, not a native screen).
         let preferred = labels.enumerated().filter { _, label in
             let l = label.lowercased()
-            return (l.contains("navigate") || l.contains("web page") || l.contains("push"))
+            return (l.hasPrefix("row 1:") || l.contains("navigate") || l.contains("web page") || l.contains("push"))
                 && !l.contains("modal") && !l.contains("native") && !l.contains("external")
         }.map { $0.offset } + Array(0..<labels.count)
         var pushed = false
