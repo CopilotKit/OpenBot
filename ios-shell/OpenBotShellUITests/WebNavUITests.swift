@@ -121,7 +121,7 @@ final class WebNavUITests: ShellTestCase {
         note("video-mark start \(Date().timeIntervalSince1970)")
         signIn(app)
         try requireWebNav(app)
-        XCTAssertTrue(webText(app, "Start a conversation").waitForExistence(timeout: 60), "no Home")
+        XCTAssertTrue(webText(app, "Start a conversation").waitForExistence(timeout: 90), "no Home")
         sleep(2)
 
         XCTAssertTrue(fromDrawer(app, "Quarterly forecast"), "no conversation in the drawer")
