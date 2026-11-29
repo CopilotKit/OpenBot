@@ -1,6 +1,6 @@
 """A WORD NOW AND THEN ON A LONG JOB. Live, Claude Sonnet 5.5 on this Bot wrote one line on a
 30-step job, three at best. After five silent tool steps in a row, the next model call is sent a short reminder to
-say a line, right after the latest results (shared/litellm_progress_reminder.py). One per silent
+say a line, right after the latest results (shared/progress_reminder.py). One per silent
 stretch, none on a short job, a line from the model starts the count again, and the person never
 sees it.
 
@@ -304,6 +304,26 @@ def test_a_line_from_the_model_starts_the_count_again(monkeypatch, provider):
     assert said == ["call_5", "call_12"], "the model's two lines reach the person, with their steps"
     assert SHOWN not in json.dumps(thread)
     assert_never_shown(streams)
+
+
+def test_a_silent_step_reaches_claude_as_its_tool_call_and_nothing_said(monkeypatch, provider):
+    """A step that only calls a tool is sent to Claude as that call, with no words in front of it.
+
+    Agno writes such a step with empty text, and LiteLLM sends Claude an empty turn as "[System:
+    Empty message content sanitised to satisfy protocol]", as though the model had said it.
+    Live, Claude Sonnet 5.5 copied the line from its own history and said it to the person 4 to 9
+    times on a 30-step job, and each one, being a line, started the reminder's count again.
+    """
+    requests, streams = run_job(monkeypatch, provider, "anthropic/claude-sonnet-5-5", steps=7)
+    for request in requests:
+        assert "sanitised to satisfy protocol" not in json.dumps(request)
+    # Each silent step went out as just its call.
+    silent = [m["content"] for m in requests[-1]["messages"] if m["role"] == "assistant"]
+    assert len(silent) == 7
+    assert all([block["type"] for block in content] == ["tool_use"] for content in silent), silent
+    assert len(reminders_in(requests[5])) == 1, "the stretch was counted as silent"
+    for stream in streams:
+        assert "sanitised to satisfy protocol" not in stream
 
 
 @pytest.mark.parametrize(
