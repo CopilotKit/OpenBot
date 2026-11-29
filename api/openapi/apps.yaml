@@ -347,8 +347,9 @@ paths:
         actions, and a server's key is retired. Recorded on the audit trail.
         Removing can stop partway when the service behind the app doesn't
         answer. The app then stays, and removing it again is safe and finishes
-        the job. Routines can't be removed. Only an administrator of the
-        organization may.
+        the job. Routines can't be removed. An administrator of the
+        organization may. While the organization's apps are open, so may the
+        member who added the app, as addedBy records them. Nobody else may.
       security:
         - webSession: []
         - appOAuth: [apps:write]
@@ -1775,8 +1776,9 @@ components:
                 traceId: trace_example
     AppRemovalForbidden:
       description: >-
-        The caller is not an administrator, or the app is one every Bot always
-        has.
+        The caller is not an administrator, and either didn't add the app or
+        the organization's apps are locked down. Or the app is one every Bot
+        always has.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -1791,6 +1793,17 @@ components:
                 title: Permission denied.
                 status: 403
                 detail: Only an admin can do this.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            notWhoAddedIt:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only an admin or the person who added this app can remove it.
                 code: PERMISSION_DENIED
                 category: permission
                 retryable: false
