@@ -23,7 +23,7 @@ class SignInAttemptTest {
         val attempt = SignInAttempt(renewal = false)
         assertTrue(attempt.acceptCallback())
         assertTrue(attempt.mayFinish())
-        attempt.onOwnPage("/api/auth/shell/enter", "ticket=t&verifier=v&to=%2F")
+        attempt.onOwnPage("/api/auth/shell/enter", "ticket=t&to=%2F")
         assertTrue(attempt.mayFinish())
         attempt.onOwnPage("/sign", "native-sign-in=failed")
         assertFalse(attempt.mayFinish())

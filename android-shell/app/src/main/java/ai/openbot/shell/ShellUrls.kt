@@ -60,7 +60,10 @@ object ShellUrls {
         return path + (uri.rawQuery?.let { "?$it" } ?: "") + (uri.rawFragment?.let { "#$it" } ?: "")
     }
 
-    /** `GET <origin>/api/auth/shell/enter?ticket=<T>&verifier=<V>&to=<to>`, each one encoded value. */
-    fun enterUrl(origin: String, ticket: String, verifier: String, to: String): String =
-        "$origin/api/auth/shell/enter?ticket=${encode(ticket)}&verifier=${encode(verifier)}&to=${encode(to)}"
+    /**
+     * `GET <origin>/api/auth/shell/enter?ticket=<T>&to=<to>`, each one encoded value. The verifier is
+     * never in the address: it goes in the `OpenBot-Shell-Verifier` request header (WebController).
+     */
+    fun enterUrl(origin: String, ticket: String, to: String): String =
+        "$origin/api/auth/shell/enter?ticket=${encode(ticket)}&to=${encode(to)}"
 }

@@ -36,10 +36,9 @@ class ShellUrlsTest {
     }
 
     @Test
-    fun enterUrlEncodesEachValue() {
-        assertEquals(
-            "$origin/api/auth/shell/enter?ticket=T-1&verifier=V_2.x~&to=%2Fbots%2Fb1%3Ftab%3Dchat%26openbot-renewed%3D1",
-            ShellUrls.enterUrl(origin, "T-1", "V_2.x~", "/bots/b1?tab=chat&openbot-renewed=1"),
-        )
+    fun enterUrlEncodesEachValueAndNeverCarriesTheVerifier() {
+        val url = ShellUrls.enterUrl(origin, "T-1", "/bots/b1?tab=chat&openbot-renewed=1")
+        assertEquals("$origin/api/auth/shell/enter?ticket=T-1&to=%2Fbots%2Fb1%3Ftab%3Dchat%26openbot-renewed%3D1", url)
+        org.junit.Assert.assertFalse(url.contains("verifier"))
     }
 }

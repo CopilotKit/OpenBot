@@ -260,17 +260,18 @@ class WebController(
     }
 
     /**
-     * Loads the hand-off's enter address with the header the server requires for it (login CSRF:
-     * only the app sends `OpenBot-Shell`). The address itself (ticket, verifier) is never kept or
-     * logged: what a retry or a renderer restart loads is the page it leads to.
+     * Loads the hand-off's enter address with the 2 request headers the server requires on that one
+     * request: `OpenBot-Shell` (login CSRF: only the app sends it) and `OpenBot-Shell-Verifier`, the
+     * PKCE verifier, which is never in the address. Neither the address (its ticket) nor the verifier
+     * is kept or logged: what a retry or a renderer restart loads is the page it leads to.
      */
-    fun loadEnter(url: String, to: String) {
+    fun loadEnter(url: String, to: String, verifier: String) {
         lastRequestedUrl = config.url(to)
         lastLoadFailed = false
         diagnostics.log("load-enter", mapOf("to" to to))
         delegate?.onFullLoad()
         armWatchdog()
-        webView.loadUrl(url, mapOf("OpenBot-Shell" to "android"))
+        webView.loadUrl(url, mapOf(SHELL_HEADER to "android", VERIFIER_HEADER to verifier))
     }
 
     /**
@@ -485,7 +486,7 @@ class WebController(
                 "redirect" to request.isRedirect,
             ))
             // The sign-in callback is only ever taken from the Custom Tab the app started.
-            if (scheme == "openbotshell") {
+            if (scheme == HandoffConfig.CALLBACK_SCHEME) {
                 diagnostics.log("callback-scheme-refused")
                 return true
             }
@@ -749,6 +750,8 @@ class WebController(
 
     companion object {
         const val BRIDGE_NAME = "OpenBotShellAndroid"
+        const val SHELL_HEADER = "OpenBot-Shell"
+        const val VERIFIER_HEADER = "OpenBot-Shell-Verifier"
         const val DIAGNOSTICS_NAME = "OpenBotShellDiagnostics"
 
         /** A window.open with no address yet waits this long at most. */

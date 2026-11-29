@@ -402,8 +402,8 @@ class ShellController(
         return path
     }
 
-    private fun enterUrl(ticket: String, verifier: String, to: String): String =
-        ShellUrls.enterUrl(config.origin, ticket, verifier, to)
+    private fun enterUrl(ticket: String, to: String): String =
+        ShellUrls.enterUrl(config.origin, ticket, to)
 
     private fun presentTab(pair: PkcePair, mode: HandoffMode, returnTo: String) {
         if (!renewing) signIn = SignInStep.CUSTOM_TAB
@@ -466,7 +466,7 @@ class ShellController(
         }
         val ticket = HandoffConfig.ticket(uri?.toString(), mode)
         if (ticket == null || !TICKET.matches(ticket)) {
-            // Any app can send openbotshell://: a callback without a well-formed ticket for this
+            // Any app can send bot.open.shell:/: a callback without a well-formed ticket for this
             // sign-in's mode is dropped, and the sign-in this app started stays pending.
             diagnostics.log("callback-ignored", mapOf("reason" to "no-ticket-or-wrong-callback"))
             return
@@ -489,17 +489,17 @@ class ShellController(
         diagnostics.log("enter", mapOf("to" to to, "renewal" to current.renewal, "callback" to current.callbacks))
         main.removeCallbacks(enterTimeout)
         main.postDelayed(enterTimeout, SignInFlow.TIMEOUT_MS)
-        val url = enterUrl(ticket, verifier, to)
-        runSteps(current, current.stepsForEnter(), url, to)
+        val url = enterUrl(ticket, to)
+        runSteps(current, current.stepsForEnter(), url, to, verifier)
     }
 
-    private fun runSteps(current: SignInAttempt, steps: List<SignInAttempt.Step>, url: String, to: String) {
+    private fun runSteps(current: SignInAttempt, steps: List<SignInAttempt.Step>, url: String, to: String, verifier: String) {
         if (attempt !== current || !current.entering) return
         val step = steps.firstOrNull() ?: return
         val rest = steps.drop(1)
         when (step) {
-            SignInAttempt.Step.CLEAR_SESSION -> clearWebSession("before-enter") { runSteps(current, rest, url, to) }
-            SignInAttempt.Step.LOAD_ENTER -> web.loadEnter(url, to)
+            SignInAttempt.Step.CLEAR_SESSION -> clearWebSession("before-enter") { runSteps(current, rest, url, to, verifier) }
+            SignInAttempt.Step.LOAD_ENTER -> web.loadEnter(url, to, verifier)
         }
     }
 

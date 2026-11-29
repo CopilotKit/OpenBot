@@ -68,9 +68,9 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:host="signed-in"
-                    android:scheme="openbotshell" />
+                <!-- bot.open.shell:/signed-in has no host, so the filter names the scheme alone and
+                     the path is checked in code (HandoffConfig.ticket). -->
+                <data android:scheme="bot.open.shell" />
             </intent-filter>
             <!-- The https callback. Android hands it to this app only when my.open.bot's
                  /.well-known/assetlinks.json names this app's signing certificate (TODO). -->

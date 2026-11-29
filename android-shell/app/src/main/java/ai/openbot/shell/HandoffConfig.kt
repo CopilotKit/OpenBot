@@ -14,7 +14,7 @@ sealed class HandoffMode {
     /** No hand-off, or an answer this app does not understand: the web app's own sign-in. */
     data class WebSignIn(val reason: String) : HandoffMode()
 
-    /** The Custom Tab finishes on `openbotshell://signed-in?ticket=`. */
+    /** The Custom Tab finishes on `bot.open.shell:/signed-in?ticket=` (reverse-domain, 1 slash, no host). */
     data object Scheme : HandoffMode()
 
     /** The Custom Tab finishes on `https://<host><path>?ticket=`, a verified App Link of this app. */
@@ -23,11 +23,12 @@ sealed class HandoffMode {
 
 /** Pure logic (java.net and org.json only), unit-tested on the JVM (src/test). */
 object HandoffConfig {
-    const val SCHEME_CALLBACK = "openbotshell://signed-in"
+    const val CALLBACK_SCHEME = "bot.open.shell"
+    const val SCHEME_CALLBACK = "bot.open.shell:/signed-in"
 
     /**
      * Decides from the HTTP status (null: no answer) and body. Strict: `handoff` must be a boolean;
-     * when true, `callback` must be "scheme" with `callbackUrl` exactly openbotshell://signed-in, or
+     * when true, `callback` must be "scheme" with `callbackUrl` exactly bot.open.shell:/signed-in, or
      * "https" with an https `callbackUrl` on the chosen origin (scheme, host, port) with a path. Anything else is the
      * web sign-in. Other keys are ignored, so the server can add some.
      */
@@ -78,7 +79,9 @@ object HandoffConfig {
         }
         when (mode) {
             is HandoffMode.Scheme ->
-                if (!uri.scheme.equals("openbotshell", ignoreCase = true) || uri.host != "signed-in") return null
+                if (!uri.scheme.equals(CALLBACK_SCHEME, ignoreCase = true) || uri.rawAuthority != null ||
+                    uri.rawPath != "/signed-in"
+                ) return null
             is HandoffMode.Https ->
                 if (!uri.scheme.equals("https", ignoreCase = true) || uri.host?.lowercase() != mode.host ||
                     uri.rawPath != mode.path || uri.port != -1
