@@ -69,6 +69,8 @@ const oneHole =
 let originalFetch: typeof fetch;
 let history: (threadId: string) => Promise<Response>;
 let historyReads: string[];
+/** The address of each history read, for what it asked after. */
+let historyAsked: URL[] = [];
 let gatewaySnapshot: readonly Message[] = [];
 let runRequests: { path: string; input: RunAgentInput }[] = [];
 let activityRequests: ActivityRequest[] = [];
@@ -170,6 +172,7 @@ beforeAll(() => {
         const threadId = match[1];
         if (!threadId) throw new Error("Missing fixture thread id");
         historyReads.push(threadId);
+        historyAsked.push(url);
         return history(threadId);
       }
       throw new Error(`Unexpected fixture request: ${url.pathname}`);
@@ -235,6 +238,7 @@ function mounting(
   generativeUi = false,
 ) {
   historyReads = [];
+  historyAsked = [];
   gatewaySnapshot = snapshot;
   runRequests = [];
   activityRequests = [];
@@ -1529,4 +1533,27 @@ test("a conversation never opened shows nothing of its history before the histor
   const opened = await view.findByText("Stored opening");
   // Opened afresh, its history slides in (the contrast to the test above).
   expect(opened.closest(".history-arrive")).not.toBeNull();
+});
+
+/**
+ * A conversation opened again reads only what is new: it asks after the message before its newest
+ * turn, and shows what it kept up to there with what the server sent after it.
+ */
+test("a conversation opened again asks only for what is new, and shows it after what it kept", async () => {
+  const first = mounting(async () => stored([initial, local]));
+  await first.findByText("Local message stays");
+  first.unmount();
+
+  const view = mounting(async () =>
+    NativeResponse.json({
+      messages: [local, fresh],
+      after: { messageId: initial.id, found: true },
+    }),
+  );
+
+  expect(await view.findByText("Fresh stored reply")).toBeTruthy();
+  expect(historyAsked[0]?.searchParams.get("after")).toBe(initial.id);
+  // What was kept up to the anchor is still there, once.
+  expect(view.getAllByText("Stored opening")).toHaveLength(1);
+  expect(view.getAllByText("Local message stays")).toHaveLength(1);
 });

@@ -955,8 +955,10 @@ export function ChannelChat({
     // This run's stored copy is on screen, so the cleanup has it to take down.
     let earlyUp = false;
     // Shared, so every read of this opening is this one request: see `HISTORY_READ_CEILING_MS`.
+    // Only what is newer than what was kept, when anything was (`historyAnchor`).
     const early = readThreadMessages(channel.threadId, runtimeAgentId, {
       share: historyShare,
+      known: kept,
     });
     void early.then((stored) => {
       if (
@@ -1153,6 +1155,7 @@ export function ChannelChat({
               // built again from the start.
               await readThreadMessages(channel.threadId, runtimeAgentId, {
                 share: historyShare,
+                known: kept,
               });
         // A read that worked counts: one failing after it does not say the history is lost.
         const stored =
@@ -1286,6 +1289,8 @@ export function ChannelChat({
     joins,
     fresh,
     historyShare,
+    // Taken once per mount, so it never restarts the join; read by the history reads above.
+    kept,
   ]);
 
   /*
