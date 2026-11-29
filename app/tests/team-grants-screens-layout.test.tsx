@@ -410,6 +410,9 @@ function answer(method: string, url: URL): Response | undefined {
   // The organization's apps switch, which a skill's tool list reads: open, the default.
   if (path === "/api/v2/organizations/default/settings/apps")
     return json({ lockedDown: false });
+  // Windows computers aren't on here, so Admin, Computers draws no Windows allowlist.
+  if (path === "/api/v2/organizations/default/windows-computer")
+    return Response.json({ detail: "Not found." }, { status: 404 });
   // Managed updates don't apply to this OpenBot, so Admin doesn't list them.
   if (path === "/api/v2/organizations/default/management")
     return Response.json(
