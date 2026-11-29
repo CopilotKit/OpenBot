@@ -16,7 +16,9 @@ final class WebNavUITests: ShellTestCase {
     /// The open drawer: a modal web dialog named "Sidebar" (the page hides everything outside it,
     /// its toggle included, so "Hide sidebar" is never there while it is open).
     private func drawer(_ app: XCUIApplication) -> XCUIElement {
-        app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Sidebar'")).firstMatch
+        // An exact name on a typed query: a predicate over every element of the page timed out while
+        // the drawer was open (runs 46196901125, 46204085752).
+        app.webViews.otherElements["Sidebar"]
     }
 
     /// Opens the drawer: taps "Show sidebar" and waits for the dialog; taps again only while the
@@ -43,7 +45,7 @@ final class WebNavUITests: ShellTestCase {
     /// Rivera, Acme"); never Settings' "Name: Sam Rivera" row. Opens the drawer first.
     private func accountButton(_ app: XCUIApplication) -> XCUIElement? {
         openDrawer(app)
-        return firstExisting([app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Sam Rivera,'")).firstMatch],
+        return firstExisting([app.webViews.otherElements["Sam Rivera, Acme"], app.webViews.buttons["Sam Rivera, Acme"]],
                              timeout: 10)
     }
 
@@ -85,7 +87,7 @@ final class WebNavUITests: ShellTestCase {
         var row = app.webViews.links.matching(NSPredicate(format: "label CONTAINS 'Quarterly forecast'")).firstMatch
         if !row.waitForExistence(timeout: 8) {
             // The drawer opened on another section: Chats first.
-            let chats = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Chats'")).firstMatch
+            let chats = app.webViews.switches["Chats"]
             if chats.waitForExistence(timeout: 5) { chats.tap() }
             row = app.webViews.links.matching(NSPredicate(format: "label CONTAINS 'Quarterly forecast'")).firstMatch
         }
@@ -142,7 +144,7 @@ final class WebNavUITests: ShellTestCase {
             return
         }
         account.tap()
-        let signOut = firstExisting([webElement(app, label: "Sign out"), webText(app, "Sign out")], timeout: 10)
+        let signOut = firstExisting([app.webViews.menuItems["Sign out"], app.webViews.buttons["Sign out"]], timeout: 10)
         sleep(1)
         screenshot("8-account-menu")
         guard let signOut = signOut else {
@@ -167,7 +169,8 @@ final class WebNavUITests: ShellTestCase {
     /// Opens the drawer and taps a section on its strip (Chats, Bots) or a row in its panel.
     private func fromDrawer(_ app: XCUIApplication, _ label: String) -> Bool {
         guard openDrawer(app) else { return false }
-        let item = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
+        // The strip's sections are switches named "Chats", "Bots" (Bots may add "2 things need you").
+        let item = app.webViews.switches.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
         guard item.waitForExistence(timeout: 10) else { return false }
         sleep(1)
         item.tap()
@@ -212,8 +215,7 @@ final class WebNavUITests: ShellTestCase {
         var account = accountButton(app)
         XCTAssertNotNil(account, "no account button in the drawer")
         account?.tap()
-        let settings = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == 'Settings'")).firstMatch
-        if settings.waitForExistence(timeout: 8) {
+        if let settings = firstExisting([app.webViews.menuItems["Settings"], app.webViews.buttons["Settings"], app.webViews.links["Settings"]], timeout: 8) {
             settings.tap()
             sleep(3)
             screenshot("tour-settings")
@@ -221,7 +223,7 @@ final class WebNavUITests: ShellTestCase {
 
         account = accountButton(app)
         account?.tap()
-        let signOut = firstExisting([webElement(app, label: "Sign out"), webText(app, "Sign out")], timeout: 10)
+        let signOut = firstExisting([app.webViews.menuItems["Sign out"], app.webViews.buttons["Sign out"]], timeout: 10)
         XCTAssertNotNil(signOut, "the Account menu has no Sign out")
         sleep(1)
         signOut?.tap()
