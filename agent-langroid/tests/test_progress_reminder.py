@@ -311,3 +311,27 @@ def test_an_openai_model_is_reminded_with_a_system_message(monkeypatch, model):
     assert sent[at - 1]["role"] == "tool"
     assert sent[at] == {"role": "system", "content": REMINDER}
     assert_never_shown(events)
+
+
+SANITISED = "sanitised to satisfy protocol"
+
+
+def test_a_silent_step_reaches_claude_as_its_tool_call_and_nothing_said(monkeypatch):
+    """A step that only calls a tool is sent to Claude as that call, with no words in front of it.
+
+    The thread hands back a step that only called a tool with empty words, and LiteLLM sends Claude
+    an empty turn as "[System: Empty message content sanitised to satisfy protocol]", as though the
+    model had said it (BerriAI/litellm#24498). Claude then copies the line from its own history and
+    says it to the person, and each copy, being a line, starts the reminder's count again.
+    """
+    requests, events = run_job(monkeypatch, steps=7)
+    for index, request in enumerate(requests):
+        assert SANITISED not in json.dumps(request), f"request {index} puts words in the model's mouth"
+    # Each silent step went out as just its call.
+    steps = [m["content"] for m in requests[-1]["messages"] if m["role"] == "assistant"]
+    assert len(steps) == 7
+    assert all(
+        [block["type"] for block in content] == ["tool_use"] for content in steps
+    ), steps
+    assert len(reminders_in(requests[5])) == 1, "the stretch was counted as silent"
+    assert SANITISED not in json.dumps(events)

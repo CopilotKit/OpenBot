@@ -10,6 +10,7 @@ from.
 """
 
 import importlib
+import json
 import sys
 from pathlib import Path
 
@@ -33,7 +34,7 @@ from progress_reminder_contract import (
 TOKEN = "job-token"
 
 
-def _job(monkeypatch, environment, model, steps, lines=None):
+def _job(monkeypatch, environment, model, steps, lines=None, earlier=None):
     with scripted_provider(steps, lines) as (base, bodies):
         monkeypatch.delenv("OPENAI_API_BASE", raising=False)
         monkeypatch.setenv("MANAGED_AGENT_TOKEN", TOKEN)
@@ -48,7 +49,7 @@ def _job(monkeypatch, environment, model, steps, lines=None):
                 assert response.status_code == 200, response.text
                 return response.text
 
-            streamed = run_job(post, model=model)
+            streamed = run_job(post, model=model, earlier=earlier)
     return bodies, streamed
 
 
@@ -115,4 +116,45 @@ def test_every_model_is_reminded_in_the_turn_right_after_the_results(monkeypatch
         )
         assert sent[calls + 1].get("tool_call_id") == call_id(5), sent[calls + 1]
         assert holder == calls + 2, sent[calls:]
+    check_never_shown(streamed)
+
+
+SANITISED = "[System: Empty message content sanitised to satisfy protocol]"
+
+# An earlier job in the thread, whose step was saved with LiteLLM's placeholder for its words.
+EARLIER = [
+    {"id": "u0", "role": "user", "content": "Read record R0."},
+    {"id": "a0", "role": "assistant", "content": SANITISED, "toolCalls": [
+        {"id": "call_0", "type": "function", "function": {"name": "read_record", "arguments": '{"id": "R0"}'}},
+    ]},
+    {"id": "result-call_0", "role": "tool", "toolCallId": "call_0", "content": "R0: paid."},
+    {"id": "a0-answer", "role": "assistant", "content": "R0 is paid."},
+]
+
+
+def test_a_step_with_no_words_reaches_claude_as_its_tool_call_and_nothing_said(monkeypatch):
+    """A step that only called a tool is sent to Claude as that call, with no words in front of it,
+    in this job and in a thread from before.
+
+    LiteLLM sends Claude an empty turn as "[System: Empty message content sanitised to satisfy
+    protocol]", as though the model had said it (BerriAI/litellm#24498), and Claude copies it from
+    its own history and says it to the person. Every LiteLLM Bot sends its steps through one rule,
+    shared/empty_turns.py, which also takes the placeholder out of a thread that already holds it.
+    """
+    bodies, streamed = _job(
+        monkeypatch, anthropic_environment, "claude-sonnet-5-5", 7, earlier=EARLIER
+    )
+    for index, body in enumerate(bodies):
+        assert "sanitised to satisfy protocol" not in json.dumps(body), (
+            f"request {index} puts words in the model's mouth"
+        )
+    # The earlier step and each of this job's silent steps went out as just its call.
+    steps = [
+        content for m in bodies[-1]["messages"] if m["role"] == "assistant"
+        for content in [m["content"]]
+        if isinstance(content, list) and any(block["type"] == "tool_use" for block in content)
+    ]
+    assert len(steps) == 8
+    assert all([block["type"] for block in content] == ["tool_use"] for content in steps), steps
+    assert reminders_in(bodies[5]) == [5], "the stretch was counted as silent"
     check_never_shown(streamed)
