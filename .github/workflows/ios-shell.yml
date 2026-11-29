@@ -74,7 +74,9 @@ jobs:
       fail-fast: false
       matrix:
         # real_backend_only: suite 1 alone. An iPad: everything but the real-backend suites.
-        shard: ${{ fromJSON(inputs.real_backend_only && '["real"]' || (inputs.device == 'ipad' && '["flow-a","flow-b","edges","slide","webnav"]' || '["real","flow-a","flow-b","edges","slide","webnav"]')) }}
+        # On the web navigation's branch only its own job: the tab bar's suites run on ios-webview-shell,
+        # and every native change here is gated by OpenBotNavigation = web.
+        shard: ${{ fromJSON(github.ref_name == 'ios-shell-web-nav' && '["webnav"]' || (inputs.real_backend_only && '["real"]' || (inputs.device == 'ipad' && '["flow-a","flow-b","edges","slide"]' || '["real","flow-a","flow-b","edges","slide"]'))) }}
     env:
       SHARD: ${{ matrix.shard }}
       # The slide job's app has the slide back on (project.yml's DebugSlide); every other job's has it off.
