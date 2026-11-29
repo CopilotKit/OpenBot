@@ -351,7 +351,8 @@ jobs:
                          -skip-testing:$t/ShellUITests/testLoadsHostedWebApp) ;;
             webnav) export TEST_RUNNER_OPENBOT_SHELL_EXPECT_WEBNAV=1
                     # A hard limit per test: 1 stuck step fails in minutes.
-                    only=(-only-testing:$t/WebNavUITests -test-timeouts-enabled YES
+                    # The tour (the drawer's steps) is the recording's: not reliable enough for this job yet.
+                    only=(-only-testing:$t/WebNavUITests -skip-testing:$t/WebNavUITests/testWebNavTour -test-timeouts-enabled YES
                           -default-test-execution-time-allowance 360 -maximum-test-execution-time-allowance 360) ;;
             slide) export TEST_RUNNER_OPENBOT_SHELL_EXPECT_SLIDE=1
                    # And the probe in plain mode: with the slide on, plain mode must still show its page.

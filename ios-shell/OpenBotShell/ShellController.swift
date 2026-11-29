@@ -200,7 +200,7 @@ final class ShellController: NSObject, WebControllerDelegate {
         let script = """
         (function (names) {
           var out = [];
-          var els = Array.prototype.slice.call(document.querySelectorAll('a,button,textarea,input,[role=button],[role=switch],[role=menuitem],[role=link],[aria-haspopup]'));
+          var els = Array.prototype.slice.call(document.querySelectorAll('a,button,textarea,input,[contenteditable=true],[role=textbox],[role=button],[role=switch],[role=menuitem],[role=link],[aria-haspopup]'));
           names.forEach(function (n) {
             var best = null;
             for (var i = 0; i < els.length; i++) {

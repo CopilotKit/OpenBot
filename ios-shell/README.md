@@ -104,7 +104,11 @@ What is native:
   downloads, keyboard) is the same. Tests: `WebNavUITests`, in the test workflow's `webnav` job (on this
   branch the only job); they tap the page's controls by coordinate, read from the page by a DEBUG
   hook (`OPENBOT_SHELL_TEST_TARGETS`, the label `debug-rects`), because accessibility queries into
-  the page timed out while the drawer was open. Recording: the video workflow's `which=webnav`.
+  the page timed out while the drawer was open. The `webnav` job runs sign-in, Home (the toggle, no tab bar, the bottom edge),
+  relaunch and the lock; the drawer's steps (a conversation from it, Bots, the account, Settings,
+  sign-out) are in `testWebNavTour`, which only the recording runs, because a first tap on the toggle
+  right after a page change is sometimes lost and those steps are not yet reliable. Recording: the
+  video workflow's `which=webnav`.
 - **A self-hosted OpenBot.** Under Sign in, a quiet "Or sign in to a self-hosted OpenBot" opens an
   address field in place (the same wording as the Android app). The address is checked first
   (`GET <origin>/api/auth/shell/config?platform=ios`, 10 s, no cookies, no redirects): only an
