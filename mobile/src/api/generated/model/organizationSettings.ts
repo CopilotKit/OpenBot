@@ -13,6 +13,7 @@ export type OrganizationSettings = OrganizationSettingValues &
       | "inactiveComputerDays"
       | "modelAllowlist"
       | "mcpAllowlist"
+      | "windowsAllowlist"
       | "skillSharing"
       | "proactiveDailyRuns"
       | "modelSelection"

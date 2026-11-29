@@ -462,6 +462,7 @@ export * from "./organizationSettingsContextScim";
 export * from "./organizationSettingValues";
 export * from "./organizationSettingValuesMcpAllowlist";
 export * from "./organizationSettingValuesModelAllowlist";
+export * from "./organizationSettingValuesWindowsAllowlist";
 export * from "./organizationStaysResponse";
 export * from "./ownerOnlyResponse";
 export * from "./ownerStaysResponse";

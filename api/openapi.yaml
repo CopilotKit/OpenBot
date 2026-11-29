@@ -27001,6 +27001,24 @@ components:
               description: The apps Bots may use, by id.
               items:
                 $ref: '#/components/schemas/AllowlistEntry'
+        windowsAllowlist:
+          type: object
+          additionalProperties: false
+          required:
+            - enabled
+            - apps
+          description: The programs Bots may use on Windows computers, by executable name. Off, each Windows computer keeps the list it was installed with.
+          properties:
+            enabled:
+              type: boolean
+              description: Whether OpenBot's list is used. On, it replaces every Windows computer's own list, even when empty.
+            apps:
+              type: array
+              maxItems: 200
+              description: The executable names, lower case, such as notepad.exe.
+              items:
+                type: string
+                pattern: ^[a-z0-9][a-z0-9._ -]{0,250}\.exe$
         skillSharing:
           type: boolean
           description: Whether people may open the skills learned from their recordings to every Bot.
@@ -27021,6 +27039,7 @@ components:
             - inactiveComputerDays
             - modelAllowlist
             - mcpAllowlist
+            - windowsAllowlist
             - skillSharing
             - proactiveDailyRuns
             - modelSelection
@@ -51220,6 +51239,9 @@ components:
         mcpAllowlist:
           enabled: false
           servers: []
+        windowsAllowlist:
+          enabled: false
+          apps: []
         skillSharing: false
         proactiveDailyRuns: 24
         modelSelection: true
