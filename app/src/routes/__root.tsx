@@ -10,6 +10,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useDesktopOpenRequests } from "@/lib/desktop/open-requests";
+import { useShellKeyboard } from "@/lib/native-shell/keyboard";
 import { useNativeShellRouteReports } from "@/lib/native-shell/route-reports";
 import { useTabNavigation } from "@/lib/native-shell/use-tab-navigation";
 import { useServiceWorkerOpenRequests } from "@/lib/web-push/open-requests";
@@ -131,6 +132,8 @@ function RootComponent() {
   // The phone app's native shell is told where the page is. See `lib/native-shell/route-reports.ts`.
   useNativeShellRouteReports();
   useTabNavigation();
+  // And its keyboard, put away when the person is plainly done typing. See `lib/native-shell/keyboard.ts`.
+  useShellKeyboard();
   // And a click on a push notification, sent by the service worker. See `lib/web-push/open-requests.ts`.
   useServiceWorkerOpenRequests();
   return (

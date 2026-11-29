@@ -1,6 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { nativeShell } from "@/lib/native-shell/shell";
+import { nativeNavigation } from "@/lib/native-shell/shell";
 import { openFromShell } from "@/lib/native-shell/use-tab-navigation";
 
 /**
@@ -35,7 +35,7 @@ export function useDesktopOpenRequests() {
       if (!isOwnPath(path)) return;
       event.preventDefault();
       // In the phone app's native shell a tab's root is a tab tap, kept by the tabs' own stacks.
-      if (nativeShell() && openFromShell(path)) return;
+      if (nativeNavigation() && openFromShell(path)) return;
       const here = router.history.location;
       if (path === here.pathname + here.search + here.hash) return;
       router.history.push(path);

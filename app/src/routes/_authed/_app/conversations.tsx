@@ -29,7 +29,7 @@ import {
   normalizeChannelSearch,
 } from "@/lib/channels/queries";
 import { loadFailure } from "@/lib/load-failure";
-import { nativeShell } from "@/lib/native-shell/shell";
+import { nativeNavigation } from "@/lib/native-shell/shell";
 import { useConversationView } from "@/lib/settings/conversation-view";
 import { useMessageListEmphasis } from "@/lib/settings/message-list";
 import { delegatingConversationsQueryOptions } from "@/lib/tasks/queries";
@@ -43,7 +43,7 @@ export const Route = createFileRoute("/_authed/_app/conversations")({
  * (`ShellChats`); in a browser, the page below.
  */
 function ConversationsRoute() {
-  return nativeShell() ? <ShellChats /> : <ConversationsPage />;
+  return nativeNavigation() ? <ShellChats /> : <ConversationsPage />;
 }
 
 /** Above this many rows a re-sort is not animated, as in the sidebar. */
@@ -74,7 +74,7 @@ function ConversationsPage() {
   const searching = term.length > 0;
   const searchable = isChannelSearchable(term);
   const rows = pinnedFirst(channels.data ?? []);
-  const shell = nativeShell() !== null;
+  const shell = nativeNavigation();
 
   return (
     <PageShell

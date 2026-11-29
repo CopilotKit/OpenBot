@@ -38,11 +38,17 @@ import {
   NotifyPrompt,
 } from "@/components/notifications/notify-prompt";
 import { useDesktopOpenRequests } from "@/lib/desktop/open-requests";
+import { useShellKeyboard } from "@/lib/native-shell/keyboard";
 import {
   forgetReadyForTests,
   useNativeShellRouteReports,
 } from "@/lib/native-shell/route-reports";
-import { forgetNativeShellForTests } from "@/lib/native-shell/shell";
+import {
+  forgetNativeShellForTests,
+  markNativeShell,
+  nativeNavigation,
+  nativeShell,
+} from "@/lib/native-shell/shell";
 import {
   forgetTabStacksForTests,
   useTabNavigation,
@@ -87,8 +93,11 @@ afterEach(() => {
   inShell(false);
 });
 
-/** Puts the page in the shell (as its injected object says) or takes it out. */
-function inShell(on: boolean) {
+/**
+ * Puts the page in the shell (as its injected object says) or takes it out. "web" is the shell with
+ * the web app's own navigation (`navigation: "web"`), and no tab bar.
+ */
+function inShell(on: boolean | "web") {
   const page = window as {
     __OPENBOT_NATIVE_SHELL__?: unknown;
     webkit?: unknown;
@@ -98,6 +107,7 @@ function inShell(on: boolean) {
       platform: "ios",
       version: "0.1",
       bridge: 1,
+      ...(on === "web" ? { navigation: "web" } : {}),
     };
   else delete page.__OPENBOT_NATIVE_SHELL__;
   delete page.webkit;
@@ -189,6 +199,7 @@ function Reports({ children }: { children: ReactNode }) {
   useNativeShellRouteReports();
   useDesktopOpenRequests();
   useTabNavigation();
+  useShellKeyboard();
   return children;
 }
 
@@ -1351,5 +1362,169 @@ describe("what makes no sense in the shell", () => {
       restore();
       refreshNotificationPermission();
     }
+  });
+});
+
+describe("the shell with the web app's own navigation", () => {
+  /** A phone's width, where the sidebar is a drawer behind its toggle. */
+  function phoneWidth() {
+    const was = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 402,
+    });
+    return () =>
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: was,
+      });
+  }
+
+  test("is the shell, marked as the web navigation", () => {
+    inShell("web");
+    expect(nativeShell()).toEqual({ platform: "ios", navigation: "web" });
+    expect(nativeNavigation()).toBe(false);
+    markNativeShell();
+    expect(document.documentElement.dataset.nativeShell).toBe("ios");
+    expect(document.documentElement.dataset.nativeShellNavigation).toBe("web");
+    delete document.documentElement.dataset.nativeShell;
+    delete document.documentElement.dataset.nativeShellNavigation;
+  });
+
+  test("the layout is the browser's: the sidebar and its toggle, no Account at the top, no Back", async () => {
+    inShell("web");
+    serve([]);
+    const restore = phoneWidth();
+    try {
+      const { view, router } = renderApp("/");
+      await view.findByRole("heading", { name: "Home" });
+      expect(
+        view.container.querySelector('[data-slot="sidebar-wrapper"]'),
+      ).not.toBeNull();
+      // A thumb's 44px, in the band's 48px.
+      expect(
+        view.getByRole("button", { name: /sidebar/i }).className,
+      ).toContain("size-11");
+      expect(view.queryByRole("button", { name: "Account" })).toBeNull();
+      await act(() =>
+        router.navigate({
+          to: "/channel/$channelId",
+          params: { channelId: "c-4" },
+        }),
+      );
+      await view.findByText("A conversation");
+      expect(view.queryByRole("button", { name: "Back" })).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+
+  test("/conversations is the page a browser shows, not the Chats tab", async () => {
+    inShell("web");
+    serve([channel("c-1", "Quarterly forecast")]);
+    const { view } = renderApp("/conversations");
+    await waitFor(() =>
+      expect(view.getAllByText("Quarterly forecast").length).toBeGreaterThan(0),
+    );
+    expect(
+      view
+        .getAllByRole("heading", { name: "Conversations" })
+        .map((heading) => heading.tagName),
+    ).toContain("H1");
+  });
+
+  test("history grows as pages open, and the app's Back means nothing to the page", async () => {
+    inShell("web");
+    serve([]);
+    const { view, router } = renderApp("/");
+    await view.findByRole("heading", { name: "Home" });
+    await act(() =>
+      router.navigate({
+        to: "/channel/$channelId",
+        params: { channelId: "c-4" },
+      }),
+    );
+    await view.findByText("A conversation");
+    await act(() => router.navigate({ to: "/bots" }));
+    await view.findByText("The roster");
+    expect(router.history.length).toBe(3);
+    act(() => {
+      window.dispatchEvent(new CustomEvent("openbot:back"));
+    });
+    await settleReactWork();
+    expect(router.state.location.pathname).toBe("/bots");
+    act(() => router.history.back());
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/channel/c-4"),
+    );
+  });
+
+  test("ready, then each page's path and sign-in, with no tab, no stack and no will-navigate", async () => {
+    inShell("web");
+    const heard = listen();
+    serve([]);
+    const { view, router } = renderApp("/");
+    await view.findByRole("heading", { name: "Home" });
+    await act(() =>
+      router.navigate({
+        to: "/channel/$channelId",
+        params: { channelId: "c-4" },
+      }),
+    );
+    await view.findByText("A conversation");
+    // openbot:open still moves the page, as a new entry in its history.
+    const event = new CustomEvent("openbot:open", {
+      detail: { path: "/conversations" },
+      cancelable: true,
+    });
+    act(() => {
+      window.dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(true);
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/conversations"),
+    );
+    expect(router.history.length).toBe(3);
+    await waitFor(() =>
+      expect(heard).toEqual([
+        { type: "ready" },
+        { type: "route", path: "/", tab: null, signedIn: false },
+        { type: "route", path: "/channel/c-4", tab: null, signedIn: false },
+        { type: "route", path: "/conversations", tab: null, signedIn: false },
+      ]),
+    );
+  });
+
+  test("signed out, the shell's own sign-in, as with the tab bar", () => {
+    inShell("web");
+    expect(signsInNatively({})).toBe(true);
+    expect(signsInNatively({ "native-sign-in": "web" })).toBe(false);
+  });
+
+  test("the keyboard goes away on a page move and on a tap on nothing", async () => {
+    inShell("web");
+    serve([]);
+    const { view, router } = renderApp("/");
+    const heading = await view.findByRole("heading", { name: "Home" });
+    const field = document.createElement("input");
+    document.body.append(field);
+    try {
+      field.focus();
+      fireEvent.pointerDown(heading, { clientX: 20, clientY: 20 });
+      fireEvent.pointerUp(heading, { clientX: 20, clientY: 20 });
+      expect(document.activeElement).not.toBe(field);
+      field.focus();
+      await act(() => router.navigate({ to: "/bots" }));
+      await view.findByText("The roster");
+      expect(document.activeElement).not.toBe(field);
+    } finally {
+      field.remove();
+    }
+  });
+
+  test("no Home Screen push and no notifications of the page's own", () => {
+    inShell("web");
+    expect(webPushSupport()).toBe("unsupported");
+    expect(notificationPermission()).toBe("unsupported");
   });
 });
