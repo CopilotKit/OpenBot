@@ -622,7 +622,7 @@ export function NewRoutinePage({
                                             Events come from the repositories
                                             you connected in{" "}
                                             <Link to="/connections">
-                                              Connections
+                                              Apps
                                             </Link>
                                             .
                                           </FieldDescription>

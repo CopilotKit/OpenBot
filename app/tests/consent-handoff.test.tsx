@@ -437,7 +437,7 @@ describe.skipIf(!asked)("a sign-in through Composio", () => {
         "Next, Google will ask you to allow Composio to access your Google Account.",
       );
       expect(text).toContain(
-        "You can disconnect Gmail any time in Connections.",
+        "You can disconnect Gmail any time in Apps.",
       );
       expect(await countdown(page)).toBe(`Taking you to Google in ${SECONDS}`);
       expect(server.connects).toEqual(["composio-gmail"]);

@@ -209,7 +209,7 @@ function YourApps({ agent }: { agent: AgentProfile }) {
               variant="outline"
             >
               <IconPlug />
-              Connections
+              Open Apps
             </Button>
           }
           icon={IconApps}
@@ -488,11 +488,12 @@ function Granted({
         <PageEmpty icon={IconApps} title="No apps yet">
           {/*
            * The personal edition has no Your apps and no admin: every Bot gets every app you
-           * connect, so the one way in is Connections.
+           * connect, so the one way in is Apps in the sidebar.
            */}
           {edition === "personal" ? (
             <>
-              Connect one on <Link to="/connections">Connections</Link>.
+              Connect one under <Link to="/connections">Apps</Link> in the
+              sidebar.
             </>
           ) : ownerless && admin ? (
             "An admin has to give it some. Until then this Bot can only talk with you."
