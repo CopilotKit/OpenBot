@@ -465,13 +465,13 @@ jobs:
     name: app (real browser, WebKit)
     needs: changes
     if: needs.changes.outputs.app_browser == 'true'
-    runs-on: ${{ true && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
-    # Usually about 8 minutes on the larger runners.
-    timeout-minutes: ${{ true && 60 || 30 }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    # Usually about 8 minutes on the larger runners, and 35 on a fork's runner.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 60 || 30 }}
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
-      TEST_WORKERS: ${{ true && '2' || '8' }}
-      TEST_TIMEOUT_MS: ${{ true && '15000' || '5000' }}
+      TEST_WORKERS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '2' || '8' }}
+      TEST_TIMEOUT_MS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '15000' || '5000' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
