@@ -31,12 +31,11 @@ from progress_reminder import (
     REMINDER_IN_TURN,
     RESULT,
     SAID,
+    SYSTEM,
+    TURN,
     is_openai_model,
     reminder_places,
 )
-
-SYSTEM = "system"
-TURN = "turn"
 
 
 def form_for(provider: str, model: str) -> str:

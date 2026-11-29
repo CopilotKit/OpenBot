@@ -3,7 +3,7 @@
 Measured live, Claude Sonnet 5.5 on this Bot wrote one or two lines on a 30-step job. After five
 silent tool steps in a row, the next model call is sent a short reminder to say a line, right after
 the latest results; one per silent stretch, none on a short job (the rule and its source are in
-shared/silent_steps.py).
+shared/progress_reminder.py).
 
 It is AG2 middleware on the model call (`on_llm_call`), the hook AG2's own HistoryLimiter trims
 history in: what it hands on is only what that one call sends. The run's history, the events it
@@ -27,14 +27,14 @@ from ag2.events import (
     ToolResultsEvent,
 )
 from ag2.middleware import BaseMiddleware, LLMCall
-from silent_steps import (
+from progress_reminder import (
+    CALLED,
     OTHER,
     PERSON,
     QUIET,
     REMINDER_IN_TURN,
     RESULT,
     SAID,
-    SILENT,
     reminder_places,
 )
 
@@ -44,7 +44,7 @@ def _kind(event: BaseEvent) -> str:
     if isinstance(event, ModelResponse):
         if (event.content or "").strip():
             return SAID
-        return SILENT if event.tool_calls.calls else QUIET
+        return CALLED if event.tool_calls.calls else QUIET
     if isinstance(event, (ToolResultsEvent, ToolResultEvent)):
         return RESULT
     # A run that carries tool results asks with an empty request: nobody said anything.
@@ -55,7 +55,8 @@ def _kind(event: BaseEvent) -> str:
 
 def with_reminders(events: Sequence[BaseEvent]) -> list[BaseEvent]:
     """The history one model call is sent, with a reminder after each silent stretch."""
-    after = set(reminder_places([_kind(event) for event in events]))
+    # Only ever after results: a call AG2 never answered gets no reminder after it.
+    after = set(reminder_places([_kind(event) for event in events], only_after_results=True))
     sent: list[BaseEvent] = []
     for index, event in enumerate(events):
         sent.append(event)

@@ -14,7 +14,7 @@ from pathlib import Path
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from litellm_progress_reminder import with_reminders
+from progress_reminder import with_litellm_reminders
 from model_providers import bot_settings, litellm_model_id
 from run_model_key import RunModelKey
 
@@ -42,14 +42,14 @@ TOKEN_HEADER = "x-openbot-agent-token"
 class RemindingLiteLLMClient(LiteLLMClient):
     """Reminds the model to say a line after five silent tool steps in a row.
 
-    Applied to the messages each call sends (shared/litellm_progress_reminder.py), after ADK has
+    Applied to the messages each call sends (shared/progress_reminder.py), after ADK has
     built them from the session: the session, the run's events and the thread the person sees
     never hold it.
     """
 
     async def acompletion(self, model, messages, tools, **kwargs):
         return await super().acompletion(
-            model=model, messages=with_reminders(messages, model), tools=tools, **kwargs
+            model=model, messages=with_litellm_reminders(messages, model), tools=tools, **kwargs
         )
 
 
