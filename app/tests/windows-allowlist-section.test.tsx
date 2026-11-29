@@ -164,3 +164,16 @@ test("adding a program lower-cases it and refuses a path", async () => {
   });
   expect(await view.findByText("notepad.exe")).toBeTruthy();
 });
+
+test("a program whose name has characters beyond letters and digits can be added", async () => {
+  allowlist = { enabled: true, apps: [] };
+  serving();
+  const view = await draw();
+  const user = userEvent.setup({ document });
+  await user.type(await view.findByLabelText("Program"), "Notepad++.EXE");
+  await user.click(view.getByRole("button", { name: "Add" }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]).toEqual({
+    windowsAllowlist: { enabled: true, apps: ["notepad++.exe"] },
+  });
+});

@@ -9,9 +9,9 @@ export type OrganizationSettingValuesWindowsAllowlist = {
   /** Whether OpenBot's list is used. On, it replaces every Windows computer's own list, even when empty. */
   enabled: boolean;
   /**
-   * The executable names, lower case, such as notepad.exe.
+   * The executable names, lower case, such as notepad.exe: a file name Windows allows, with no folder.
    * @maxItems 200
-   * @items.pattern ^[a-z0-9][a-z0-9._ -]{0,250}\.exe$
+   * @items.pattern ^[^\\/:*?"<>|\x00-\x1fA-Z]{1,250}\.exe$
    */
   apps: string[];
 };

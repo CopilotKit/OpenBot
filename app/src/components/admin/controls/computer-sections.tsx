@@ -160,8 +160,9 @@ export function InactiveComputersSection() {
   );
 }
 
-/** A program's executable name as the server keeps it (`api/openapi/admin-settings.yaml`): no folder. */
-const EXECUTABLE = /^[a-z0-9][a-z0-9._ -]{0,250}\.exe$/;
+/** A program's executable name as the server keeps it (`api/openapi/admin-settings.yaml`): a file name Windows allows, no folder. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: a Windows file name may not hold a control character, so this refuses them.
+const EXECUTABLE = /^[^\\/:*?"<>|\x00-\x1fA-Z]{1,250}\.exe$/;
 
 /**
  * Admin, Computers: the programs Bots may use on Windows computers.

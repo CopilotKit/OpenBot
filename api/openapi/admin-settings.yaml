@@ -1415,10 +1415,12 @@ components:
             apps:
               type: array
               maxItems: 200
-              description: The executable names, lower case, such as notepad.exe.
+              description: >-
+                The executable names, lower case, such as notepad.exe: a file
+                name Windows allows, with no folder.
               items:
                 type: string
-                pattern: ^[a-z0-9][a-z0-9._ -]{0,250}\.exe$
+                pattern: '^[^\\/:*?"<>|\x00-\x1fA-Z]{1,250}\.exe$'
         skillSharing:
           type: boolean
           description: Whether people may open the skills learned from their recordings to every Bot.

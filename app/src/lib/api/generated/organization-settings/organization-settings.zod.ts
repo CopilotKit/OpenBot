@@ -228,7 +228,7 @@ export const getOrganizationSettingsResponseOneMcpAllowlistServersItemRegExp =
 export const getOrganizationSettingsResponseOneMcpAllowlistServersMax = 500;
 
 export const getOrganizationSettingsResponseOneWindowsAllowlistAppsItemRegExp =
-  new RegExp("^[a-z0-9][a-z0-9._ -]{0,250}\\.exe$");
+  new RegExp('^[^\\\\/:*?"<>|\\x00-\\x1fA-Z]{1,250}\\.exe$');
 export const getOrganizationSettingsResponseOneWindowsAllowlistAppsMax = 200;
 
 export const getOrganizationSettingsResponseOneProactiveDailyRunsMax = 1440;
@@ -355,7 +355,9 @@ export const GetOrganizationSettingsResponse = zod
               ),
           )
           .max(getOrganizationSettingsResponseOneWindowsAllowlistAppsMax)
-          .describe("The executable names, lower case, such as notepad.exe."),
+          .describe(
+            "The executable names, lower case, such as notepad.exe: a file name Windows allows, with no folder.",
+          ),
       })
       .describe(
         "The programs Bots may use on Windows computers, by executable name. Off, each Windows computer keeps the list it was installed with.",
@@ -423,7 +425,7 @@ export const updateOrganizationSettingsBodyOneMcpAllowlistServersItemRegExp =
 export const updateOrganizationSettingsBodyOneMcpAllowlistServersMax = 500;
 
 export const updateOrganizationSettingsBodyOneWindowsAllowlistAppsItemRegExp =
-  new RegExp("^[a-z0-9][a-z0-9._ -]{0,250}\\.exe$");
+  new RegExp('^[^\\\\/:*?"<>|\\x00-\\x1fA-Z]{1,250}\\.exe$');
 export const updateOrganizationSettingsBodyOneWindowsAllowlistAppsMax = 200;
 
 export const updateOrganizationSettingsBodyOneProactiveDailyRunsMax = 1440;
@@ -558,7 +560,9 @@ export const UpdateOrganizationSettingsBody = zod
               ),
           )
           .max(updateOrganizationSettingsBodyOneWindowsAllowlistAppsMax)
-          .describe("The executable names, lower case, such as notepad.exe."),
+          .describe(
+            "The executable names, lower case, such as notepad.exe: a file name Windows allows, with no folder.",
+          ),
       })
       .optional()
       .describe(
@@ -604,7 +608,7 @@ export const updateOrganizationSettingsResponseOneMcpAllowlistServersItemRegExp 
 export const updateOrganizationSettingsResponseOneMcpAllowlistServersMax = 500;
 
 export const updateOrganizationSettingsResponseOneWindowsAllowlistAppsItemRegExp =
-  new RegExp("^[a-z0-9][a-z0-9._ -]{0,250}\\.exe$");
+  new RegExp('^[^\\\\/:*?"<>|\\x00-\\x1fA-Z]{1,250}\\.exe$');
 export const updateOrganizationSettingsResponseOneWindowsAllowlistAppsMax = 200;
 
 export const updateOrganizationSettingsResponseOneProactiveDailyRunsMax = 1440;
@@ -735,7 +739,9 @@ export const UpdateOrganizationSettingsResponse = zod
               ),
           )
           .max(updateOrganizationSettingsResponseOneWindowsAllowlistAppsMax)
-          .describe("The executable names, lower case, such as notepad.exe."),
+          .describe(
+            "The executable names, lower case, such as notepad.exe: a file name Windows allows, with no folder.",
+          ),
       })
       .describe(
         "The programs Bots may use on Windows computers, by executable name. Off, each Windows computer keeps the list it was installed with.",
