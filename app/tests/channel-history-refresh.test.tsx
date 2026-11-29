@@ -1475,3 +1475,58 @@ test.each(["mount", "refresh"])(
     expect(currentAgent().messages).toEqual([initial, local, fresh]);
   },
 );
+
+/** Whether a click on `element` is held back, as the transcript's read-only rows hold it. */
+function pressHeld(element: Element): boolean {
+  const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+  element.dispatchEvent(click);
+  return click.defaultPrevented;
+}
+
+/**
+ * Going back to a conversation shows it at once. It used to be drawn from nothing each time: an empty
+ * transcript while the join and the history read ran one after the other, then every message sliding
+ * in again. What it showed the last time stays on screen while that happens, and the history read,
+ * which still runs, brings in what is new.
+ */
+test("a conversation opened again shows what it showed last time before its history answers", async () => {
+  const first = await mounted();
+  first.unmount();
+
+  let answer: (response: Response) => void = () => {};
+  const view = mounting(
+    () =>
+      new Promise<Response>((resolve) => {
+        answer = resolve;
+      }),
+  );
+
+  // The history read has not answered: this is what was kept.
+  const kept = await view.findByText("Stored opening");
+  // Seen, not used: a press on it would act on a conversation the agent has not restored yet.
+  expect(pressHeld(kept)).toBe(true);
+  // Already the conversation on screen, so it does not slide in as a conversation opened afresh does.
+  expect(kept.closest(".history-arrive")).toBeNull();
+
+  await act(async () => answer(stored([initial, fresh])));
+  expect(await view.findByText("Fresh stored reply")).toBeTruthy();
+  expect(pressHeld(view.getByText("Stored opening"))).toBe(false);
+});
+
+test("a conversation never opened shows nothing of its history before the history answers", async () => {
+  let answer: (response: Response) => void = () => {};
+  const view = mounting(
+    () =>
+      new Promise<Response>((resolve) => {
+        answer = resolve;
+      }),
+  );
+  await waitFor(() => expect(historyReads).toEqual([channel.threadId]));
+
+  expect(view.queryByText("Stored opening")).toBeNull();
+
+  await act(async () => answer(stored([initial])));
+  const opened = await view.findByText("Stored opening");
+  // Opened afresh, its history slides in (the contrast to the test above).
+  expect(opened.closest(".history-arrive")).not.toBeNull();
+});
