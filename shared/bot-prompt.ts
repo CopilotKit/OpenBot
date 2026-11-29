@@ -653,9 +653,12 @@ export const HOW_TO_WORK_GUIDANCE = howToWorkGuidance();
  * moves its models more than a rule, so the lines wanted are shown, on work no test asks about. It
  * says whatever the work runs on (apps, the web, the computer, subagents), so no one kind of tool is
  * read as the trigger. It is instruction text in the reply rules, sent the same way to every Bot,
- * whatever runs it: nothing nudges one engine's model mid-run. A run nobody is watching is told to
- * write none (`runModeGuidance`). The last message still stands on its own, because it may be the
- * only one read.
+ * whatever runs it. Measured live, the rule alone was not enough everywhere (Claude Sonnet 5.5 on
+ * LangGraph TypeScript wrote one line on a 30-step job), so an engine whose model still goes quiet
+ * also adds Anthropic's harness reminder after five silent steps, in what the model is sent only
+ * (agent-langgraph-ts/src/progress-reminder.ts). A run nobody is watching is told to write none
+ * (`runModeGuidance`), and the reminder defers to that. The last message still stands on its own,
+ * because it may be the only one read.
  *
  * A finished job is shown the same way, by a worked example on apps no test uses. Told "one or two
  * sentences, then anything you could not confirm, a sentence each", Claude Sonnet 5.5 reported a
