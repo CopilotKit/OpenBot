@@ -13,6 +13,8 @@ import type {
   SetupChecklist,
   UpdateAppsSettingRequest,
   UpdateOrganizationSettingsRequest,
+  UpdateWindowsAllowlistRequest,
+  WindowsAllowlist,
 } from "../model";
 
 import { apiRequest } from "../../request";
@@ -214,6 +216,75 @@ export const updateAppsSetting = async (
     },
     body: JSON.stringify(updateAppsSettingRequest),
   });
+};
+
+export const getGetWindowsAllowlistUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/windows-allowlist`;
+};
+
+/**
+ * Return the organization's list of the programs Bots may use on its Windows computers, and whether this OpenBot has Windows computers at all (WindowsAllowlist). Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only an administrator of the organization may read it.
+ * @summary Read the programs Bots may use on Windows computers
+ */
+export const getWindowsAllowlist = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<WindowsAllowlist> => {
+  return apiRequest<WindowsAllowlist>(
+    getGetWindowsAllowlistUrl(organizationId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getUpdateWindowsAllowlistUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/windows-allowlist`;
+};
+
+/**
+ * Turn OpenBot's list of the programs Bots may use on Windows computers on or off, and set what is on it (WindowsAllowlist). On, it replaces every Windows computer's own list, even when empty, and reaches each computer at once and whenever its link opens. Off, each computer goes back to the list it was installed with. Each name is sent lower case, as the computer compares it, and is saved trimmed and once. The change is recorded on the audit trail. Only an administrator of the organization may change it, and the personal edition keeps it off.
+ * @summary Choose the programs Bots may use on Windows computers
+ */
+export const updateWindowsAllowlist = async (
+  organizationId: string,
+  updateWindowsAllowlistRequest: UpdateWindowsAllowlistRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<WindowsAllowlist> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<WindowsAllowlist>(
+    getUpdateWindowsAllowlistUrl(organizationId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(updateWindowsAllowlistRequest),
+    },
+  );
 };
 
 export const getGetModelUsageUrl = (

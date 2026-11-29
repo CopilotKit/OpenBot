@@ -35,7 +35,8 @@ export const ORGANIZATION_SWITCH = {
  * Connections for an organization's owner or admin. Turning it off removes the app for everybody, as
  * it does in Admin, and goes back to Connections, where the app is no longer listed. Then a person
  * who runs their own organization (OpenBot Cloud's usual case) adds and removes an app without
- * opening Admin. A member is never shown it: the server refuses them.
+ * opening Admin. A member is shown it only for an app they added while the organization's apps are
+ * open, which the server lets them remove; for any other app it refuses them.
  */
 export function OrganizationAppSwitch({
   appId,
