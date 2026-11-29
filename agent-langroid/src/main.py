@@ -10,6 +10,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from model_providers import bot_settings, litellm_model_id, openai_api
 from run_model_key import RunModelKey
+import gemini_signatures
+
+# A tool call handed back to Gemini 3 goes with Google's placeholder for its thought signature,
+# which the integration does not carry between runs. See gemini_signatures.py.
+gemini_signatures.install()
 
 import litellm
 from ag_ui_langroid import create_langroid_app

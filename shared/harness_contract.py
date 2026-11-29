@@ -18,6 +18,7 @@ Python only, because every harness that wraps a third-party integration is Pytho
 harnesses build provider messages from `input.messages` in their own code and test it there.
 """
 
+import base64
 import json
 import socket
 import threading
@@ -200,7 +201,6 @@ def fake_provider(keys: list[str] | None = None) -> Iterator[tuple[str, list[dic
     Given `keys`, also writes down the key each request presented, as OpenAI's SDK sends it
     (`Authorization: Bearer`) or Anthropic's (`x-api-key`).
     """
-    import uvicorn
     from fastapi import FastAPI, Request
     from fastapi.responses import JSONResponse, StreamingResponse
 
@@ -332,9 +332,263 @@ def fake_provider(keys: list[str] | None = None) -> Iterator[tuple[str, list[dic
         ]
         return sse([f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in events])
 
+    with _serving(app) as base:
+        yield base, bodies
+
+
+# Gemini 3 and later give the first function call of each model step a thought signature, and refuse
+# a request whose current turn (everything after the newest user message) holds a step whose first
+# call comes back without it: https://ai.google.dev/gemini-api/docs/thought-signatures. Google's
+# OpenAI-compatible endpoint carries it as `tool_calls[i].extra_content.google.thought_signature`.
+GEMINI_MODEL = "gemini-3.8-flash"
+# Google's documented values for a call whose signature is not available, which skip the check.
+GEMINI_DUMMY_SIGNATURES = ("skip_thought_signature_validator", "context_engineering_is_the_way_to_go")
+GEMINI_MISSING = (
+    "Function call is missing a thought_signature in functionCall parts. This is required for "
+    "tools to work correctly, and missing thought_signature may lead to degraded model "
+    "performance. Additional data, function call `default_api:{name}` , position {position}. "
+    "Please refer to https://ai.google.dev/gemini-api/docs/thought-signatures for more details."
+)
+LOOK_UP_ORDER = {
+    "name": "look_up_order",
+    "description": "Look up the status of an order by its number.",
+    "parameters": {
+        "type": "object",
+        "properties": {"order": {"type": "string", "description": "The order number."}},
+        "required": ["order"],
+    },
+}
+
+
+def gemini_environment(base: str, model: str = GEMINI_MODEL) -> dict[str, str]:
+    """A Gemini model on OpenBot's model gateway at `base`, as OpenBot Cloud's AI connection runs it.
+
+    An OpenAI-compatible address, as a Gemini key saved in Settings or OpenBot Desktop is too
+    (Google's own host, which a test cannot serve).
+    """
+    return {
+        "BOT_PROVIDER": "",
+        "BOT_MODEL": model,
+        "OPENAI_API_KEY": "contract-key",
+        "OPENAI_BASE_URL": f"{base}/api/model-provider/v1",
+        "ANTHROPIC_API_KEY": "",
+        "GOOGLE_API_KEY": "",
+    }
+
+
+def tool_call_run(thread_id: str, messages: list[dict], run_id: str = "gemini-run") -> dict:
+    return {
+        "threadId": thread_id,
+        "runId": run_id,
+        "state": {},
+        "messages": messages,
+        "tools": [LOOK_UP_ORDER],
+        "context": [],
+        "forwardedProps": {},
+    }
+
+
+@contextmanager
+def fake_gemini() -> Iterator[tuple[str, dict]]:
+    """Gemini at its OpenAI-compatible Chat Completions, with its thought-signature rule.
+
+    A request with no tool result pending gets a call to `look_up_order`, signed. A request after a
+    tool result is checked as Gemini checks it: the first call of each step in the current turn must
+    carry the signature Gemini gave it, or one of Google's documented dummies; otherwise it is
+    refused with Google's 400. Yields `(base_url, state)`, where `state` holds `issued` (the
+    signature given, by call id), `returned` (the signature each checked step carried) and
+    `refusals`. Served at `/v1/...` and at the gateway's `/api/model-provider/v1/...`.
+    """
+    from fastapi import FastAPI, Request
+    from fastapi.responses import JSONResponse, StreamingResponse
+
+    state: dict[str, Any] = {"issued": {}, "returned": [], "refusals": [], "bodies": []}
+    app = FastAPI()
+
+    def says_something(message: dict) -> bool:
+        content = message.get("content")
+        if isinstance(content, list):
+            return any(isinstance(part, dict) and (part.get("text") or "").strip() for part in content)
+        return bool((content or "").strip()) if isinstance(content, str) else False
+
+    def turn_start(messages: list[dict]) -> int:
+        """The newest user message with words: where Gemini's current turn begins."""
+        return max(
+            (i for i, m in enumerate(messages) if m.get("role") == "user" and says_something(m)),
+            default=-1,
+        )
+
+    def refusal(body: dict) -> str | None:
+        messages = body.get("messages") or []
+        start = turn_start(messages)
+        for index, message in enumerate(messages[start + 1 :], start + 1):
+            calls = message.get("tool_calls") if message.get("role") == "assistant" else None
+            if not calls:
+                continue
+            first = calls[0]
+            google = (first.get("extra_content") or {}).get("google") or {}
+            signature = google.get("thought_signature")
+            state["returned"].append(signature)
+            if signature in GEMINI_DUMMY_SIGNATURES:
+                continue
+            if not signature:
+                return GEMINI_MISSING.format(name=first["function"]["name"], position=index)
+            if signature != state["issued"].get(first.get("id")):
+                return "Thought signature is not valid."
+        return None
+
+    @app.post("/v1/chat/completions")
+    async def chat(request: Request):
+        body = await request.json()
+        state["bodies"].append(body)
+        refused = refusal(body)
+        if refused:
+            state["refusals"].append(refused)
+            error = {"code": 400, "message": refused, "status": "INVALID_ARGUMENT"}
+            return JSONResponse([{"error": error}], status_code=400)
+        messages = body.get("messages") or []
+        model = body.get("model", GEMINI_MODEL)
+        if any(m.get("role") == "tool" for m in messages[turn_start(messages) + 1 :]):
+            message = {"role": "assistant", "content": "Order 42 has shipped."}
+            finish = "stop"
+        else:
+            number = len(state["issued"]) + 1
+            call_id = f"call_gemini_{number}"
+            signature = base64.b64encode(f"gemini-signature-{number}".encode()).decode()
+            state["issued"][call_id] = signature
+            message = {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": call_id,
+                        "type": "function",
+                        "function": {"name": "look_up_order", "arguments": '{"order": "42"}'},
+                        "extra_content": {"google": {"thought_signature": signature}},
+                    }
+                ],
+            }
+            finish = "tool_calls"
+        usage = {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
+        head = {"id": "gemini", "created": 0, "model": model}
+        if not body.get("stream"):
+            choice = {"index": 0, "finish_reason": finish, "message": message}
+            return JSONResponse({**head, "object": "chat.completion", "choices": [choice], "usage": usage})
+        delta = dict(message)
+        if "tool_calls" in delta:
+            delta["tool_calls"] = [{"index": 0, **call} for call in delta["tool_calls"]]
+        chunks = [
+            {**head, "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
+            {**head, "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {}, "finish_reason": finish}], "usage": usage},
+        ]
+
+        async def stream():
+            for chunk in chunks:
+                yield f"data: {json.dumps(chunk)}\n\n"
+            yield "data: [DONE]\n\n"
+
+        return StreamingResponse(stream(), media_type="text/event-stream")
+
+    with _serving(app) as base:
+        yield base, state
+
+
+def check_gemini_handback(
+    app_for,
+    *,
+    path: str = "/",
+    token: str = "contract-token",
+    warm: bool = True,
+    thread_keeps_signature: bool = True,
+) -> dict:
+    """A Bot on Gemini 3 finishes a tool call the server ran between two runs.
+
+    Run one: the person asks, the model calls `look_up_order`, and the run ends with the call, as it
+    does for every tool the server runs. Run two: the thread comes back as the server sends it, the
+    call (with the `encryptedValue` the run gave it, if any, unless not `thread_keeps_signature`, as
+    in a thread from before) and its result. `warm` sends run two to the same process; otherwise to
+    a fresh one, as on a second replica or after a restart. Answers the fake's state.
+    """
+    from fastapi.testclient import TestClient
+
+    headers = {"x-openbot-agent-token": token}
+    thread = f"gemini-{'warm' if warm else 'cold'}"
+    asked = {"id": "u1", "role": "user", "content": "What is the status of order 42?"}
+    with fake_gemini() as (base, state):
+        environment = gemini_environment(base)
+        with TestClient(app_for(environment)) as client:
+            first = client.post(path, json=tool_call_run(thread, [asked], "run-1"), headers=headers)
+            assert first.status_code == 200, first.text
+            tool_call = _the_call(run_events(first.text))
+            if not thread_keeps_signature:
+                tool_call.pop("encryptedValue", None)
+            messages = [
+                asked,
+                {"id": "a1", "role": "assistant", "content": "", "toolCalls": [tool_call]},
+                {"id": "t1", "role": "tool", "toolCallId": tool_call["id"], "content": '{"status": "shipped"}'},
+            ]
+            second_run = tool_call_run(thread, messages, "run-2")
+            if warm:
+                second = client.post(path, json=second_run, headers=headers)
+        if not warm:
+            with TestClient(app_for(environment)) as client:
+                second = client.post(path, json=second_run, headers=headers)
+    assert second.status_code == 200, second.text
+    assert state["refusals"] == [], state["refusals"]
+    types = [e["type"] for e in run_events(second.text)]
+    assert "RUN_ERROR" not in types and "RUN_FINISHED" in types, second.text
+    assert state["returned"], "the handed-back call never reached Gemini as a call"
+    return state
+
+
+def _the_call(events: list[dict]) -> dict:
+    """The one tool call a run made, as the thread keeps it after the run.
+
+    From the run's last MESSAGES_SNAPSHOT when it sent one, otherwise from its tool call events
+    (START, ARGS and END, or CHUNKs, as the integration chooses). A REASONING_ENCRYPTED_VALUE for the
+    call becomes its `encryptedValue`, as AG-UI's client applies it.
+    """
+    snapshots = [e for e in events if e["type"] == "MESSAGES_SNAPSHOT"]
+    if snapshots:
+        [call] = [
+            call
+            for message in snapshots[-1]["messages"]
+            if message.get("role") == "assistant"
+            for call in message.get("toolCalls") or []
+        ]
+        # Only what an AG-UI tool call holds comes back in the thread; anything else a snapshot
+        # carries (a provider's own fields) does not.
+        call = {key: call[key] for key in ("id", "type", "function", "encryptedValue") if key in call}
+    else:
+        [started] = [
+            e for e in events if e["type"] in ("TOOL_CALL_START", "TOOL_CALL_CHUNK") and e.get("toolCallName")
+        ]
+        call_id = started["toolCallId"]
+        arguments = "".join(
+            e.get("delta") or ""
+            for e in events
+            if e["type"] in ("TOOL_CALL_ARGS", "TOOL_CALL_CHUNK") and e.get("toolCallId", call_id) == call_id
+        )
+        call = {
+            "id": call_id,
+            "type": "function",
+            "function": {"name": started["toolCallName"], "arguments": arguments or "{}"},
+        }
+    for e in events:
+        if e["type"] == "REASONING_ENCRYPTED_VALUE" and e.get("subtype") == "tool-call" and e.get("entityId") == call["id"]:
+            call["encryptedValue"] = e["encryptedValue"]
+    return call
+
+
+@contextmanager
+def _serving(app) -> Iterator[str]:
+    """`app` on 127.0.0.1, also at OpenBot's model gateway addresses. Yields its base url."""
+    import uvicorn
+
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
+
     async def served(scope, receive, send):
         # Also at OpenBot's model gateway addresses (`gateway_environment`), as the gateway serves
         # each wire: `/api/model-provider/v1/...` and `/api/model-provider/anthropic/v1/...`.
@@ -353,7 +607,7 @@ def fake_provider(keys: list[str] | None = None) -> Iterator[tuple[str, list[dic
     while not server.started and time.monotonic() < deadline:
         time.sleep(0.01)
     try:
-        yield f"http://127.0.0.1:{port}", bodies
+        yield f"http://127.0.0.1:{port}"
     finally:
         server.should_exit = True
         thread.join(timeout=10)

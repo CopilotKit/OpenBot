@@ -18,6 +18,13 @@ from empty_turns import without_empty_turns
 from progress_reminder import with_litellm_reminders
 from model_providers import bot_settings, litellm_model_id
 from run_model_key import RunModelKey
+import gemini_signatures
+
+# A tool call handed back to Gemini 3 by a process that did not make it goes with Google's
+# placeholder for its thought signature: `ag_ui_adk` sends no signature out with a client tool's
+# call, so the thread has none to bring back. The process that made the call keeps the real one
+# in its session. See gemini_signatures.py.
+gemini_signatures.install()
 
 from ag_ui.core import (
     AssistantMessage,

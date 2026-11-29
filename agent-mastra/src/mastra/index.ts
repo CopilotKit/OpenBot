@@ -21,6 +21,7 @@ import {
   botSettings,
   providerSpec,
 } from "../../../shared/model-providers";
+import { signingFetch } from "./gemini-signatures";
 import { progressReminder } from "./progress-reminder";
 import { withDefaultToolCallIndexes } from "./tool-call-index";
 
@@ -82,8 +83,11 @@ async function buildModel(runKey?: string) {
         ? apiKeyOrPlaceholder(process.env[spec.keyVariable])
         : undefined),
     // A compatible address may stream tool calls without the index the SDK requires
-    // (tool-call-index.ts). OpenAI's own Responses path never sees a chat chunk.
-    ...(compatible ? { fetch: withDefaultToolCallIndexes() } : {}),
+    // (tool-call-index.ts), and may serve Gemini, which refuses a handed-back call without its
+    // thought signature (gemini-signatures.ts). OpenAI's own Responses path needs neither.
+    ...(compatible
+      ? { fetch: withDefaultToolCallIndexes(signingFetch()) }
+      : {}),
   });
   // Compatible endpoints commonly expose Chat Completions; OpenAI keeps its Responses default.
   return compatible ? openai.chat(model) : openai(model);
