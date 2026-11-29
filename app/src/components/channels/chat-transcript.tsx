@@ -1808,7 +1808,12 @@ const ToolCallBody = memo(function ToolCallBody({
             fallback={
               // OpenBot settings' tools draw their own cards (components/settings-tools).
               settingsToolCardFor(name) ? (
-                <SettingsToolCall args={args} name={name} result={result} />
+                <SettingsToolCall
+                  args={args}
+                  name={name}
+                  place={{ toolCallId, latest }}
+                  result={result}
+                />
               ) : (
                 <ServerToolLine
                   args={args}

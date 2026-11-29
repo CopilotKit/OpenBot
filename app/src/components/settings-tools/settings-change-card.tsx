@@ -296,9 +296,15 @@ export function SettingsChangeCard({
   link,
   lead,
   children,
+  stateLabels,
 }: {
   /** What was changed, as its screen is titled: "Your settings", "Organization settings". */
   title: string;
+  /**
+   * The badge's words where a card's change is not a change to a setting: an app added reads
+   * "Added", not "Changed". Each state left out keeps the shared word.
+   */
+  stateLabels?: Partial<Record<SettingsChangeState, string>>;
   icon?: TablerIcon;
   /** What the rows are about, drawn over them: the app a Bot's actions are in. */
   lead?: ReactNode;
@@ -310,7 +316,10 @@ export function SettingsChangeCard({
   link?: SettingsScreenLink;
   children?: ReactNode;
 }) {
-  const badge = STATE[state];
+  const badge = {
+    ...STATE[state],
+    label: stateLabels?.[state] ?? STATE[state].label,
+  };
   // Nothing under the header yet (a change still running): the header is the whole card.
   const body = Boolean(reason || change || lead || children || link);
   return (
