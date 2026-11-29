@@ -59,9 +59,9 @@ info:
     API keys without signing in. A request that carries a valid key needs
     no install token: the key alone signs it in, on every `/api/v2`
     operation that takes an API key. The personal edition has no OAuth
-    sign-in, no sign-in sessions and no single sign-on, so listSessions,
-    deleteSession, createIdentityProvider and createCompanySignInTicket
-    answer 503 with the code SIGN_IN_UNAVAILABLE.
+    sign-in, sign-in sessions or single sign-on. `listSessions`,
+    `deleteSession`, `createIdentityProvider` and `createCompanySignInTicket`
+    answer 404 in this edition.
 
 
     An organization can require its members to sign in through their
