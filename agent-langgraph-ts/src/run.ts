@@ -36,6 +36,9 @@
  *  - Room in the conversation (`context-room.ts`): old tool results cleared from what each step
  *    sends, harder retries when a provider still says too long, and `recall_earlier_results` to read
  *    a cleared result back. Without it a long task outgrew the model's window and stopped.
+ *  - A word now and then on a long job (`progress-reminder.ts`): after five tool steps in a row with
+ *    nothing said to the person, the next model call is sent a short reminder to say a line. It is
+ *    only in what the model is sent, never in the thread, the events or the snapshot.
  */
 import { randomUUID } from "node:crypto";
 import type { BaseEvent, Message, RunAgentInput, Tool } from "@ag-ui/core";
@@ -83,6 +86,21 @@ import {
   runRoute,
 } from "./models.ts";
 import {
+  type ReminderForm,
+  refusesSystemReminder,
+  reminderForm,
+  reminderPlaces,
+  stopSystemReminders,
+  withReminders,
+} from "./progress-reminder.ts";
+import {
+  ProgressWords,
+  progressWords,
+  refusesProgressUpdates,
+  showsProgressUpdates,
+  stopProgressUpdates,
+} from "./progress-updates.ts";
+import {
   signatureOf,
   signatureOfDelta,
   signedSteps,
@@ -105,6 +123,16 @@ export type RunContext = {
    * too-long request through is where every later step starts, so it is not refused again first.
    */
   room: { stage: number };
+  /**
+   * The run asked Claude for its progress updates, so a thinking block with text is a line for the
+   * person (progress-updates.ts). Otherwise thinking is never shown.
+   */
+  progressUpdates: boolean;
+  /**
+   * How the model is reminded to say a line after a stretch of silent steps (progress-reminder.ts),
+   * or undefined where it is not.
+   */
+  reminder: ReminderForm | undefined;
 };
 
 /**
@@ -259,10 +287,13 @@ async function streamStep(
     return slot;
   };
 
+  // On a run that asked for Claude's progress updates, each one is said as the step's words, where
+  // it was written: before the call it introduces.
+  const words = run.progressUpdates ? new ProgressWords() : undefined;
   const stream = await model.stream(messages, { signal: run.signal });
   for await (const chunk of stream as AsyncIterable<AIMessageChunk>) {
     whole = whole ? whole.concat(chunk) : chunk;
-    const delta = chunk.text;
+    const delta = words ? words.add(chunk.content) : chunk.text;
     if (delta) {
       if (!textOpen) {
         textOpen = true;
@@ -343,7 +374,8 @@ async function streamStep(
   });
 
   // The provider's own content is kept for the rest of this run (Anthropic's thinking and tool_use
-  // blocks, the Responses API's reasoning items), so a tool step continues the way it began.
+  // blocks, progress updates among them, signed and unchanged; the Responses API's reasoning
+  // items), so a tool step continues the way it began.
   return new AIMessage({
     id: messageId,
     content: whole.content as never,
@@ -354,10 +386,23 @@ async function streamStep(
   });
 }
 
+/** Whether a step said a line to the person: its words, Claude's progress updates included. */
+function saidLine(message: AIMessage, progressUpdates: boolean): boolean {
+  const words = progressUpdates ? progressWords(message.content) : message.text;
+  return words.trim() !== "";
+}
+
 async function answer(state: StateType, config: RunnableConfig) {
   const run = runOf(config);
   const offered = boundTools(run.tools);
   const toolChars = JSON.stringify(offered).length;
+  // Read from the run's own thread, before anything is cleared for room: where a silent stretch
+  // ends, the model is reminded to say a line (progress-reminder.ts).
+  const places = run.reminder
+    ? reminderPlaces(state.messages, (message) =>
+        saidLine(message, run.progressUpdates),
+      )
+    : [];
   for (;;) {
     // Only what this call sends is cleared: the run's own thread stays whole, for recall and for
     // the snapshot it hands back.
@@ -366,10 +411,13 @@ async function answer(state: StateType, config: RunnableConfig) {
       clearsOnServer: clearsOnServer(run.model),
       extraChars: toolChars,
     });
+    const sent = run.reminder
+      ? withReminders(room, places, run.reminder)
+      : room;
     const messages =
       run.model instanceof ChatGoogle
-        ? signedSteps(forGemini(room), run.model.model)
-        : room;
+        ? signedSteps(forGemini(sent), run.model.model)
+        : sent;
     const model =
       offered.length && run.model.bindTools
         ? run.model.bindTools(offered)
@@ -382,6 +430,22 @@ async function answer(state: StateType, config: RunnableConfig) {
       // A proxy in front of Claude that does not take context editing: clear here instead.
       if (clearsOnServer(run.model) && refusesContextEditing(error)) {
         stopContextEditing(run.model);
+        continue;
+      }
+      // One that does not take Claude's progress updates: asked as before, with no lines.
+      if (run.progressUpdates && refusesProgressUpdates(error)) {
+        stopProgressUpdates(run.model);
+        run.progressUpdates = false;
+        continue;
+      }
+      // One that does not take a system message mid-thread: reminded in the person's turn instead.
+      if (
+        run.reminder === "system" &&
+        places.length > 0 &&
+        refusesSystemReminder(error)
+      ) {
+        stopSystemReminders(run.model);
+        run.reminder = "turn";
         continue;
       }
       const words = tooLong(error);
@@ -472,8 +536,15 @@ export const graph = new StateGraph(State)
   .addConditionalEdges("tools", afterRecall, ["answer", END])
   .compile();
 
-/** A message the graph added, as AG-UI carries it, for the run's closing snapshot. */
-function asAgui(message: BaseMessage): Message | undefined {
+/**
+ * A message the graph added, as AG-UI carries it, for the run's closing snapshot: its words as they
+ * streamed, Claude's progress updates included where the run asked for them, so the snapshot keeps
+ * the lines the person saw.
+ */
+function asAgui(
+  message: BaseMessage,
+  progressUpdates: boolean,
+): Message | undefined {
   const type = message.getType();
   if (type === "ai") {
     const ai = message as AIMessage;
@@ -481,7 +552,7 @@ function asAgui(message: BaseMessage): Message | undefined {
     return {
       id: ai.id ?? randomUUID(),
       role: "assistant",
-      content: ai.text,
+      content: progressUpdates ? progressWords(ai.content) : ai.text,
       ...(calls.length
         ? {
             toolCalls: calls.map((call) => {
@@ -620,6 +691,8 @@ export async function runAgent(
       signal: options.signal,
       answersRecall: !offered.some((tool) => tool.name === RECALL),
       room: { stage: startingStage(input) },
+      progressUpdates: showsProgressUpdates(model),
+      reminder: reminderForm(model),
     };
     const thread = modelMessages(input.messages ?? [], input.context ?? []);
     const final = await graph.invoke(
@@ -637,7 +710,7 @@ export async function runAgent(
     const all = final.messages as BaseMessage[];
     const added = all
       .slice(thread.length)
-      .map(asAgui)
+      .map((message) => asAgui(message, run.progressUpdates))
       .filter((message): message is Message => !!message);
     emit({
       type: "MESSAGES_SNAPSHOT",
