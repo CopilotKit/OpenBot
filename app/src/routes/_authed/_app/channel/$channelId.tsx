@@ -22,6 +22,7 @@ import { ShellBackButton } from "@/components/layout/native-shell-back";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
+import { agentQueryOptions } from "@/lib/agents/queries";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import {
@@ -103,6 +104,13 @@ function RouteComponent() {
   /** Channel routing currently supports one coworker. */
   const agentId = channel.data?.agentIds[0];
   const noComputers = useNoBotComputers() === true;
+  // Read with the conversation, as the deployment is: the Computer waits for the Bot to say which
+  // computer it works on (Bot.computer), and on a phone a sheet whose content arrives after it opened
+  // is drawn below the screen in WebKit.
+  useQuery({
+    ...agentQueryOptions(agentId ?? ""),
+    enabled: agentId !== undefined,
+  });
 
   useMarkOpenChannelRead(channelId);
 
