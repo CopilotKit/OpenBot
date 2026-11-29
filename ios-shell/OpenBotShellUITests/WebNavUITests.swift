@@ -12,7 +12,7 @@ import XCTest
 /// is a real tap on the real page.
 final class WebNavUITests: ShellTestCase {
     private static let targets = ["Show sidebar", "Chats", "Bots", "Quarterly forecast", "Research Bot",
-                                  "Sam Rivera", "Settings", "Sign out", "Message", "OpenBot"]
+                                  "Sam Rivera, Acme", "Settings", "Sign out", "Ask anything", "OpenBot"]
 
     private func launchWebNav(moment: String, reset: Bool = true) -> XCUIApplication {
         launch(base: ShellTestCase.mockA, moment: moment, reset: reset, auto: true,
@@ -112,7 +112,7 @@ final class WebNavUITests: ShellTestCase {
         // Sign out from the web app's Account menu: the native first screen.
         XCTAssertTrue(tapPage(app, "Show sidebar"))
         sleep(2)
-        XCTAssertTrue(tapPage(app, "Sam Rivera"), "no account button in the drawer")
+        XCTAssertTrue(tapPage(app, "Sam Rivera, Acme"), "no account button in the drawer")
         sleep(1)
         screenshot("7-account-menu")
         XCTAssertTrue(tapPage(app, "Sign out"), "no Sign out in the Account menu")
@@ -145,7 +145,7 @@ final class WebNavUITests: ShellTestCase {
         sleep(2)
         XCTAssertTrue(tapPage(app, "Quarterly forecast"), "no conversation in the drawer")
         sleep(3)
-        if tapPage(app, "Message") {
+        if tapPage(app, "Ask anything") {
             sleep(1)
             app.typeText("Can you add a range for Q3?")
             sleep(2)
@@ -162,15 +162,15 @@ final class WebNavUITests: ShellTestCase {
         sleep(3)
         screenshot("tour-bot")
 
-        if pagePoints(app)["Sam Rivera"] == nil { tapPage(app, "Show sidebar"); sleep(2) }
-        XCTAssertTrue(tapPage(app, "Sam Rivera"), "no account button")
+        if pagePoints(app)["Sam Rivera, Acme"] == nil { tapPage(app, "Show sidebar"); sleep(2) }
+        XCTAssertTrue(tapPage(app, "Sam Rivera, Acme"), "no account button")
         sleep(1)
         XCTAssertTrue(tapPage(app, "Settings"), "no Settings in the Account menu")
         sleep(3)
         screenshot("tour-settings")
 
-        if pagePoints(app)["Sam Rivera"] == nil { tapPage(app, "Show sidebar"); sleep(2) }
-        XCTAssertTrue(tapPage(app, "Sam Rivera"), "no account button")
+        if pagePoints(app)["Sam Rivera, Acme"] == nil { tapPage(app, "Show sidebar"); sleep(2) }
+        XCTAssertTrue(tapPage(app, "Sam Rivera, Acme"), "no account button")
         sleep(1)
         XCTAssertTrue(tapPage(app, "Sign out"), "no Sign out")
         XCTAssertTrue(app.buttons["sign-in-button"].waitForExistence(timeout: 20), "Sign out did not bring back the first screen")
