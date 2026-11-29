@@ -3142,8 +3142,9 @@ components:
                 traceId: trace_example
     SignInUnavailable:
       description: >-
-        This deployment doesn't offer the API keys, sessions or single
-        sign-on needed by this operation.
+        This OpenBot doesn't offer the API keys, sign-in sessions or single
+        sign-on this operation needs. The personal edition has API keys, but
+        no sign-in sessions and no single sign-on.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -3157,7 +3158,7 @@ components:
                 type: https://open.bot/errors/sign-in-unavailable
                 title: This OpenBot signs nobody in.
                 status: 503
-                detail: This OpenBot signs nobody in, so it has no API keys.
+                detail: This OpenBot signs nobody in, so it has no sessions.
                 code: SIGN_IN_UNAVAILABLE
                 category: dependency
                 retryable: false

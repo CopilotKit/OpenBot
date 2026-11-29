@@ -10,9 +10,9 @@ info:
 
     An OpenBot install holds one or more organizations, and a person may be a member of several. Where an install allows more than one, people create others and join them by invitation. On a self-hosted install everybody who signs in is a member of `default`, the one organization they share, unless the install gives everybody an organization of their own as they first sign in, as OpenBot Cloud does. Otherwise, and on an install for one person with no sign-in, everybody works in the organization `default`. organizationId is an organization's id or its slug, and the caller must be a member of it: an organization the caller is not in answers exactly as one that does not exist, `default` included.
 
-    A program of your own signs its requests in one of two ways. An API key acts as the person who made it, in the organization it was made in, like a personal access token: the address names the organization each request is for. Keys start `obk_` and are sent as `Authorization: Bearer <key>` or in an `x-api-key` header, on /api/v2 and on the socket a join token is spent on (createConversationJoinToken). To get a first key, open Settings → API keys in OpenBot and create one. The key is shown once. On a team install, sign in to the web app to manage your keys. API keys and app OAuth tokens can't manage keys. An app that signs people in uses OAuth 2.1 instead, described under the appOAuth security scheme: its client ids, redirect addresses, endpoints, how long tokens last and the four addresses outside /api/v2 a token also works at.
+    A program of your own signs its requests in one of two ways. An API key acts as the person who made it, in the organization it was made in, like a personal access token: the address names the organization each request is for. Keys start `obk_` and are sent as `Authorization: Bearer <key>` or in an `x-api-key` header, on /api/v2 and on the socket a join token is spent on (createConversationJoinToken). To get a first key, open Settings → API keys in OpenBot and create one. The key is shown once. In the team edition, sign in to the web app to manage your keys. API keys and app OAuth tokens can't manage keys. An app that signs people in uses OAuth 2.1 instead, described under the appOAuth security scheme: its client ids, redirect addresses, endpoints, how long tokens last and the four addresses outside /api/v2 a token also works at.
 
-    In the personal edition, including a local OpenBot Desktop install, the one person can create, list and revoke their own keys in Settings → API keys without signing in. A valid key authenticates requests to `/api/v2` operations that accept API keys without the install token. Signing in to OpenBot with OAuth and managing sign-in sessions are unavailable in the personal edition.
+    In the personal edition, including a local OpenBot Desktop install, the one person can create, list and revoke their own keys in Settings → API keys without signing in. A request that carries a valid key needs no install token: the key alone signs it in, on every `/api/v2` operation that takes an API key. The personal edition has no OAuth sign-in, no sign-in sessions and no single sign-on, so listSessions, deleteSession, createIdentityProvider and createCompanySignInTicket answer 503 with the code SIGN_IN_UNAVAILABLE.
 
     An organization can require its members to sign in through their company's identity provider. A member who hasn't is held out of it: every operation under its address answers 403 with the code SSO_REQUIRED (category permission, not retryable), whose detail tells them to sign in with their work email. getCompanySignIn alone still answers, and says which providers they can use.
 
@@ -24517,7 +24517,7 @@ components:
       type: apiKey
       in: cookie
       name: better-auth.session_token
-      description: The web app's server-side session, so no token ever reaches the browser. Served over HTTPS the cookie is __Secure-better-auth.session_token. In the personal edition, a trusted request from the local app acts as the one person without a Better Auth session cookie.
+      description: 'The web app''s server-side session, so no token ever reaches the browser. Served over HTTPS the cookie is __Secure-better-auth.session_token. The personal edition has no session cookie: it admits its one person''s requests on their own computer, and where the install has a token, only requests that carry it.'
     appOAuth:
       type: oauth2
       description: |-
@@ -44169,7 +44169,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     SignInUnavailable:
-      description: This deployment doesn't offer the API keys, sessions or single sign-on needed by this operation.
+      description: This OpenBot doesn't offer the API keys, sign-in sessions or single sign-on this operation needs. The personal edition has API keys, but no sign-in sessions and no single sign-on.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -44183,7 +44183,7 @@ components:
                 type: https://open.bot/errors/sign-in-unavailable
                 title: This OpenBot signs nobody in.
                 status: 503
-                detail: This OpenBot signs nobody in, so it has no API keys.
+                detail: This OpenBot signs nobody in, so it has no sessions.
                 code: SIGN_IN_UNAVAILABLE
                 category: dependency
                 retryable: false

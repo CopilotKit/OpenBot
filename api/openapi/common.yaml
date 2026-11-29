@@ -46,7 +46,7 @@ info:
     `Authorization: Bearer <key>` or in an `x-api-key` header, on /api/v2
     and on the socket a join token is spent on (createConversationJoinToken).
     To get a first key, open Settings → API keys in OpenBot and create one.
-    The key is shown once. On a team install, sign in to the web app to
+    The key is shown once. In the team edition, sign in to the web app to
     manage your keys. API keys and app OAuth tokens can't manage keys.
     An app that signs people in uses OAuth 2.1 instead, described under the
     appOAuth security scheme: its client ids, redirect addresses, endpoints,
@@ -56,10 +56,12 @@ info:
 
     In the personal edition, including a local OpenBot Desktop install,
     the one person can create, list and revoke their own keys in Settings →
-    API keys without signing in. A valid key authenticates requests to
-    `/api/v2` operations that accept API keys without the install token.
-    Signing in to OpenBot with OAuth and managing sign-in sessions are
-    unavailable in the personal edition.
+    API keys without signing in. A request that carries a valid key needs
+    no install token: the key alone signs it in, on every `/api/v2`
+    operation that takes an API key. The personal edition has no OAuth
+    sign-in, no sign-in sessions and no single sign-on, so listSessions,
+    deleteSession, createIdentityProvider and createCompanySignInTicket
+    answer 503 with the code SIGN_IN_UNAVAILABLE.
 
 
     An organization can require its members to sign in through their
@@ -578,9 +580,10 @@ components:
       description: >-
         The web app's server-side session, so no token ever reaches the
         browser. Served over HTTPS the cookie is
-        __Secure-better-auth.session_token. In the personal edition, a
-        trusted request from the local app acts as the one person without a
-        Better Auth session cookie.
+        __Secure-better-auth.session_token. The personal edition has no
+        session cookie: it admits its one person's requests on their own
+        computer, and where the install has a token, only requests that
+        carry it.
     appOAuth:
       type: oauth2
       description: >-
