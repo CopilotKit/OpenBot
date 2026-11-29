@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 from strands import Agent
 from strands.models.litellm import LiteLLMModel
 
+from src.reminders import ProgressReminder
 from src.system_prompt import RunSystemPrompt, invocation_state
 
 
@@ -82,13 +83,14 @@ class WithoutForwardedProps(StrandsAgent):
 
 
 # The role arrives as system messages on every run and becomes that run's system prompt; see
-# `system_prompt.py` for why the integration cannot be left to do it.
+# `system_prompt.py` for why the integration cannot be left to do it. A word now and then on a
+# long job: see `reminders.py`.
 add_strands_fastapi_endpoint(
     app,
     WithoutForwardedProps(
         name="openbot",
         agent=Agent(model=LiteLLMModel(model_id=_model_id())),
-        hooks=[RunSystemPrompt()],
+        hooks=[RunSystemPrompt(), ProgressReminder()],
     ),
     "/",
     invocation_state_provider=invocation_state,
