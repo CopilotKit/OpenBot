@@ -2887,6 +2887,120 @@ p.move-key-none {
 }
 
 /*
+ * The 1Password window (`OnePasswordPicker`): its offers as the app's outline rows, a title over
+ * its host on the left and Choose on the right, a remembered one badged. Titles come from the
+ * person's vault and can be long, so they wrap rather than push Choose out of the row.
+ */
+.onepassword-offers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.onepassword-offer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "name choose"
+    "host choose";
+  align-items: center;
+  column-gap: 12px;
+  padding: 10px 12px 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--card);
+}
+
+.onepassword-offer-name {
+  grid-area: name;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+  font-size: var(--text-base);
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.onepassword-offer-host {
+  grid-area: host;
+  min-width: 0;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.onepassword-offer > button {
+  grid-area: choose;
+}
+
+/* "Remembered": the app's badge, in the chosen row's ring tint, as `.move-badge` is. */
+.onepassword-offer-remembered {
+  padding: 1px 8px;
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--ring) 14%, var(--card));
+  color: color-mix(in srgb, var(--ring) 70%, var(--text-primary));
+  font-size: var(--text-xs);
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* "Remember for {site}": the app's checkbox beside its label, not a full-width field. */
+.onepassword-remember {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: start;
+  margin: 16px 0 0;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--text-primary);
+}
+
+.onepassword-remember input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 2px 0 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.onepassword-remember input[type="checkbox"]:disabled {
+  cursor: default;
+}
+
+.onepassword-remember label {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+/* "Couldn't forget the login for {site}.": under the choices, in the destructive ink. */
+.onepassword-error {
+  margin: 16px 0 0;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--destructive);
+  overflow-wrap: anywhere;
+}
+
+/* The site in the lede is a whole address: it breaks anywhere rather than widen the card. */
+.onepassword-sheet .lede {
+  overflow-wrap: anywhere;
+}
+
+.onepassword-sheet .lede + .footnote {
+  margin: -12px 0 20px;
+}
+
+/*
  * The setup window as OpenBot draws itself after setup: a sidebar on the window's ground, and the
  * step as an inset page beside it (`SetupRail`). The sidebar says what is being set up and where
  * you are in it, and holds what runs behind the step; the page holds the step and nothing else.
