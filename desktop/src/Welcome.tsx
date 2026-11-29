@@ -284,7 +284,7 @@ export function Welcome({
       </HostingMark>
       <span className="tile-name">OpenBot (Self-Contained)</span>
       <span className="tile-summary">
-        {SELF_CONTAINED_SUMMARY} Needs more memory and disk.
+        {SELF_CONTAINED_SUMMARY} Needs more memory, disk and CPU.
       </span>
     </label>
   );
@@ -340,7 +340,7 @@ export function Welcome({
                 <HostingMark>
                   <IconBuilding stroke={1.75} />
                 </HostingMark>
-                <span className="tile-name">VPC</span>
+                <span className="tile-name">VPC / Self-Hosted</span>
                 <span className="tile-summary">Own your data.</span>
                 <CloudMarks />
               </label>

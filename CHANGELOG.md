@@ -10,10 +10,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ### OpenBot Desktop
 
-- **The first setup screen's rows are Cloud, VPC and OpenBot (Self-Contained).** In a build with
-  OpenBot Cloud on, Cloud says "Get started in seconds.", VPC says "Own your data.", and
-  Self-Contained adds that it needs more memory and disk. The page beside them says the rest. Their
-  order and what each opens are unchanged.
+- **The first setup screen's rows are Cloud, VPC / Self-Hosted and OpenBot (Self-Contained).** In a
+  build with OpenBot Cloud on, Cloud says "Get started in seconds.", VPC / Self-Hosted says "Own your
+  data.", and Self-Contained adds that it needs more memory, disk and CPU. The page beside them says
+  the rest. Their order and what each opens are unchanged.
 
 ## 1.2.3
 

@@ -969,7 +969,7 @@ describe.skipIf(!asked)("the first screen at the window's default size", () => {
             ["google-cloud", true],
             ["kubernetes", true],
           ],
-          rows: ["Cloud", "VPC", "OpenBot (Self-Contained)"],
+          rows: ["Cloud", "VPC / Self-Hosted", "OpenBot (Self-Contained)"],
           stacked: true,
           picked: "Cloud",
           page: "OpenBot Cloud",
