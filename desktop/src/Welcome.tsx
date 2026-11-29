@@ -284,7 +284,8 @@ export function Welcome({
       </HostingMark>
       <span className="tile-name">OpenBot (Self-Contained)</span>
       <span className="tile-summary">
-        {SELF_CONTAINED_SUMMARY} Needs more memory, disk and CPU.
+        Everything runs on this computer. Needs more memory, disk and CPU. For a
+        single user.
       </span>
     </label>
   );

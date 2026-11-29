@@ -784,7 +784,7 @@ test("the first screen offers OpenBot (Self-Contained), then OpenBot for Busines
   expect(view.getByRole("heading", { name: "Set up OpenBot" })).toBeTruthy();
   const radios = view.getAllByRole("radio") as HTMLInputElement[];
   expect(radios.map((radio) => radio.closest("label")?.textContent)).toEqual([
-    "OpenBot (Self-Contained)Everything runs on this computer, for trying it or personal use. Needs more memory, disk and CPU.",
+    "OpenBot (Self-Contained)Everything runs on this computer. Needs more memory, disk and CPU. For a single user.",
     "CloudWe run it for you.",
     "Self-HostedYour own cloud or on-prem.",
   ]);
@@ -1727,7 +1727,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     expect(radios.map((radio) => radio.closest("label")?.textContent)).toEqual([
       "CloudGet started in seconds.",
       "VPC / Self-HostedOwn your data.",
-      "OpenBot (Self-Contained)Everything runs on this computer, for trying it or personal use. Needs more memory, disk and CPU.",
+      "OpenBot (Self-Contained)Everything runs on this computer. Needs more memory, disk and CPU. For a single user.",
     ]);
     expect(radios.map((radio) => [radio.value, radio.checked])).toEqual([
       ["cloud", true],

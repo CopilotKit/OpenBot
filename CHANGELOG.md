@@ -12,8 +12,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 - **The first setup screen's rows are Cloud, VPC / Self-Hosted and OpenBot (Self-Contained).** In a
   build with OpenBot Cloud on, Cloud says "Get started in seconds.", VPC / Self-Hosted says "Own your
-  data.", and Self-Contained adds that it needs more memory, disk and CPU. The page beside them says
-  the rest. Their order and what each opens are unchanged.
+  data.", and Self-Contained says it needs more memory, disk and CPU, for a single user. The page
+  beside them says the rest. Their order and what each opens are unchanged.
 
 ## 1.2.3
 
