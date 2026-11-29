@@ -5,7 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 
 /**
- * Receives `openbotshell://signed-in?ticket=` (and, once App Links are verified, the https
+ * Receives `bot.open.shell:/signed-in?ticket=` (and, once App Links are verified, the https
  * callback) from the browser. Passes it to ShellActivity only while a sign-in this app started is
  * waiting; otherwise drops it. Never logs the URL.
  */

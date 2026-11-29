@@ -22,8 +22,10 @@ What is native:
   without the bottom bar (`/sign?native-sign-in=web`) with a native Cancel bar. `{"handoff":true,
   "callback":"scheme",…}`: a **Chrome Custom Tab** (`androidx.browser`, Android's equivalent of the
   iOS system sheet, sharing the browser's sign-ins) opens `/api/auth/shell/handoff?challenge=…&platform=android`
-  and finishes on `openbotshell://signed-in?ticket=…`. Unlike iOS, Android must register the scheme:
-  `SignInCallbackActivity` (a translucent trampoline) has the intent filter, and passes the callback
+  and finishes on `bot.open.shell:/signed-in?ticket=…` (a reverse-domain scheme, 1 slash, no host;
+  the config's `callbackUrl` must be exactly `bot.open.shell:/signed-in`). Unlike iOS, Android must
+  register the scheme: `SignInCallbackActivity` (a translucent trampoline) has the intent filter
+  (the scheme alone, as the address has no host; the path is checked in code), and passes the callback
   on only while a sign-in this app started is waiting (`PendingSignIn`, in memory; otherwise it is
   dropped). `"callback":"https"`: the same, finishing on `https://my.open.bot/api/auth/shell/callback`,
   claimed as an App Link (`android:autoVerify="true"`); the app uses it only when Android reports the
@@ -31,13 +33,15 @@ What is native:
   callback is `<app>/api/auth/shell/callback?ticket=<T>&platform=android`; only `ticket` is read. When
   the browser shows that address as a page, its "Open the OpenBot app" link is an `intent://` address
   for this package (`scheme=https`, `browser_fallback_url`): the same https filter on the trampoline
-  takes it, with the same pending sign-in and ticket checks (`testOpenTheAppIntentIsTheCallback`). The ticket and the
-  verifier then go to `/api/auth/shell/enter` in the WebView, which sets the session cookie there;
-  that one request carries the header `OpenBot-Shell: android`, which the server requires for it
-  (login CSRF: a page cannot add the header, so it cannot plant a session in someone else's app). The
-  enter address is never kept as the page to reload or logged. The trampoline passes a callback on
+  takes it, with the same pending sign-in and ticket checks (`testOpenTheAppIntentIsTheCallback`). The ticket then goes
+  to `/api/auth/shell/enter?ticket=…&to=…` in the WebView, which sets the session cookie there. That
+  one request carries 2 headers: `OpenBot-Shell: android`, which the server requires (login CSRF: a
+  page cannot add the header, so it cannot plant a session in someone else's app), and
+  `OpenBot-Shell-Verifier`, the PKCE verifier, which is never in the address (an access log would
+  otherwise hold the ticket and its verifier together). The enter address is never kept as the page
+  to reload or logged, and the verifier never reaches a log or the diagnostics file. The trampoline passes a callback on
   only with a well-formed ticket for the pending sign-in's mode, so another app firing
-  `openbotshell://` neither ends the sign-in nor closes the Custom Tab. From the first screen,
+  `bot.open.shell:` neither ends the sign-in nor closes the Custom Tab. From the first screen,
   `enter` loads only after the web view's session cookies, the origin's other cookies (not
   Cloudflare's), all site storage and the cache have been cleared (the server refuses `enter` over
   another person's live session, and the web app's /sign would carry on as that person). Once the

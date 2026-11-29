@@ -481,7 +481,7 @@ def main():
             here = os.path.dirname(os.path.abspath(__file__))
             adb("install", "-r", "-g", os.path.join(here, "..", "app/build/outputs/apk/releaseTest/app-releaseTest.apk"), timeout=120)
         if index == after_release:
-            # Two apps claiming openbotshell:// would make Chrome ask which one: the release-like
+            # Two apps claiming bot.open.shell: would make Chrome ask which one: the release-like
             # build leaves before the hand-off tests.
             adb("uninstall", "ai.openbot.shell.releasetest")
         if test_id == "RealBackendDebugTest#testRealGoogleSignInInCustomTab" and GOOGLE:

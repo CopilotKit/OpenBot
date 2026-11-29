@@ -134,7 +134,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def send_echo_headers(self):
         """The navigation's Sec-Fetch-* and OpenBot-Shell request headers, one per line, as a page."""
-        names = ["Sec-Fetch-Site", "Sec-Fetch-Mode", "Sec-Fetch-Dest", "Sec-Fetch-User", "OpenBot-Shell"]
+        names = ["Sec-Fetch-Site", "Sec-Fetch-Mode", "Sec-Fetch-Dest", "Sec-Fetch-User", "OpenBot-Shell", "OpenBot-Shell-Verifier"]
         lines = [f"{name.lower()}: {self.headers.get(name, '(absent)')}" for name in names]
         body = ("<!doctype html><meta charset=utf-8><title>headers</title><pre id=headers>"
                 + "\n".join(lines) + "</pre>").encode()

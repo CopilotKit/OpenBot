@@ -313,7 +313,7 @@ class ShellFlowTest : ShellTestBase() {
         if (!check(button != null, "no Sign in button")) return
         button!!.click()
         check(waitInCustomTab(MOCK_LINK, 20_000) != null || device.hasObject(By.text("Mock sign-in")), "the Custom Tab did not open")
-        shell("am start -a android.intent.action.VIEW -d openbotshell://signed-in?ticket=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+        shell("am start -a android.intent.action.VIEW -d bot.open.shell:/signed-in?ticket=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
         check(waitFor("sign_in_button", 30_000) != null, "no sign-in screen after the forged ticket; ${debugState()}")
         sleep(4_000)
         check(tab(Tab.HOME) == null, "a forged ticket reached the tabs")

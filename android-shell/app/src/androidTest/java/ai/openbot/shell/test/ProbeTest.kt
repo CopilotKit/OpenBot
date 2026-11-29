@@ -163,17 +163,21 @@ class ProbeTest : ShellTestBase() {
         check(waitPageText("probe done", 60_000), "the probe page never finished")
         val showing = enterHeaders("page-showing")
         check(first.contains("sec-fetch-site:") && showing.contains("sec-fetch-site:"), "the header echo never loaded")
+        for (seen in listOf(first, showing)) {
+            check(seen.contains("openbot-shell: android"), "enter's request lacks OpenBot-Shell: android: $seen")
+            check(seen.contains("openbot-shell-verifier: probe-verifier"), "enter's request lacks the verifier header: $seen")
+        }
     }
 
     private fun enterHeaders(moment: String): String {
-        val url = "${PROBE}api/echo-headers?ticket=probe-ticket-0000000000&verifier=probe&to=%2F"
+        val url = "${PROBE}api/echo-headers?ticket=probe-ticket-0000000000&to=%2F"
         instrumentation.runOnMainSync {
             val activity: Activity? = listOf(Stage.RESUMED, Stage.PAUSED, Stage.STARTED, Stage.STOPPED)
                 .flatMap { ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(it) }
                 .firstOrNull { it.javaClass.name == ACTIVITY }
             val field = activity?.javaClass?.getDeclaredField("web")?.apply { isAccessible = true }
             val web = field?.get(activity)
-            web?.javaClass?.getMethod("loadEnter", String::class.java, String::class.java)?.invoke(web, url, "/")
+            web?.javaClass?.getMethod("loadEnter", String::class.java, String::class.java, String::class.java)?.invoke(web, url, "/", "probe-verifier")
         }
         var text = ""
         val deadline = System.currentTimeMillis() + 15_000

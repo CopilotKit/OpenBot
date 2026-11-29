@@ -627,7 +627,7 @@ abstract class ShellTestBase {
         if (shots) screenshot("$moment-custom-tab")
         if (forgedCallback) {
             // Another app fires the callback with a bad ticket: dropped, the Custom Tab stays.
-            shell("am start -a android.intent.action.VIEW -d openbotshell://signed-in?ticket=forged")
+            shell("am start -a android.intent.action.VIEW -d bot.open.shell:/signed-in?ticket=forged")
             sleep(2_000)
             val still = waitInCustomTab(MOCK_LINK, 5_000)
             check(still != null, "$moment: a forged callback closed the Custom Tab or ended the sign-in; foreground ${foregroundPackage()}")

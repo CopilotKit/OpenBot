@@ -8,7 +8,7 @@ import org.junit.Test
 class ServerCheckTest {
     @Test
     fun theConfigAnswerIsAccepted() {
-        assertEquals(Outcome.OK, ServerCheck.fromAnswer(200, """{"handoff":true,"callback":"scheme","callbackUrl":"openbotshell://signed-in"}"""))
+        assertEquals(Outcome.OK, ServerCheck.fromAnswer(200, """{"handoff":true,"callback":"scheme","callbackUrl":"bot.open.shell:/signed-in"}"""))
         assertEquals(Outcome.OK, ServerCheck.fromAnswer(200, """{"handoff":false}"""))
     }
 
