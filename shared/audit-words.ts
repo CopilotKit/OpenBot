@@ -169,6 +169,8 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "bot_agent.callback_token_revoked": "Revoke an agent's callback token",
   "bot.delegation_changed": "Change how a Bot hands out work",
   "bot.isolation_refused": "Give a Bot its own computer",
+  // A member opening a Bot that runs on their own server to everyone, which only an admin may do.
+  "bot.share_refused": "Share a Bot with everyone",
   "bot.paused": "Pause a Bot",
   "bot.resumed": "Resume a Bot",
   "bot.reset": "Reset a Bot",

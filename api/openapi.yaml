@@ -30572,6 +30572,12 @@ components:
           maxLength: 4096
           pattern: \S
           description: The key the server is reached with, kept in the vault and never answered. Only an administrator may give one.
+        tokenHeader:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: ^[!#$%&'*+.^_`|~0-9A-Za-z-]+$
+          description: 'The header the key is sent in, for a server that reads its key from a header of its own, such as x-api-key, rather than Authorization. The key is sent in it as given, with no Bearer in front. Only with token. A header HTTP itself uses (Host, Content-Length, Cookie, Connection, Transfer-Encoding and the like) is refused. Absent, the key is sent as Authorization: Bearer.'
     CreateAppRequest:
       description: An entry of the app directory, or a server by its address.
       oneOf:
@@ -30625,6 +30631,14 @@ components:
           maxLength: 256
           pattern: ^\S+$
           description: One Microsoft Entra ID scope, such as api://hr-api/.default, to reach the server with as the signed-in person. It needs Microsoft sign-in set up, and takes no credentialId. Null reaches the server with its credential again; absent keeps what the server has.
+        tokenHeader:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 100
+          pattern: ^[!#$%&'*+.^_`|~0-9A-Za-z-]+$
+          description: 'The header the key is sent in, for a server that reads its key from a header of its own, such as x-api-key, rather than Authorization. The key is sent in it as given, with no Bearer in front. A header HTTP itself uses (Host, Content-Length, Cookie, Connection, Transfer-Encoding and the like) is refused. Null sends the key as Authorization: Bearer again; absent keeps what the server has.'
     UpdateAppRequest:
       type: object
       additionalProperties: false
