@@ -4,6 +4,7 @@ import {
   IconChevronRight,
   IconDeviceDesktop,
   IconNetwork,
+  IconPlus,
   IconUsersGroup,
   IconWorld,
 } from "@tabler/icons-react";
@@ -16,6 +17,7 @@ import {
   Dialog,
   DialogBody,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -166,6 +168,8 @@ export function InactiveComputersSection() {
 // biome-ignore lint/suspicious/noControlCharactersInRegex: a Windows file name may not hold a control character, so this refuses them.
 const EXECUTABLE = /^[^\\/:*?"<>|\x00-\x1fA-Z]{1,250}\.exe$/;
 
+const WINDOWS_ALLOWLIST_TITLE = "Programs Bots may use on Windows computers";
+
 /**
  * Admin, Computers: the programs Bots may use on Windows computers.
  *
@@ -174,6 +178,10 @@ const EXECUTABLE = /^[^\\/:*?"<>|\x00-\x1fA-Z]{1,250}\.exe$/;
  * empty. A name is saved trimmed and lower case, as the computer compares it. Drawn only in the team
  * edition and where this OpenBot has Windows computers (the setting's own `available`); its address
  * is apart from the other settings, whose answer the apps already released hold closed.
+ *
+ * A list that can't be read says so in place, as the other sections on this page do: leaving the
+ * section out would read as "this OpenBot has no Windows computers" to an admin whose list is on.
+ * A program is added in a dialog from the last row, as an address is under Apps, Connectors.
  */
 export function WindowsAllowlistSection() {
   const edition = useEdition();
@@ -182,31 +190,51 @@ export function WindowsAllowlistSection() {
     enabled: edition === "team",
   });
   const save = useMutation(setWindowsAllowlistMutationOptions(queryClient));
+  const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [refused, setRefused] = useState(false);
-  if (edition !== "team" || !allowlist.data?.available) return null;
+  if (edition !== "team" || allowlist.isPending) return null;
+  if (allowlist.error)
+    return (
+      <PageSection title={WINDOWS_ALLOWLIST_TITLE}>
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {loadFailure(
+            allowlist.error,
+            "Couldn't load the programs Bots may use on Windows computers. Try again in a moment.",
+          )}
+        </p>
+      </PageSection>
+    );
+  if (!allowlist.data.available) return null;
   const { enabled, apps } = allowlist.data;
   const saving = save.isPending;
+  const close = () => {
+    setAdding(false);
+    setName("");
+    setRefused(false);
+    save.reset();
+  };
   const add = () => {
     const program = name.trim().toLowerCase();
     if (!EXECUTABLE.test(program)) {
       setRefused(true);
       return;
     }
-    setRefused(false);
-    setName("");
-    if (apps.includes(program)) return;
-    save.mutate({ enabled, apps: [...apps, program] });
+    if (apps.includes(program)) {
+      close();
+      return;
+    }
+    save.mutate({ enabled, apps: [...apps, program] }, { onSuccess: close });
   };
   return (
-    <PageSection title="Programs Bots may use on Windows computers">
+    <PageSection title={WINDOWS_ALLOWLIST_TITLE}>
       <PageRows>
         <Item size="sm">
           <ItemMedia variant="icon">
             <IconBrandWindows />
           </ItemMedia>
           <ItemContent>
-            <ItemTitle>Choose them here</ItemTitle>
+            <ItemTitle>Only the programs listed here</ItemTitle>
             <ItemDescription className="line-clamp-none">
               {!enabled
                 ? "Off: each Windows computer keeps the programs it was installed with."
@@ -217,7 +245,7 @@ export function WindowsAllowlistSection() {
           </ItemContent>
           <ItemActions>
             <Switch
-              aria-label="Programs Bots may use on Windows computers"
+              aria-label={WINDOWS_ALLOWLIST_TITLE}
               checked={enabled}
               disabled={saving}
               onCheckedChange={(next) => save.mutate({ enabled: next, apps })}
@@ -257,53 +285,99 @@ export function WindowsAllowlistSection() {
               </div>
             ))}
             <Separator />
-            <form
-              className="flex items-start gap-2 p-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                add();
-              }}
-            >
-              <Field className="flex-1">
-                <Label className="sr-only" htmlFor="windows-program">
-                  Program
-                </Label>
-                <Input
-                  aria-invalid={refused || undefined}
-                  autoComplete="off"
-                  id="windows-program"
-                  onChange={(event) => {
-                    setName(event.target.value);
-                    setRefused(false);
+            <Item
+              render={
+                <button
+                  disabled={saving}
+                  onClick={() => {
+                    save.reset();
+                    setAdding(true);
                   }}
-                  placeholder="notepad.exe"
-                  spellCheck={false}
-                  value={name}
+                  type="button"
                 />
-                {refused ? (
-                  <p className="text-destructive text-sm" role="alert">
-                    Enter the program's file name, like notepad.exe, without a
-                    folder.
-                  </p>
-                ) : null}
-              </Field>
-              <Button
-                disabled={saving || !name.trim()}
-                size="sm"
-                type="submit"
-                variant="outline"
-              >
-                Add
-              </Button>
-            </form>
+              }
+              size="sm"
+            >
+              <ItemMedia variant="icon">
+                <IconPlus />
+              </ItemMedia>
+              <ItemContent>
+                <ItemTitle>Add a program</ItemTitle>
+                <ItemDescription>
+                  By its file name, like notepad.exe.
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              </ItemActions>
+            </Item>
           </>
         ) : null}
       </PageRows>
-      {save.error ? (
+      {save.error && !adding ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {failureSaid(save.error)}
         </p>
       ) : null}
+      <Dialog
+        onOpenChange={(open) => (open ? setAdding(true) : close())}
+        open={adding}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add a program</DialogTitle>
+            <DialogDescription>
+              Bots can use it on every Windows computer.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            id="windows-program-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              add();
+            }}
+          >
+            <DialogBody className="mt-4 space-y-2">
+              <Label htmlFor="windows-program">Program</Label>
+              <Input
+                aria-invalid={refused || undefined}
+                autoComplete="off"
+                id="windows-program"
+                onChange={(event) => {
+                  setName(event.target.value);
+                  setRefused(false);
+                }}
+                placeholder="notepad.exe"
+                spellCheck={false}
+                value={name}
+              />
+              {refused ? (
+                <p className="text-destructive text-sm" role="alert">
+                  Enter the program's file name, like notepad.exe, without a
+                  folder.
+                </p>
+              ) : save.error ? (
+                <p className="text-destructive text-sm" role="alert">
+                  {failureSaid(save.error)}
+                </p>
+              ) : null}
+            </DialogBody>
+          </form>
+          <DialogFooter className="mt-4">
+            <Button onClick={close} size="sm" type="button" variant="outline">
+              Cancel
+            </Button>
+            <Button
+              disabled={saving || !name.trim()}
+              form="windows-program-form"
+              size="sm"
+              type="submit"
+            >
+              {saving ? "Adding…" : "Add"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </PageSection>
   );
 }

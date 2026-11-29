@@ -2346,7 +2346,7 @@ paths:
         - Organization settings
       operationId: updateWindowsAllowlist
       summary: Choose the programs Bots may use on Windows computers
-      description: Turn OpenBot's list of the programs Bots may use on Windows computers on or off, and set what is on it (WindowsAllowlist). On, it replaces every Windows computer's own list, even when empty, and reaches each computer at once and whenever its link opens. Off, each computer goes back to the list it was installed with. Names are saved trimmed and lower case. The change is recorded on the audit trail. Only an administrator of the organization may change it, and the personal edition keeps it off.
+      description: Turn OpenBot's list of the programs Bots may use on Windows computers on or off, and set what is on it (WindowsAllowlist). On, it replaces every Windows computer's own list, even when empty, and reaches each computer at once and whenever its link opens. Off, each computer goes back to the list it was installed with. Each name is sent lower case, as the computer compares it, and is saved trimmed and once. The change is recorded on the audit trail. Only an administrator of the organization may change it, and the personal edition keeps it off.
       security:
         - webSession: []
         - appOAuth:

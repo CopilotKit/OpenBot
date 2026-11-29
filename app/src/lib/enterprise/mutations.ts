@@ -146,8 +146,10 @@ export function setWindowsAllowlistMutationOptions(queryClient: QueryClient) {
             "Couldn't save the programs Bots may use on Windows computers. Try again.",
         },
       ),
-    onSuccess: (saved) =>
-      queryClient.setQueryData(enterpriseKeys.windowsAllowlist(), saved),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: enterpriseKeys.windowsAllowlist(),
+      }),
   });
 }
 

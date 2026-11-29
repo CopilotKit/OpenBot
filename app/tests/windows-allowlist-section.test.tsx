@@ -14,7 +14,13 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { WindowsAllowlistSection } from "@/components/admin/controls/computer-sections";
 import { deploymentKeys } from "@/lib/deployment/queries";
@@ -106,6 +112,29 @@ test("hidden where Windows computers are off", async () => {
   expect(view.queryByRole("switch")).toBeNull();
 });
 
+test("says so when the list can't be read, instead of leaving the section out", async () => {
+  global.fetch = (async () =>
+    Response.json(
+      {
+        type: "about:blank",
+        title: "Server error",
+        status: 500,
+        detail: "Something went wrong on the server.",
+      },
+      {
+        status: 500,
+        headers: { "content-type": "application/problem+json" },
+      },
+    )) as unknown as typeof fetch;
+  const view = await draw();
+  // A failed read is asked once more before it is said (query-client.ts).
+  expect(
+    await view.findByRole("heading", { name: HEADING }, { timeout: 8_000 }),
+  ).toBeTruthy();
+  expect((await view.findByRole("alert")).textContent).toBeTruthy();
+  expect(view.queryByRole("switch")).toBeNull();
+});
+
 test("off, says each computer keeps its own list", async () => {
   const view = await draw();
   expect(await view.findByRole("heading", { name: HEADING })).toBeTruthy();
@@ -128,12 +157,21 @@ test("turning it on saves an empty list", async () => {
   ).toBeTruthy();
 });
 
+/** Opens the dialog from the last row and gives back its program field. */
+async function openAdd(
+  view: Awaited<ReturnType<typeof draw>>,
+  user: ReturnType<typeof userEvent.setup>,
+) {
+  await user.click(await view.findByRole("button", { name: /Add a program/ }));
+  return view.findByRole("textbox", { name: "Program" });
+}
+
 test("adding a program lower-cases it and refuses a path", async () => {
   allowlist = { enabled: true, apps: [] };
   serving();
   const view = await draw();
   const user = userEvent.setup({ document });
-  const field = await view.findByLabelText("Program");
+  const field = await openAdd(view, user);
 
   await user.type(field, "C:\\x\\a.exe");
   await user.click(view.getByRole("button", { name: "Add" }));
@@ -150,6 +188,8 @@ test("adding a program lower-cases it and refuses a path", async () => {
   await waitFor(() => expect(writes).toHaveLength(1));
   expect(writes[0]).toEqual({ enabled: true, apps: ["notepad.exe"] });
   expect(await view.findByText("notepad.exe")).toBeTruthy();
+  // Saved, the dialog closes.
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
 });
 
 test("a program whose name has characters beyond letters and digits can be added", async () => {
@@ -157,8 +197,40 @@ test("a program whose name has characters beyond letters and digits can be added
   serving();
   const view = await draw();
   const user = userEvent.setup({ document });
-  await user.type(await view.findByLabelText("Program"), "Notepad++.EXE");
+  await user.type(await openAdd(view, user), "Notepad++.EXE");
   await user.click(view.getByRole("button", { name: "Add" }));
   await waitFor(() => expect(writes).toHaveLength(1));
   expect(writes[0]).toEqual({ enabled: true, apps: ["notepad++.exe"] });
+});
+
+test("a refused save stays in the dialog and says why", async () => {
+  allowlist = { enabled: true, apps: [] };
+  serving();
+  const served = global.fetch;
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+    (init?.method ?? "GET") === "PATCH"
+      ? Response.json(
+          {
+            type: "about:blank",
+            title: "Invalid request",
+            status: 400,
+            detail:
+              "Enter a program's file name, like notepad.exe, without a folder.",
+          },
+          {
+            status: 400,
+            headers: { "content-type": "application/problem+json" },
+          },
+        )
+      : served(input, init)) as unknown as typeof fetch;
+  const view = await draw();
+  const user = userEvent.setup({ document });
+  await user.type(await openAdd(view, user), "calc.exe");
+  await user.click(view.getByRole("button", { name: "Add" }));
+  const dialog = await view.findByRole("dialog");
+  expect(
+    await within(dialog).findByText(
+      "Enter a program's file name, like notepad.exe, without a folder.",
+    ),
+  ).toBeTruthy();
 });
