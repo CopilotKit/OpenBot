@@ -14,6 +14,7 @@ from pathlib import Path
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from litellm_progress_reminder import with_reminders
 from model_providers import bot_settings, litellm_model_id
 from run_model_key import RunModelKey
 
@@ -37,7 +38,12 @@ _AGNO_INTERNAL_TOOL_KEYS = ("requires_confirmation", "external_execution", "appr
 
 @dataclass
 class _CleanToolsLiteLLM(LiteLLM):
-    """LiteLLM model that strips Agno-internal metadata from outgoing tool schemas."""
+    """LiteLLM model that strips Agno-internal metadata from outgoing tool schemas, and reminds the
+    model to say a line after five silent tool steps in a row (shared/litellm_progress_reminder.py).
+    The reminder is only in the messages each call sends; Agno's own run messages never hold it."""
+
+    def _format_messages(self, messages, compress_tool_results=False):
+        return with_reminders(super()._format_messages(messages, compress_tool_results), self.id)
 
     def _format_tools(self, tools):
         formatted = super()._format_tools(tools)
