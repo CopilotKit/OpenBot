@@ -114,8 +114,8 @@ export function addedByMe(
  * asked to end it there: the app offers no way to, or didn't answer. Said plainly, so nobody
  * believes they ended access the app still lists.
  */
-export function disconnectedHere(title: string, vendor: string): string {
-  return `Disconnected. No Bot can use your ${title} account now. To remove OpenBot from it too, use your ${vendor} account's third-party access settings.`;
+export function disconnectedHere(title: string, where: string): string {
+  return `Disconnected. No Bot can use your ${title} account now. To remove OpenBot from it too, use your ${where} account's third-party access settings.`;
 }
 
 /** The longest action name this page will repeat back. Real ones are far shorter. */
