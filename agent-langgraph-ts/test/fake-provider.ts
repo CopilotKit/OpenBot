@@ -28,8 +28,14 @@ export type Call = {
   /** Gemini's `thoughtSignature` on the call's part. */
   signature?: string;
 };
+/**
+ * Anthropic's thinking blocks, each before the step's text and calls, with its signature. Under
+ * `display: "omitted"` or `"updates"` a reasoning block's text is empty; under `"updates"` a
+ * progress update carries its summary.
+ */
+export type Thinking = { thinking: string; signature: string };
 export type Turn =
-  | { text?: string; calls?: Call[]; stop?: string }
+  | { text?: string; calls?: Call[]; stop?: string; thinking?: Thinking[] }
   | { status: number; body: unknown };
 export type Recorded = {
   path: string;
@@ -300,7 +306,7 @@ function responses(
 function anthropic(
   response: ServerResponse,
   body: Record<string, unknown>,
-  turn: { text?: string; calls?: Call[]; stop?: string },
+  turn: { text?: string; calls?: Call[]; stop?: string; thinking?: Thinking[] },
 ) {
   const message = {
     id: "msg_fake",
@@ -322,6 +328,36 @@ function anthropic(
     }),
   );
   let index = 0;
+  // As Anthropic streams a thinking block: opened empty, its text as `thinking_delta` (one empty
+  // delta for a block with none), then its `signature_delta`.
+  for (const block of turn.thinking ?? []) {
+    frames.push(
+      named("content_block_start", {
+        type: "content_block_start",
+        index,
+        content_block: { type: "thinking", thinking: "", signature: "" },
+      }),
+    );
+    for (const piece of block.thinking.match(/.{1,12}/gs) ?? [""])
+      frames.push(
+        named("content_block_delta", {
+          type: "content_block_delta",
+          index,
+          delta: { type: "thinking_delta", thinking: piece },
+        }),
+      );
+    frames.push(
+      named("content_block_delta", {
+        type: "content_block_delta",
+        index,
+        delta: { type: "signature_delta", signature: block.signature },
+      }),
+    );
+    frames.push(
+      named("content_block_stop", { type: "content_block_stop", index }),
+    );
+    index += 1;
+  }
   if (turn.text) {
     frames.push(
       named("content_block_start", {
