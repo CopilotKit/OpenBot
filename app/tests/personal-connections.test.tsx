@@ -262,9 +262,7 @@ describe("Connections in the personal edition", () => {
   test("lists every app you could add under Connect an app, the ones that need setup included, with no count", async () => {
     const { view } = draw("personal");
     await view.findByTestId("account-notion");
-    expect(
-      view.getByRole("textbox", { name: "Search apps" }),
-    ).toBeTruthy();
+    expect(view.getByRole("textbox", { name: "Search apps" })).toBeTruthy();
     // Nothing is in use yet, so there is no Your apps.
     expect(view.queryByRole("heading", { name: "Your apps" })).toBeNull();
     const add = view.getByRole("heading", { name: "Connect an app" })
@@ -442,10 +440,7 @@ test("a search that matches nothing says No matches, with no sections and no dir
   connected = ["notion"];
   const { view, user } = draw("personal");
   await view.findByTestId("account-browse");
-  await user.type(
-    view.getByRole("textbox", { name: "Search apps" }),
-    "zzzz",
-  );
+  await user.type(view.getByRole("textbox", { name: "Search apps" }), "zzzz");
   expect(await view.findByText("No matches")).toBeTruthy();
   expect(view.getByText("Nothing matches “zzzz”.")).toBeTruthy();
   expect(
@@ -467,10 +462,7 @@ test("a search that matches nothing says No matches, with no sections and no dir
 test("in the team edition, a search that matches nothing says No matches", async () => {
   const { view, user } = draw("team");
   await view.findByTestId("account-notion");
-  await user.type(
-    view.getByRole("textbox", { name: "Search apps" }),
-    "zzzz",
-  );
+  await user.type(view.getByRole("textbox", { name: "Search apps" }), "zzzz");
   expect(await view.findByText("No matches")).toBeTruthy();
   expect(view.queryByTestId("account-notion")).toBeNull();
 });
@@ -561,9 +553,7 @@ describe("when Connections can't list apps", () => {
     failing = new Set([APPS_PATH, DEPLOYMENT_PATH]);
     const { view } = draw(null, "/connections", { fetchApps: true });
     const alert = await appsAlert(view);
-    expect(alert.textContent).toContain(
-      "Couldn't load your apps. Try again.",
-    );
+    expect(alert.textContent).toContain("Couldn't load your apps. Try again.");
     expect(alert.textContent).not.toMatch(/admin|Setup/);
   });
 
@@ -614,7 +604,5 @@ test("while the apps and your accounts load, the page draws tiles' shape and no 
 
   release();
   expect(await view.findByTestId("account-notion")).toBeTruthy();
-  expect(
-    view.queryByRole("status", { name: "Loading your apps" }),
-  ).toBeNull();
+  expect(view.queryByRole("status", { name: "Loading your apps" })).toBeNull();
 });

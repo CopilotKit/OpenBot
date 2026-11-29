@@ -162,10 +162,7 @@ test("an app the person hasn't connected reads as not connected on Activity, the
   });
   const notConnected = {
     what: ["Fetch emails", "Gmail"],
-    decision: [
-      "Not connected",
-      "Gmail isn't connected. Connect it in Apps.",
-    ],
+    decision: ["Not connected", "Gmail isn't connected. Connect it in Apps."],
   };
   expect(drawn(view.container)).toEqual([
     notConnected,
