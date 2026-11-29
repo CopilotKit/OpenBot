@@ -8,6 +8,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- The Audit page's filter menus say a failed read at once, instead of trying once more in silence
+  and saying it only if that try failed too. The choices are asked again whenever a menu opens, so
+  nothing else changed.
+
 - A Mastra Bot on a Gemini model through an OpenAI-compatible endpoint no longer fails when the
   model makes a tool call. Gemini streams the call without the index the chat stream expects,
   and the run failed before the call landed; the missing index is now filled in from the call's

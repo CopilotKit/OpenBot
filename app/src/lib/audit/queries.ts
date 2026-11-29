@@ -33,6 +33,13 @@ export function auditVocabularyQueryOptions() {
         signal,
         fallback: "Couldn't load the filters",
       }),
+    /*
+     * The Audit page asks for the choices again each time a menu opens, so this read is not asked
+     * again by itself. A menu that opens on a refused read says so at once, rather than sitting on
+     * "Loading…" behind the retry every read gets — whose wait is a timer in the page, and a timer
+     * in a loaded browser is waited out long past its second (the WebKit job's flaky test #2417).
+     */
+    retry: false,
   });
 }
 
