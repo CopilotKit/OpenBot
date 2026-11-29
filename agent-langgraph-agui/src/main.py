@@ -343,17 +343,43 @@ async def answer(state: MessagesState):
     from openai import AuthenticationError, PermissionDeniedError
     from langchain_openai.chatgpt_oauth import _ChatGPTOAuthRefreshError
 
+    # Here rather than at the top, like the imports above: it needs langchain-core, and this
+    # module is also imported to read a deployment's provider configuration without it.
+    from . import progress_reminder
+
     try:
         model = await _plan_model()
         if progress_updates.asks_for_updates(model):
             current_tools().progress.asked = True
+        # Read from the graph's own thread: where a silent stretch ends, the model is reminded to
+        # say a line (progress_reminder.py).
+        places = progress_reminder.reminder_places(
+            state["messages"], current_tools().progress.asked
+        )
+        form = progress_reminder.reminder_form(model)
         messages = model_messages(state["messages"])
         if is_gemini(model):
             # Only Gemini can read one: no other provider is sent a call's sealed value.
             messages = signed(messages, current_tools().signatures)
         if _wants_system_turns_first(model):
             messages = _system_turns_first(messages)
-        return {"messages": [await bind_tools(model).ainvoke(messages)]}
+        # Put in after the system turns are moved up, so a reminder stays where it was put.
+        if form == progress_reminder.SYSTEM and places:
+            model = progress_reminder.in_place(model)
+        try:
+            sent = progress_reminder.with_reminders(messages, places, form)
+            return {"messages": [await bind_tools(model).ainvoke(sent)]}
+        except Exception as error:
+            # A proxy that takes no system message mid-thread: reminded in the person's turn instead.
+            if not (
+                form == progress_reminder.SYSTEM
+                and places
+                and progress_reminder.refuses_system_reminder(error)
+            ):
+                raise
+            progress_reminder.stop_system_reminders(model)
+            sent = progress_reminder.with_reminders(messages, places, progress_reminder.TURN)
+            return {"messages": [await bind_tools(model).ainvoke(sent)]}
     except (AuthenticationError, PermissionDeniedError, _ChatGPTOAuthRefreshError) as error:
         # Typed provider boundary only. A callback or harness 401 is a different credential. A
         # 403 for an account out of credit (xAI answers so) is not a sign-in problem at all.
