@@ -54,7 +54,7 @@ export function resumeUrlFor(
 }
 
 /**
- * The phone app's sign-in hand-off, on this origin (docs/shell-sign-in.md on the server, "Returning
+ * The phone app's sign-in hand-off, on this origin (the server's hand-off contract, "Returning
  * through /sign"). On a self-hosted OpenBot a signed-out sign-in sheet lands on `/sign` carrying
  * `shell_challenge`, `shell_platform` and `shell_callback`; once signed in, the sheet goes on to the
  * hand-off, which shows "Continue to the OpenBot app", rather than into the web app inside the sheet.
