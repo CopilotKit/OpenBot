@@ -184,6 +184,7 @@ import { ReplyToolbar } from "./telemetry-assistant-message";
 import {
   dropRepeatedAppCards,
   groupToolSteps,
+  ServerStepIcon,
   ToolActivity,
   type ToolGroup,
   type TranscriptItem,
@@ -1260,8 +1261,13 @@ const TranscriptMessage = memo(function TranscriptMessage({
            * Its room is kept while the reply is still being written, unseen and out of reach, so the
            * reply does not move when its turn ends and the toolbar shows: the transcript holds a
            * reply still at that moment (transcript-room.test.tsx).
+           *
+           * ONLY WHILE IT IS THE NEWEST ROW. A line the Bot says on the way, with a step drawn after
+           * it, is the last words of the reply so far too, and kept the room: the step under way sat
+           * about 80 pixels under it, three times the gap between any other two rows, until the
+           * Bot said its next line (step-rows-layout.test.tsx).
            */}
-          {!isUser && copy !== undefined ? (
+          {!isUser && copy !== undefined && (settled || streaming) ? (
             <div
               aria-hidden={settled ? undefined : true}
               className={cn("mt-5", !settled && "invisible")}
@@ -2030,6 +2036,7 @@ export function ServerToolLine({
       <ToolLine
         {...(detail ? { detail } : {})}
         bare
+        icon={<ServerStepIcon name={name} />}
         label={label}
         running={running}
       >
@@ -2050,6 +2057,7 @@ export function ServerToolLine({
       {...(failed && ownToolFailedLabel(name)
         ? { failedLabel: ownToolFailedLabel(name) ?? undefined }
         : {})}
+      icon={<ServerStepIcon name={name} />}
       label={label}
       refused={refused}
       failed={failed}
