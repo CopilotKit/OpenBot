@@ -21,6 +21,7 @@ import {
   botSettings,
   providerSpec,
 } from "../../../shared/model-providers";
+import { withDefaultToolCallIndexes } from "./tool-call-index";
 
 /** The providers this Bot can drive: the ones whose SDK modules it loads below. */
 const SUPPORTED_PROVIDERS = new Set(["openai", "anthropic"]);
@@ -79,6 +80,9 @@ async function buildModel(runKey?: string) {
       (compatible
         ? apiKeyOrPlaceholder(process.env[spec.keyVariable])
         : undefined),
+    // A compatible address may stream tool calls without the index the SDK requires
+    // (tool-call-index.ts). OpenAI's own Responses path never sees a chat chunk.
+    ...(compatible ? { fetch: withDefaultToolCallIndexes() } : {}),
   });
   // Compatible endpoints commonly expose Chat Completions; OpenAI keeps its Responses default.
   return compatible ? openai.chat(model) : openai(model);
