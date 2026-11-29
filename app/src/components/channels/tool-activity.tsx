@@ -945,6 +945,25 @@ function IconStack({ kinds }: { kinds: StepKind[] }) {
   );
 }
 
+/** The kind of step a call the server ran is, as `stepDetails` names it: research, an app, or one of ours. */
+function serverStepKind(name: string): StepKind {
+  if (!name.startsWith("mcp__")) return "tool";
+  const [, server = "", ...rest] = name.split("__");
+  return researchRoleOfTool(server, rest.join("__")) ?? "connector";
+}
+
+/**
+ * The icon before a call the server ran, drawn on a line of its own: the one a folded line draws for
+ * that kind of step.
+ *
+ * A call between two things the Bot said is a line of its own, not a fold, and it was drawn with no
+ * icon, so a single "Read web pages" under a folded "Searched the web and read 2 pages" read as a
+ * different kind of thing. Bots that say a line between their steps leave many such single lines.
+ */
+export function ServerStepIcon({ name }: { name: string }) {
+  return <IconStack kinds={[serverStepKind(name)]} />;
+}
+
 export function StepStatus({
   step,
   active,
