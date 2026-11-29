@@ -551,7 +551,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
             "type": navigationAction.navigationType.rawValue,
         ])
         // The sign-in callback is only ever taken from the sheet the app started.
-        if scheme == "openbotshell" {
+        if scheme == HandoffConfig.callbackScheme {
             diagnostics.log("callback-scheme-refused", [:])
             decisionHandler(.cancel)
             return
@@ -788,7 +788,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         } else if scheme == "http" || scheme == "https" {
             // Other sites open in an in-app Safari sheet.
             presentSafari(url)
-        } else if scheme != "openbotshell" {
+        } else if scheme != HandoffConfig.callbackScheme {
             openExternal(url, mainFrame: true, tapped: navigationAction.navigationType == .linkActivated)
         }
         return nil

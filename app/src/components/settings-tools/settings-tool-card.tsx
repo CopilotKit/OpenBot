@@ -1,3 +1,4 @@
+import type { CardPlace } from "@/lib/copilot/carry-on";
 import {
   type SettingsApprovalBody,
   type SettingsToolCard,
@@ -63,10 +64,13 @@ export function SettingsToolCall({
   name,
   args,
   result,
+  place,
 }: {
   name: string;
   args?: string;
   result?: string;
+  /** Where this call sits in the conversation, for a card that may carry the task on. */
+  place?: CardPlace;
 }) {
   const tool = settingsToolOf(name);
   const Card = settingsToolCardFor(name);
@@ -79,6 +83,7 @@ export function SettingsToolCall({
       state={read.state}
       tool={tool}
       {...(read.reason ? { reason: read.reason } : {})}
+      {...(place ? { place } : {})}
     />
   );
 }

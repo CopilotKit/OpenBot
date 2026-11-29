@@ -15,12 +15,14 @@ What is native:
   anything unexpected: the web app's own sign-in, full screen in the web view
   (`/sign?native-sign-in=web`) with a Cancel bar. `{"handoff":true,"callback":"scheme",…}`: the
   system sign-in sheet (`ASWebAuthenticationSession`) opens `/api/auth/shell/handoff?challenge=…&platform=ios`
-  and finishes on `openbotshell://signed-in?ticket=…` (the scheme is NOT registered in Info.plist:
-  only the sheet the app started can take it). `{"handoff":true,"callback":"https","callbackUrl":
+  and finishes on `bot.open.shell:/signed-in?ticket=…` (reverse-domain, 1 slash; the scheme is NOT
+  registered in Info.plist: only the sheet the app started can take it). `{"handoff":true,"callback":"https","callbackUrl":
   "<base>/api/auth/shell/callback"}`: the same, finishing on that https address, which only this
   app can claim (iOS 17.4+, associated domains; below 17.4, or if the sheet cannot start, the web
-  sign-in). The ticket and the verifier then go to `/api/auth/shell/enter` in the web view, which
-  sets the session cookie there. While
+  sign-in). The ticket then goes to `/api/auth/shell/enter?ticket=…&to=…` in the web view, loaded with
+  2 headers on that 1 request, `OpenBot-Shell: ios` and `OpenBot-Shell-Verifier: <the PKCE verifier>`
+  (never in the address: a server reads no verifier from the query), which sets the session cookie
+  there. While
   signed in, the hosted sign-in's renewal (`/api/auth/hosted/sign-in`) runs in the sheet the same
   way when the server has the hand-off.
 - **The tab bar.** A UIKit `UITabBar` under the web view: Chats, Home, Bots (the first tab's id stays `conversations`). A tap asks the
@@ -91,7 +93,10 @@ What is native:
     plain-mode probe (`slide_repeat` runs them more than once); on any other build they skip. The video
     workflow's `which=swipe` records them.
   - What a simulator cannot tell: how it feels under a finger at 120 Hz, and what the pictures cost
-    in memory on an older phone.
+    in memory on an older phone. Also open: in a recording (run 46191657874) about 4.5 s pass
+    between the Account menu closing and Settings drawing, while the page's `route /settings` came
+    0.19 s after `will-navigate` (the web side's waits are capped near 220 ms). The rest is after the
+    page settled: the simulator's paint, or how long the picture is kept. Not seen on a phone.
 - **The web navigation (a variant, off by default).** Info.plist's `OpenBotNavigation`, from the
   build setting `OPENBOT_NAVIGATION`: `tabs` (the native tab bar, the default) or `web` (the
   `DebugWebNav` configuration, scheme `OpenBotShellWebNav`). A shipped setting with no launch-time

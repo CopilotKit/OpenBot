@@ -13,6 +13,7 @@ Serves two origins on 127.0.0.1:
     GET  /api/persist/check   {"cookie": true|false}: did probe_persist come back
     GET  /status/503          an HTML error page with status 503
     GET  /api/echo-headers    an HTML page listing the request's Sec-Fetch-* and OpenBot-Shell headers
+                              (OpenBot-Shell-Verifier only as present or absent and its length: never its value)
     GET  /download            a text file sent as an attachment (Content-Disposition)
   API port 8766 ("a different-origin API"), nothing static:
     GET     /nocors           JSON with no CORS headers (a cross-origin fetch must be blocked)
@@ -146,7 +147,11 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/echo-headers":
             names = ["Sec-Fetch-Site", "Sec-Fetch-Mode", "Sec-Fetch-Dest", "Sec-Fetch-User", "OpenBot-Shell"]
             rows = "".join(f"<p>{n}: {self.headers.get(n) or '(absent)'}</p>" for n in names)
-            print("echo-headers " + " | ".join(f"{n}={self.headers.get(n)}" for n in names), flush=True)
+            verifier = self.headers.get("OpenBot-Shell-Verifier")
+            shown = f"(present, {len(verifier)} characters)" if verifier else "(absent)"
+            rows += f"<p>OpenBot-Shell-Verifier: {shown}</p>"
+            print("echo-headers " + " | ".join(f"{n}={self.headers.get(n)}" for n in names)
+                  + f" | OpenBot-Shell-Verifier={shown}", flush=True)
             return self.send_body(200, "text/html; charset=utf-8",
                                   f"<!doctype html><title>Headers</title><h1>Request headers</h1>{rows}")
         if path.startswith("/api/"):

@@ -658,6 +658,11 @@ final class ShellFlowUITests: ShellTestCase {
         screenshot("enter-headers-renewal")
         XCTAssertTrue(renewal.contains { $0.contains("OpenBot-Shell: ios") }, "the renewal's load did not carry OpenBot-Shell: ios")
         XCTAssertTrue(signedOut.contains { $0.contains("OpenBot-Shell: ios") }, "the sign-in's load did not carry OpenBot-Shell: ios")
+        // The PKCE verifier rides in its own header on that 1 request (the probe shows only its length).
+        XCTAssertTrue(signedOut.contains { $0.contains("OpenBot-Shell-Verifier: (present, 43 characters)") },
+                      "the sign-in's load did not carry OpenBot-Shell-Verifier")
+        XCTAssertTrue(renewal.contains { $0.contains("OpenBot-Shell-Verifier: (present, 43 characters)") },
+                      "the renewal's load did not carry OpenBot-Shell-Verifier")
     }
 
     // MARK: - Per-tab navigation (the web app keeps one stack per tab; the shell sends openbot:back)
