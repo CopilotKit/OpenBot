@@ -2,13 +2,12 @@ import { IconPlug } from "@tabler/icons-react";
 import { AppAccessCard } from "@/components/channels/app-access-card";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
-
 import {
   type SettingsChange,
-  type SettingsChangeRow,
   SettingsChangeCard,
-  type SettingsChangeState,
+  type SettingsChangeRow,
   SettingsChangeRows,
+  type SettingsChangeState,
 } from "./settings-change-card";
 
 /**
