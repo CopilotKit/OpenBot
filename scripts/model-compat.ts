@@ -645,10 +645,39 @@ export function renderTable(results: readonly Result[]): string {
 
 const ORDER = { fail: 0, skipped: 1, pass: 2 } as const;
 
+/** What names one row's model across the images it was checked on: harness, provider, model. */
+const rowKey = (row: Result) => `${row.harness}|${row.providerId}|${row.model}`;
+
 /**
- * The summary: what failed first, then what was skipped for want of a key, then what passed. The
- * issue's copy leaves out what passed and keeps at most `maxFailed` failures, since an issue body
- * holds 65,536 characters and the run's own summary has the rest.
+ * The failures the next release already carries the fix for: a model that failed on a published
+ * image and answered through the `source` image built from this commit. docs/releasing.md says the
+ * `latest` rows stay red until a release ships the fix, so counting one of these among the
+ * failures spends the issue body's row cap on a row nobody can act on and hides the rows that are
+ * still broken on `source`, which are the only ones a change here can move.
+ */
+function shippingFix(results: readonly Result[]): Set<string> {
+  const answered = new Set(
+    results
+      .filter((row) => row.tag === SOURCE && row.status === "pass")
+      .map(rowKey),
+  );
+  return new Set(
+    results
+      .filter(
+        (row) =>
+          row.tag !== SOURCE &&
+          row.status === "fail" &&
+          answered.has(rowKey(row)),
+      )
+      .map(rowKey),
+  );
+}
+
+/**
+ * The summary: what failed first, then what was skipped for want of a key, then what passed, then
+ * the failures only a published image still has. The issue's copy leaves out what passed and keeps
+ * at most `maxFailed` failures, since an issue body holds 65,536 characters and the run's own
+ * summary has the rest.
  */
 export function renderSummary(
   results: readonly Result[],
@@ -667,6 +696,14 @@ export function renderSummary(
   const count = (status: Result["status"]) =>
     results.filter((row) => row.status === status).length;
   const failed = sorted.filter((row) => row.status === "fail");
+  const shipped = shippingFix(results);
+  // What is still broken on the image this commit builds, which is the only part a change here
+  // can move, and what only a published image still has. A `source` row is never the second kind:
+  // it is the next release, so its failures are always still broken.
+  const broken = failed.filter((row) => !shipped.has(rowKey(row)));
+  const shipping = failed.filter(
+    (row) => row.tag !== SOURCE && shipped.has(rowKey(row)),
+  );
   const skipped = sorted.filter((row) => row.status === "skipped");
   const passed = sorted.filter((row) => row.status === "pass");
   const missing = [
@@ -684,16 +721,21 @@ export function renderSummary(
     `${count("fail")} failed, ${count("pass")} passed, ${count("skipped")} skipped.`,
     "",
   ];
+  if (shipping.length)
+    parts.push(
+      `${shipping.length} of those failed only on a published image: the same model answered through the \`source\` image built from this commit, so the next release carries the fix. They are listed last.`,
+      "",
+    );
   if (missing.length)
     parts.push(
       `Skipped for want of a key, not failed: add the repository secret${missing.length > 1 ? "s" : ""} ${missing.map((name) => `\`${name}\``).join(", ")} to check ${missing.length > 1 ? "those providers" : "that provider"}.`,
       "",
     );
-  if (failed.length) {
-    parts.push("### Failed", "", renderTable(failed.slice(0, maxFailed)), "");
-    if (failed.length > maxFailed)
+  if (broken.length) {
+    parts.push("### Failed", "", renderTable(broken.slice(0, maxFailed)), "");
+    if (broken.length > maxFailed)
       parts.push(
-        `And ${failed.length - maxFailed} more failures, in the run's summary.`,
+        `And ${broken.length - maxFailed} more failures, in the run's summary.`,
         "",
       );
   }
@@ -705,6 +747,13 @@ export function renderSummary(
       renderTable(passed),
       "",
       "</details>",
+      "",
+    );
+  if (shipping.length)
+    parts.push(
+      "### Fixed on the source image, shipping with the next release",
+      "",
+      renderTable(shipping),
       "",
     );
   return parts.join("\n");

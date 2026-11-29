@@ -12,6 +12,8 @@ import {
   PROVIDERS,
   parseCapabilities,
   providersFor,
+  type Result,
+  renderSummary,
   renderTable,
   usableModels,
 } from "./model-compat";
@@ -370,6 +372,114 @@ test("the table escapes what would break a Markdown row", () => {
     },
   ]);
   expect(table).toContain("a \\| b c");
+});
+
+const row = (
+  harness: string,
+  tag: string,
+  model: string,
+  status: "pass" | "fail",
+  detail: string,
+): Result => ({
+  harness,
+  tag,
+  provider: "Google (key)",
+  providerId: "google",
+  model,
+  status,
+  detail,
+});
+
+test("a failure only a published image has is listed as shipping, not as one to fix", () => {
+  // The Agno harness sent Google an Agno-internal tool field until #2384: the published image
+  // still does, the image built from that commit does not.
+  const summary = renderSummary([
+    row("agent-agno", "latest", "gemini-2.5-flash", "fail", "Unknown name"),
+    row("agent-agno", "source", "gemini-2.5-flash", "pass", "OK"),
+  ]);
+  expect(summary).toContain("1 failed");
+  expect(summary).toContain(
+    "### Fixed on the source image, shipping with the next release",
+  );
+  expect(summary).not.toContain("### Failed");
+});
+
+test("a failure the source image also has stays a failure to fix", () => {
+  const summary = renderSummary([
+    row(
+      "agent-agno",
+      "latest",
+      "gemini-omni-1.1-flash",
+      "fail",
+      "Error code: 400",
+    ),
+    row(
+      "agent-agno",
+      "source",
+      "gemini-omni-1.1-flash",
+      "fail",
+      "Error code: 400",
+    ),
+  ]);
+  expect(summary).toContain("### Failed");
+  expect(summary).not.toContain("shipping with the next release");
+});
+
+test("a failure on the source image is never listed as shipping", () => {
+  const summary = renderSummary([
+    row("agent-adk", "latest", "gemini-2.5-flash", "fail", "Unknown name"),
+    row("agent-adk", "source", "gemini-2.5-flash", "pass", "OK"),
+    row(
+      "agent-adk",
+      "latest",
+      "gemini-omni-1.1-flash",
+      "fail",
+      "Error code: 400",
+    ),
+    row(
+      "agent-adk",
+      "source",
+      "gemini-omni-1.1-flash",
+      "fail",
+      "Error code: 400",
+    ),
+  ]);
+  const shipping = summary.split("shipping with the next release")[1] ?? "";
+  expect(shipping).toContain("gemini-2.5-flash");
+  expect(shipping).not.toContain("gemini-omni-1.1-flash");
+});
+
+test("the issue's row cap is spent on what is still broken, not on what already ships fixed", () => {
+  const summary = renderSummary(
+    [
+      row("agent-adk", "latest", "gemini-2.5-flash", "fail", "Unknown name"),
+      row("agent-adk", "source", "gemini-2.5-flash", "pass", "OK"),
+      row(
+        "agent-adk",
+        "latest",
+        "gemini-omni-1.1-flash",
+        "fail",
+        "Error code: 400",
+      ),
+      row(
+        "agent-adk",
+        "source",
+        "gemini-omni-1.1-flash",
+        "fail",
+        "Error code: 400",
+      ),
+    ],
+    { passed: false, maxFailed: 1 },
+  );
+  const failed = summary.split("### Failed")[1]?.split("###")[0] ?? "";
+  expect(failed).toContain("gemini-omni-1.1-flash");
+  expect(failed).not.toContain("gemini-2.5-flash");
+  // Two failures are still broken on the source image and only one row is kept, so the count left
+  // out is of those two — the one already fixed on source does not spend the cap.
+  expect(summary).toContain("And 1 more failures");
+  expect(summary).toContain(
+    "### Fixed on the source image, shipping with the next release",
+  );
 });
 
 test("every provider the Desktop offers by address is checked", () => {

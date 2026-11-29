@@ -1202,6 +1202,10 @@ list needs a key.
   accepts: fix how the harness sets up its model, or bump the framework if a newer one does.
 - Billing, rate limits or a refused key are the key's problem, not a client's: fix the key.
 
+A model that failed on a published image and answered on `source` is counted apart from the rest
+and listed last, under "Fixed on the source image, shipping with the next release": the issue body
+keeps 150 rows, so those would otherwise spend the cap on rows no change here can move.
+
 To run it locally (needs Docker), with keys in the environment or an env file:
 
 ```sh
