@@ -317,7 +317,8 @@ describe.skipIf(!asked)("add_custom_mcp's cards", () => {
               state: "refused",
               badge: "Not added",
               live: null,
-              link: { text: "Open Add custom MCP", href: "/connections/new" },
+              // A member refused where apps are locked down: nothing offered he can't use.
+              link: null,
             });
             expect(cards.refused?.text).toContain("Priya Raman");
           } finally {

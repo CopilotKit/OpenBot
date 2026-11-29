@@ -1,6 +1,10 @@
 import { IconPlug } from "@tabler/icons-react";
+import { useQuery } from "@tanstack/react-query";
 import { AppAccessCard } from "@/components/channels/app-access-card";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
 import {
   type SettingsChange,
@@ -181,10 +185,19 @@ export function AddCustomMcpCard({
   const bot = botOf(output);
   const already = (output as Output | null)?.added === false;
   const answered = (output as Output | null)?.state;
-  // A refusal that sends the person to the form names it: the way there, one press away.
+  /*
+   * A refusal that sends the person to the form names it: the way there, one press away. Only for
+   * somebody who can finish there what the Bot couldn't: an admin, who types a server's key on it,
+   * or the one person of a personal OpenBot. FOUND IN THE LIVE RUN: a member refused because apps
+   * are locked down was offered the form, whose Add custom MCP the Apps page doesn't offer him.
+   */
+  const role = useQuery(currentUserQueryOptions()).data?.role;
+  const personal =
+    useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
   const toForm =
     (state === "refused" || state === "failed") &&
-    Boolean(reason?.includes("Add custom MCP"));
+    Boolean(reason?.includes("Add custom MCP")) &&
+    (personal || isOrganizationAdmin(role));
   const link =
     state === "done" && app.id
       ? {

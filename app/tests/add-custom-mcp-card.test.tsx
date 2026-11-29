@@ -19,7 +19,12 @@ import {
   settingsApprovalBodyFor,
 } from "@/components/settings-tools/settings-tool-card";
 import type { AppAccess } from "@/lib/app-access/queries";
-import { APPS_SETTING_PATH, appsSettingResponse } from "./admin-settings-api";
+import { ME_PATH, meResponse } from "./accounts-api";
+import {
+  APPS_SETTING_PATH,
+  appsSettingResponse,
+  DEPLOYMENT_PATH,
+} from "./admin-settings-api";
 import { appAccess } from "./app-access-fixture";
 import { botAppPath, botAppResponse } from "./bot-grants-api";
 import { botPath, botResponse } from "./bots-api";
@@ -266,7 +271,62 @@ test("already ready: says it is ready to use and offers nothing more", async () 
   expect(view.queryByRole("button")).toBeNull();
 });
 
-test("refused: the server's reason, nothing drawn as added, and the form it names one press away", async () => {
+/** The signed-in person, on the team edition, for the refusals that differ by who reads them. */
+function signedInAs(role: "admin" | "member") {
+  global.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url === DEPLOYMENT_PATH) return Response.json({ edition: "team" });
+    if (url === ME_PATH)
+      return meResponse({ user: { id: "usr_me", role, name: "Me" } });
+    return Response.json({});
+  }) as unknown as typeof fetch;
+}
+
+/** The refusal's card, once drawn. */
+async function refusedCard(reason: string) {
+  const view = mount(
+    <SettingsToolCall
+      args={JSON.stringify({ url: URL_ASKED })}
+      name={TOOL}
+      result={`Refused. ${reason}`}
+    />,
+  );
+  const card = await waitFor(() => {
+    const found = view.container.querySelector("[data-settings-card]");
+    if (!found) throw new Error("not drawn");
+    return found as HTMLElement;
+  });
+  return { view, card };
+}
+
+test("refused for an admin: a server that needs a key, and the form where she types it one press away", async () => {
+  signedInAs("admin");
+  const reason =
+    "Sandbar needs a key to connect, and a key is never typed into a conversation. Open Apps in the sidebar, press Add custom MCP, and add https://api.sandbar.com/mcp there with its key.";
+  const { view, card } = await refusedCard(reason);
+  expect(card.getAttribute("data-state")).toBe("refused");
+  expect(card.textContent).toContain(reason);
+  const link = await view.findByRole("link", { name: "Open Add custom MCP" });
+  expect(link.getAttribute("href")).toBe("/connections/new");
+});
+
+/*
+ * FOUND IN THE LIVE RUN. A member, with apps locked down, was refused in words that named Add custom
+ * MCP, and the card offered him the form, which the Apps page doesn't offer him and which would
+ * refuse him again. He is told who can, and offered nothing he can't use.
+ */
+test("refused for a member where apps are locked down: who can add it, and no way to a form that isn't his", async () => {
+  signedInAs("member");
+  const reason =
+    "Only an admin can add an MCP server here, because an app is added for everyone in the organization and an admin has locked apps down. Your admin is Priya Raman (priya@acme.test). Ask one of them to add https://api.sandbar.com/mcp: they can ask their own Bot, or open Apps in the sidebar and press Add custom MCP.";
+  const { view, card } = await refusedCard(reason);
+  expect(card.textContent).toContain(reason);
+  await settleReactWork();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(view.queryByRole("link", { name: "Open Add custom MCP" })).toBeNull();
+});
+
+test("refused: the server's reason, nothing drawn as added", async () => {
   const reason =
     "Only an admin can add an MCP server here, because an app is added for everyone in the organization and an admin has locked apps down. Your admin is Priya Raman (priya@acme.test). Ask one of them to add https://api.sandbar.com/mcp: they can ask their own Bot, or open Apps in the sidebar and press Add custom MCP.";
   const view = mount(
@@ -287,11 +347,6 @@ test("refused: the server's reason, nothing drawn as added, and the form it name
   // Named from the address while the server never named it.
   expect(card.querySelector('[data-app="Sandbar"]')).toBeTruthy();
   expect(card.querySelector("[data-app-access]")).toBeNull();
-  expect(
-    view
-      .getByRole("link", { name: "Open Add custom MCP" })
-      .getAttribute("href"),
-  ).toBe("/connections/new");
 });
 
 test("while it runs, the server is named from its address", () => {

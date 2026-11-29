@@ -9,6 +9,7 @@ from pathlib import Path
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from empty_turns import without_empty_turns
 from model_providers import bot_settings, litellm_model_id
 from run_model_key import RunModelKey
 import gemini_signatures
@@ -42,6 +43,20 @@ def _model_id() -> str:
     provider = settings.provider
     model = settings.model
     return litellm_model_id(provider, model)
+
+
+class WordsAsSaid(LiteLLMModel):
+    """LiteLLM, sending each step with only the words the model said.
+
+    A step with no words goes as no words, never as LiteLLM's "[System: Empty message content
+    sanitised to satisfy protocol]", which Claude would read as its own line and say again
+    (`shared/empty_turns.py`). Only the request each call sends changes: the agent's messages are
+    left as they were.
+    """
+
+    def format_request(self, messages, *args, **kwargs):
+        request = super().format_request(messages, *args, **kwargs)
+        return {**request, "messages": without_empty_turns(request["messages"])}
 
 
 app = FastAPI()
@@ -94,7 +109,7 @@ add_strands_fastapi_endpoint(
     app,
     WithoutForwardedProps(
         name="openbot",
-        agent=Agent(model=LiteLLMModel(model_id=_model_id())),
+        agent=Agent(model=WordsAsSaid(model_id=_model_id())),
         hooks=[RunSystemPrompt(), ProgressReminder()],
     ),
     "/",

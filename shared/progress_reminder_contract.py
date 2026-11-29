@@ -231,14 +231,18 @@ def _thread_after(events: list[dict], before: list[dict]) -> list[dict]:
     return [*before, *added.values()]
 
 
-def run_job(post: Callable[[dict], str], *, model: str, runs: int = 64) -> list[str]:
+def run_job(
+    post: Callable[[dict], str], *, model: str, runs: int = 64, earlier: list[dict] | None = None
+) -> list[str]:
     """Drives the job to its answer through `post` (one AG-UI run, its SSE body back).
 
-    Every run's handed-back call is answered with `result_of` its step and the whole thread sent
-    back. Returns each run's SSE body, for what the person would see.
+    The thread starts with the `earlier` messages, if any, before the job's question. Every run's
+    handed-back call is answered with `result_of` its step and the whole thread sent back. Returns
+    each run's SSE body, for what the person would see.
     """
     messages: list[dict] = [
         {"id": "standing-role:job-bot", "role": "system", "content": "You are Ledger Bot."},
+        *(earlier or []),
         {"id": "u1", "role": "user", "content": QUESTION},
     ]
     streamed: list[str] = []

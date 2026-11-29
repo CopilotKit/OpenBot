@@ -13,6 +13,7 @@ from ag_ui.core import (
 from ag_ui_langroid import LangroidAgent
 from langroid import ChatAgent, ChatAgentConfig, ChatDocument, ToolMessage
 from langroid.language_models.base import LLMFunctionSpec, LLMMessage, OpenAIToolCall, Role
+from empty_turns import without_empty_turns, words
 from progress_reminder import (
     CALLED,
     OTHER,
@@ -59,7 +60,8 @@ def _kind(message) -> str:
         return RESULT
     if role != "assistant":
         return OTHER
-    if _text(getattr(message, "content", None)).strip():
+    # Words as sent (shared/empty_turns.py): LiteLLM's placeholder in a thread from before is none.
+    if words(_text(getattr(message, "content", None))) is not None:
         return SAID
     return CALLED if getattr(message, "tool_calls", None) else QUIET
 
@@ -121,9 +123,30 @@ def _messages(input_data: RunAgentInput, system_message: str, form: str) -> list
     return messages
 
 
+def _sending_words_as_said(llm) -> None:
+    """Each request `llm` builds sends every step with only the words the model said.
+
+    Langroid writes a step that only called a tool with "" for its words, and LiteLLM sends Claude
+    a "" turn as "[System: Empty message content sanitised to satisfy protocol]", as though the
+    model had said it. Live, Claude Sonnet 5.5 copied it from its own history and said it to the
+    person 4 or 5 times on a 30-step job. The request's chat messages go through the rule every
+    LiteLLM Bot shares (shared/empty_turns.py) once Langroid has built them, for every route,
+    streamed or not; Langroid's own messages are left as they were.
+    """
+    prepare = llm._prep_chat_completion
+
+    def prepare_words_as_said(*args, **kwargs):
+        request = prepare(*args, **kwargs)
+        request["messages"] = without_empty_turns(request["messages"])
+        return request
+
+    llm._prep_chat_completion = prepare_words_as_said
+
+
 class _RequestAgent(ChatAgent):
     def __init__(self, config: ChatAgentConfig):
         super().__init__(config)
+        _sending_words_as_said(self.llm)
         self.input_messages: list[LLMMessage] = []
         self.response_ids: list[str] = []
         self.words: list[str] = []

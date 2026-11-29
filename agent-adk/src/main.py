@@ -14,6 +14,7 @@ from pathlib import Path
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from empty_turns import without_empty_turns
 from progress_reminder import with_litellm_reminders
 from model_providers import bot_settings, litellm_model_id
 from run_model_key import RunModelKey
@@ -47,17 +48,19 @@ TOKEN_HEADER = "x-openbot-agent-token"
 
 
 class RemindingLiteLLMClient(LiteLLMClient):
-    """Reminds the model to say a line after five silent tool steps in a row.
+    """Sends each step with only the words the model said, and reminds the model to say a line
+    after five silent tool steps in a row.
 
-    Applied to the messages each call sends (shared/progress_reminder.py), after ADK has
-    built them from the session: the session, the run's events and the thread the person sees
-    never hold it.
+    Applied to the messages each call sends, after ADK has built them from the session: a step
+    with no words goes as no words, never as LiteLLM's "[System: Empty message content sanitised
+    to satisfy protocol]" (shared/empty_turns.py), and then the reminder is placed
+    (shared/progress_reminder.py). The session, the run's events and the thread the person sees
+    never hold either.
     """
 
     async def acompletion(self, model, messages, tools, **kwargs):
-        return await super().acompletion(
-            model=model, messages=with_litellm_reminders(messages, model), tools=tools, **kwargs
-        )
+        sent = with_litellm_reminders(without_empty_turns(messages), model)
+        return await super().acompletion(model=model, messages=sent, tools=tools, **kwargs)
 
 
 class CompleteToolCallsLiteLlm(LiteLlm):
