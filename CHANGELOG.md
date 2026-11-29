@@ -8,6 +8,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### OpenBot Desktop
+
+- **The first setup screen's rows are Cloud, VPC and OpenBot (Self-Contained).** In a build with
+  OpenBot Cloud on, the first two rows lead with where OpenBot runs, Cloud and VPC, and say
+  "OpenBot for Business" under each. Their order, what each opens, and OpenBot (Self-Contained) are
+  unchanged.
+
 ## 1.2.3
 
 **Before upgrading.**

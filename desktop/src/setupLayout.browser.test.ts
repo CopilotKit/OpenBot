@@ -969,13 +969,9 @@ describe.skipIf(!asked)("the first screen at the window's default size", () => {
             ["google-cloud", true],
             ["kubernetes", true],
           ],
-          rows: [
-            "OpenBot Cloud",
-            "OpenBot for Business",
-            "OpenBot (Self-Contained)",
-          ],
+          rows: ["Cloud", "VPC", "OpenBot (Self-Contained)"],
           stacked: true,
-          picked: "OpenBot Cloud",
+          picked: "Cloud",
           page: "OpenBot Cloud",
           signIn: true,
           localChoice: true,
@@ -990,7 +986,7 @@ describe.skipIf(!asked)("the first screen at the window's default size", () => {
          * of it inside the page with no scrollbar. Book a demo opens the booking step, its heading
          * at the top and focused, and the calendar held to the room left, still with no scrollbar.
          */
-        await page.getByText("Your own cloud or on-prem. Book a demo.").click();
+        await page.getByRole("radio", { name: /^VPC/ }).click();
         await page
           .getByRole("button", { name: "Book a demo", exact: true })
           .waitFor();
@@ -1375,7 +1371,7 @@ describe.skipIf(!asked)("approved layout: Cloud hosting narrow", () => {
         await page
           .getByRole("heading", { name: "Set up OpenBot", exact: true })
           .waitFor();
-        await page.getByRole("radio", { name: /^OpenBot Cloud/ }).waitFor();
+        await page.getByRole("radio", { name: /^Cloud/ }).waitFor();
         await settled(page);
         expect(
           await page.evaluate(() =>
@@ -1395,9 +1391,7 @@ describe.skipIf(!asked)("approved layout: Cloud hosting narrow", () => {
           .waitFor();
         await check(".connect-to-openbot input");
         await page.getByRole("button", { name: "Back", exact: true }).click();
-        await page
-          .getByRole("radio", { name: /^OpenBot for Business/ })
-          .click();
+        await page.getByRole("radio", { name: /^VPC/ }).click();
         await page
           .getByRole("button", { name: "Book a demo", exact: true })
           .click();

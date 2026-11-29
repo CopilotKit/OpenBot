@@ -1725,8 +1725,8 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     const view = await renderApp();
     const radios = view.getAllByRole("radio") as HTMLInputElement[];
     expect(radios.map((radio) => radio.closest("label")?.textContent)).toEqual([
-      "OpenBot CloudYour Bots run in our cloud. Free usage-based trial.",
-      "OpenBot for BusinessYour own cloud or on-prem. Book a demo.",
+      "CloudOpenBot for Business",
+      "VPCOpenBot for Business",
       "OpenBot (Self-Contained)Everything runs on this computer, for trying it or personal use.",
     ]);
     expect(radios.map((radio) => [radio.value, radio.checked])).toEqual([
@@ -1877,7 +1877,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     expect(buttons(view)).toEqual(["Connect to it", "Install"]);
     expect(localCliCalls()).toEqual([]);
     // Cloud again closes it.
-    await userEvent.click(view.getByRole("radio", { name: /^OpenBot Cloud/ }));
+    await userEvent.click(view.getByRole("radio", { name: /^Cloud/ }));
     expect(
       view.queryByRole("heading", { name: "What this computer needs" }),
     ).toBeNull();
@@ -1950,13 +1950,11 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     });
     const view = await renderApp();
     const cloud = view.getByRole("radio", {
-      name: /^OpenBot Cloud/,
+      name: /^Cloud/,
     }) as HTMLInputElement;
     // Picked to begin with. Away and back, as a person who looked at another choice does.
     expect(cloud.checked).toBe(true);
-    await userEvent.click(
-      view.getByRole("radio", { name: /^OpenBot for Business/ }),
-    );
+    await userEvent.click(view.getByRole("radio", { name: /^VPC/ }));
     await userEvent.click(cloud);
     expect(cloud.checked).toBe(true);
     // Nothing to type, nothing to install, no calendar: its sign-in.
@@ -2034,7 +2032,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
       connect_to_openbot: null,
     });
     const view = await renderApp();
-    await userEvent.click(view.getByRole("radio", { name: /^OpenBot Cloud/ }));
+    await userEvent.click(view.getByRole("radio", { name: /^Cloud/ }));
     await userEvent.click(
       view.getByRole("button", { name: "Sign in to OpenBot Cloud" }),
     );
@@ -2064,9 +2062,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
         connect_to_openbot: () => new Promise(() => {}),
       });
       const view = await renderApp();
-      await userEvent.click(
-        view.getByRole("radio", { name: /^OpenBot Cloud/ }),
-      );
+      await userEvent.click(view.getByRole("radio", { name: /^Cloud/ }));
       expect(
         view.getByText(/the same here and at cloud-test\.example\.com\./),
       ).toBeTruthy();
@@ -2100,7 +2096,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
       },
     });
     const view = await renderApp();
-    await userEvent.click(view.getByRole("radio", { name: /^OpenBot Cloud/ }));
+    await userEvent.click(view.getByRole("radio", { name: /^Cloud/ }));
     const from = invokeCalls.length;
     await userEvent.click(
       view.getByRole("button", { name: "Sign in to OpenBot Cloud" }),
@@ -2141,9 +2137,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
         connect_to_openbot: () => new Promise(() => {}),
       });
       const view = await renderApp();
-      await userEvent.click(
-        view.getByRole("radio", { name: /^OpenBot Cloud/ }),
-      );
+      await userEvent.click(view.getByRole("radio", { name: /^Cloud/ }));
       expect(
         view.getByText(/the same here and at my\.cloud-test\.example\.com\./),
       ).toBeTruthy();
@@ -2187,7 +2181,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
       connect_to_openbot: () => new Promise(() => {}),
     });
     const view = await renderApp(true);
-    expect(view.getByRole("radio", { name: /^OpenBot Cloud/ })).toHaveProperty(
+    expect(view.getByRole("radio", { name: /^Cloud/ })).toHaveProperty(
       "checked",
       true,
     );

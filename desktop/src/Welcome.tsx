@@ -320,8 +320,8 @@ export function Welcome({
                 <HostingMark>
                   <IconCloud stroke={1.75} />
                 </HostingMark>
-                <span className="tile-name">OpenBot Cloud</span>
-                <span className="tile-summary">{CLOUD_SUMMARY}</span>
+                <span className="tile-name">Cloud</span>
+                <span className="tile-summary">OpenBot for Business</span>
               </label>
               <label
                 className={rowClass(shown === "business", "tile with-marks")}
@@ -338,8 +338,8 @@ export function Welcome({
                 <HostingMark>
                   <IconBuilding stroke={1.75} />
                 </HostingMark>
-                <span className="tile-name">OpenBot for Business</span>
-                <span className="tile-summary">{BUSINESS_SUMMARY}</span>
+                <span className="tile-name">VPC</span>
+                <span className="tile-summary">OpenBot for Business</span>
                 <CloudMarks />
               </label>
               {localChoice}
