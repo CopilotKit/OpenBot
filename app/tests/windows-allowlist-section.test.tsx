@@ -17,19 +17,19 @@ import {
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { WindowsAllowlistSection } from "@/components/admin/controls/computer-sections";
-import { getGetWindowsComputerResponseMock } from "@/lib/api/generated/windows-computer/windows-computer.msw";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
-import { overviewResponse, SETTINGS_PATH } from "./admin-settings-api";
+import { SETTINGS_PATH } from "./admin-settings-api";
 import { settleReactWork } from "./settle-react-work";
 
 /*
  * Admin, Computers: the programs Bots may use on Windows computers.
  *
  * Off, OpenBot sends no list and each Windows computer keeps the one it was installed with. On, the
- * list here replaces every computer's own, even when empty. Where Windows computers aren't on (the
- * person's Windows computer answers 404) the section isn't drawn. The server is faked at the fetch
- * boundary with the API's own answers.
+ * list here replaces every computer's own, even when empty. Where this OpenBot has no Windows
+ * computers (the setting's own `available` is false) the section isn't drawn. The setting has its own
+ * address, apart from the other settings. The server is faked at the fetch boundary with the API's
+ * own answers.
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -44,7 +44,7 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-const WINDOWS_COMPUTER_PATH = "/api/v2/organizations/default/windows-computer";
+const ALLOWLIST_PATH = `${SETTINGS_PATH}/windows-allowlist`;
 
 let allowlist: { enabled: boolean; apps: string[] };
 let windowsOn: boolean;
@@ -54,23 +54,14 @@ function serving() {
   writes.length = 0;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).split("?")[0];
-    if ((init?.method ?? "GET") === "PATCH" && path === SETTINGS_PATH) {
-      const body = JSON.parse(String(init?.body)) as {
-        windowsAllowlist: typeof allowlist;
-      };
+    if (path !== ALLOWLIST_PATH)
+      return Response.json({ error: "not served" }, { status: 404 });
+    if ((init?.method ?? "GET") === "PATCH") {
+      const body = JSON.parse(String(init?.body)) as typeof allowlist;
       writes.push(body);
-      allowlist = body.windowsAllowlist;
-      return Response.json({});
+      allowlist = body;
     }
-    if (path === WINDOWS_COMPUTER_PATH)
-      return windowsOn
-        ? Response.json(getGetWindowsComputerResponseMock())
-        : Response.json({ error: "not found" }, { status: 404 });
-    const overview = overviewResponse(path, {
-      settings: { windowsAllowlist: allowlist },
-    });
-    if (overview) return overview;
-    return Response.json({ error: "not served" }, { status: 404 });
+    return Response.json({ ...allowlist, available: windowsOn });
   }) as unknown as typeof fetch;
 }
 
@@ -107,7 +98,7 @@ test("hidden where Windows computers are off", async () => {
   const view = await draw();
   await waitFor(() =>
     expect(
-      queryClient.getQueryState(["windows-computer", "current"])?.status,
+      queryClient.getQueryState(["enterprise", "windows-allowlist"])?.status,
     ).toBe("success"),
   );
   await settleReactWork();
@@ -131,9 +122,7 @@ test("turning it on saves an empty list", async () => {
   const view = await draw();
   fireEvent.click(await view.findByRole("switch", { name: HEADING }));
   await waitFor(() => expect(writes).toHaveLength(1));
-  expect(writes[0]).toEqual({
-    windowsAllowlist: { enabled: true, apps: [] },
-  });
+  expect(writes[0]).toEqual({ enabled: true, apps: [] });
   expect(
     await view.findByText("Bots can't use any program until you add one."),
   ).toBeTruthy();
@@ -159,9 +148,7 @@ test("adding a program lower-cases it and refuses a path", async () => {
   await user.type(field, "Notepad.EXE");
   await user.click(view.getByRole("button", { name: "Add" }));
   await waitFor(() => expect(writes).toHaveLength(1));
-  expect(writes[0]).toEqual({
-    windowsAllowlist: { enabled: true, apps: ["notepad.exe"] },
-  });
+  expect(writes[0]).toEqual({ enabled: true, apps: ["notepad.exe"] });
   expect(await view.findByText("notepad.exe")).toBeTruthy();
 });
 
@@ -173,7 +160,5 @@ test("a program whose name has characters beyond letters and digits can be added
   await user.type(await view.findByLabelText("Program"), "Notepad++.EXE");
   await user.click(view.getByRole("button", { name: "Add" }));
   await waitFor(() => expect(writes).toHaveLength(1));
-  expect(writes[0]).toEqual({
-    windowsAllowlist: { enabled: true, apps: ["notepad++.exe"] },
-  });
+  expect(writes[0]).toEqual({ enabled: true, apps: ["notepad++.exe"] });
 });

@@ -14,6 +14,8 @@ import type {
   SetupChecklist,
   UpdateAppsSettingRequest,
   UpdateOrganizationSettingsRequest,
+  UpdateWindowsAllowlistRequest,
+  WindowsAllowlist,
 } from "../model";
 
 export const getGetDeploymentResponseMock = (): Deployment => ({
@@ -51,7 +53,6 @@ export const getGetOrganizationSettingsResponseMock =
       models: ["openai/gpt-5.6-terra", "anthropic/claude-sonnet-5"],
     },
     mcpAllowlist: { enabled: false, servers: [] },
-    windowsAllowlist: { enabled: false, apps: [] },
     skillSharing: false,
     proactiveDailyRuns: 24,
     modelSelection: true,
@@ -87,7 +88,6 @@ export const getUpdateOrganizationSettingsResponseMock =
       models: ["openai/gpt-5.6-terra", "anthropic/claude-sonnet-5"],
     },
     mcpAllowlist: { enabled: false, servers: [] },
-    windowsAllowlist: { enabled: false, apps: [] },
     skillSharing: false,
     proactiveDailyRuns: 24,
     modelSelection: true,
@@ -125,6 +125,18 @@ export const getGetAppsSettingResponseMock = (): AppsSetting => ({
 
 export const getUpdateAppsSettingResponseMock = (): AppsSetting => ({
   lockedDown: true,
+});
+
+export const getGetWindowsAllowlistResponseMock = (): WindowsAllowlist => ({
+  enabled: false,
+  apps: [],
+  available: true,
+});
+
+export const getUpdateWindowsAllowlistResponseMock = (): WindowsAllowlist => ({
+  enabled: true,
+  apps: ["notepad.exe"],
+  available: true,
 });
 
 export const getGetModelUsageResponseMock = (): ModelUsage => ({
@@ -398,6 +410,68 @@ export const getUpdateAppsSettingMockHandler = (
   );
 };
 
+export const getGetWindowsAllowlistMockHandler = (
+  overrideResponse?:
+    | WindowsAllowlist
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<WindowsAllowlist> | WindowsAllowlist),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/settings/windows-allowlist",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetWindowsAllowlistResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateWindowsAllowlistMockHandler = (
+  overrideResponse?:
+    | WindowsAllowlist
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string },
+            UpdateWindowsAllowlistRequest
+          >
+        >[0],
+      ) => Promise<WindowsAllowlist> | WindowsAllowlist),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ organizationId: string }, UpdateWindowsAllowlistRequest>(
+    "*/api/v2/organizations/:organizationId/settings/windows-allowlist",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string },
+          UpdateWindowsAllowlistRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateWindowsAllowlistResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGetModelUsageMockHandler = (
   overrideResponse?:
     | ModelUsage
@@ -508,6 +582,8 @@ export const getOrganizationSettingsMock = () => [
   getStopInactiveComputersMockHandler(),
   getGetAppsSettingMockHandler(),
   getUpdateAppsSettingMockHandler(),
+  getGetWindowsAllowlistMockHandler(),
+  getUpdateWindowsAllowlistMockHandler(),
   getGetModelUsageMockHandler(),
   getListComputerActionsMockHandler(),
   getGetSetupChecklistMockHandler(),

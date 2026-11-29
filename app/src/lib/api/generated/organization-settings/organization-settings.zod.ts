@@ -227,10 +227,6 @@ export const getOrganizationSettingsResponseOneMcpAllowlistServersItemRegExp =
   new RegExp("^[^\\x00]*[^\\s\\x00][^\\x00]*$");
 export const getOrganizationSettingsResponseOneMcpAllowlistServersMax = 500;
 
-export const getOrganizationSettingsResponseOneWindowsAllowlistAppsItemRegExp =
-  new RegExp('^[^\\\\/:*?"<>|\\x00-\\x1fA-Z]{1,250}\\.exe$');
-export const getOrganizationSettingsResponseOneWindowsAllowlistAppsMax = 200;
-
 export const getOrganizationSettingsResponseOneProactiveDailyRunsMax = 1440;
 
 export const GetOrganizationSettingsResponse = zod
@@ -339,29 +335,6 @@ export const GetOrganizationSettingsResponse = zod
         .max(getOrganizationSettingsResponseOneMcpAllowlistServersMax)
         .describe("The apps Bots may use, by id."),
     }),
-    windowsAllowlist: zod
-      .object({
-        enabled: zod
-          .boolean()
-          .describe(
-            "Whether OpenBot's list is used. On, it replaces every Windows computer's own list, even when empty.",
-          ),
-        apps: zod
-          .array(
-            zod
-              .string()
-              .regex(
-                getOrganizationSettingsResponseOneWindowsAllowlistAppsItemRegExp,
-              ),
-          )
-          .max(getOrganizationSettingsResponseOneWindowsAllowlistAppsMax)
-          .describe(
-            "The executable names, lower case, such as notepad.exe: a file name Windows allows, with no folder.",
-          ),
-      })
-      .describe(
-        "The programs Bots may use on Windows computers, by executable name. Off, each Windows computer keeps the list it was installed with.",
-      ),
     skillSharing: zod
       .boolean()
       .describe(
@@ -423,10 +396,6 @@ export const updateOrganizationSettingsBodyOneMcpAllowlistServersItemMax = 200;
 export const updateOrganizationSettingsBodyOneMcpAllowlistServersItemRegExp =
   new RegExp("^[^\\x00]*[^\\s\\x00][^\\x00]*$");
 export const updateOrganizationSettingsBodyOneMcpAllowlistServersMax = 500;
-
-export const updateOrganizationSettingsBodyOneWindowsAllowlistAppsItemRegExp =
-  new RegExp('^[^\\\\/:*?"<>|\\x00-\\x1fA-Z]{1,250}\\.exe$');
-export const updateOrganizationSettingsBodyOneWindowsAllowlistAppsMax = 200;
 
 export const updateOrganizationSettingsBodyOneProactiveDailyRunsMax = 1440;
 
@@ -544,30 +513,6 @@ export const UpdateOrganizationSettingsBody = zod
           .describe("The apps Bots may use, by id."),
       })
       .optional(),
-    windowsAllowlist: zod
-      .object({
-        enabled: zod
-          .boolean()
-          .describe(
-            "Whether OpenBot's list is used. On, it replaces every Windows computer's own list, even when empty.",
-          ),
-        apps: zod
-          .array(
-            zod
-              .string()
-              .regex(
-                updateOrganizationSettingsBodyOneWindowsAllowlistAppsItemRegExp,
-              ),
-          )
-          .max(updateOrganizationSettingsBodyOneWindowsAllowlistAppsMax)
-          .describe(
-            "The executable names, lower case, such as notepad.exe: a file name Windows allows, with no folder.",
-          ),
-      })
-      .optional()
-      .describe(
-        "The programs Bots may use on Windows computers, by executable name. Off, each Windows computer keeps the list it was installed with.",
-      ),
     skillSharing: zod
       .boolean()
       .optional()
@@ -606,10 +551,6 @@ export const updateOrganizationSettingsResponseOneMcpAllowlistServersItemMax = 2
 export const updateOrganizationSettingsResponseOneMcpAllowlistServersItemRegExp =
   new RegExp("^[^\\x00]*[^\\s\\x00][^\\x00]*$");
 export const updateOrganizationSettingsResponseOneMcpAllowlistServersMax = 500;
-
-export const updateOrganizationSettingsResponseOneWindowsAllowlistAppsItemRegExp =
-  new RegExp('^[^\\\\/:*?"<>|\\x00-\\x1fA-Z]{1,250}\\.exe$');
-export const updateOrganizationSettingsResponseOneWindowsAllowlistAppsMax = 200;
 
 export const updateOrganizationSettingsResponseOneProactiveDailyRunsMax = 1440;
 
@@ -723,29 +664,6 @@ export const UpdateOrganizationSettingsResponse = zod
         .max(updateOrganizationSettingsResponseOneMcpAllowlistServersMax)
         .describe("The apps Bots may use, by id."),
     }),
-    windowsAllowlist: zod
-      .object({
-        enabled: zod
-          .boolean()
-          .describe(
-            "Whether OpenBot's list is used. On, it replaces every Windows computer's own list, even when empty.",
-          ),
-        apps: zod
-          .array(
-            zod
-              .string()
-              .regex(
-                updateOrganizationSettingsResponseOneWindowsAllowlistAppsItemRegExp,
-              ),
-          )
-          .max(updateOrganizationSettingsResponseOneWindowsAllowlistAppsMax)
-          .describe(
-            "The executable names, lower case, such as notepad.exe: a file name Windows allows, with no folder.",
-          ),
-      })
-      .describe(
-        "The programs Bots may use on Windows computers, by executable name. Off, each Windows computer keeps the list it was installed with.",
-      ),
     skillSharing: zod
       .boolean()
       .describe(
@@ -879,6 +797,113 @@ export const UpdateAppsSettingResponse = zod
   })
   .describe(
     "Whether the organization's apps are open or locked down. It is kept apart from the organization's other settings so every member can read it.",
+  );
+
+/**
+ * Return the organization's list of the programs Bots may use on its Windows computers, and whether this OpenBot has Windows computers at all (WindowsAllowlist). Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only an administrator of the organization may read it.
+ * @summary Read the programs Bots may use on Windows computers
+ */
+
+export const GetWindowsAllowlistParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const getWindowsAllowlistResponseAppsItemRegExp = new RegExp(
+  '^[^\\\\/:*?"<>|\\x00-\\x1fA-Z]{1,250}\\.exe$',
+);
+export const getWindowsAllowlistResponseAppsMax = 200;
+
+export const GetWindowsAllowlistResponse = zod
+  .object({
+    enabled: zod.boolean().describe("Whether OpenBot's list is used."),
+    apps: zod
+      .array(zod.string().regex(getWindowsAllowlistResponseAppsItemRegExp))
+      .max(getWindowsAllowlistResponseAppsMax)
+      .describe(
+        "The programs, by executable file name, lower case, such as notepad.exe: a file name Windows allows, with no folder. Name the executable that owns the window, not a launcher.",
+      ),
+    available: zod
+      .boolean()
+      .describe(
+        "Whether this OpenBot has Windows computers. False, the list is kept but reaches nothing.",
+      ),
+  })
+  .describe(
+    "The programs Bots may use on Windows computers. Off, the default, each Windows computer keeps the list it was installed with. On, this list replaces every computer's own, even when empty.",
+  );
+
+/**
+ * Turn OpenBot's list of the programs Bots may use on Windows computers on or off, and set what is on it (WindowsAllowlist). On, it replaces every Windows computer's own list, even when empty, and reaches each computer at once and whenever its link opens. Off, each computer goes back to the list it was installed with. Names are saved trimmed and lower case. The change is recorded on the audit trail. Only an administrator of the organization may change it, and the personal edition keeps it off.
+ * @summary Choose the programs Bots may use on Windows computers
+ */
+
+export const UpdateWindowsAllowlistParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const updateWindowsAllowlistHeaderIdempotencyKeyMax = 128;
+
+export const UpdateWindowsAllowlistHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(updateWindowsAllowlistHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const updateWindowsAllowlistBodyAppsItemRegExp = new RegExp(
+  '^[^\\\\/:*?"<>|\\x00-\\x1fA-Z]{1,250}\\.exe$',
+);
+export const updateWindowsAllowlistBodyAppsMax = 200;
+
+export const UpdateWindowsAllowlistBody = zod.object({
+  enabled: zod
+    .boolean()
+    .describe(
+      "True uses OpenBot's list, false hands each computer back its own.",
+    ),
+  apps: zod
+    .array(zod.string().regex(updateWindowsAllowlistBodyAppsItemRegExp))
+    .max(updateWindowsAllowlistBodyAppsMax)
+    .describe(
+      "The programs, by executable file name, lower case, such as notepad.exe: a file name Windows allows, with no folder. Name the executable that owns the window, not a launcher.",
+    ),
+});
+
+export const updateWindowsAllowlistResponseAppsItemRegExp = new RegExp(
+  '^[^\\\\/:*?"<>|\\x00-\\x1fA-Z]{1,250}\\.exe$',
+);
+export const updateWindowsAllowlistResponseAppsMax = 200;
+
+export const UpdateWindowsAllowlistResponse = zod
+  .object({
+    enabled: zod.boolean().describe("Whether OpenBot's list is used."),
+    apps: zod
+      .array(zod.string().regex(updateWindowsAllowlistResponseAppsItemRegExp))
+      .max(updateWindowsAllowlistResponseAppsMax)
+      .describe(
+        "The programs, by executable file name, lower case, such as notepad.exe: a file name Windows allows, with no folder. Name the executable that owns the window, not a launcher.",
+      ),
+    available: zod
+      .boolean()
+      .describe(
+        "Whether this OpenBot has Windows computers. False, the list is kept but reaches nothing.",
+      ),
+  })
+  .describe(
+    "The programs Bots may use on Windows computers. Off, the default, each Windows computer keeps the list it was installed with. On, this list replaces every computer's own, even when empty.",
   );
 
 /**

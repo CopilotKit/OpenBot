@@ -4,7 +4,6 @@
 import type { OrganizationSettingsContext } from "./organizationSettingsContext";
 import type { OrganizationSettingValuesMcpAllowlist } from "./organizationSettingValuesMcpAllowlist";
 import type { OrganizationSettingValuesModelAllowlist } from "./organizationSettingValuesModelAllowlist";
-import type { OrganizationSettingValuesWindowsAllowlist } from "./organizationSettingValuesWindowsAllowlist";
 
 /**
  * The organization's settings. Context is read only: it comes back with the settings and is never sent.
@@ -23,8 +22,6 @@ export interface OrganizationSettingValues {
   inactiveComputerDays?: number;
   modelAllowlist?: OrganizationSettingValuesModelAllowlist;
   mcpAllowlist?: OrganizationSettingValuesMcpAllowlist;
-  /** The programs Bots may use on Windows computers, by executable name. Off, each Windows computer keeps the list it was installed with. */
-  windowsAllowlist?: OrganizationSettingValuesWindowsAllowlist;
   /** Whether people may open the skills learned from their recordings to every Bot. */
   skillSharing?: boolean;
   /**

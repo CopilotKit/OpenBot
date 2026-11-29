@@ -9,7 +9,8 @@ import {
 } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import { PageRows } from "@/components/layout/page-shell";
+import { useEdition } from "@/components/edition/for-a-team";
+import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -49,6 +50,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   removeNetworkPolicyMutationOptions,
   setNetworkPolicyMutationOptions,
+  setWindowsAllowlistMutationOptions,
   terminateInactiveComputersMutationOptions,
 } from "@/lib/enterprise/mutations";
 import {
@@ -58,11 +60,11 @@ import {
   type NetworkMode,
   type NetworkPolicy,
   type NetworkScopeKind,
+  windowsAllowlistQueryOptions,
 } from "@/lib/enterprise/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { MISSING_TEAM, teamName } from "@/lib/teams/names";
 import { type TeamSummary, teamListQueryOptions } from "@/lib/teams/queries";
-import { windowsComputerQueryOptions } from "@/lib/windows-computer/queries";
 import { queryClient } from "@/query-client";
 import { ControlsSection } from "./controls-section";
 import {
@@ -169,146 +171,140 @@ const EXECUTABLE = /^[^\\/:*?"<>|\x00-\x1fA-Z]{1,250}\.exe$/;
  *
  * Off, OpenBot sends no list and each Windows computer keeps the one it was installed with, so a
  * computer connected by hand doesn't change. On, this list replaces every computer's own, even when
- * empty. A name is saved trimmed and lower case, as the computer compares it. Not drawn where Windows
- * computers aren't on (the person's Windows computer answers 404).
+ * empty. A name is saved trimmed and lower case, as the computer compares it. Drawn only in the team
+ * edition and where this OpenBot has Windows computers (the setting's own `available`); its address
+ * is apart from the other settings, whose answer the apps already released hold closed.
  */
 export function WindowsAllowlistSection() {
-  const windows = useQuery({
-    ...windowsComputerQueryOptions(),
-    // Only whether Windows computers are on matters here; the computer's own page polls its state.
-    refetchInterval: false,
+  const edition = useEdition();
+  const allowlist = useQuery({
+    ...windowsAllowlistQueryOptions(),
+    enabled: edition === "team",
   });
+  const save = useMutation(setWindowsAllowlistMutationOptions(queryClient));
   const [name, setName] = useState("");
   const [refused, setRefused] = useState(false);
-  if (windows.data == null) return null;
+  if (edition !== "team" || !allowlist.data?.available) return null;
+  const { enabled, apps } = allowlist.data;
+  const saving = save.isPending;
+  const add = () => {
+    const program = name.trim().toLowerCase();
+    if (!EXECUTABLE.test(program)) {
+      setRefused(true);
+      return;
+    }
+    setRefused(false);
+    setName("");
+    if (apps.includes(program)) return;
+    save.mutate({ enabled, apps: [...apps, program] });
+  };
   return (
-    <ControlsSection title="Programs Bots may use on Windows computers">
-      {({ data, setSetting, saving }) => {
-        const { windowsAllowlist } = data.settings;
-        const add = () => {
-          const program = name.trim().toLowerCase();
-          if (!EXECUTABLE.test(program)) {
-            setRefused(true);
-            return;
-          }
-          setRefused(false);
-          setName("");
-          if (windowsAllowlist.apps.includes(program)) return;
-          setSetting("windowsAllowlist", {
-            ...windowsAllowlist,
-            apps: [...windowsAllowlist.apps, program],
-          });
-        };
-        return (
-          <PageRows>
-            <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconBrandWindows />
-              </ItemMedia>
-              <ItemContent>
-                <ItemTitle>Choose them here</ItemTitle>
-                <ItemDescription className="line-clamp-none">
-                  {!windowsAllowlist.enabled
-                    ? "Off: each Windows computer keeps the programs it was installed with."
-                    : windowsAllowlist.apps.length === 0
-                      ? "Bots can't use any program until you add one."
-                      : `Bots can use ${windowsAllowlist.apps.length} ${windowsAllowlist.apps.length === 1 ? "program" : "programs"} on every Windows computer.`}
-                </ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <Switch
-                  aria-label="Programs Bots may use on Windows computers"
-                  checked={windowsAllowlist.enabled}
-                  disabled={saving}
-                  onCheckedChange={(enabled) =>
-                    setSetting("windowsAllowlist", {
-                      ...windowsAllowlist,
-                      enabled,
-                    })
-                  }
-                />
-              </ItemActions>
-            </Item>
-            {windowsAllowlist.enabled ? (
-              <>
-                {windowsAllowlist.apps.map((program) => (
-                  <div key={program}>
-                    <Separator />
-                    <Item size="sm">
-                      <ItemMedia variant="icon">
-                        <IconAppWindow />
-                      </ItemMedia>
-                      <ItemContent>
-                        <ItemTitle className="font-mono">{program}</ItemTitle>
-                      </ItemContent>
-                      <ItemActions>
-                        <Button
-                          aria-label={`Remove ${program}`}
-                          disabled={saving}
-                          onClick={() =>
-                            setSetting("windowsAllowlist", {
-                              ...windowsAllowlist,
-                              apps: windowsAllowlist.apps.filter(
-                                (entry) => entry !== program,
-                              ),
-                            })
-                          }
-                          size="sm"
-                          type="button"
-                          variant="ghost"
-                        >
-                          Remove
-                        </Button>
-                      </ItemActions>
-                    </Item>
-                  </div>
-                ))}
+    <PageSection title="Programs Bots may use on Windows computers">
+      <PageRows>
+        <Item size="sm">
+          <ItemMedia variant="icon">
+            <IconBrandWindows />
+          </ItemMedia>
+          <ItemContent>
+            <ItemTitle>Choose them here</ItemTitle>
+            <ItemDescription className="line-clamp-none">
+              {!enabled
+                ? "Off: each Windows computer keeps the programs it was installed with."
+                : apps.length === 0
+                  ? "Bots can't use any program until you add one."
+                  : `Bots can use ${apps.length} ${apps.length === 1 ? "program" : "programs"} on every Windows computer.`}
+            </ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <Switch
+              aria-label="Programs Bots may use on Windows computers"
+              checked={enabled}
+              disabled={saving}
+              onCheckedChange={(next) => save.mutate({ enabled: next, apps })}
+            />
+          </ItemActions>
+        </Item>
+        {enabled ? (
+          <>
+            {apps.map((program) => (
+              <div key={program}>
                 <Separator />
-                <form
-                  className="flex items-start gap-2 p-3"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    add();
+                <Item size="sm">
+                  <ItemMedia variant="icon">
+                    <IconAppWindow />
+                  </ItemMedia>
+                  <ItemContent>
+                    <ItemTitle className="font-mono">{program}</ItemTitle>
+                  </ItemContent>
+                  <ItemActions>
+                    <Button
+                      aria-label={`Remove ${program}`}
+                      disabled={saving}
+                      onClick={() =>
+                        save.mutate({
+                          enabled,
+                          apps: apps.filter((entry) => entry !== program),
+                        })
+                      }
+                      size="sm"
+                      type="button"
+                      variant="ghost"
+                    >
+                      Remove
+                    </Button>
+                  </ItemActions>
+                </Item>
+              </div>
+            ))}
+            <Separator />
+            <form
+              className="flex items-start gap-2 p-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                add();
+              }}
+            >
+              <Field className="flex-1">
+                <Label className="sr-only" htmlFor="windows-program">
+                  Program
+                </Label>
+                <Input
+                  aria-invalid={refused || undefined}
+                  autoComplete="off"
+                  id="windows-program"
+                  onChange={(event) => {
+                    setName(event.target.value);
+                    setRefused(false);
                   }}
-                >
-                  <Field className="flex-1">
-                    <Label className="sr-only" htmlFor="windows-program">
-                      Program
-                    </Label>
-                    <Input
-                      aria-invalid={refused || undefined}
-                      autoComplete="off"
-                      id="windows-program"
-                      onChange={(event) => {
-                        setName(event.target.value);
-                        setRefused(false);
-                      }}
-                      placeholder="notepad.exe"
-                      spellCheck={false}
-                      value={name}
-                    />
-                    {refused ? (
-                      <p className="text-destructive text-sm" role="alert">
-                        Enter the program's file name, like notepad.exe, without
-                        a folder.
-                      </p>
-                    ) : null}
-                  </Field>
-                  <Button
-                    disabled={saving || !name.trim()}
-                    size="sm"
-                    type="submit"
-                    variant="outline"
-                  >
-                    Add
-                  </Button>
-                </form>
-              </>
-            ) : null}
-          </PageRows>
-        );
-      }}
-    </ControlsSection>
+                  placeholder="notepad.exe"
+                  spellCheck={false}
+                  value={name}
+                />
+                {refused ? (
+                  <p className="text-destructive text-sm" role="alert">
+                    Enter the program's file name, like notepad.exe, without a
+                    folder.
+                  </p>
+                ) : null}
+              </Field>
+              <Button
+                disabled={saving || !name.trim()}
+                size="sm"
+                type="submit"
+                variant="outline"
+              >
+                Add
+              </Button>
+            </form>
+          </>
+        ) : null}
+      </PageRows>
+      {save.error ? (
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {failureSaid(save.error)}
+        </p>
+      ) : null}
+    </PageSection>
   );
 }
 

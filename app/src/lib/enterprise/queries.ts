@@ -6,6 +6,7 @@ import {
 import { getCheckInUsage } from "@/lib/api/generated/check-ins/check-ins";
 import type {
   AppsSetting,
+  WindowsAllowlist,
   NetworkPolicy as ApiNetworkPolicy,
   BotCheckInUsage,
   Capability,
@@ -22,6 +23,7 @@ import {
 } from "@/lib/api/generated/network-policies/network-policies";
 import {
   getAppsSetting,
+  getWindowsAllowlist,
   getModelUsage,
   getOrganizationSettings,
   listComputerActions,
@@ -77,11 +79,6 @@ export type EnterpriseSettings = {
   inactiveComputerDays: number;
   modelAllowlist: { enabled: boolean; models: string[] };
   mcpAllowlist: { enabled: boolean; servers: string[] };
-  /**
-   * The programs Bots may use on Windows computers, by executable name. Off, each Windows computer keeps
-   * the list it was installed with; on, this list replaces it, even when empty.
-   */
-  windowsAllowlist: { enabled: boolean; apps: string[] };
   /** People may open the Skills learned from their recordings to every Bot. Off by default. */
   skillSharing: boolean;
   /** How many check-ins each Bot may run for one person in a day. 24 by default. */
@@ -179,7 +176,25 @@ export const enterpriseKeys = {
     ["enterprise", "network-replay", candidate] as const,
   computerMode: () => ["enterprise", "computer-mode"] as const,
   appsSetting: () => ["enterprise", "apps-setting"] as const,
+  windowsAllowlist: () => ["enterprise", "windows-allowlist"] as const,
 };
+
+/**
+ * The programs Bots may use on Windows computers, and whether this OpenBot has Windows computers
+ * (`available`). Its own resource, apart from the organization's other settings, whose answer the
+ * apps already released hold closed to new fields. Only an admin reads it.
+ */
+export function windowsAllowlistQueryOptions() {
+  return queryOptions({
+    queryKey: enterpriseKeys.windowsAllowlist(),
+    queryFn: ({ signal }): Promise<WindowsAllowlist> =>
+      getWindowsAllowlist(organizationId(), {
+        signal,
+        fallback:
+          "Couldn't load the programs Bots may use on Windows computers.",
+      }),
+  });
+}
 
 /**
  * Whether the organization's apps are open (the default) or locked down. Its own resource, which

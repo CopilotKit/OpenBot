@@ -12,6 +12,7 @@ import {
 import {
   stopInactiveComputers,
   updateAppsSetting,
+  updateWindowsAllowlist,
   updateOrganizationSettings,
 } from "@/lib/api/generated/organization-settings/organization-settings";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
@@ -126,6 +127,27 @@ export function setAppsLockedDownMutationOptions(queryClient: QueryClient) {
         invalidatePlugins(queryClient),
         queryClient.invalidateQueries({ queryKey: agentKeys.all }),
       ]),
+  });
+}
+
+/**
+ * Turn OpenBot's list of the programs Bots may use on Windows computers on or off, and set what is on
+ * it. The server sends it to the organization's Windows computers; the answer is the list as saved.
+ */
+export function setWindowsAllowlistMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (variables: { enabled: boolean; apps: string[] }) =>
+      updateWindowsAllowlist(
+        organizationId(),
+        variables,
+        { "Idempotency-Key": idempotencyKey() },
+        {
+          fallback:
+            "Couldn't save the programs Bots may use on Windows computers. Try again.",
+        },
+      ),
+    onSuccess: (saved) =>
+      queryClient.setQueryData(enterpriseKeys.windowsAllowlist(), saved),
   });
 }
 
