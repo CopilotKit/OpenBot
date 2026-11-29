@@ -158,6 +158,7 @@ const DEFAULT_SETTINGS = {
   inactiveComputerDays: 30,
   modelAllowlist: { enabled: false, models: [] },
   mcpAllowlist: { enabled: false, servers: [] },
+  windowsAllowlist: { enabled: false, apps: [] },
   skillSharing: false,
   proactiveDailyRuns: 24,
   modelSelection: false,
