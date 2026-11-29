@@ -283,7 +283,9 @@ export function Welcome({
         <IconDeviceLaptop stroke={1.75} />
       </HostingMark>
       <span className="tile-name">OpenBot (Self-Contained)</span>
-      <span className="tile-summary">{SELF_CONTAINED_SUMMARY}</span>
+      <span className="tile-summary">
+        {SELF_CONTAINED_SUMMARY} Needs more memory and disk.
+      </span>
     </label>
   );
   return (
@@ -321,7 +323,7 @@ export function Welcome({
                   <IconCloud stroke={1.75} />
                 </HostingMark>
                 <span className="tile-name">Cloud</span>
-                <span className="tile-summary">OpenBot for Business</span>
+                <span className="tile-summary">Get started in seconds.</span>
               </label>
               <label
                 className={rowClass(shown === "business", "tile with-marks")}
@@ -339,7 +341,7 @@ export function Welcome({
                   <IconBuilding stroke={1.75} />
                 </HostingMark>
                 <span className="tile-name">VPC</span>
-                <span className="tile-summary">OpenBot for Business</span>
+                <span className="tile-summary">Own your data.</span>
                 <CloudMarks />
               </label>
               {localChoice}
