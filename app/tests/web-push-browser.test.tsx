@@ -533,6 +533,19 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
         () => registrations.has(`${origin}/`),
         "the service worker's registration is known",
       );
+      // A push to a worker Chromium stopped for idleness starts it as a new process, and a
+      // loaded runner can stretch that start past the poll's window below (the WebKit job's
+      // flaky test #2452). Start it here and wait for Chromium to say it runs, so the push
+      // only has the showing left to do.
+      await page.evaluate(() =>
+        navigator.serviceWorker.ready.then((registration) =>
+          registration.active?.postMessage("openbot:wake"),
+        ),
+      );
+      await until(
+        () => context.serviceWorkers().length > 0,
+        "the service worker is running",
+      );
       const push = (data: unknown) =>
         cdp.send("ServiceWorker.deliverPushMessage", {
           origin: `${origin}/`,
