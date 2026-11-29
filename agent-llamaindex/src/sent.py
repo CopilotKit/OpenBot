@@ -30,6 +30,7 @@ from __future__ import annotations
 import re
 from typing import Any, Sequence
 
+from empty_turns import SANITISED, words
 from llama_index.core.llms import ChatMessage, MessageRole, TextBlock
 from progress_reminder import (
     CALLED,
@@ -61,22 +62,32 @@ def _as_tool_call(call: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _native(message: ChatMessage) -> ChatMessage:
-    """One message of the thread as the model should see it."""
+def _native(message: ChatMessage) -> ChatMessage | None:
+    """One message of the thread as the model should see it, or `None` when it is not sent."""
     kwargs = message.additional_kwargs
-    calls = kwargs.get("ag_ui_tool_calls")
-    if message.role == MessageRole.ASSISTANT and calls and not kwargs.get("tool_calls"):
-        words = _CALL_AS_TEXT.sub("", _words(message)).strip()
-        sent: dict[str, Any] = {"tool_calls": [_as_tool_call(call) for call in calls]}
-        if not words:
-            # A step that only called a tool goes as just that call. LlamaIndex's LiteLLM client
-            # writes a message with no words as "" (and then lays these keys over the message),
-            # and LiteLLM sends Claude a "" turn as "[System: Empty message content sanitised to
-            # satisfy protocol]", as though the model had said it. Claude Sonnet 5.5 then said it
-            # to the person, live, on 5 or 6 steps of a 30-step job. `None` is no words, and is
-            # sent as none.
-            sent["content"] = None
-        return ChatMessage(role=MessageRole.ASSISTANT, content=words or None, additional_kwargs=sent)
+    if message.role == MessageRole.ASSISTANT and not kwargs.get("tool_calls"):
+        # The step's own words, read as every LiteLLM Bot reads them (`shared/empty_turns.py`):
+        # without LiteLLM's "[System: Empty message content sanitised to satisfy protocol]", and
+        # `None` when there are none.
+        text = _words(message)
+        said = words(_CALL_AS_TEXT.sub("", text))
+        calls = kwargs.get("ag_ui_tool_calls")
+        if calls:
+            sent: dict[str, Any] = {"tool_calls": [_as_tool_call(call) for call in calls]}
+            if said is None:
+                # A step that only called a tool goes as just that call. LlamaIndex's LiteLLM
+                # client writes a message with no words as "" (and then lays these keys over the
+                # message), and LiteLLM sends Claude a "" turn as the placeholder, as though the
+                # model had said it. Claude Sonnet 5.5 then said it to the person, live, on 5 or 6
+                # steps of a 30-step job. `None` is no words, and is sent as none.
+                sent["content"] = None
+            return ChatMessage(role=MessageRole.ASSISTANT, content=said, additional_kwargs=sent)
+        if said is None and all(isinstance(block, TextBlock) for block in message.blocks):
+            # Neither words nor calls: LiteLLM would send it as the placeholder.
+            return None
+        if said is not None and SANITISED in text:
+            return ChatMessage(role=MessageRole.ASSISTANT, content=said, additional_kwargs=kwargs)
+        return message
     if message.role == MessageRole.USER and kwargs.get("tool_call_id"):
         return ChatMessage(
             role=MessageRole.TOOL,
@@ -101,7 +112,7 @@ def _kind(message: ChatMessage) -> str:
 
 def as_sent(messages: Sequence[ChatMessage], model_id: str) -> list[ChatMessage]:
     """What one model call is sent. A new list; the messages given are left as they were."""
-    sent = [_native(message) for message in messages]
+    sent = [native for native in (_native(message) for message in messages) if native is not None]
     places = set(reminder_places([_kind(message) for message in sent], join_steps=False))
     if not places:
         return sent

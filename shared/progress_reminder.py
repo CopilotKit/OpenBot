@@ -196,7 +196,8 @@ def with_litellm_reminders(messages: list[dict[str, Any]], model_id: str) -> lis
     """What one LiteLLM call is sent: `messages` with a reminder after each place in them.
 
     Every chat message is a step of its own here. A new list; `messages` and the dicts in it are
-    left as they were.
+    left as they were. The Bots pass messages already through `empty_turns.without_empty_turns`,
+    so LiteLLM's placeholder for an empty turn never counts as a line.
     """
     places = set(reminder_places([_litellm_kind(message) for message in messages], join_steps=False))
     if not places:
