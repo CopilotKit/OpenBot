@@ -27,6 +27,7 @@ from fastapi.responses import JSONResponse
 
 from .conversation import PausedRunsDb, add_run_context
 from .conversation import install as answer_from_the_whole_thread
+from .said_once import install as say_each_line_once
 
 TOKEN_HEADER = "x-openbot-agent-token"
 # Agno-internal metadata serialized into every `Function.to_dict()` (`agno.tools.function.SERIALIZED_FIELDS`).
@@ -91,6 +92,8 @@ def _sampling() -> dict:
 
 # Before the app is built: Agno's AG-UI router would otherwise send the model only the newest line.
 answer_from_the_whole_thread(_model_id())
+# And a line said alongside a tool call streams once, not again with the paused call.
+say_each_line_once()
 
 agent = Agent(
     # In memory, because a Bot's history lives in OpenBot's database and not in the harness. Two

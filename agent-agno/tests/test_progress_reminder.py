@@ -306,6 +306,26 @@ def test_a_line_from_the_model_starts_the_count_again(monkeypatch, provider):
     assert_never_shown(streams)
 
 
+def test_a_silent_step_reaches_claude_as_its_tool_call_and_nothing_said(monkeypatch, provider):
+    """A step that only calls a tool is sent to Claude as that call, with no words in front of it.
+
+    Agno sends such a step with empty text, and LiteLLM before 1.109 wrote "[System: Empty message
+    content sanitised to satisfy protocol]" into it for Anthropic, as though the model had said it.
+    Live, Claude Sonnet 5.5 copied the line from its own history and said it to the person 4 to 9
+    times on a 30-step job, and each one, being a line, started the reminder's count again.
+    """
+    requests, streams = run_job(monkeypatch, provider, "anthropic/claude-sonnet-5-5", steps=7)
+    for request in requests:
+        assert "sanitised to satisfy protocol" not in json.dumps(request)
+    # Each silent step went out as just its call.
+    silent = [m["content"] for m in requests[-1]["messages"] if m["role"] == "assistant"]
+    assert len(silent) == 7
+    assert all([block["type"] for block in content] == ["tool_use"] for content in silent), silent
+    assert len(reminders_in(requests[5])) == 1, "the stretch was counted as silent"
+    for stream in streams:
+        assert "sanitised to satisfy protocol" not in stream
+
+
 @pytest.mark.parametrize(
     ("model", "form"),
     [("openai/gpt-4.1", "system"), ("openai/qwen/qwen3-8b", "turn")],
