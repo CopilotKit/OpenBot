@@ -286,6 +286,16 @@ function settingsAsk(
       const what = `change what ${bot || "a Bot"} can use`;
       return app ? `${what} in ${app}` : what;
     }
+    case "add_custom_mcp": {
+      // The app by the name its preview gives (`change.app`): "add Sandbar as an app".
+      const change =
+        target && typeof target === "object"
+          ? (target as { change?: { app?: { name?: unknown } } }).change
+          : undefined;
+      const app =
+        typeof change?.app?.name === "string" ? change.app.name.trim() : "";
+      return app ? `add ${app} as an app` : "add an MCP server as an app";
+    }
     case "update_organization_settings":
       return "change your organization's settings";
     case "manage_people":
