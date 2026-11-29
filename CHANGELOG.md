@@ -10,10 +10,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 **Before upgrading.**
 
-- **Migrations run at start: two, and both are expands.** The database moves from
-  `0193_ai_connections_privatemode`, where 1.2.2 left it, to `0195_custom_server_token_header`. A
-  1.2.2 server works against the new schema, so the upgrade rolls its servers one by one, with no
-  downtime.
+- **Migrations run at start: four, and all are expands.** The database moves from
+  `0193_ai_connections_privatemode`, where 1.2.2 left it, to `0197_windows_computers`. A 1.2.2
+  server works against the new schema, so the upgrade rolls its servers one by one, with no
+  downtime. None rewrites a table or fills in rows.
   - `0194_plugin_grants_read_indexes` adds two indexes on the app grants every Bot's run reads: one
     Bot's grants in order, and one organization's grants of one kind. They are built concurrently,
     outside a transaction, so writes carry on while they build. It waits at most 5 seconds for its
@@ -23,6 +23,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
     server added by its address is sent its key in (below, under Apps). Empty keeps
     `Authorization: Bearer`, and a 1.2.2 server never reads it. It waits at most 5 seconds for the
     table's lock.
+  - `0196_bot_computer` adds a nullable column to the Bots table, the computer a Bot works on (below,
+    under A Bot's computer). Empty keeps every Bot on its browser computer, and a 1.2.2 server never
+    reads it. It waits at most 5 seconds for the table's lock.
+  - `0197_windows_computers` adds four new, empty tables for Windows computers: their one-time
+    codes, the computers connected with one, the servers running now, and what one server passes to
+    another. No 1.2.2 server reads or writes them. Their links to the users table hold its lock for
+    a moment, and it waits at most 5 seconds for it.
 - **A member can no longer open a Bot that runs on their own server to everybody.** Making such a
   Bot public, publishing it to everyone as a Team Bot, or moving a Bot everybody can use onto such a
   server is now an admin's choice (below, under Security).
@@ -88,6 +95,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **A goal's run sees its own history.** Every goal of one Bot in one conversation was sent the
   whole conversation, every other goal's runs included, so each run cost more and one goal's
   findings leaked into another's prompt. A goal's run now leaves out the other goals' turns.
+- **A long turn over a big conversation no longer slows the server for everybody.** Each streamed
+  piece of a Bot's step copied the whole conversation several times on the thread that answers
+  every request, so one server carrying long turns sat at a full core and answered in seconds where
+  it took a fifth of one. Only the end of the conversation is copied now, with the same result.
 
 **Conversations.**
 
@@ -122,8 +133,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **The LlamaIndex Bot finishes a long job.** Its earlier steps reached the model as text, so after
   two or three steps Claude stopped calling tools and never answered. They now go as real tool calls
   and results.
-- **The Agno Bot no longer says "[System: Empty message content sanitised to satisfy protocol]"**,
-  and no longer shows each of its lines twice when a run pauses on a tool call.
+- **No Bot says "[System: Empty message content sanitised to satisfy protocol]".** A step with
+  only a tool call reached Claude through LiteLLM as that line, which Claude then said to the
+  person. The Agno, Langroid, Google ADK, CrewAI, Strands and LlamaIndex Bots now send such a step
+  as just its tool call, by one shared rule, and take the line out of threads saved before. The Agno
+  Bot also no longer shows each of its lines twice when a run pauses on a tool call.
 - The CrewAI, Agno, LlamaIndex, Google ADK, Strands and Langroid Bots run on Google. Choosing Google
   failed every message with "LLM Provider NOT provided".
 - The Agno Bot runs on Google's Gemini endpoint and other strict OpenAI-compatible endpoints, which
@@ -133,6 +147,17 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 **Apps.**
 
+- **Ask a Bot to add an MCP server by its address.** Asked "Add a custom MCP server at <address>",
+  a Bot answered that it couldn't, and to add it on Connections. Every Bot, built in or connected
+  over AG-UI, now holds a settings tool that adds it, after the person approves a card naming the
+  server, its address and who it reaches, and gives it to that Bot. The same rule decides who may as
+  on Add custom MCP: anybody while the organization's apps are open, an admin where they are locked
+  down, and a key is typed only on the form, never in a conversation. The card it leaves shows the
+  app's live state on the Bot, with Connect for a server that signs each person in, also after a
+  reload. Someone who may not add one is told so before any card, with the admins by name, and a
+  run nobody asked for adds nothing. A refused card offers Add custom MCP only to somebody who can
+  finish there: an admin, or the one person of a personal OpenBot. A Bot also names the page where
+  a person adds one as the sidebar does: Apps, then Add custom MCP.
 - **Add a custom MCP server that reads its key from its own header.** Some servers read their key
   from a header such as `x-api-key` rather than `Authorization: Bearer`, and could not be connected.
   Once a key is typed, Add custom MCP asks for an optional Key header. Left empty, the key goes as
@@ -164,6 +189,15 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   for an admin.
 - A computer no longer refuses every action after a Cloudflare challenge page with a long return
   address, until it restarted.
+- **Windows computer (experimental, off by default).** A person can connect their own Windows
+  computer, and every Bot of theirs switched to it on the Bot's Computer page works there instead of
+  on its browser computer: it lists windows, opens programs and acts in them, each action through
+  the same approvals and audit trail as any other tool. The Windows computer page shows its live
+  screen, whole and only to its owner, with Take over and Hand back, and records demonstrations for
+  Learning. A take-over left unused goes back to the Bots after ten minutes. The computer connects
+  out to OpenBot with a one-time code, so nothing on it listens. Off unless a deployment sets
+  `OPENBOT_WINDOWS_COMPUTERS=on`. API: the Windows computer operations, and `Bot.computer`
+  (`browser` or `windows`).
 
 **OpenBot Desktop.**
 
@@ -180,6 +214,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   which.
 - When connecting an AI fails in setup, its details show behind Technical details, where the
   sentence promised details that were not there.
+- **When Start fails in setup, what went wrong comes first.** On a small screen the card saying
+  what went wrong, with Retry, sat below the fold under the finished steps, and the window read as a
+  dead end. It now sits at the top, with Retry under its sentence, and the steps that led there
+  follow beneath it.
 
 **Recorder.**
 
