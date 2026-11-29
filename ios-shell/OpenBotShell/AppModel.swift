@@ -135,6 +135,8 @@ final class AppModel: ObservableObject {
     @Published var webNavigation = false
     /// WebKit's own history after the page's last `route`: "<canGoBack 1|0>/<entries behind>".
     @Published var webKitBack = "-"
+    /// DEBUG test hook: "<name>=<x>,<y>;…", window points of the page's named controls.
+    @Published var testRects = ""
     var showsSkeleton: Bool { pageLoading && webVisible && !showsSignInScreen && !showsLock }
     var showsWebSignInBar: Bool { phase == .signedOut && signIn == .webFallback }
 

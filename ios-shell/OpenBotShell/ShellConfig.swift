@@ -55,6 +55,10 @@ struct ShellConfig {
     /// Planted as `better-auth.session_token` after the launch has decided "signed out": a live
     /// session left in a web view that shows the sign-in screen.
     var testLateSessionCookie: String?
+    /// Names of the page's controls whose on-screen centres the app reads from the page twice a
+    /// second and shows in the DEBUG label `debug-rects`, so a UI test can tap them by coordinate
+    /// where accessibility queries into the page are slow (the web navigation's drawer).
+    var testTargets: [String] = []
 
     enum Navigation: String {
         case tabs, web
@@ -128,6 +132,9 @@ struct ShellConfig {
         }
         if let value = environment["OPENBOT_SHELL_TEST_ENTER_PROBE_AFTER_SECONDS"], let seconds = Double(value), seconds > 0 {
             config.testEnterProbeAfterSeconds = seconds
+        }
+        if let value = environment["OPENBOT_SHELL_TEST_TARGETS"], !value.isEmpty {
+            config.testTargets = value.split(separator: "|").map(String.init)
         }
         if let value = environment["OPENBOT_SHELL_TEST_LATE_SESSION_COOKIE"], !value.isEmpty {
             config.testLateSessionCookie = value

@@ -76,8 +76,11 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         }
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
-        // Swipe from the edge goes back and forward, as in Safari.
-        webView.allowsBackForwardNavigationGestures = true
+        // Swipe from the edge goes back and forward, as in Safari. Not in the web navigation: tried
+        // there with WebKit's history behind the page (canGoBack, 1 entry), a quick swipe and a slow
+        // drag from the edge both did nothing (run 46208603654), so its 1 way back is the web app's
+        // own controls.
+        webView.allowsBackForwardNavigationGestures = !config.webNavigation
         // The shell lays the web view out between the status bar and the tab bar, so the page needs
         // no safe-area insets of its own.
         webView.scrollView.contentInsetAdjustmentBehavior = .never
@@ -375,7 +378,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         let mode = config.webNavigation ? ShellBack.webHistory : ShellBack.decide(canGoBack: canGoBack)
         guard mode != backMode else { return }
         backMode = mode
-        webView.allowsBackForwardNavigationGestures = mode.usesWebKitGesture
+        webView.allowsBackForwardNavigationGestures = mode.usesWebKitGesture && !config.webNavigation
         backSwipe?.isEnabled = !mode.usesWebKitGesture
         diagnostics.log("back-mode", ["mode": "\(mode)"])
     }
