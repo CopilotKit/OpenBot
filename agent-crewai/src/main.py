@@ -19,7 +19,8 @@ from typing import Any
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from model_providers import bot_settings
+from progress_reminder import with_litellm_reminders
+from model_providers import bot_settings, litellm_model_id
 from run_model_key import RunModelKey
 import gemini_signatures
 
@@ -62,7 +63,7 @@ def _model() -> str:
     settings = bot_settings("agent-crewai")
     provider = settings.provider
     model = settings.model
-    return f"{provider}/{model}"
+    return litellm_model_id(provider, model)
 
 
 _PROVIDER_MESSAGE_FIELDS = {
@@ -196,9 +197,12 @@ class OpenBotFlow(Flow):
     @start()
     async def answer(self):
         messages = self.state.get("messages", [])
+        model = _model()
         response = await acompletion(
-            model=_model(),
-            messages=_provider_messages(messages),
+            model=model,
+            # After five silent tool steps in a row, a reminder to say a line, in what the model
+            # is sent only (shared/progress_reminder.py).
+            messages=with_litellm_reminders(_provider_messages(messages), model),
             tools=self.state.get("tools") or None,
             stream=False,
         )

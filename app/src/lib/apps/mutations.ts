@@ -59,6 +59,8 @@ export type AddServerByUrlInput = {
   url: string;
   /** A key the server gave them, for a server that needs one. Only an admin may send it. */
   token?: string;
+  /** The header the key is sent in, for a server that reads it from its own (x-api-key). Only with token. */
+  tokenHeader?: string;
 };
 
 /**
@@ -96,6 +98,9 @@ export function addServerByUrlMutationOptions(queryClient: QueryClient) {
             title: input.title,
             url: input.url,
             ...(input.token ? { token: input.token } : {}),
+            ...(input.token && input.tokenHeader
+              ? { tokenHeader: input.tokenHeader }
+              : {}),
           },
           { "Idempotency-Key": idempotencyKey() },
           { fallback: "Couldn't add that server. Try again." },

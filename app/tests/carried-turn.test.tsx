@@ -493,8 +493,8 @@ test("a turn the server carried on while this page slept shows every step and th
     { timeout: 15_000 },
   );
   // Every step, drawn from the result the server gave it.
-  view.getByText(/computer_write_file answered .*numbers\.txt/);
-  view.getByText(/computer_run_command answered .*1234/);
+  view.getByText(SAVED, { exact: true });
+  view.getByText(PRINTED, { exact: true });
   // No notice, no Carry on, and nothing run here or asked of the Bot again.
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
   expect(view.queryByText(RUN_ENDED_UNHEARD)).toBeNull();
@@ -554,11 +554,7 @@ test("a turn the server carries on in a run of its own is followed here while it
   await send(view, ASKED);
 
   // The server's run streams in here: its step, drawn from its result, while the Bot still works.
-  await view.findByText(
-    /computer_run_command answered .*1234/,
-    {},
-    { timeout: 15_000 },
-  );
+  await view.findByText(PRINTED, { exact: true }, { timeout: 15_000 });
   expect(view.getByRole("button", { name: "Stop the Bot" })).toBeTruthy();
   expect(view.queryByText(DONE)).toBeNull();
 
@@ -569,7 +565,7 @@ test("a turn the server carries on in a run of its own is followed here while it
       expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
     { timeout: 15_000 },
   );
-  view.getByText(/computer_write_file answered .*numbers\.txt/);
+  view.getByText(SAVED, { exact: true });
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
   expect(stepsRunHere).toBe(0);
   expect(runs).toHaveLength(1);
@@ -630,9 +626,92 @@ test("a run whose stream is lost here while it goes on is rejoined and followed 
       expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
     { timeout: 15_000 },
   );
-  view.getByText(/computer_run_command answered .*1234/);
+  view.getByText(PRINTED, { exact: true });
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
   expect(view.queryByText(LOST)).toBeNull();
+  expect(stepsRunHere).toBe(0);
+  expect(runs).toHaveLength(1);
+}, 30_000);
+
+/*
+ * FOUND ON OPENBOT CLOUD, in a phone's browser. A long answer stopped reaching the page about a
+ * minute in, on a step still "In progress", with Stop up. The stream it came by was never closed and
+ * never failed: it just brought nothing more. The run went on for thirteen minutes on the server and
+ * answered, and all that time the page asked the server, heard "a run is going", and waited on a
+ * stream that would bring nothing. Now a run going that this page cannot hear is joined again: what
+ * it missed is replayed and the rest streams in, while the run is still working.
+ */
+test("a run going on the server whose stream here goes silent is joined again, and shows its steps while it works", async () => {
+  let finish = () => {};
+  const finished = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  onRun = (input) => {
+    const person = input.messages.filter((message) => message.role === "user");
+    const whole = wholeTurn(person);
+    stored = [...person];
+    live = { runId: input.runId, events: [], followers: new Set() };
+    const heard = [
+      { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId },
+      ...said("about", ABOUT_TO),
+      {
+        type: "TOOL_CALL_START",
+        toolCallId: "save",
+        toolCallName: "computer_write_file",
+        parentMessageId: "about",
+      },
+    ];
+    // On the server the run goes on: the step it was on answers, the next one runs. None of it
+    // reaches this page's stream, which stays open and silent.
+    void (async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      stored = whole.slice(0, person.length + 2);
+      for (const event of serverStep(
+        "add",
+        "computer_run_command",
+        { command: COMMAND },
+        "adds",
+        { ok: true, exitCode: 0, stdout: PRINTED },
+      ))
+        emit(event);
+      await finished;
+      for (const event of said("done", DONE)) emit(event);
+      stored = whole;
+      endings.set(input.runId, "succeeded");
+      emit({
+        type: "RUN_FINISHED",
+        threadId: channel.threadId,
+        runId: input.runId,
+      });
+      endLive();
+    })();
+    return streaming((controller) => {
+      for (const event of heard) controller.enqueue(frame(event));
+    });
+  };
+  const view = render(app());
+  await send(view, ASKED);
+
+  // While the server's run still works: both steps, drawn from their results, and Stop still up.
+  await view.findByText(PRINTED, { exact: true }, { timeout: 15_000 });
+  view.getByText(SAVED, { exact: true });
+  expect(view.getByRole("button", { name: "Stop the Bot" })).toBeTruthy();
+  expect(view.queryByText(DONE)).toBeNull();
+  // Nothing said of a stop, and the run was not stopped: it is the server's still.
+  expect(view.queryByTestId("transcript-stopped")).toBeNull();
+  expect(view.queryByText(RUN_ENDED_UNHEARD)).toBeNull();
+  expect(stops).toHaveLength(0);
+
+  finish();
+  expect(await view.findByText(DONE, {}, { timeout: 15_000 })).toBeTruthy();
+  await waitFor(
+    () =>
+      expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+    { timeout: 15_000 },
+  );
+  expect(view.queryByTestId("transcript-stopped")).toBeNull();
+  expect(view.queryByText(RUN_ENDED_UNHEARD)).toBeNull();
+  expect(view.queryByRole("button", { name: "Carry on" })).toBeNull();
   expect(stepsRunHere).toBe(0);
   expect(runs).toHaveLength(1);
 }, 30_000);
@@ -701,7 +780,7 @@ test("between two runs of a turn the server carries, the conversation stays work
   });
   endLive();
   expect(await view.findByText(DONE, {}, { timeout: 15_000 })).toBeTruthy();
-  view.getByText(/computer_run_command answered .*1234/);
+  view.getByText(PRINTED, { exact: true });
 
   // The turn is over: the conversation is free again.
   view.rerender(app());

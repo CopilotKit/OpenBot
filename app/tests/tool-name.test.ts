@@ -93,6 +93,67 @@ describe("naming a tool call", () => {
     });
   });
 
+  test("an initialism in camelCase is its own word", () => {
+    // The capital that starts the next word ends the initialism, so HTML and Content stay apart.
+    expect(readToolName("mcp__web__getHTMLContent")).toEqual({
+      label: "Get HTML content",
+      detail: "web",
+    });
+    expect(readToolName("mcp__github__getPRDiff")).toEqual({
+      label: "Get PR diff",
+      detail: "github",
+    });
+    expect(readToolName("listMCPServers")).toEqual({
+      label: "List mcp servers",
+    });
+  });
+
+  test("a plural initialism in camelCase stays one word", () => {
+    // The s after an initialism makes it plural, it does not start a word: APIs, not AP and Is.
+    expect(readToolName("mcp__catalog__listAPIs")).toEqual({
+      label: "List APIs",
+      detail: "catalog",
+    });
+    expect(readToolName("mcp__web__getURLs")).toEqual({
+      label: "Get URLs",
+      detail: "web",
+    });
+    expect(readToolName("mcp__github__listPRs")).toEqual({
+      label: "List PRs",
+      detail: "github",
+    });
+    expect(readToolName("mcp__docs__createPDFs")).toEqual({
+      label: "Create PDFs",
+      detail: "docs",
+    });
+    expect(readToolName("mcp__users__getIDs")).toEqual({
+      label: "Get IDs",
+      detail: "users",
+    });
+    // A plural initialism in the middle of a name is still one word, and the next word still splits.
+    expect(readToolName("mcp__github__listPRsForRepo")).toEqual({
+      label: "List PRs for repo",
+      detail: "github",
+    });
+    expect(readToolName("getIDsByName")).toEqual({
+      label: "Get ids by name",
+    });
+  });
+
+  test("ordinary camelCase and snake_case names split as before", () => {
+    expect(readToolName("searchNotes")).toEqual({ label: "Search notes" });
+    expect(readToolName("search_notes")).toEqual({ label: "Search notes" });
+    expect(readToolName("list-repos")).toEqual({ label: "List repos" });
+    expect(readToolName("getUserById")).toEqual({ label: "Get user by id" });
+    expect(readToolName("mcp__notes__searchNotes")).toEqual({
+      label: "Search notes",
+    });
+    expect(readToolName("mcp__google-drive__list_files")).toEqual({
+      label: "List files",
+      detail: "google-drive",
+    });
+  });
+
   test("a tool name containing the separator keeps all of it", () => {
     // The server is the first segment and everything after it is the tool, however many
     // separators the vendor used.

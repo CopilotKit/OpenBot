@@ -109,13 +109,21 @@ def test_a_routine_starts_claude_code_with_openbots_working_rules(sdk):
     system_prompt = sdk[-1].system_prompt
 
     # How to work, when to ask, and that nobody is watching: each section as the server wrote it.
-    for tag in ("how_to_work", "asking", "run_mode", "sources", "untrusted_content"):
+    for tag in ("how_to_work", "asking", "replies", "run_mode", "sources", "untrusted_content"):
         written = section(role, tag)
         assert written, f"the server sent no <{tag}> section"
         assert section(system_prompt, tag) == written, f"<{tag}> did not reach Claude Code"
     assert "take it in the same reply instead of saying you will" in system_prompt
     assert "Nobody is watching this run" in system_prompt
     assert "What I could not confirm" in system_prompt
+    # A long job a person waits on gets a line now and then; a routine, which nobody reads while it
+    # runs, gets none. The same words every Bot is sent, whatever runs it.
+    assert "keep them in the picture every now and then" in section(system_prompt, "replies")
+    assert "do not announce or narrate your steps" not in system_prompt
+    assert (
+        "write nothing while you work, neither what you are about to do nor progress updates"
+        in section(system_prompt, "run_mode")
+    )
     # A finished job's report: a sentence or two, one more for what to check, shown by example.
     # Claude Sonnet 5.5 here wrote 166 to 252 words for a three-app job, as it did on OpenBot's own
     # runner, where GPT-5.6 Terra took 45 to 84.
