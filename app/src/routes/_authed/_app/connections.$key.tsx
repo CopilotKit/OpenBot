@@ -525,7 +525,7 @@ function AppConnectionPage({
         linkProps: { to: "/reconnect" as const },
       }
     : {
-        label: "Connections",
+        label: "Apps",
         linkProps: { to: "/connections" as const },
       };
 
