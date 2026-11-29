@@ -131,6 +131,43 @@
   }
 }
 
+/*
+ * A progress bar with no value (`<Progress value={null}>`): something is under way and nothing knows
+ * how far it has got, such as a Bot's computer starting. A short segment travels the track and goes
+ * round again. Unlayered, like the shimmer above, so it outranks the indicator's own width.
+ */
+[data-slot="progress-indicator"][data-indeterminate] {
+  width: 40%;
+  border-radius: inherit;
+  animation: progress-indeterminate 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+@keyframes progress-indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+/* Reduced motion: the whole track breathes in place instead. Still plainly working, never moving. */
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="progress-indicator"][data-indeterminate] {
+    width: 100%;
+    animation: progress-indeterminate-still 2.4s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes progress-indeterminate-still {
+  from {
+    opacity: 0.25;
+  }
+  to {
+    opacity: 0.7;
+  }
+}
+
 .tool-line[open] .tool-line-chevron {
   transform: rotate(90deg);
 }
