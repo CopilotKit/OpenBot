@@ -19,6 +19,7 @@ from typing import Any
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from litellm_progress_reminder import with_reminders
 from model_providers import bot_settings, litellm_model_id
 from run_model_key import RunModelKey
 
@@ -166,9 +167,12 @@ class OpenBotFlow(Flow):
     @start()
     async def answer(self):
         messages = self.state.get("messages", [])
+        model = _model()
         response = await acompletion(
-            model=_model(),
-            messages=_provider_messages(messages),
+            model=model,
+            # After five silent tool steps in a row, a reminder to say a line, in what the model
+            # is sent only (shared/litellm_progress_reminder.py).
+            messages=with_reminders(_provider_messages(messages), model),
             tools=self.state.get("tools") or None,
             stream=False,
         )
