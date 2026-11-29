@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * This OpenBot doesn't offer the API keys, sign-in sessions or single sign-on this operation needs. The personal edition has API keys, but no sign-in sessions and no single sign-on.
+ * This OpenBot signs nobody in, so it doesn't offer the API keys, sign-in sessions or single sign-on this operation needs.
  */
 export type SignInUnavailableResponse = Problem;
