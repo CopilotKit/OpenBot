@@ -1,10 +1,11 @@
 agno[agui]
-# 1.109 is the first litellm that sends Claude a step that only calls a tool as just that call
-# (BerriAI/litellm#34822). Before it, every such step went out with "[System: Empty message content
-# sanitised to satisfy protocol]" as the model's own words, and Claude repeated the line to the
-# person. This was held below 1.106, whose model calls reached for `mcp`, which this harness does
-# not install; 1.109 makes them without it, and the tests drive real LiteLLM.
-litellm>=1.109.0,<1.110.0
+# litellm 1.106.0 fails every model call in this harness: it reaches for `mcp` and reports
+# whatever it finds as an OpenAIException, so the error arrives as a connection fault rather
+# than the missing import it is. Seen two ways — `cannot import name 'CacheableResult' from
+# 'mcp.types'` where an older mcp is pinned by another dependency, and `No module named 'mcp'`
+# where there is none at all. 1.105.1 does not reach for it. Lift this when litellm stops
+# requiring mcp, or declares it.
+litellm<1.106.0
 fastapi
 python-multipart
 uvicorn[standard]

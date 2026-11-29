@@ -49,13 +49,6 @@ LABELLED_ENTRY = (
     " something the person wrote."
 )
 
-# What LiteLLM before 1.109 wrote into every assistant turn it sent Claude with no words, a step
-# that only called a tool among them, as though the model had said it (BerriAI/litellm#24498).
-# Claude Sonnet 5.5 copied it from its own history and said it to the person, 4 to 9 times on a
-# 30-step job. Threads from then still hold it as the Bot's words, so it is replayed as nothing,
-# where it was nothing, rather than taught to the model again.
-SANITISED = "[System: Empty message content sanitised to satisfy protocol]"
-
 # How much of the thread one run replays, in estimated tokens, at most.
 #
 # Before the whole thread was sent, a run carried one message and could not outgrow a context
@@ -136,12 +129,9 @@ def _message(message) -> Message | None:
             }
             for call in (getattr(message, "tool_calls", None) or [])
         ]
-        text = _text(message.content).replace(SANITISED, "").strip()
-        # Agno's stream opens a message with no words before each tool call. It says nothing, and
-        # LiteLLM sends Claude an empty one as SANITISED, which the model then repeats.
-        if not text and not calls:
-            return None
-        return Message(role="assistant", content=text or None, tool_calls=calls or None)
+        return Message(
+            role="assistant", content=_text(message.content) or None, tool_calls=calls or None
+        )
     if role == "tool":
         # A result can be a list of parts since ag-ui-protocol 1.0; a tool message takes text.
         return Message(

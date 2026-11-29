@@ -14,7 +14,6 @@ from pathlib import Path
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from progress_reminder import with_litellm_reminders
 from model_providers import bot_settings, litellm_model_id
 from run_model_key import RunModelKey
 
@@ -28,6 +27,7 @@ from fastapi.responses import JSONResponse
 from .conversation import PausedRunsDb, add_run_context
 from .conversation import install as answer_from_the_whole_thread
 from .said_once import install as say_each_line_once
+from .sent import as_sent
 
 TOKEN_HEADER = "x-openbot-agent-token"
 # Agno-internal metadata serialized into every `Function.to_dict()` (`agno.tools.function.SERIALIZED_FIELDS`).
@@ -39,14 +39,13 @@ _AGNO_INTERNAL_TOOL_KEYS = ("requires_confirmation", "external_execution", "appr
 
 @dataclass
 class _CleanToolsLiteLLM(LiteLLM):
-    """LiteLLM model that strips Agno-internal metadata from outgoing tool schemas, and reminds the
-    model to say a line after five silent tool steps in a row (shared/progress_reminder.py).
-    The reminder is only in the messages each call sends; Agno's own run messages never hold it."""
+    """LiteLLM model that strips Agno-internal metadata from outgoing tool schemas, sends each step
+    with only the words the model said, and reminds the model to say a line after five silent tool
+    steps in a row (`sent.py`). Both are only in the messages each call sends; Agno's own run
+    messages never hold them."""
 
     def _format_messages(self, messages, compress_tool_results=False):
-        return with_litellm_reminders(
-            super()._format_messages(messages, compress_tool_results), self.id
-        )
+        return as_sent(super()._format_messages(messages, compress_tool_results), self.id)
 
     def _format_tools(self, tools):
         formatted = super()._format_tools(tools)

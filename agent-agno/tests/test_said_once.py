@@ -95,4 +95,4 @@ def test_a_thread_holding_the_placeholder_is_replayed_without_it(monkeypatch, pr
     assert len(steps) == 6
     assert all([block["type"] for block in content] == ["tool_use"] for content in steps), steps
     assert len(reminders_in(request)) == 1, "six silent steps, reminded once"
-    assert SANITISED not in response.text
+    assert _said(response.text) == ["The total overdue is 5,305."]
