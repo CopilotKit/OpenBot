@@ -24,7 +24,7 @@ from langchain.chat_models import init_chat_model
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import START, MessagesState, StateGraph
 
-from . import chatgpt_models, progress_reminder, progress_updates
+from . import chatgpt_models, progress_updates
 from .thought_signatures import SignedChatOpenAI, is_gemini, signed
 from .tool_runtime import (
     ToolAwareAgent,
@@ -342,6 +342,10 @@ def _wants_system_turns_first(model) -> bool:
 async def answer(state: MessagesState):
     from openai import AuthenticationError, PermissionDeniedError
     from langchain_openai.chatgpt_oauth import _ChatGPTOAuthRefreshError
+
+    # Here rather than at the top, like the imports above: it needs langchain-core, and this
+    # module is also imported to read a deployment's provider configuration without it.
+    from . import progress_reminder
 
     try:
         model = await _plan_model()
