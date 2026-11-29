@@ -11,12 +11,12 @@ system message. Leave each reminder in place on later requests, so the prompt ca
 preserved thinking stay intact, and do not keep sending them to a turn that stays quiet, since
 frequent harness text after tool results reads as a possible prompt injection.
 
-WHAT THIS BOT DOES. A step that calls tools and says nothing is a silent step. After five in a row,
-the next model call is sent the reminder right after the fifth step's results. One per silent
-stretch: the count starts again only when the model says a line (or the person speaks), so a job
-that stays quiet hears it once, and a short job never. Each run carries the whole thread, so the
-reminders are worked out from it on every call and land in the same places every time: nothing is
-remembered between runs, and a reminder never moves once sent.
+WHAT THIS BOT DOES. The rule, its count and its words are every Python Bot's, in
+shared/progress_reminder.py: a step that calls tools and says nothing is a silent step, and after
+five in a row the next model call is sent the reminder right after the fifth step's results, once
+per silent stretch. What is this Bot's own is how LangChain's messages read as steps (each AI
+message a step of its own; Claude's shown progress updates count as a line), that a reminder goes
+in only when the model goes on after the results, and the form each LangChain chat model takes.
 
 The reminder is only in what the model is sent. The graph's state, the run's events and its
 snapshot do not carry it, so the person never sees it, and nothing else in the model's history
@@ -31,6 +31,8 @@ process.
 """
 
 import re
+import sys
+from pathlib import Path
 
 from langchain_core.messages import (
     AIMessage,
@@ -41,23 +43,22 @@ from langchain_core.messages import (
     convert_to_messages,
 )
 
-# Silent tool steps in a row before the reminder, as Anthropic's example gives it.
-SILENT_STEPS = 5
-
-# Anthropic's wording, for the person rather than "the user", with the one case where no line is
-# wanted: a run nobody is watching is told to write none while it works.
-REMINDER = (
-    "The person hasn't heard from you in a while: say in a few words what you're doing, then "
-    "continue. If your instructions say nobody is watching this run, just continue."
+# The rule every Python Bot shares, imported here before main.py has put shared/ on the path.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from progress_reminder import (  # noqa: E402
+    CALLED,
+    OTHER,
+    PERSON,
+    QUIET,
+    REMINDER,
+    REMINDER_IN_TURN,
+    RESULT,
+    SAID,
+    SYSTEM,
+    TURN,
+    is_openai_model,
 )
-
-# The same words in the person's turn, said to be the app's and not theirs.
-REMINDER_IN_TURN = (
-    "(A note from the app running this conversation, not a message from the person.) " + REMINDER
-)
-
-SYSTEM = "system"
-TURN = "turn"
+from progress_reminder import reminder_places as _places  # noqa: E402
 
 # The Claude models that take a system message mid-conversation, as Anthropic lists them: Fable 5,
 # 5.1 and 5.2, Mythos 5, 5.1 and 5.2, Opus 5.5, Opus 5, Opus 4.8, Sonnet 5.5 and Haiku 5.5 (not
@@ -67,9 +68,6 @@ _TAKES_SYSTEM = re.compile(
     r"(?:^|[^a-z0-9])claude-(?:fable-5(?:-[12])?|mythos-5(?:-[12])?|opus-5(?:-5)?|opus-4-8"
     r"|sonnet-5-5|haiku-5-5)(?!-\d{1,2}(?:\D|$))(?![a-z0-9.])"
 )
-
-# OpenAI's own models, which take a system or developer message anywhere in the thread.
-_OPENAI_MODEL = re.compile(r"^(?:openai[:/])?(?:gpt-|chatgpt-|codex-|o\d)")
 
 # The Claude addresses that refused a system message mid-thread, for the life of the process.
 _system_refused: set[str] = set()
@@ -114,7 +112,7 @@ def reminder_form(model) -> str:
     except ImportError:
         return TURN
     if isinstance(model, ChatOpenAI):
-        return SYSTEM if _OPENAI_MODEL.match(_name(model).strip().lower()) else TURN
+        return SYSTEM if is_openai_model(_name(model)) else TURN
     return TURN
 
 
@@ -179,6 +177,19 @@ def said_line(message: AIMessage, updates: bool) -> bool:
     return _words(message.content, updates).strip() != ""
 
 
+def _kind(message: BaseMessage, updates: bool) -> str:
+    """What a LangChain message is, for the rule (its `type`, so a chunk is none of these)."""
+    if message.type == "human":
+        return PERSON
+    if message.type == "tool":
+        return RESULT
+    if message.type != "ai":
+        return OTHER
+    if said_line(message, updates):
+        return SAID
+    return CALLED if message.tool_calls else QUIET
+
+
 def reminder_places(messages, updates: bool) -> list[str]:
     """Where the reminders go: the call id of each result a reminder follows.
 
@@ -186,39 +197,14 @@ def reminder_places(messages, updates: bool) -> list[str]:
     step answered and followed by the person's own words is left alone, since their turn starts
     the count again anyway.
     """
-    places: list[str] = []
-    silent = 0
-    reminded = False
-    # The step whose results end with a reminder, once they are all in.
-    due = False
-    previous: BaseMessage | None = None
-    for message in convert_to_messages(messages):
-        kind = message.type
-        if due and kind != "tool":
-            if kind == "ai" and isinstance(previous, ToolMessage):
-                places.append(previous.tool_call_id)
-            due = False
-        previous = message
-        if kind == "human":
-            silent = 0
-            reminded = False
-            continue
-        if kind != "ai":
-            continue
-        if said_line(message, updates):
-            silent = 0
-            reminded = False
-            continue
-        if not message.tool_calls:
-            continue
-        silent += 1
-        if silent >= SILENT_STEPS and not reminded:
-            due = True
-            reminded = True
-    # The latest results: the call about to be made is the first one sent the reminder.
-    if due and isinstance(previous, ToolMessage):
-        places.append(previous.tool_call_id)
-    return places
+    thread = convert_to_messages(messages)
+    places = _places(
+        [_kind(message, updates) for message in thread],
+        join_steps=False,
+        only_after_results=True,
+        only_before_model=True,
+    )
+    return [thread[index].tool_call_id for index in places]
 
 
 def _reminder(form: str) -> BaseMessage:

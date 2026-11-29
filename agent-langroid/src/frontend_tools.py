@@ -13,7 +13,8 @@ from ag_ui.core import (
 from ag_ui_langroid import LangroidAgent
 from langroid import ChatAgent, ChatAgentConfig, ChatDocument, ToolMessage
 from langroid.language_models.base import LLMFunctionSpec, LLMMessage, OpenAIToolCall, Role
-from silent_steps import (
+from progress_reminder import (
+    CALLED,
     OTHER,
     PERSON,
     QUIET,
@@ -21,7 +22,6 @@ from silent_steps import (
     REMINDER_IN_TURN,
     RESULT,
     SAID,
-    SILENT,
     is_openai_model,
     reminder_places,
 )
@@ -51,7 +51,7 @@ def _text(content) -> str:
 
 
 def _kind(message) -> str:
-    """What an AG-UI message is, for the reminder rule (silent_steps.py)."""
+    """What an AG-UI message is, for the reminder rule (shared/progress_reminder.py)."""
     role = getattr(message, "role", None)
     if role == "user":
         return PERSON
@@ -61,7 +61,7 @@ def _kind(message) -> str:
         return OTHER
     if _text(getattr(message, "content", None)).strip():
         return SAID
-    return SILENT if getattr(message, "tool_calls", None) else QUIET
+    return CALLED if getattr(message, "tool_calls", None) else QUIET
 
 
 def reminder_form(chat_model: str) -> str:
@@ -78,7 +78,7 @@ def reminder_form(chat_model: str) -> str:
     if not route.startswith("litellm/openai/"):
         return "turn"
     model = route.removeprefix("litellm/openai/").removeprefix("responses/")
-    return "system" if is_openai_model(model) else "turn"
+    return "system" if is_openai_model(model, prefixed=False) else "turn"
 
 
 def _reminder(form: str) -> LLMMessage:
@@ -90,11 +90,16 @@ def _reminder(form: str) -> LLMMessage:
 def _messages(input_data: RunAgentInput, system_message: str, form: str) -> list[LLMMessage]:
     """What the model is sent: the run's thread, with a reminder after a long silent stretch.
 
-    The reminders are worked out from the thread on every run (silent_steps.py), so each one lands
-    where it was first sent. They are only in what the model is sent: the events this run streams
-    come from the model's answer, never from these messages.
+    The reminders are worked out from the thread on every run (shared/progress_reminder.py), so
+    each one lands where it was first sent, and only ever after results. They are only in what the
+    model is sent: the events this run streams come from the model's answer, never from these
+    messages.
     """
-    after = set(reminder_places([_kind(message) for message in input_data.messages]))
+    after = set(
+        reminder_places(
+            [_kind(message) for message in input_data.messages], only_after_results=True
+        )
+    )
     messages = [LLMMessage(role=Role.SYSTEM, content=system_message)]
     for index, message in enumerate(input_data.messages):
         content = getattr(message, "content", None)
