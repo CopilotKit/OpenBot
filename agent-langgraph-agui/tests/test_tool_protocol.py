@@ -107,7 +107,13 @@ def boundary(monkeypatch):
                 )
                 return
             messages = body["messages"]
-            user = next(m["content"] for m in reversed(messages) if m["role"] == "user")
+            # The person's latest words: not the app's reminder to say a line on a long task, which
+            # this model takes in the person's turn (progress_reminder.py).
+            user = next(
+                m["content"]
+                for m in reversed(messages)
+                if m["role"] == "user" and "hasn't heard from you" not in str(m["content"])
+            )
             names = user.split(",")
             requested_names = (
                 [captured["force_call"]] if captured["force_call"] else names
