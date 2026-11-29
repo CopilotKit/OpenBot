@@ -25,6 +25,8 @@ from langchain_core.messages import (
 )
 from langgraph.graph import END
 
+from .progress_reminder import out_of_sight
+from .progress_updates import ProgressLines, as_lines
 from .thought_signatures import from_thread, sealed_events, with_sealed_calls
 from .whole_thread import WholeThreadAgent, is_server_instruction
 
@@ -49,6 +51,9 @@ class RunTools:
     # carried as a call's `encryptedValue`, and those the model gave in this run
     # (thought_signatures.py).
     signatures: dict = field(default_factory=dict, compare=False, repr=False)
+    # Whether this run asked its Claude model for progress updates, and what it said in them
+    # (progress_updates.py).
+    progress: ProgressLines = field(default_factory=ProgressLines, compare=False, repr=False)
 
 
 # The reasoning efforts the server sends, in its own spelling. Anything else is not an effort.
@@ -392,6 +397,7 @@ class ToolAwareAgent(WholeThreadAgent):
                         )
                     if event.type == EventType.MESSAGES_SNAPSHOT:
                         event = with_sealed_calls(event, context.signatures)
+                        event = context.progress.in_snapshot(event)
                     if event.type in (EventType.RUN_FINISHED, EventType.RUN_ERROR):
                         ended = True
                     yield event
@@ -451,9 +457,21 @@ class ToolAwareAgent(WholeThreadAgent):
         finally:
             _current.reset(token)
 
+    def _dispatch_event(self, event):
+        # The LangChain event an AG-UI event carries records what the model was sent: the
+        # reminder to say a line is the model's alone, so it is left out (progress_reminder.py).
+        if event.type == EventType.RAW:
+            event.event = out_of_sight(event.event)
+        elif getattr(event, "raw_event", None):
+            event.raw_event = out_of_sight(event.raw_event)
+        return super()._dispatch_event(event)
+
     async def _handle_single_event(self, event, state):
-        async for result in super()._handle_single_event(event, state):
+        # A Claude progress update, where the run asked for them, goes on as the Bot's own text.
+        progress = current_tools().progress
+        async for result in super()._handle_single_event(as_lines(event, progress), state):
             yield result
+        progress.ended(event)
         if event.get("event") != "on_chat_model_end":
             return
         # A finished step's calls have all ended above: each one Gemini signed now gets its

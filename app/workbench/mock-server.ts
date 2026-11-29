@@ -17,8 +17,9 @@
  *   # As a server without the phone app's sign-in hand-off: every /api/auth/shell/* answers 404.
  *   MOCK_NO_HANDOFF=1 MOCK_SIGNED_OUT=1 bun app/workbench/mock-server.ts
  *
- *   # As a server from before /api/auth/shell/enter asked for the OpenBot-Shell header (below), for
- *   # phone app builds that don't send it yet:
+ *   # As a server from before /api/auth/shell/enter asked for the OpenBot-Shell header and checked
+ *   # Sec-Fetch-Site and Sec-Fetch-Mode (below), for phone app builds that don't send the first yet.
+ *   # The verifier is still read from its own header only, as OpenBot's server reads it:
  *   MOCK_ENTER_NO_HEADER_CHECK=1 bun app/workbench/mock-server.ts
  *
  *   # Another person in another organization (Sam Rivera in Acme when unset), say for a second mock
@@ -31,20 +32,24 @@
  *   POST /__mock/session {"signedIn": bool}   signed in, and to change it at run time.
  *   GET  /api/auth/shell/config?platform=ios
  *        What the phone app asks before signing in: {"handoff":true,"callback":"scheme",
- *        "callbackUrl":"openbotshell://signed-in"}. 404 under MOCK_NO_HANDOFF.
+ *        "callbackUrl":"bot.open.shell:/signed-in"}. 404 under MOCK_NO_HANDOFF.
  *   GET  /api/auth/shell/handoff?challenge=C[&platform=ios][&auto=1]
  *        The page the phone app opens in its sign-in sheet. C is a PKCE S256 challenge (43
  *        characters of base64url). A page titled "Mock sign-in" with one link, #mock-sign-in, "Sign in
- *        as test person", to openbotshell://signed-in?ticket=T. T is single use and lasts 60 s.
+ *        as test person", to bot.open.shell:/signed-in?ticket=T (one slash). T is single use and
+ *        lasts 60 s.
  *        With auto=1 the page follows its link by itself after 800 ms. 400 without a valid C.
- *   GET  /api/auth/shell/enter?ticket=T&verifier=V&to=/path
- *        Loaded by the web view, which sends the header `OpenBot-Shell: ios` (or `android`). With that
- *        header, a Sec-Fetch-Site that is absent or `none`, a Sec-Fetch-Mode that is absent or
- *        `navigate`, and a known, unused, unexpired T whose C is base64url(sha256(V)): sets the
- *        cookie better-auth.session_token=mock, marks T used and answers 303 to `to` (an own path,
- *        else /). Otherwise 303 to /sign?native-sign-in=failed, setting nothing; a refusal for any of
- *        those headers is made before T is looked at, so it leaves T unused. MOCK_ENTER_NO_HEADER_CHECK=1 skips every
- *        header check, as the server did before it asked for them.
+ *   GET  /api/auth/shell/enter?ticket=T&to=/path
+ *        Loaded by the web view, which sends the headers `OpenBot-Shell: ios` (or `android`, exactly)
+ *        and `OpenBot-Shell-Verifier: V`. Refused before T is looked at, leaving it unused: no such
+ *        OpenBot-Shell, a Sec-Fetch-Site that is present and not `none`, a Sec-Fetch-Mode that is
+ *        present and not `navigate`. Past those, a known T is spent whatever follows: a T that is
+ *        unknown, used or expired, a missing or malformed V (43 to 128 of A-Z a-z 0-9 - . _ ~), or a
+ *        V whose base64url(sha256(V)) is not T's C is refused. A `verifier` in the query is never
+ *        read, so an enter that carries it only there fails, and spends T. Otherwise it sets the
+ *        cookie better-auth.session_token=mock and answers 303 to `to` (an own path, else /). Every
+ *        refusal is a 303 to /sign?native-sign-in=failed, setting nothing. MOCK_ENTER_NO_HEADER_CHECK=1
+ *        skips the OpenBot-Shell and Sec-Fetch checks, not the verifier's header.
  *   POST /api/auth/sign-out
  *        Ends the mock's session: its cookie stops counting until the next /enter.
  *
@@ -101,6 +106,12 @@ const ENTER_HEADER_CHECK = process.env.MOCK_ENTER_NO_HEADER_CHECK !== "1";
 /** The header the phone app's web view sends on /api/auth/shell/enter, and what it may say. */
 const SHELL_HEADER = "OpenBot-Shell";
 const SHELL_PLATFORMS = new Set(["ios", "android"]);
+/** The header that carries the PKCE verifier on /api/auth/shell/enter: never the address. */
+const VERIFIER_HEADER = "OpenBot-Shell-Verifier";
+/** A PKCE verifier (RFC 7636): 43 to 128 unreserved characters. */
+const VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
+/** Where the ticket goes: the custom scheme, reverse-domain, with one slash after the colon. */
+const SCHEME_CALLBACK = "bot.open.shell:/signed-in";
 // MOCK_REPLY=1: a run answers with one canned sentence (the iOS shell's video). Off by default.
 const REPLY = process.env.MOCK_REPLY === "1";
 const TICKET_MS = 60_000;
@@ -688,13 +699,13 @@ function handoffPage(url: URL): Response {
   const challenge = url.searchParams.get("challenge") ?? "";
   if (!CHALLENGE.test(challenge))
     return new Response("A PKCE S256 challenge is required.", { status: 400 });
-  const ticket = base64url(randomBytes(24));
+  const ticket = base64url(randomBytes(32));
   tickets.set(ticket, {
     challenge,
     expires: Date.now() + TICKET_MS,
     used: false,
   });
-  const target = escapeHtml(`openbotshell://signed-in?ticket=${ticket}`);
+  const target = escapeHtml(`${SCHEME_CALLBACK}?ticket=${ticket}`);
   const auto = url.searchParams.get("auto") === "1";
   const html = `<!doctype html>
 <html lang="en">
@@ -728,7 +739,7 @@ function enter(url: URL, request: Request): Response {
   if (ENTER_HEADER_CHECK) {
     // Only the phone app's web view, which says so in a header a link elsewhere can't set, and
     // never a request another site started.
-    const shell = request.headers.get(SHELL_HEADER)?.toLowerCase() ?? "";
+    const shell = request.headers.get(SHELL_HEADER) ?? "";
     const site = request.headers.get("sec-fetch-site")?.toLowerCase();
     const mode = request.headers.get("sec-fetch-mode")?.toLowerCase();
     if (!SHELL_PLATFORMS.has(shell)) return failed;
@@ -736,13 +747,15 @@ function enter(url: URL, request: Request): Response {
     if (site !== undefined && site !== "none") return failed;
     if (mode !== undefined && mode !== "navigate") return failed;
   }
+  // Spent as it is read, as the server deletes its row: whatever is refused from here, it is gone.
   const ticket = tickets.get(url.searchParams.get("ticket") ?? "");
-  const verifier = url.searchParams.get("verifier") ?? "";
-  if (!ticket || ticket.used || ticket.expires < Date.now() || !verifier)
-    return failed;
+  if (!ticket || ticket.used || ticket.expires < Date.now()) return failed;
+  ticket.used = true;
+  // From its header only: a `verifier` in the address is not read.
+  const verifier = request.headers.get(VERIFIER_HEADER) ?? "";
+  if (!VERIFIER.test(verifier)) return failed;
   const challenge = base64url(createHash("sha256").update(verifier).digest());
   if (challenge !== ticket.challenge) return failed;
-  ticket.used = true;
   mockSessionEnded = false;
   return new Response(null, {
     status: 303,
@@ -811,7 +824,7 @@ async function start() {
         return Response.json({
           handoff: true,
           callback: "scheme",
-          callbackUrl: "openbotshell://signed-in",
+          callbackUrl: SCHEME_CALLBACK,
         });
       }
 
