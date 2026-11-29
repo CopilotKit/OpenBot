@@ -1,7 +1,7 @@
 """LlamaIndex as a Bot.
 
 The AG-UI support is LlamaIndex's own package, `llama-index-protocols-ag-ui`, and it hands back a
-FastAPI router. Mount it and stop.
+FastAPI router. Mount it, and change only what its model is sent on each call (`sent.py`).
 """
 
 import hmac
@@ -21,7 +21,22 @@ from fastapi.responses import JSONResponse
 from llama_index.llms.litellm import LiteLLM
 from llama_index.protocols.ag_ui.router import get_ag_ui_workflow_router
 
+from .sent import as_sent
+
 TOKEN_HEADER = "x-openbot-agent-token"
+
+
+class _BotLiteLLM(LiteLLM):
+    """LiteLLM, sending the thread with earlier steps as real tool calls and results, and a
+    reminder to say a line on a long job (`sent.py`). The AG-UI workflow's own messages are left
+    as they were: only what each call sends changes."""
+
+    def _prepare_chat_with_tools(self, tools, user_msg=None, chat_history=None, **kwargs):
+        prepared = super()._prepare_chat_with_tools(
+            tools, user_msg=user_msg, chat_history=list(chat_history or []), **kwargs
+        )
+        prepared["messages"] = as_sent(prepared["messages"], self.model)
+        return prepared
 
 
 def _model_id() -> str:
@@ -41,7 +56,7 @@ def _model_id() -> str:
     return litellm_model_id(provider, model)
 
 
-def _llm() -> LiteLLM:
+def _llm() -> _BotLiteLLM:
     model = _model_id()
     if not litellm.supports_function_calling(model):
         litellm.register_model(
@@ -53,7 +68,7 @@ def _llm() -> LiteLLM:
                 }
             }
         )
-    return LiteLLM(model=model, additional_kwargs={"drop_params": True})
+    return _BotLiteLLM(model=model, additional_kwargs={"drop_params": True})
 
 
 app = FastAPI()

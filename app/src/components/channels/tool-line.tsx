@@ -181,7 +181,12 @@ export function ToolLine({
     </span>
   );
 
-  if (!children) return <div className="my-1.5">{text}</div>;
+  /*
+   * Laid out as the summary of a line that opens is, so a line that comes to open once its step
+   * is done (a page read, then the pages it read) does not move. As a block, a line with an icon
+   * taller than its words sat two or three pixels lower than the same line opening to something.
+   */
+  if (!children) return <div className="my-1.5 flex min-w-0">{text}</div>;
 
   const remember = (event: SyntheticEvent<HTMLDetailsElement>) => {
     const open = event.currentTarget.open;

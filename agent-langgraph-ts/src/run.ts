@@ -36,6 +36,9 @@
  *  - Room in the conversation (`context-room.ts`): old tool results cleared from what each step
  *    sends, harder retries when a provider still says too long, and `recall_earlier_results` to read
  *    a cleared result back. Without it a long task outgrew the model's window and stopped.
+ *  - A word now and then on a long job (`progress-reminder.ts`): after five tool steps in a row with
+ *    nothing said to the person, the next model call is sent a short reminder to say a line. It is
+ *    only in what the model is sent, never in the thread, the events or the snapshot.
  */
 import { randomUUID } from "node:crypto";
 import type { BaseEvent, Message, RunAgentInput, Tool } from "@ag-ui/core";
@@ -83,6 +86,14 @@ import {
   runRoute,
 } from "./models.ts";
 import {
+  type ReminderForm,
+  refusesSystemReminder,
+  reminderForm,
+  reminderPlaces,
+  stopSystemReminders,
+  withReminders,
+} from "./progress-reminder.ts";
+import {
   ProgressWords,
   progressWords,
   refusesProgressUpdates,
@@ -117,6 +128,11 @@ export type RunContext = {
    * person (progress-updates.ts). Otherwise thinking is never shown.
    */
   progressUpdates: boolean;
+  /**
+   * How the model is reminded to say a line after a stretch of silent steps (progress-reminder.ts),
+   * or undefined where it is not.
+   */
+  reminder: ReminderForm | undefined;
 };
 
 /**
@@ -370,10 +386,23 @@ async function streamStep(
   });
 }
 
+/** Whether a step said a line to the person: its words, Claude's progress updates included. */
+function saidLine(message: AIMessage, progressUpdates: boolean): boolean {
+  const words = progressUpdates ? progressWords(message.content) : message.text;
+  return words.trim() !== "";
+}
+
 async function answer(state: StateType, config: RunnableConfig) {
   const run = runOf(config);
   const offered = boundTools(run.tools);
   const toolChars = JSON.stringify(offered).length;
+  // Read from the run's own thread, before anything is cleared for room: where a silent stretch
+  // ends, the model is reminded to say a line (progress-reminder.ts).
+  const places = run.reminder
+    ? reminderPlaces(state.messages, (message) =>
+        saidLine(message, run.progressUpdates),
+      )
+    : [];
   for (;;) {
     // Only what this call sends is cleared: the run's own thread stays whole, for recall and for
     // the snapshot it hands back.
@@ -382,10 +411,13 @@ async function answer(state: StateType, config: RunnableConfig) {
       clearsOnServer: clearsOnServer(run.model),
       extraChars: toolChars,
     });
+    const sent = run.reminder
+      ? withReminders(room, places, run.reminder)
+      : room;
     const messages =
       run.model instanceof ChatGoogle
-        ? signedSteps(forGemini(room), run.model.model)
-        : room;
+        ? signedSteps(forGemini(sent), run.model.model)
+        : sent;
     const model =
       offered.length && run.model.bindTools
         ? run.model.bindTools(offered)
@@ -404,6 +436,16 @@ async function answer(state: StateType, config: RunnableConfig) {
       if (run.progressUpdates && refusesProgressUpdates(error)) {
         stopProgressUpdates(run.model);
         run.progressUpdates = false;
+        continue;
+      }
+      // One that does not take a system message mid-thread: reminded in the person's turn instead.
+      if (
+        run.reminder === "system" &&
+        places.length > 0 &&
+        refusesSystemReminder(error)
+      ) {
+        stopSystemReminders(run.model);
+        run.reminder = "turn";
         continue;
       }
       const words = tooLong(error);
@@ -650,6 +692,7 @@ export async function runAgent(
       answersRecall: !offered.some((tool) => tool.name === RECALL),
       room: { stage: startingStage(input) },
       progressUpdates: showsProgressUpdates(model),
+      reminder: reminderForm(model),
     };
     const thread = modelMessages(input.messages ?? [], input.context ?? []);
     const final = await graph.invoke(

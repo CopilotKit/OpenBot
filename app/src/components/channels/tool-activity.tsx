@@ -35,6 +35,7 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   useSyncExternalStore,
@@ -49,8 +50,9 @@ import {
 import { settingsToolCardFor } from "@/components/settings-tools/settings-tool-card";
 import { useOverflows } from "@/hooks/use-overflows";
 import { readOutcome } from "@/lib/computers/activity";
-import { useActiveBotHolder } from "@/lib/copilot/active-bot";
+import { useActiveBotHolder, useDeclaredBotId } from "@/lib/copilot/active-bot";
 import { codingLook, foreignCodingCall } from "@/lib/copilot/coding-calls";
+import { reportComputerActivity } from "@/lib/copilot/computer-activity";
 import {
   type FolderNames,
   FolderNamesContext,
@@ -945,6 +947,25 @@ function IconStack({ kinds }: { kinds: StepKind[] }) {
   );
 }
 
+/** The kind of step a call the server ran is, as `stepDetails` names it: research, an app, or one of ours. */
+function serverStepKind(name: string): StepKind {
+  if (!name.startsWith("mcp__")) return "tool";
+  const [, server = "", ...rest] = name.split("__");
+  return researchRoleOfTool(server, rest.join("__")) ?? "connector";
+}
+
+/**
+ * The icon before a call the server ran, drawn on a line of its own: the one a folded line draws for
+ * that kind of step.
+ *
+ * A call between two things the Bot said is a line of its own, not a fold, and it was drawn with no
+ * icon, so a single "Read web pages" under a folded "Searched the web and read 2 pages" read as a
+ * different kind of thing. Bots that say a line between their steps leave many such single lines.
+ */
+export function ServerStepIcon({ name }: { name: string }) {
+  return <IconStack kinds={[serverStepKind(name)]} />;
+}
+
 export function StepStatus({
   step,
   active,
@@ -1142,6 +1163,28 @@ export function StepOutput({
       ) : null}
     </div>
   );
+}
+
+/**
+ * A Windows computer's step (desktop_*) runs on the server, so nothing in this browser reports it the way a
+ * browser computer's call does (`callComputer`). Said here, while it runs in the newest turn, so the
+ * conversation opens the computer panel on it as it does for the browser.
+ */
+export function useReportsDesktopActivity(
+  steps: readonly ToolItem[],
+  active: boolean,
+): void {
+  const botId = useDeclaredBotId();
+  const runningDesktopCall = active
+    ? steps.find(
+        (step) =>
+          step.result === undefined &&
+          step.toolCall.function.name.startsWith("desktop_"),
+      )?.toolCall.id
+    : undefined;
+  useEffect(() => {
+    if (runningDesktopCall && botId) reportComputerActivity(botId);
+  }, [runningDesktopCall, botId]);
 }
 
 /**

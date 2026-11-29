@@ -286,6 +286,16 @@ function settingsAsk(
       const what = `change what ${bot || "a Bot"} can use`;
       return app ? `${what} in ${app}` : what;
     }
+    case "add_custom_mcp": {
+      // The app by the name its preview gives (`change.app`): "add Sandbar as an app".
+      const change =
+        target && typeof target === "object"
+          ? (target as { change?: { app?: { name?: unknown } } }).change
+          : undefined;
+      const app =
+        typeof change?.app?.name === "string" ? change.app.name.trim() : "";
+      return app ? `add ${app} as an app` : "add an MCP server as an app";
+    }
     case "update_organization_settings":
       return "change your organization's settings";
     case "manage_people":
@@ -828,6 +838,24 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     running: "Taking a screenshot",
     done: "Took a screenshot",
   },
+
+  // A person's Windows computer, which they and their Bot take turns on. Its programs are "programs":
+  // an app is a service a Bot uses, like Gmail.
+  desktop_list_windows: { running: "Listing windows", done: "Listed windows" },
+  desktop_snapshot: { running: "Inspecting window", done: "Inspected window" },
+  desktop_screenshot: {
+    running: "Taking a screenshot",
+    done: "Took a screenshot",
+  },
+  desktop_launch_app: { running: "Opening program", done: "Opened program" },
+  desktop_focus_window: {
+    running: "Switching window",
+    done: "Switched window",
+  },
+  desktop_click: { running: "Clicking in window", done: "Clicked in window" },
+  desktop_type: { running: "Filling in field", done: "Filled in field" },
+  desktop_key: { running: "Pressing key", done: "Pressed key" },
+  desktop_scroll: { running: "Scrolling window", done: "Scrolled window" },
 
   // The Bot's computer, and folders on yours. The same action reads the same on either.
   computer_list_files: {

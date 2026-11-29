@@ -993,3 +993,374 @@ describe("OpenBot Mastra compatible-endpoint tool-call chunks", () => {
     }
   }, 15_000);
 });
+
+/**
+ * A WORD NOW AND THEN ON A LONG JOB. Live, Claude Sonnet 5.5 on this Bot wrote one line on a 30-step
+ * job. After five silent tool steps in a row, the next model call is sent a short reminder to say a
+ * line, right after the latest results (Anthropic's harness reminder, progress-reminder.ts). One per
+ * silent stretch, none on a short job, a line from the model starts the count again, and the person
+ * never sees it.
+ *
+ * Driven as OpenBot's server drives a long job: each step is a run of its own, whose call is a
+ * client tool the run hands back, answered, and sent back with the whole thread, as `@ag-ui/mastra`
+ * converts it. The real Mastra Agent and Anthropic SDK, with only the provider's HTTP replaced; read
+ * where it matters: what the provider receives, and what the run streams.
+ */
+describe("OpenBot Mastra progress reminder", () => {
+  const LINE = "Ten records read so far; all paid. Carrying on.";
+  const REMINDER =
+    "The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue.";
+  const REMINDER_IN_TURN = `(A note from the app running this conversation, not a message from the person.) ${REMINDER}`;
+
+  type Sent = { messages: Record<string, unknown>[]; beta: string | null };
+
+  function sse(events: [string, unknown][]) {
+    return events
+      .map(
+        ([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`,
+      )
+      .join("");
+  }
+
+  /** One Claude step, streamed: its words, if any, then a call; or the answer once the job is done. */
+  function claudeStep(model: string, step: number | undefined, line?: string) {
+    const blocks: Record<string, unknown>[] = [];
+    if (line) blocks.push({ type: "text", text: line });
+    if (step !== undefined)
+      blocks.push({
+        type: "tool_use",
+        id: `call_${step}`,
+        name: "read_record",
+        input: { id: `R${step}` },
+      });
+    if (step === undefined) blocks.push({ type: "text", text: "All read." });
+    const events: [string, unknown][] = [
+      [
+        "message_start",
+        {
+          type: "message_start",
+          message: {
+            id: "msg",
+            type: "message",
+            role: "assistant",
+            model,
+            content: [],
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 1, output_tokens: 0 },
+          },
+        },
+      ],
+    ];
+    for (const [index, block] of blocks.entries()) {
+      if (block.type === "text") {
+        events.push(
+          [
+            "content_block_start",
+            {
+              type: "content_block_start",
+              index,
+              content_block: { type: "text", text: "" },
+            },
+          ],
+          [
+            "content_block_delta",
+            {
+              type: "content_block_delta",
+              index,
+              delta: { type: "text_delta", text: block.text },
+            },
+          ],
+        );
+      } else {
+        events.push(
+          [
+            "content_block_start",
+            {
+              type: "content_block_start",
+              index,
+              content_block: { ...block, input: {} },
+            },
+          ],
+          [
+            "content_block_delta",
+            {
+              type: "content_block_delta",
+              index,
+              delta: {
+                type: "input_json_delta",
+                partial_json: JSON.stringify(block.input),
+              },
+            },
+          ],
+        );
+      }
+      events.push([
+        "content_block_stop",
+        { type: "content_block_stop", index },
+      ]);
+    }
+    events.push(
+      [
+        "message_delta",
+        {
+          type: "message_delta",
+          delta: {
+            stop_reason: step === undefined ? "end_turn" : "tool_use",
+            stop_sequence: null,
+          },
+          usage: { output_tokens: 1 },
+        },
+      ],
+      ["message_stop", { type: "message_stop" }],
+    );
+    return new Response(sse(events), {
+      headers: { "content-type": "text/event-stream" },
+    });
+  }
+
+  /** The job, in a Bun of its own (index.ts reads its provider at import): each step a run. */
+  const JOB = [
+    'const { mastra } = await import("./agent-mastra/src/mastra/index.ts");',
+    'const agent = mastra.getAgent("openbot");',
+    "const steps = Number(process.env.JOB_STEPS);",
+    // The shape @ag-ui/mastra gives a run's tools (`buildClientTools`).
+    "const clientTools = { read_record: { id: 'read_record', description: 'Read one record of the ledger by its id.',",
+    "  inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } } };",
+    "let messages = [{ id: 'u1', role: 'user', content: 'Read the ledger from R1 to the end.' }];",
+    "const chunks = [];",
+    "const said = [];",
+    "for (let run = 0; run <= steps; run += 1) {",
+    "  const output = await agent.stream(messages, { clientTools, runId: 'run-' + run });",
+    "  let words = '';",
+    "  const calls = [];",
+    "  for await (const chunk of output.fullStream) {",
+    "    chunks.push(chunk);",
+    "    if (chunk.type === 'error') throw chunk.payload.error;",
+    "    if (chunk.type === 'text-delta') words += chunk.payload.text;",
+    "    if (chunk.type === 'tool-call') calls.push(chunk.payload);",
+    "  }",
+    "  if (words) said.push(words);",
+    "  if (calls.length === 0) break;",
+    // The thread as @ag-ui/mastra converts it (`convertAGUIMessagesToMastra`).
+    "  messages = [...messages,",
+    "    { id: crypto.randomUUID(), role: 'assistant', content: [...(words ? [{ type: 'text', text: words }] : []),",
+    "      ...calls.map((c) => ({ type: 'tool-call', toolCallId: c.toolCallId, toolName: c.toolName, args: c.args ?? c.input }))] },",
+    "    ...calls.map((c) => ({ id: 'result-' + c.toolCallId, role: 'tool', content: [{ type: 'tool-result', toolCallId: c.toolCallId,",
+    "      toolName: c.toolName, result: 'result of step ' + (run + 1), isError: false }] }))];",
+    "}",
+    // What the run streams, but the provider request each step-start echoes for tracing, which
+    // @ag-ui/mastra reads only the message id from: every chunk it turns into an AG-UI event, and
+    // the response messages Mastra keeps.
+    "console.log(JSON.stringify({ said, streamed: JSON.stringify(chunks, (key, value) => key === 'request' ? undefined : value) }));",
+  ].join("\n");
+
+  /**
+   * One job, run to its answer: step after step of calls, a line on each step in `lines`, then the
+   * answer. Every request the provider got, the words the run streamed, and everything it streamed.
+   */
+  async function runJob({
+    model,
+    steps,
+    lines = [],
+    refuseSystem = false,
+  }: {
+    model: string;
+    steps: number;
+    lines?: number[];
+    refuseSystem?: boolean;
+  }) {
+    const sent: Sent[] = [];
+    let step = 0;
+    const provider = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const body = await request.json();
+        sent.push({
+          messages: body.messages,
+          beta: request.headers.get("anthropic-beta"),
+        });
+        // A proxy in front of Claude that does not take a system message mid-thread.
+        if (
+          refuseSystem &&
+          body.messages.some(
+            (message: { role: string }) => message.role === "system",
+          )
+        )
+          return Response.json(
+            {
+              type: "error",
+              error: {
+                type: "invalid_request_error",
+                message:
+                  "messages.12.role: Input should be 'user' or 'assistant', not 'system'",
+              },
+            },
+            { status: 400 },
+          );
+        step += 1;
+        return claudeStep(
+          body.model,
+          step <= steps ? step : undefined,
+          // Each line its own words: Mastra keeps one of two identical text parts in a thread.
+          lines.includes(step) ? `${LINE} (step ${step})` : undefined,
+        );
+      },
+    });
+    try {
+      const { stdout, stderr, exitCode } = await runProbe(
+        [Bun.argv[0], "--no-env-file", "-e", JOB],
+        {
+          PATH: process.env.PATH ?? "/opt/homebrew/bin:/usr/bin:/bin",
+          MASTRA_TELEMETRY_DISABLED: "true",
+          DO_NOT_TRACK: "1",
+          NODE_ENV: "test",
+          BOT_PROVIDER: "anthropic",
+          BOT_MODEL: model,
+          ANTHROPIC_API_KEY: "test-anthropic",
+          ANTHROPIC_BASE_URL: provider.url.toString(),
+          OPENAI_API_KEY: "",
+          OPENAI_BASE_URL: "",
+          JOB_STEPS: String(steps),
+        },
+        60_000,
+      );
+      if (exitCode !== 0)
+        throw new Error(`job probe exited ${exitCode}\n${stdout}\n${stderr}`);
+      const line = stdout
+        .trim()
+        .split("\n")
+        .reverse()
+        .find((candidate: string) => candidate.startsWith("{"));
+      if (!line) throw new Error(`job probe produced no JSON:\n${stdout}`);
+      const { said, streamed } = JSON.parse(line);
+      return { sent, said: said as string[], streamed: streamed as string };
+    } finally {
+      await provider.stop(true);
+    }
+  }
+
+  function textOf(content: unknown): string {
+    if (typeof content === "string") return content;
+    if (!Array.isArray(content)) return "";
+    return content
+      .map((part) => (typeof part?.text === "string" ? part.text : ""))
+      .join("");
+  }
+
+  function remindersIn(request: Sent): number[] {
+    return request.messages.flatMap((message, index) =>
+      textOf(message.content).includes(REMINDER) ? [index] : [],
+    );
+  }
+
+  /** Messages without the cache breakpoint the SDK moves to the latest turn on each call. */
+  function plain(messages: Record<string, unknown>[]) {
+    return JSON.parse(
+      JSON.stringify(messages, (key, value) =>
+        key === "cache_control" ? undefined : value,
+      ),
+    );
+  }
+
+  test("a 30-step job that stays silent on Claude Sonnet 5.5 is reminded once, after the fifth silent step, as a system message that stays where it was sent", async () => {
+    const { sent, streamed } = await runJob({
+      model: "claude-sonnet-5-5",
+      steps: 30,
+    });
+    expect(sent).toHaveLength(31);
+    // Requests 0 to 4 make steps 1 to 5: nothing yet.
+    for (const request of sent.slice(0, 5))
+      expect(remindersIn(request)).toEqual([]);
+    // Request 5 makes step 6: the reminder ends what it is sent, a system message right after
+    // step 5's result.
+    const first = sent[5]!.messages;
+    const [at] = remindersIn(sent[5]!);
+    expect(at).toBe(first.length - 1);
+    expect(first[at!]!.role).toBe("system");
+    expect(textOf(first[at!]!.content)).toBe(REMINDER);
+    expect(JSON.stringify(first[at! - 1])).toContain('"tool_use_id":"call_5"');
+    expect(sent[5]!.beta ?? "").toContain("mid-conversation-system");
+    // Every later request keeps it in the same place, everything before it unchanged, and gets no
+    // second one: one per silent stretch.
+    for (const request of sent.slice(6)) {
+      expect(remindersIn(request)).toEqual([at!]);
+      expect(plain(request.messages.slice(0, at! + 1))).toEqual(plain(first));
+    }
+    // Never in what the run streams.
+    expect(streamed).not.toContain("hasn't heard");
+  }, 90_000);
+
+  test("a short job is never reminded", async () => {
+    const { sent, streamed } = await runJob({
+      model: "claude-sonnet-5-5",
+      steps: 4,
+    });
+    expect(sent).toHaveLength(5);
+    for (const request of sent) expect(remindersIn(request)).toEqual([]);
+    expect(streamed).not.toContain("hasn't heard");
+  }, 60_000);
+
+  test("a line from the model starts the count again", async () => {
+    // Steps 1-4 silent, 5 says a line, 6-10 silent, 11 silent, 12 says a line, 13-17 silent.
+    const { sent, said, streamed } = await runJob({
+      model: "claude-sonnet-5-5",
+      steps: 20,
+      lines: [5, 12],
+    });
+    const firstReminded = sent.findIndex(
+      (request) => remindersIn(request).length > 0,
+    );
+    expect(firstReminded).toBe(10);
+    const [first] = remindersIn(sent[10]!);
+    expect(JSON.stringify(sent[10]!.messages[first! - 1])).toContain("call_10");
+    for (const request of sent.slice(11, 17))
+      expect(remindersIn(request)).toEqual([first!]);
+    const second = remindersIn(sent[17]!);
+    expect(second).toHaveLength(2);
+    expect(JSON.stringify(sent[17]!.messages[second[1]! - 1])).toContain(
+      "call_17",
+    );
+    // The lines the model wrote are the words the run streams, and only those.
+    expect(said).toEqual([
+      `${LINE} (step 5)`,
+      `${LINE} (step 12)`,
+      "All read.",
+    ]);
+    expect(streamed).not.toContain("hasn't heard");
+  }, 90_000);
+
+  test("a Claude without mid-thread system messages is reminded in the person's turn", async () => {
+    const { sent, streamed } = await runJob({
+      model: "claude-sonnet-5",
+      steps: 7,
+    });
+    for (const request of sent.slice(0, 5))
+      expect(remindersIn(request)).toEqual([]);
+    for (const request of sent.slice(5))
+      expect(remindersIn(request)).toHaveLength(1);
+    const [at] = remindersIn(sent[5]!);
+    const reminder = sent[5]!.messages[at!]!;
+    expect(reminder.role).toBe("user");
+    expect(textOf(reminder.content)).toContain(REMINDER_IN_TURN);
+    expect(streamed).not.toContain("hasn't heard");
+  }, 60_000);
+
+  test("a Claude proxy that refuses a system message mid-thread: the job carries on, reminded in the person's turn", async () => {
+    const { sent } = await runJob({
+      model: "claude-sonnet-5-5",
+      steps: 7,
+      refuseSystem: true,
+    });
+    const refused = sent.filter((request) =>
+      request.messages.some((message) => message.role === "system"),
+    );
+    expect(refused).toHaveLength(1);
+    const last = sent.at(-1)!;
+    expect(remindersIn(last)).toHaveLength(1);
+    expect(textOf(last.messages[remindersIn(last)[0]!]!.content)).toContain(
+      REMINDER_IN_TURN,
+    );
+  }, 60_000);
+});
