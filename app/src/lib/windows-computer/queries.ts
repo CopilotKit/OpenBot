@@ -6,8 +6,8 @@ import { ClientError } from "@/lib/client";
 
 /**
  * The person's Windows computer: whether it is ready, who is using it, and what is being recorded on it
- * (`api/openapi/windows-computer.yaml`). Experimental, and set up for one person only: to anybody else,
- * and wherever none is set up, there is none.
+ * (`api/openapi/windows-computer.yaml`). Experimental. Each person has their own, one in each organization,
+ * and reads only theirs; where Windows computers aren't on there is none.
  */
 export type { WindowsComputer };
 
@@ -16,7 +16,11 @@ export const windowsComputerKeys = {
   current: ["windows-computer", "current"] as const,
 };
 
-/** The Windows computer, or null when there is none for this person. Read again every few seconds. */
+/**
+ * The Windows computer, or null where Windows computers aren't on (a 404). Read again every few seconds while there is
+ * one; not where they aren't on, which every Bot's Computer page reads to know whether to offer the Windows switch, so
+ * an OpenBot without them is asked once and not every few seconds while that page is open.
+ */
 export function windowsComputerQueryOptions() {
   return queryOptions({
     queryKey: windowsComputerKeys.current,
@@ -31,7 +35,7 @@ export function windowsComputerQueryOptions() {
         throw error;
       }
     },
-    refetchInterval: 3_000,
+    refetchInterval: (query) => (query.state.data === null ? false : 3_000),
   });
 }
 

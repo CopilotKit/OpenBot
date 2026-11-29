@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
@@ -18,7 +18,10 @@ import {
   getTakeWindowsComputerControlMockHandler,
   getWindowsComputerMock,
 } from "@/lib/api/generated/windows-computer/windows-computer.msw";
-import type { WindowsComputer } from "@/lib/windows-computer/queries";
+import {
+  type WindowsComputer,
+  windowsComputerQueryOptions,
+} from "@/lib/windows-computer/queries";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
@@ -268,6 +271,77 @@ test("with no Windows computer for the person, the page says there is none", asy
   expect(sockets).toEqual([]);
 });
 
+/**
+ * How often the read of the Windows computer is asked again after this answer: every Bot's Computer page reads it to
+ * know whether to offer the Windows switch. TanStack Query decides at import whether it runs in a browser, before
+ * happy-dom is registered here, so the timer itself never runs in this file: the read's own rule is asked instead,
+ * of the read as it was answered.
+ */
+async function askedAgainAfter(): Promise<number | false | undefined> {
+  const options = windowsComputerQueryOptions();
+  const observer = new QueryObserver(queryClient, options);
+  await observer.refetch();
+  const interval = options.refetchInterval;
+  return typeof interval === "function"
+    ? interval(observer.getCurrentQuery())
+    : interval;
+}
+
+test("where Windows computers aren't on, nothing asks about one again every few seconds; a computer is read again", async () => {
+  server.use(
+    http.get("*/api/v2/organizations/:organizationId/windows-computer", () =>
+      HttpResponse.json(
+        {
+          type: "https://open.bot/errors/not-found",
+          title: "Not found.",
+          status: 404,
+        },
+        {
+          status: 404,
+          headers: { "content-type": "application/problem+json" },
+        },
+      ),
+    ),
+  );
+  expect(await askedAgainAfter()).toBe(false);
+
+  server.resetHandlers();
+  queryClient.clear();
+  expect(await askedAgainAfter()).toBe(3_000);
+});
+
+test("OpenBot holding off says its own sentence, calmly, not a failure in red", async () => {
+  const sentence =
+    "OpenBot is moving this organization. Try again in a moment.";
+  server.use(
+    http.get("*/api/v2/organizations/:organizationId/windows-computer", () =>
+      HttpResponse.json(
+        {
+          type: "https://open.bot/errors/service-unavailable",
+          title: "A service OpenBot depends on is unavailable.",
+          status: 503,
+          detail: sentence,
+        },
+        {
+          status: 503,
+          headers: {
+            "content-type": "application/problem+json",
+            "retry-after": "60",
+          },
+        },
+      ),
+    ),
+  );
+  const view = draw();
+  const said = await view.findByText(sentence);
+  expect(said.closest("[data-held]")).toBeTruthy();
+  expect(
+    view.queryByText(
+      "Couldn't load your Windows computer. Try again in a moment.",
+    ),
+  ).toBeNull();
+});
+
 test("the words for who is using it and why it can't be used", () => {
   const mock = getGetWindowsComputerResponseMock();
   expect(
@@ -458,6 +532,35 @@ test("in the conversation panel the screen is a tile that opens full size, and o
     }),
   ).toBeTruthy();
   await waitFor(() => expect(openSockets()).toHaveLength(1));
+});
+
+test("a take-over that is refused in the conversation panel says why there, and opens nothing over it", async () => {
+  server.use(
+    http.post(
+      "*/api/v2/organizations/:organizationId/windows-computer/control/take",
+      () =>
+        HttpResponse.json(
+          {
+            type: "https://open.bot/errors/conflict",
+            title: "The request conflicts with the current state.",
+            status: 409,
+            detail: "The Windows computer refused. Try again.",
+          },
+          {
+            status: 409,
+            headers: { "content-type": "application/problem+json" },
+          },
+        ),
+    ),
+  );
+  const view = drawPanel("bot");
+  fireEvent.click(await view.findByRole("button", { name: "Take over" }));
+  expect(
+    await view.findByText("The Windows computer refused. Try again."),
+  ).toBeTruthy();
+  expect(
+    view.queryByRole("dialog", { name: "Your Windows computer's screen" }),
+  ).toBeNull();
 });
 
 test("Take over in the conversation panel takes it and opens the screen full size to work in", async () => {

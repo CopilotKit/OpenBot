@@ -40,7 +40,7 @@ import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { ConnectWindowsComputer } from "@/components/windows-computer/connect-windows-computer";
 import type { WindowsComputerRecording } from "@/lib/api/generated/model";
-import { failureSaid } from "@/lib/load-failure";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
   releaseWindowsComputerMutationOptions,
   startWindowsComputerRecordingMutationOptions,
@@ -143,7 +143,10 @@ export function WindowsComputerPage() {
     return (
       <PageShell description={DESCRIPTION} title={TITLE}>
         <p className="text-destructive text-sm" role="alert">
-          Couldn't load your Windows computer. Try again in a moment.
+          {loadFailure(
+            computer.error,
+            "Couldn't load your Windows computer. Try again in a moment.",
+          )}
         </p>
       </PageShell>
     );
@@ -393,7 +396,10 @@ function WindowsScreen({
   );
 }
 
-/** Who is using the Windows computer, with Take over or Hand back. `onTakeOver` also runs when it is taken. */
+/**
+ * Who is using the Windows computer, with Take over or Hand back. `onTakeOver` also runs once it is taken, and not when
+ * the take-over is refused: the full-size view it opens would cover this row, and the reason said in it.
+ */
 function ControlRow({
   computer,
   onTakeOver,
@@ -433,10 +439,9 @@ function ControlRow({
           ) : (
             <Button
               disabled={changing || !computer.available}
-              onClick={() => {
-                take.mutate();
-                onTakeOver?.();
-              }}
+              onClick={() =>
+                take.mutate(undefined, { onSuccess: () => onTakeOver?.() })
+              }
               size="sm"
             >
               {take.isPending ? "Taking over…" : "Take over"}

@@ -3,8 +3,8 @@
 # One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
 # api/openapi.yaml, the file every client and check reads. See api/README.md.
 #
-# Experimental. An OpenBot has a Windows computer only when one is set up for it, and it answers only the one
-# person it was set up for; to anybody else it does not exist.
+# Experimental, and only where Windows computers are on (WindowsComputerNotFound where they aren't). Each person has
+# their own Windows computer, one in each organization, and reads and uses only theirs.
 paths:
   /api/v2/organizations/{organizationId}/windows-computer:
     parameters:
