@@ -182,7 +182,8 @@ class WebController(
     private fun markerScript(): String = """
         (function () {
           if (location.origin !== ${jsString(config.origin)}) return;
-          window.__OPENBOT_NATIVE_SHELL__ = Object.freeze({ platform: "android", version: ${jsString(config.version)}, bridge: 1 });
+          window.__OPENBOT_NATIVE_SHELL__ = Object.freeze(${if (config.webNavigation) """{ platform: "android", version: ${jsString(config.version)}, bridge: 1, navigation: "web" }""" else """{ platform: "android", version: ${jsString(config.version)}, bridge: 1 }"""});
+          ${if (config.webNavigation) OVERLAY_WATCH else ""}
           // The web app styles ::-webkit-scrollbar for desktop; Android's WebView then draws a
           // permanent scrollbar down the page's edge. Touch apps scroll without one.
           try {
@@ -250,6 +251,13 @@ class WebController(
                 done("load")
             }
         }
+    }
+
+    /** Closes the page's open drawer, dialog or menu the way its Escape key does (web navigation). */
+    fun closePageOverlay() {
+        if (!config.isOwnOrigin(webView.url)) return
+        webView.evaluateJavascript("""document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }))""", null)
+        diagnostics.log("page-overlay-close")
     }
 
     /** Back as a command to the page (its tab's own stack), in the main frame of the app's origin. */
@@ -752,6 +760,29 @@ class WebController(
         const val BRIDGE_NAME = "OpenBotShellAndroid"
         const val SHELL_HEADER = "OpenBot-Shell"
         const val VERIFIER_HEADER = "OpenBot-Shell-Verifier"
+
+        /**
+         * Web navigation only: tells the app whether the page has its drawer, a dialog or a menu open
+         * (Base UI marks an open popup `data-open`; Radix `data-state="open"`), so system Back closes that first and the back
+         * callback is on while it is open, even on the first page.
+         */
+        val OVERLAY_WATCH = """
+          (function () {
+            var last = null;
+            var selector = '[role="dialog"][data-open],[role="alertdialog"][data-open],[role="menu"][data-open],[role="listbox"][data-open],[role="dialog"][data-state="open"],[role="menu"][data-state="open"]';
+            function report() {
+              var open = !!document.querySelector(selector);
+              if (open === last) return;
+              last = open;
+              try { OpenBotShellAndroid.postMessage(JSON.stringify({ type: "overlay", open: open })); } catch (e) {}
+            }
+            function watch() {
+              new MutationObserver(report).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-state", "data-open"] });
+              report();
+            }
+            if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", watch); else watch();
+          })();
+        """.trimIndent()
         const val DIAGNOSTICS_NAME = "OpenBotShellDiagnostics"
 
         /** A window.open with no address yet waits this long at most. */

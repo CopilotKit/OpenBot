@@ -11,10 +11,15 @@ package ai.openbot.shell
  * WebView's own history, within the app's guards (never another site's page, /sign or /api/).
  */
 object BackPolicy {
-    enum class Action { CLOSE_KEYBOARD, PAGE_BACK, WEBVIEW_HISTORY, LEAVE_APP }
+    enum class Action { CLOSE_KEYBOARD, CLOSE_OVERLAY, PAGE_BACK, WEBVIEW_HISTORY, LEAVE_APP }
 
-    fun decide(keyboardUp: Boolean, pageCanGoBack: Boolean?, historyCanGoBack: Boolean): Action = when {
+    /**
+     * `overlayOpen`: with the web navigation, the page's drawer, a dialog or a menu is open (the app
+     * watches for it); Back closes it before anything else but the keyboard.
+     */
+    fun decide(keyboardUp: Boolean, pageCanGoBack: Boolean?, historyCanGoBack: Boolean, overlayOpen: Boolean = false): Action = when {
         keyboardUp -> Action.CLOSE_KEYBOARD
+        overlayOpen -> Action.CLOSE_OVERLAY
         pageCanGoBack == true -> Action.PAGE_BACK
         pageCanGoBack == false -> Action.LEAVE_APP
         historyCanGoBack -> Action.WEBVIEW_HISTORY

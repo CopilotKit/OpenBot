@@ -43,6 +43,9 @@ class ShellConfig(
     /** A self-hosted OpenBot the person chose (ServerChoice) is the app's own origin. */
     val selfHosted: Boolean get() = origin != cloudUrl.toString().trimEnd('/')
 
+    /** No tab bar: the web app's own sidebar drawer and real history (BuildConfig.NAVIGATION "web"). */
+    val webNavigation: Boolean get() = BuildConfig.NAVIGATION == "web"
+
     /** The host as a person reads it, with a port that is not the default. */
     val displayHost: String get() = ServerAddress.displayHost(origin)
 

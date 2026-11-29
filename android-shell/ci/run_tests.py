@@ -28,6 +28,8 @@ artifacts, private, repo = (os.path.abspath(p) for p in sys.argv[1:4])
 RUNNER = "ai.openbot.shell.test/androidx.test.runner.AndroidJUnitRunner"
 PACKAGE = "ai.openbot.shell.test."
 REAL_ONLY = os.environ.get("REAL_BACKEND_ONLY") == "true"
+# The web-navigation build (no tab bar) runs its own mock suite; the tab bar's tests do not apply.
+WEB_NAV = os.environ.get("OPENBOT_NAVIGATION") == "web"
 # "tests" (the test workflow: no recording) or "video" (the video workflow: VIDEO_PLAN demo|real|both).
 MODE = os.environ.get("RUN_MODE", "tests")
 VIDEO_PLAN = os.environ.get("VIDEO_PLAN", "both")
@@ -98,6 +100,16 @@ SUITE2 = [
     "ShellFlowTest#testLockLiftsWhenServerComesBack",
     "RenderingTest#testBotsPageRendering",
 ]
+WEB_NAV_SUITE = [
+    "ShellFlowTest#testFirstScreenIsNative",
+    "WebNavTest#testSignInToTheWebAppsOwnNavigation",
+    "WebNavTest#testDrawerConversationAndBack",
+    "WebNavTest#testBackAtTheFirstPageLeaves",
+    "WebNavTest#testSignOutAndRelaunch",
+    "WebNavTest#testSignOutAndRelaunch_2_relaunch",
+    "WebNavTest#testLockScreen",
+    "WebNavTest#testDrawerTitleRendering",
+]
 # On mock stack A, in the lighter shard ("other") to keep the two shards even.
 HARDENING = [
     "HardeningTest#testLargestFontScale",
@@ -116,6 +128,7 @@ RECORD = [
     ("RealBackendDebugTest#testRealGoogleSignInInCustomTab",
      "RealBackendDebugTest#testRealGoogleSignInInCustomTab", "real-google-custom-tab.mp4", True),
     ("DemoTourTest#testDemoTour", "DemoTourTest#testDemoTour", "demo-tour.mp4", False),
+    ("WebNavTourTest#testWebNavTour", "WebNavTourTest#testWebNavTour", "webnav-tour.mp4", False),
     ("SelfHostedTest#testClipSelfHostedThenCloud", "SelfHostedTest#testClipSelfHostedThenCloud", "self-hosted.mp4", False),
 ]
 VIDEO_REAL = [
@@ -426,7 +439,7 @@ def main():
         plan = []
         # The demo (mock, deterministic) first, then the real journey.
         if VIDEO_PLAN in ("demo", "both"):
-            plan += DEMO
+            plan += ["WebNavTourTest#testWebNavTour"] if WEB_NAV else DEMO
         if VIDEO_PLAN == "self-hosted":
             plan += ["SelfHostedTest#testClipSelfHostedThenCloud"]
         after_release = -1
@@ -443,10 +456,13 @@ def main():
         shard = os.environ.get("SHARD", "")
         plan = []
         if shard in ("", "mock") and not REAL_ONLY:
-            plan += SUITE2
+            plan += WEB_NAV_SUITE if WEB_NAV else SUITE2
         if shard in ("", "other"):
             if not REAL_ONLY:
-                plan += PROBE + HARDENING
+                # The web navigation names its account button after the person: the self-hosted
+                # journey that signs out through "Account" runs on the tab-bar build only.
+                plan += [t for t in PROBE if not (WEB_NAV and t == "SelfHostedTest#testSelfHostedSignInAndBackToCloud")]
+                plan += [] if WEB_NAV else HARDENING
             plan += SUITE1_DEBUG + SUITE1_RELEASE
         after_release = -1
     results, logs = [], []

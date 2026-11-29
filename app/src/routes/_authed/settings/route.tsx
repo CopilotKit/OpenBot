@@ -10,7 +10,7 @@ import { PlanBanner } from "@/components/layout/plan-banner";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { SettingsSidebar } from "@/components/settings/settings-sidebar";
 import { SidebarInset } from "@/components/ui/sidebar";
-import { nativeShell } from "@/lib/native-shell/shell";
+import { nativeNavigation } from "@/lib/native-shell/shell";
 
 export const Route = createFileRoute("/_authed/settings")({
   component: RouteComponent,
@@ -24,7 +24,7 @@ function RouteComponent() {
    * Inside the phone app's native shell, no sidebar (`NativeShellPanel`). General lists the other
    * pages instead (`SettingsPageRows`), and every other page leads back to it.
    */
-  if (nativeShell()) {
+  if (nativeNavigation()) {
     return (
       <NativeShellPanel>
         <ConnectionBanner />

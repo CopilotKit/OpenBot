@@ -9,6 +9,9 @@
  *   It also carries `depth`, how many locations the current tab's stack holds (1 at its root, so
  *   `canGoBack` is `depth > 1`), and `scrollRestored: true`: a list returned to by Back has its
  *   `route` sent once its scroll position is back.
+ *   With the web app's own navigation (`navigation: "web"`, `shell.ts`) it is
+ *   `{ type: "route", path, tab: null, signedIn }`: no stacks, so no `canGoBack`, `depth` or
+ *   `scrollRestored`, and no `will-navigate` either; Back is the web view's history.
  * - `{ type: "will-navigate", tab, direction, depth }` before the page changes what is on screen,
  *   for a navigation inside a tab that the page started itself (a row, a link, its own Back) and
  *   that changes the path. `direction` is "push", "back" or "replace"; `depth` is where it leads.
@@ -35,11 +38,12 @@ export type ShellMessage =
       path: string;
       tab: NativeTab | null;
       signedIn: boolean;
-      canGoBack: boolean;
+      /** The rest only with the app's tab bar (`navigation: "native"`); `tab` is null without it. */
+      canGoBack?: boolean;
       /** How many locations the current tab's stack holds: 1 at its root. */
-      depth: number;
+      depth?: number;
       /** Always true: a page whose list position is being put back is reported once it is. */
-      scrollRestored: true;
+      scrollRestored?: true;
     }
   | {
       /** Sent before the page changes what is on screen, for a navigation the page started. */

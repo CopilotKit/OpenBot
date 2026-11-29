@@ -169,7 +169,7 @@ class ShellController(
             Phase.LAUNCHING -> false
         }
 
-    val showsTabBar: Boolean get() = phase == Phase.SIGNED_IN && !keyboardVisible
+    val showsTabBar: Boolean get() = phase == Phase.SIGNED_IN && !keyboardVisible && !config.webNavigation
     val showsWebSignInBar: Boolean get() = phase == Phase.SIGNED_OUT && signIn == SignInStep.WEB_FALLBACK
 
     /** The lock screen covers everything: no network, or the web app did not load. */
@@ -184,7 +184,7 @@ class ShellController(
         get() = "phase=${phase.label} signIn=${signIn.label} tab=${selectedTab.key} nav=$lastNavigation " +
             "commits=$mainFrameCommits lock=$lockReason keyboard=${if (keyboardVisible) 1 else 0} " +
             "path=$webPathRoot dark=${pageIsDark?.let { if (it) "1" else "0" } ?: "-"} " +
-            "skeleton=${if (showsSkeleton) 1 else 0} canGoBack=${pageCanGoBack?.let { if (it) "1" else "0" } ?: "-"}"
+            "skeleton=${if (showsSkeleton) 1 else 0} canGoBack=${pageCanGoBack?.let { if (it) "1" else "0" } ?: "-"} overlay=${if (pageOverlayOpen) 1 else 0}"
 
     private fun changed() {
         val visible = webVisible
@@ -599,8 +599,9 @@ class ShellController(
     private val checkContent = Runnable { checkPageContent() }
 
     override fun onFullLoad() {
-        // A new document has said nothing about its tabs yet.
+        // A new document has said nothing about its tabs or overlays yet.
         pageCanGoBack = null
+        pageOverlayOpen = false
         main.removeCallbacks(hideSkeleton)
         main.removeCallbacks(checkContent)
         contentSince = 0L
@@ -698,7 +699,10 @@ class ShellController(
     private var pageCanGoBack: Boolean? = null
 
     private val signedInBack: BackPolicy.Action
-        get() = BackPolicy.decide(keyboardVisible, pageCanGoBack, web.canGoBackInApp())
+        get() = BackPolicy.decide(keyboardVisible, if (config.webNavigation) null else pageCanGoBack, web.canGoBackInApp(), pageOverlayOpen)
+
+    /** Web navigation: the page's drawer, a dialog or a menu is open (its own report). */
+    private var pageOverlayOpen = false
 
     /** Whether system Back stays in the app (page back, WebView history, cancel the web sign-in). */
     val handlesBack: Boolean
@@ -722,6 +726,7 @@ class ShellController(
         diagnostics.log("back", mapOf("action" to action.name, "pageCanGoBack" to pageCanGoBack))
         when (action) {
             BackPolicy.Action.CLOSE_KEYBOARD -> activity.hideKeyboard()
+            BackPolicy.Action.CLOSE_OVERLAY -> web.closePageOverlay()
             BackPolicy.Action.PAGE_BACK -> web.pageBack()
             BackPolicy.Action.WEBVIEW_HISTORY -> web.webView.goBack()
             BackPolicy.Action.LEAVE_APP -> activity.leaveBySystemBack()
@@ -838,6 +843,12 @@ class ShellController(
                     }
                 }
                 refreshChrome()
+            }
+            "overlay" -> {
+                if (config.webNavigation) {
+                    pageOverlayOpen = message.optBoolean("open", false)
+                    changed()
+                }
             }
             "signed-out" -> {
                 if (renewalEntering) {

@@ -8,7 +8,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { nativeShell } from "@/lib/native-shell/shell";
+import { nativeNavigation, nativeShell } from "@/lib/native-shell/shell";
 import { sidebarToggleShown } from "@/lib/sidebar";
 import { cn } from "@/lib/utils";
 import { useSidebarPanelAvailable } from "./sidebar-shell";
@@ -95,7 +95,13 @@ export function SidebarToggle({ className }: { className?: string }) {
         render={
           <Button
             aria-label={label}
-            className={cn("text-muted-foreground", className)}
+            className={cn(
+              "text-muted-foreground",
+              // In the phone app (web navigation, the only one with a sidebar there) a thumb's
+              // 44px, its icon kept where it was.
+              nativeShell() && "-ml-1 size-11",
+              className,
+            )}
             onClick={toggleSidebar}
             size="icon"
             variant="ghost"
@@ -135,7 +141,7 @@ export function SidebarToggleBar({ children }: { children?: ReactNode }) {
    * theirs, and nothing when that draws nothing (`empty:hidden`). A skin's frame with no sidebar
    * (OpenDuet, OpenDots) keeps the band, as before the shell.
    */
-  if (nativeShell()) {
+  if (nativeNavigation()) {
     return children ? (
       <div className="flex shrink-0 items-center justify-end gap-2 px-4 pt-6 empty:hidden">
         {children}
