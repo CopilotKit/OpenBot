@@ -15,12 +15,14 @@ What is native:
   anything unexpected: the web app's own sign-in, full screen in the web view
   (`/sign?native-sign-in=web`) with a Cancel bar. `{"handoff":true,"callback":"scheme",…}`: the
   system sign-in sheet (`ASWebAuthenticationSession`) opens `/api/auth/shell/handoff?challenge=…&platform=ios`
-  and finishes on `openbotshell://signed-in?ticket=…` (the scheme is NOT registered in Info.plist:
-  only the sheet the app started can take it). `{"handoff":true,"callback":"https","callbackUrl":
+  and finishes on `bot.open.shell:/signed-in?ticket=…` (reverse-domain, 1 slash; the scheme is NOT
+  registered in Info.plist: only the sheet the app started can take it). `{"handoff":true,"callback":"https","callbackUrl":
   "<base>/api/auth/shell/callback"}`: the same, finishing on that https address, which only this
   app can claim (iOS 17.4+, associated domains; below 17.4, or if the sheet cannot start, the web
-  sign-in). The ticket and the verifier then go to `/api/auth/shell/enter` in the web view, which
-  sets the session cookie there. While
+  sign-in). The ticket then goes to `/api/auth/shell/enter?ticket=…&to=…` in the web view, loaded with
+  2 headers on that 1 request, `OpenBot-Shell: ios` and `OpenBot-Shell-Verifier: <the PKCE verifier>`
+  (never in the address: a server reads no verifier from the query), which sets the session cookie
+  there. While
   signed in, the hosted sign-in's renewal (`/api/auth/hosted/sign-in`) runs in the sheet the same
   way when the server has the hand-off.
 - **The tab bar.** A UIKit `UITabBar` under the web view: Chats, Home, Bots (the first tab's id stays `conversations`). A tap asks the

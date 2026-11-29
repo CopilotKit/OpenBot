@@ -204,7 +204,9 @@ final class ShellController: NSObject, WebControllerDelegate {
                 guard let self = self else { return }
                 self.diagnostics.log("test-hook", ["hook": "enter-probe-while-signed-in"])
                 self.renewing = true
-                self.web.load(probe, headers: [ShellController.shellHeader: "ios"], remember: self.config.url("/"))
+                self.web.load(probe, headers: [ShellController.shellHeader: "ios",
+                                               ShellController.verifierHeader: PKCEPair.make().verifier],
+                              remember: self.config.url("/"))
             }
         }
         if let delay = config.delayFirstLoadSeconds {
@@ -451,8 +453,8 @@ final class ShellController: NSObject, WebControllerDelegate {
         return path
     }
 
-    private func enterURL(ticket: String, verifier: String, to path: String) -> URL {
-        ShellURLs.enterURL(base: config.baseURL, ticket: ticket, verifier: verifier, to: path)
+    private func enterURL(ticket: String, to path: String) -> URL {
+        ShellURLs.enterURL(base: config.baseURL, ticket: ticket, to: path)
             ?? config.url("/sign?native-sign-in=failed")
     }
 
@@ -515,16 +517,18 @@ final class ShellController: NSObject, WebControllerDelegate {
         }
         enterTimeout = timeout
         DispatchQueue.main.asyncAfter(deadline: .now() + SignInFlow.timeoutSeconds, execute: timeout)
-        // The header tells the server this request comes from the app (no session without it: a
-        // page elsewhere cannot make the web view sign in to someone else's account). A retry or a
-        // restarted web process loads `path`, never the one-time enter URL again.
-        var url = enterURL(ticket: ticket, verifier: verifier, to: path)
+        // 2 headers on this 1 request: OpenBot-Shell tells the server it comes from the app (no
+        // session without it: a page elsewhere cannot make the web view sign in to someone else's
+        // account), and OpenBot-Shell-Verifier carries the PKCE verifier, which is never in the
+        // address. A retry or a restarted web process loads `path`, never the one-time enter URL.
+        var url = enterURL(ticket: ticket, to: path)
         #if DEBUG
         if let probe = config.testEnterProbeURL { url = probe }
         #endif
         let load = { [weak self] in
             guard let self = self else { return }
-            self.web.load(url, headers: [ShellController.shellHeader: "ios"], remember: self.config.url(path))
+            self.web.load(url, headers: [ShellController.shellHeader: "ios", ShellController.verifierHeader: verifier],
+                          remember: self.config.url(path))
         }
         if renewing {
             // The same person's session stays until the new one replaces it.
@@ -547,6 +551,9 @@ final class ShellController: NSObject, WebControllerDelegate {
     }
 
     static let shellHeader = "OpenBot-Shell"
+
+    /// The PKCE verifier, on `enter` only (never in its address).
+    static let verifierHeader = "OpenBot-Shell-Verifier"
 
     private func startWebSignIn() {
         model.signIn = .webFallback

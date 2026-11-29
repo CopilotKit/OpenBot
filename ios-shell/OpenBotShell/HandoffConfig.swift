@@ -8,7 +8,7 @@ enum HandoffMode: Equatable {
     /// The server has no hand-off, or answered something this app does not understand: the web
     /// app's own sign-in in the web view.
     case webSignIn(reason: String)
-    /// The sheet finishes on `openbotshell://signed-in?ticket=`.
+    /// The sheet finishes on `bot.open.shell:/signed-in?ticket=` (reverse-domain, 1 slash).
     case scheme
     /// The sheet finishes on `https://<host><path>?ticket=`, which only this app (associated with the
     /// domain) can claim. iOS 17.4 and later.
@@ -16,10 +16,12 @@ enum HandoffMode: Equatable {
 }
 
 enum HandoffConfig {
-    static let schemeCallback = "openbotshell://signed-in"
+    /// The custom scheme's callback, exactly as the server's config names it.
+    static let callbackScheme = "bot.open.shell"
+    static let schemeCallback = "bot.open.shell:/signed-in"
 
     /// Decides from the HTTP status (nil: no answer) and body. Strict: `handoff` must be a boolean;
-    /// when true, `callback` must be "scheme" with `callbackUrl` exactly openbotshell://signed-in, or
+    /// when true, `callback` must be "scheme" with `callbackUrl` exactly bot.open.shell:/signed-in, or
     /// "https" with an https `callbackUrl` on the base URL's own host and a path. Anything else is the
     /// web sign-in. Keys beyond these are ignored, so the server can add some.
     static func decide(status: Int?, body: Data?, baseHost: String, httpsCallbackSupported: Bool) -> HandoffMode {
@@ -58,7 +60,7 @@ enum HandoffConfig {
         guard let url = callbackURL else { return nil }
         switch mode {
         case .scheme:
-            guard url.scheme?.lowercased() == "openbotshell", url.host == "signed-in" else { return nil }
+            guard url.scheme?.lowercased() == callbackScheme, url.host == nil, url.path == "/signed-in" else { return nil }
         case .https(let host, let path):
             guard url.scheme?.lowercased() == "https", url.host?.lowercased() == host, url.path == path else { return nil }
         default:
@@ -104,9 +106,10 @@ enum ShellURLs {
         URL(string: base.absoluteString + "/api/auth/hosted/sign-in?returnTo=" + encode(handoffPath))
     }
 
-    /// `enter`, every value encoded as one query value.
-    static func enterURL(base: URL, ticket: String, verifier: String, to: String) -> URL? {
-        URL(string: base.absoluteString + "/api/auth/shell/enter?ticket=\(encode(ticket))&verifier=\(encode(verifier))&to=\(encode(to))")
+    /// `enter`, every value encoded as one query value. The PKCE verifier is never in the address:
+    /// it goes in the request header `OpenBot-Shell-Verifier` (an access log keeps every address).
+    static func enterURL(base: URL, ticket: String, to: String) -> URL? {
+        URL(string: base.absoluteString + "/api/auth/shell/enter?ticket=\(encode(ticket))&to=\(encode(to))")
     }
 
     /// Where a renewal comes back to: the intercepted hosted sign-in's `returnTo`, decoded once,

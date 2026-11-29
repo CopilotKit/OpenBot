@@ -6,7 +6,7 @@ import UIKit
 /// system sign-in sheet (ASWebAuthenticationSession). The shell (ShellController) decides what to
 /// do with the answers. Tickets and verifiers are never logged.
 final class SignInFlow: NSObject, ASWebAuthenticationPresentationContextProviding {
-    static let callbackScheme = "openbotshell"
+    static let callbackScheme = HandoffConfig.callbackScheme
     static let timeoutSeconds: TimeInterval = 15
 
     enum SheetOutcome {

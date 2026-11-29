@@ -24,7 +24,7 @@ final class HandoffConfigTests: XCTestCase {
     }
 
     func testSchemeCallback() {
-        XCTAssertEqual(decide(200, #"{"handoff":true,"callback":"scheme","callbackUrl":"openbotshell://signed-in"}"#), .scheme)
+        XCTAssertEqual(decide(200, #"{"handoff":true,"callback":"scheme","callbackUrl":"bot.open.shell:/signed-in"}"#), .scheme)
         XCTAssertEqual(decide(200, #"{"handoff":true,"callback":"scheme","callbackUrl":"evil://signed-in"}"#),
                        .webSignIn(reason: "scheme-url-unexpected"))
     }
@@ -51,13 +51,18 @@ final class HandoffConfigTests: XCTestCase {
         XCTAssertEqual(decide(200, #"{"handoff":1}"#), .webSignIn(reason: "handoff-not-boolean"))
         XCTAssertEqual(decide(200, #"{"handoff":true}"#), .webSignIn(reason: "callback-missing"))
         XCTAssertEqual(decide(200, #"{"handoff":true,"callback":"carrier-pigeon","callbackUrl":"x"}"#), .webSignIn(reason: "callback-unknown"))
-        XCTAssertEqual(decide(200, #"{"handoff":true,"callback":"scheme","callbackUrl":"openbotshell://signed-in","extra":1}"#), .scheme)
+        XCTAssertEqual(decide(200, #"{"handoff":true,"callback":"scheme","callbackUrl":"bot.open.shell:/signed-in","extra":1}"#), .scheme)
+        // A server on the old contract's scheme: the web sign-in, never a sheet the app cannot finish.
+        XCTAssertEqual(decide(200, #"{"handoff":true,"callback":"scheme","callbackUrl":"openbotshell://signed-in"}"#), .webSignIn(reason: "scheme-url-unexpected"))
     }
 
     func testTicketFromCallback() {
-        XCTAssertEqual(HandoffConfig.ticket(from: URL(string: "openbotshell://signed-in?ticket=abc"), mode: .scheme), "abc")
-        XCTAssertNil(HandoffConfig.ticket(from: URL(string: "openbotshell://other?ticket=abc"), mode: .scheme))
-        XCTAssertNil(HandoffConfig.ticket(from: URL(string: "openbotshell://signed-in"), mode: .scheme))
+        XCTAssertEqual(HandoffConfig.ticket(from: URL(string: "bot.open.shell:/signed-in?ticket=abc"), mode: .scheme), "abc")
+        XCTAssertNil(HandoffConfig.ticket(from: URL(string: "bot.open.shell:/other?ticket=abc"), mode: .scheme))
+        XCTAssertNil(HandoffConfig.ticket(from: URL(string: "bot.open.shell:/signed-in"), mode: .scheme))
+        // Only the reverse-domain scheme with 1 slash: not the old scheme, not a host form.
+        XCTAssertNil(HandoffConfig.ticket(from: URL(string: "openbotshell://signed-in?ticket=abc"), mode: .scheme))
+        XCTAssertNil(HandoffConfig.ticket(from: URL(string: "bot.open.shell://signed-in?ticket=abc"), mode: .scheme))
         let https = HandoffMode.https(host: "my.open.bot", path: "/api/auth/shell/callback")
         XCTAssertEqual(HandoffConfig.ticket(from: URL(string: "https://my.open.bot/api/auth/shell/callback?ticket=T1"), mode: https), "T1")
         // The server adds `platform`; only `ticket` is read, wherever it sits in the query.
@@ -65,7 +70,7 @@ final class HandoffConfigTests: XCTestCase {
         XCTAssertEqual(HandoffConfig.ticket(from: URL(string: "https://my.open.bot/api/auth/shell/callback?platform=ios&ticket=T2"), mode: https), "T2")
         XCTAssertNil(HandoffConfig.ticket(from: URL(string: "https://my.open.bot/api/auth/shell/callback?platform=ios"), mode: https))
         XCTAssertNil(HandoffConfig.ticket(from: URL(string: "https://evil.example/api/auth/shell/callback?ticket=T1"), mode: https))
-        XCTAssertNil(HandoffConfig.ticket(from: URL(string: "openbotshell://signed-in?ticket=T1"), mode: https))
+        XCTAssertNil(HandoffConfig.ticket(from: URL(string: "bot.open.shell:/signed-in?ticket=T1"), mode: https))
     }
 }
 
@@ -83,8 +88,10 @@ final class ShellURLsTests: XCTestCase {
         let intercepted = URL(string: "https://my.open.bot/api/auth/hosted/sign-in?returnTo=https%3A%2F%2Fmy.open.bot%2Fbots%2Fb1%3Ftab%3Dchat%26openbot-renewed%3D1")!
         let to = ShellURLs.renewalTarget(from: intercepted, baseHost: "my.open.bot")
         XCTAssertEqual(to, "/bots/b1?tab=chat&openbot-renewed=1")
-        let enter = ShellURLs.enterURL(base: base, ticket: "T", verifier: "V", to: to)!.absoluteString
-        XCTAssertEqual(enter, "https://my.open.bot/api/auth/shell/enter?ticket=T&verifier=V&to=%2Fbots%2Fb1%3Ftab%3Dchat%26openbot-renewed%3D1")
+        let enter = ShellURLs.enterURL(base: base, ticket: "T", to: to)!.absoluteString
+        // The verifier is never in the address: it goes in the request header OpenBot-Shell-Verifier.
+        XCTAssertEqual(enter, "https://my.open.bot/api/auth/shell/enter?ticket=T&to=%2Fbots%2Fb1%3Ftab%3Dchat%26openbot-renewed%3D1")
+        XCTAssertFalse(enter.contains("verifier"))
     }
 
     func testRenewalTargetFallsBackToRoot() {
