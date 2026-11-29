@@ -21,6 +21,7 @@ import {
   botSettings,
   providerSpec,
 } from "../../../shared/model-providers";
+import { progressReminder } from "./progress-reminder";
 import { withDefaultToolCallIndexes } from "./tool-call-index";
 
 /** The providers this Bot can drive: the ones whose SDK modules it loads below. */
@@ -237,6 +238,12 @@ const openbot = new Agent({
     const key = runKeyFrom(requestContext);
     return key ? buildModel(key) : deploymentModel;
   },
+  // A line now and then on a long job (progress-reminder.ts). An error processor, so the hook that
+  // adds the reminder to a model call also sees that call refused; Mastra keeps its own stability
+  // error processors alongside it.
+  errorProcessors: [progressReminder],
+  // Mastra's own cap once error processors are configured, said here so it is not a warning.
+  maxProcessorRetries: 3,
 });
 
 /** The one header OpenBot's server sends, compared without leaking length through timing. */
