@@ -67,7 +67,8 @@ jobs:
     name: Test on the iOS simulator (${{ matrix.shard }})
     if: github.repository == 'CopilotKit/OpenBot'
     runs-on: macos-latest
-    timeout-minutes: ${{ matrix.shard == 'slide' && 75 || 40 }}
+    # webnav: 20 minutes, so a stuck step fails the job quickly instead of holding a runner.
+    timeout-minutes: ${{ matrix.shard == 'slide' && 75 || (matrix.shard == 'webnav' && 20 || 40) }}
     permissions:
       contents: read
     strategy:
@@ -320,7 +321,7 @@ jobs:
 
       - name: Run the UI tests (Debug)
         if: always() && steps.build.outcome == 'success'
-        timeout-minutes: ${{ matrix.shard == 'slide' && 60 || 30 }}
+        timeout-minutes: ${{ matrix.shard == 'slide' && 60 || (matrix.shard == 'webnav' && 14 || 30) }}
         env:
           # xcodebuild hands TEST_RUNNER_* to the test runner without the prefix. Empty: those tests skip.
           TEST_RUNNER_OPENBOT_SHELL_TEST_SESSION: ${{ secrets.OPENBOT_SHELL_TEST_SESSION }}
@@ -349,7 +350,9 @@ jobs:
                          -only-testing:$t/HandoffConfigTests -only-testing:$t/ShellURLsTests -only-testing:$t/ShellBackTests -only-testing:$t/ServerAddressTests
                          -skip-testing:$t/ShellUITests/testLoadsHostedWebApp) ;;
             webnav) export TEST_RUNNER_OPENBOT_SHELL_EXPECT_WEBNAV=1
-                    only=(-only-testing:$t/WebNavUITests) ;;
+                    # A hard limit per test: 1 stuck step fails in minutes.
+                    only=(-only-testing:$t/WebNavUITests -test-timeouts-enabled YES
+                          -default-test-execution-time-allowance 360 -maximum-test-execution-time-allowance 360) ;;
             slide) export TEST_RUNNER_OPENBOT_SHELL_EXPECT_SLIDE=1
                    # And the probe in plain mode: with the slide on, plain mode must still show its page.
                    only=(-only-testing:$t/SlideBackUITests -only-testing:$t/ShellUITests/testProbeSite)

@@ -56,6 +56,25 @@ final class WebNavUITests: ShellTestCase {
         return false
     }
 
+    /// Opens the drawer: taps the toggle where the page says it is, then waits for the drawer's Chats.
+    /// Taps again only while the toggle is still the topmost thing at its place (a first tap after a
+    /// page change was lost in run 46212759733); once the drawer is open its overlay covers the
+    /// toggle, so a retry can never close it.
+    @discardableResult
+    private func openDrawer(_ app: XCUIApplication) -> Bool {
+        for attempt in 1...3 {
+            if pagePoints(app)["Chats"] != nil { return true }
+            if attempt > 1 { note("the drawer did not open; tapping the toggle again (\(attempt))") }
+            guard tapPage(app, "Show sidebar", timeout: 5) else { return pagePoints(app)["Chats"] != nil }
+            let deadline = Date().addingTimeInterval(3)
+            while Date() < deadline {
+                if pagePoints(app)["Chats"] != nil { sleep(1); return true }
+                Thread.sleep(forTimeInterval: 0.3)
+            }
+        }
+        return pagePoints(app)["Chats"] != nil
+    }
+
     private func signIn(_ app: XCUIApplication) {
         let button = app.buttons["sign-in-button"]
         XCTAssertTrue(button.waitForExistence(timeout: 20), "no native Sign in button")
@@ -80,7 +99,7 @@ final class WebNavUITests: ShellTestCase {
         sleep(1)
         screenshot("2-home")
 
-        XCTAssertTrue(tapPage(app, "Show sidebar"), "no sidebar toggle on the page")
+        XCTAssertTrue(openDrawer(app), "the drawer did not open")
         sleep(2)
         screenshot("3-drawer")
         XCTAssertTrue(tapPage(app, "Quarterly forecast"), "no conversation in the drawer")
@@ -96,7 +115,7 @@ final class WebNavUITests: ShellTestCase {
         XCTAssertTrue(debugState(app).contains("phase=signedIn"), "an edge swipe signed out: \(debugState(app))")
 
         // The way back: the drawer's OpenBot (Home).
-        XCTAssertTrue(tapPage(app, "Show sidebar"), "no sidebar toggle in the conversation")
+        XCTAssertTrue(openDrawer(app), "the drawer did not open in the conversation")
         sleep(2)
         XCTAssertTrue(tapPage(app, "OpenBot"), "no OpenBot link in the drawer")
         XCTAssertTrue(waitForState(app, "path=/ ", timeout: 15), "the drawer did not go Home: \(debugState(app))")
@@ -110,7 +129,7 @@ final class WebNavUITests: ShellTestCase {
         screenshot("6-relaunched")
 
         // Sign out from the web app's Account menu: the native first screen.
-        XCTAssertTrue(tapPage(app, "Show sidebar"))
+        XCTAssertTrue(openDrawer(app), "the drawer did not open after the relaunch")
         sleep(2)
         XCTAssertTrue(tapPage(app, "Sam Rivera, Acme"), "no account button in the drawer")
         sleep(1)
@@ -141,7 +160,7 @@ final class WebNavUITests: ShellTestCase {
         XCTAssertTrue(webText(app, "Start a conversation").waitForExistence(timeout: 60), "no Home")
         sleep(2)
 
-        XCTAssertTrue(tapPage(app, "Show sidebar"), "no sidebar toggle")
+        XCTAssertTrue(openDrawer(app), "the drawer did not open")
         sleep(2)
         XCTAssertTrue(tapPage(app, "Quarterly forecast"), "no conversation in the drawer")
         sleep(3)
@@ -154,7 +173,7 @@ final class WebNavUITests: ShellTestCase {
             sleep(1)
         }
 
-        XCTAssertTrue(tapPage(app, "Show sidebar"), "no sidebar toggle in the conversation")
+        XCTAssertTrue(openDrawer(app), "the drawer did not open in the conversation")
         sleep(2)
         XCTAssertTrue(tapPage(app, "Bots"), "no Bots in the drawer")
         sleep(2)
@@ -162,14 +181,14 @@ final class WebNavUITests: ShellTestCase {
         sleep(3)
         screenshot("tour-bot")
 
-        if pagePoints(app)["Sam Rivera, Acme"] == nil { tapPage(app, "Show sidebar"); sleep(2) }
+        if pagePoints(app)["Sam Rivera, Acme"] == nil { openDrawer(app) }
         XCTAssertTrue(tapPage(app, "Sam Rivera, Acme"), "no account button")
         sleep(1)
         XCTAssertTrue(tapPage(app, "Settings"), "no Settings in the Account menu")
         sleep(3)
         screenshot("tour-settings")
 
-        if pagePoints(app)["Sam Rivera, Acme"] == nil { tapPage(app, "Show sidebar"); sleep(2) }
+        if pagePoints(app)["Sam Rivera, Acme"] == nil { openDrawer(app) }
         XCTAssertTrue(tapPage(app, "Sam Rivera, Acme"), "no account button")
         sleep(1)
         XCTAssertTrue(tapPage(app, "Sign out"), "no Sign out")
