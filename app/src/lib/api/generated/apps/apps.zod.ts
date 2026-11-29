@@ -305,6 +305,11 @@ export const createAppBodyTwoUrlRegExp = new RegExp("\\S");
 export const createAppBodyTwoTokenMax = 4096;
 
 export const createAppBodyTwoTokenRegExp = new RegExp("\\S");
+export const createAppBodyTwoTokenHeaderMax = 100;
+
+export const createAppBodyTwoTokenHeaderRegExp = new RegExp(
+  "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+);
 
 export const CreateAppBody = zod
   .union([
@@ -372,6 +377,15 @@ export const CreateAppBody = zod
           .optional()
           .describe(
             "The key the server is reached with, kept in the vault and never answered. Only an administrator may give one.",
+          ),
+        tokenHeader: zod
+          .string()
+          .min(1)
+          .max(createAppBodyTwoTokenHeaderMax)
+          .regex(createAppBodyTwoTokenHeaderRegExp)
+          .optional()
+          .describe(
+            "The header the key is sent in, for a server that reads its key from a header of its own, such as x-api-key, rather than Authorization. The key is sent in it as given, with no Bearer in front. Only with token. A header HTTP itself uses (Host, Content-Length, Cookie, Connection, Transfer-Encoding and the like) is refused. Absent, the key is sent as Authorization: Bearer.",
           ),
       })
       .describe("A server added by its address."),
@@ -852,6 +866,11 @@ export const replaceAppBodyCredentialIdRegExp = new RegExp("\\S");
 export const replaceAppBodyEntraScopeMax = 256;
 
 export const replaceAppBodyEntraScopeRegExp = new RegExp("^\\S+$");
+export const replaceAppBodyTokenHeaderMax = 100;
+
+export const replaceAppBodyTokenHeaderRegExp = new RegExp(
+  "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+);
 
 export const ReplaceAppBody = zod.object({
   title: zod
@@ -885,6 +904,15 @@ export const ReplaceAppBody = zod.object({
     .nullish()
     .describe(
       "One Microsoft Entra ID scope, such as api://hr-api/.default, to reach the server with as the signed-in person. It needs Microsoft sign-in set up, and takes no credentialId. Null reaches the server with its credential again; absent keeps what the server has.",
+    ),
+  tokenHeader: zod
+    .string()
+    .min(1)
+    .max(replaceAppBodyTokenHeaderMax)
+    .regex(replaceAppBodyTokenHeaderRegExp)
+    .nullish()
+    .describe(
+      "The header the key is sent in, for a server that reads its key from a header of its own, such as x-api-key, rather than Authorization. The key is sent in it as given, with no Bearer in front. A header HTTP itself uses (Host, Content-Length, Cookie, Connection, Transfer-Encoding and the like) is refused. Null sends the key as Authorization: Bearer again; absent keeps what the server has.",
     ),
 });
 

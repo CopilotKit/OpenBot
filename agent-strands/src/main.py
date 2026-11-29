@@ -9,7 +9,8 @@ from pathlib import Path
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from model_providers import bot_settings
+from empty_turns import without_empty_turns
+from model_providers import bot_settings, litellm_model_id
 from run_model_key import RunModelKey
 
 from ag_ui_strands import StrandsAgent, add_strands_fastapi_endpoint
@@ -18,6 +19,7 @@ from fastapi.responses import JSONResponse
 from strands import Agent
 from strands.models.litellm import LiteLLMModel
 
+from src.reminders import ProgressReminder
 from src.system_prompt import RunSystemPrompt, invocation_state
 
 
@@ -35,7 +37,21 @@ def _model_id() -> str:
     settings = bot_settings("agent-strands")
     provider = settings.provider
     model = settings.model
-    return f"{provider}/{model}"
+    return litellm_model_id(provider, model)
+
+
+class WordsAsSaid(LiteLLMModel):
+    """LiteLLM, sending each step with only the words the model said.
+
+    A step with no words goes as no words, never as LiteLLM's "[System: Empty message content
+    sanitised to satisfy protocol]", which Claude would read as its own line and say again
+    (`shared/empty_turns.py`). Only the request each call sends changes: the agent's messages are
+    left as they were.
+    """
+
+    def format_request(self, messages, *args, **kwargs):
+        request = super().format_request(messages, *args, **kwargs)
+        return {**request, "messages": without_empty_turns(request["messages"])}
 
 
 app = FastAPI()
@@ -82,13 +98,14 @@ class WithoutForwardedProps(StrandsAgent):
 
 
 # The role arrives as system messages on every run and becomes that run's system prompt; see
-# `system_prompt.py` for why the integration cannot be left to do it.
+# `system_prompt.py` for why the integration cannot be left to do it. A word now and then on a
+# long job: see `reminders.py`.
 add_strands_fastapi_endpoint(
     app,
     WithoutForwardedProps(
         name="openbot",
-        agent=Agent(model=LiteLLMModel(model_id=_model_id())),
-        hooks=[RunSystemPrompt()],
+        agent=Agent(model=WordsAsSaid(model_id=_model_id())),
+        hooks=[RunSystemPrompt(), ProgressReminder()],
     ),
     "/",
     invocation_state_provider=invocation_state,
