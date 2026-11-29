@@ -69,7 +69,7 @@ export function AddServerPage({
       }
     : admin
       ? { label: "Apps", linkProps: { to: "/admin/plugins" as const } }
-      : { label: "Connections", linkProps: { to: "/connections" as const } };
+      : { label: "Apps", linkProps: { to: "/connections" as const } };
   /** A server's own page, under the list this form was opened from. */
   const openServer = (key: string) =>
     admin

@@ -1377,7 +1377,7 @@ export const UpdateAppResponse = zod
   );
 
 /**
- * Remove an app for everybody in the organization. Every member's connection to it is ended, at the app's own service too, every Bot stops being able to use its actions, and a server's key is retired. Recorded on the audit trail. Removing can stop partway when the service behind the app doesn't answer. The app then stays, and removing it again is safe and finishes the job. Routines can't be removed. Only an administrator of the organization may.
+ * Remove an app for everybody in the organization. Every member's connection to it is ended, at the app's own service too, every Bot stops being able to use its actions, and a server's key is retired. Recorded on the audit trail. Removing can stop partway when the service behind the app doesn't answer. The app then stays, and removing it again is safe and finishes the job. Routines can't be removed. An administrator of the organization may. While the organization's apps are open, so may the member who added the app, as addedBy records them. Nobody else may.
  * @summary Remove an app
  */
 

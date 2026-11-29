@@ -487,12 +487,16 @@ export function disconnectBrokeredMutationOptions(
 ) {
   return mutationOptions({
     mutationKey: disconnectBrokeredMutationKey,
-    mutationFn: async (serverId: string) => {
+    /*
+     * Answers what the server said: whether the app itself was asked to end the access. A page for
+     * an app OpenBot signs the person in to reads it, to say what is still standing at the app.
+     */
+    mutationFn: (serverId: string) => {
       const headers = { "Idempotency-Key": idempotencyKey() };
       const options = { fallback: "Couldn't disconnect that account." };
-      await (shared
+      return shared
         ? disconnectSharedApp(organizationId(), serverId, headers, options)
-        : disconnectApp(organizationId(), "me", serverId, headers, options));
+        : disconnectApp(organizationId(), "me", serverId, headers, options);
     },
     /*
      * In `onSettled`, which a screen's own `onSuccess` and `onError` cannot shadow. A person's own
