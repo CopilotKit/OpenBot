@@ -1,7 +1,7 @@
 import { IconChevronLeft } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
-import { nativeShell } from "@/lib/native-shell/shell";
+import { nativeNavigation } from "@/lib/native-shell/shell";
 import {
   currentTabRoot,
   goBackInShell,
@@ -15,7 +15,7 @@ import {
  */
 export function ShellBackButton() {
   const navigate = useNavigate();
-  if (!nativeShell()) return null;
+  if (!nativeNavigation()) return null;
   return (
     <Button
       aria-label="Back"

@@ -26,6 +26,7 @@ on:
           - demo
           - real
           - swipe
+          - webnav
           - selfhosted
         default: both
       warm_up:
@@ -91,13 +92,14 @@ jobs:
         with:
           path: DerivedData-Debug
           # which=swipe builds DebugSlide (the slide back on) into the same folder: its own cache.
-          key: ios-shell-video-dd-${{ inputs.which == 'swipe' && 'DebugSlide' || 'Debug' }}-${{ steps.dd-key.outputs.tree }}
-          restore-keys: ios-shell-video-dd-${{ inputs.which == 'swipe' && 'DebugSlide' || 'Debug' }}-
+          key: ios-shell-video-dd-${{ inputs.which == 'swipe' && 'DebugSlide' || (inputs.which == 'webnav' && 'DebugWebNav' || 'Debug') }}-${{ steps.dd-key.outputs.tree }}
+          restore-keys: ios-shell-video-dd-${{ inputs.which == 'swipe' && 'DebugSlide' || (inputs.which == 'webnav' && 'DebugWebNav' || 'Debug') }}-
 
       - name: Build the Debug app and its UI tests
         env:
           # which=swipe records the slide back: the DebugSlide configuration (Info.plist's OpenBotSlideBack on).
-          BUILD_CONFIG: ${{ inputs.which == 'swipe' && 'DebugSlide' || 'Debug' }}
+          # which=webnav records the web navigation: the DebugWebNav configuration (no tab bar).
+          BUILD_CONFIG: ${{ inputs.which == 'swipe' && 'DebugSlide' || (inputs.which == 'webnav' && 'DebugWebNav' || 'Debug') }}
         run: |
           set -o pipefail
           xcodebuild build-for-testing -project ios-shell/OpenBotShell.xcodeproj -scheme OpenBotShell \
@@ -233,6 +235,11 @@ jobs:
             test_id=OpenBotShellUITests/SlideBackUITests/testSlideAcrossTabs
             export TEST_RUNNER_OPENBOT_SHELL_EXPECT_SLIDE=1
           fi
+          if [ "$WHICH" = "webnav" ]; then
+            # The web navigation, no tab bar: sign-in, Home, the drawer, a conversation, typing, Bots, Settings, sign-out.
+            test_id=OpenBotShellUITests/WebNavUITests/testWebNavTour
+            export TEST_RUNNER_OPENBOT_SHELL_EXPECT_WEBNAV=1
+          fi
           if [ "$WHICH" = "selfhosted" ]; then
             # The self-hosted OpenBot: mock stack C on 3014, someone else signed in.
             test_id=OpenBotShellUITests/SelfHostedUITests/testSelfHostedSignInAndBackToCloud
@@ -277,7 +284,7 @@ jobs:
           [ -f artifacts/video/demo-tour.mp4 ] || exit 0
           # The swipe and self-hosted clips are kept whole: their marks are seconds apart and
           # simctl's variable frame rate made the cut miss the swipe once.
-          if [ "$WHICH" != "swipe" ] && [ "$WHICH" != "selfhosted" ]; then
+          if [ "$WHICH" != "swipe" ] && [ "$WHICH" != "selfhosted" ] && [ "$WHICH" != "webnav" ]; then
             python3 ios-shell/ci/trim_video.py artifacts/video/demo-tour.mp4 xcodebuild-demo.log "$STARTED" || true
           fi
           ls -la artifacts/video
@@ -316,7 +323,7 @@ jobs:
 
   real:
     name: Record the real-backend journey (private)
-    if: github.repository == 'CopilotKit/OpenBot' && inputs.which != 'demo' && inputs.which != 'swipe' && inputs.which != 'selfhosted'
+    if: github.repository == 'CopilotKit/OpenBot' && inputs.which != 'demo' && inputs.which != 'swipe' && inputs.which != 'selfhosted' && inputs.which != 'webnav'
     runs-on: macos-latest
     timeout-minutes: 13
     permissions:

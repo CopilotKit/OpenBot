@@ -64,6 +64,9 @@ struct ShellView: View {
 
             #if DEBUG
             DebugStateLabel(text: model.debugState)
+            if !model.testRects.isEmpty {
+                DebugStateLabel(text: model.testRects, identifier: "debug-rects")
+            }
             #endif
         }
         .animation(.easeOut(duration: 0.2), value: model.showsSkeleton)
@@ -90,6 +93,7 @@ struct ShellView: View {
                     background: model.chromeBackground,
                     webVisible: model.webVisible,
                     tabBarVisible: model.showsTabBar,
+                    fillsToBottom: model.webNavigation,
                     selected: model.selectedTab,
                     isDark: model.pageIsDark,
                     onSelect: { tab in shell.selectTab(tab) },
@@ -138,6 +142,7 @@ struct WebSignInBar: View {
 /// The model's state as an accessibility label, for UI tests. Not in release builds.
 struct DebugStateLabel: View {
     let text: String
+    var identifier = "debug-state"
 
     var body: some View {
         VStack {
@@ -147,7 +152,7 @@ struct DebugStateLabel: View {
                     .foregroundColor(.clear)
                     .frame(width: 2, height: 2)
                     .accessibilityLabel(text)
-                    .accessibilityIdentifier("debug-state")
+                    .accessibilityIdentifier(identifier)
                 Spacer()
             }
             Spacer()

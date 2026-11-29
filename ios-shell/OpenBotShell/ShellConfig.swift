@@ -21,6 +21,12 @@ struct ShellConfig {
     let testName: String
     /// The sign-in sheet keeps no cookies and shares nothing with Safari, and iOS asks no consent.
     let ephemeralSignIn: Bool
+    /// Who navigates: the native tab bar with the web app's per-tab stacks (`tabs`, the default), or
+    /// the web app's own sidebar and history in a full-height web view (`web`). A shipped setting,
+    /// Info.plist's `OpenBotNavigation` (project.yml: the build setting OPENBOT_NAVIGATION; `web` in
+    /// the DebugWebNav configuration); nothing at launch overrides it.
+    var navigation: Navigation = .fromInfoPlist()
+    var webNavigation: Bool { navigation == .web }
 
     // DEBUG-only hooks (see README.md).
     var plainWebView = false
@@ -49,6 +55,18 @@ struct ShellConfig {
     /// Planted as `better-auth.session_token` after the launch has decided "signed out": a live
     /// session left in a web view that shows the sign-in screen.
     var testLateSessionCookie: String?
+    /// Names of the page's controls whose on-screen centres the app reads from the page twice a
+    /// second and shows in the DEBUG label `debug-rects`, so a UI test can tap them by coordinate
+    /// where accessibility queries into the page are slow (the web navigation's drawer).
+    var testTargets: [String] = []
+
+    enum Navigation: String {
+        case tabs, web
+        static func fromInfoPlist() -> Navigation {
+            let value = (Bundle.main.object(forInfoDictionaryKey: "OpenBotNavigation") as? String) ?? ""
+            return Navigation(rawValue: value.lowercased()) ?? .tabs
+        }
+    }
 
     /// Set when the app is built again for another server: the launch's test hooks (a reset, planted
     /// cookies, delays) ran once already and must not run again.
@@ -114,6 +132,9 @@ struct ShellConfig {
         }
         if let value = environment["OPENBOT_SHELL_TEST_ENTER_PROBE_AFTER_SECONDS"], let seconds = Double(value), seconds > 0 {
             config.testEnterProbeAfterSeconds = seconds
+        }
+        if let value = environment["OPENBOT_SHELL_TEST_TARGETS"], !value.isEmpty {
+            config.testTargets = value.split(separator: "|").map(String.init)
         }
         if let value = environment["OPENBOT_SHELL_TEST_LATE_SESSION_COOKIE"], !value.isEmpty {
             config.testLateSessionCookie = value

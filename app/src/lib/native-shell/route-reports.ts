@@ -1,7 +1,7 @@
 import { useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { postToShell, type ShellMessage, tabForPath } from "./bridge";
-import { nativeShell } from "./shell";
+import { nativeNavigation, nativeShell } from "./shell";
 import { shellTabState, whenScrollRestored } from "./use-tab-navigation";
 
 /**
@@ -171,13 +171,20 @@ export function useNativeShellRouteReports(): void {
      * sign-in page is in no tab: the shell shows its own sign-in over it. A list returned to by Back
      * is reported once its scroll position is back, so the app drops its snapshot with no jump.
      */
+    const signedIn = settled.startsWith("1");
+    // With the web app's own navigation there are no tabs and no stacks: where the page is, and
+    // whether the person is signed in. Back is the web view's own history.
+    if (!nativeNavigation()) {
+      tellShell({ type: "route", path, tab: null, signedIn });
+      return;
+    }
     return whenScrollRestored(() => {
       const tabs = path === "/sign" ? null : shellTabState();
       tellShell({
         type: "route",
         path,
         tab: tabs ? tabs.tab : tabForPath(path),
-        signedIn: settled.startsWith("1"),
+        signedIn,
         canGoBack: tabs?.canGoBack ?? false,
         depth: tabs?.depth ?? 1,
         scrollRestored: true,

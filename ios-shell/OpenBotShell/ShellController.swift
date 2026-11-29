@@ -52,12 +52,16 @@ final class ShellController: NSObject, WebControllerDelegate {
         signInFlow = SignInFlow(diagnostics: diagnostics)
         super.init()
         web.delegate = self
+        #if DEBUG
+        startTestTargets()
+        #endif
         if let stack = web.slideStack {
             stack.onChange = { [weak model = self.model, weak stack] in model?.slideState = stack?.debugSummary ?? "-" }
         }
         phaseWatch = model.$phase.sink { [weak web = self.web] phase in web?.signedIn = phase == .signedIn }
         if config.plainWebView { model.phase = .plain }
         model.serverHost = ServerAddress.display(config.baseURL)
+        model.webNavigation = config.webNavigation
         model.selfHosted = config.isSelfHosted
         diagnostics.log("launch", [
             "baseURL": Diagnostics.redact(config.baseURL),
@@ -184,6 +188,58 @@ final class ShellController: NSObject, WebControllerDelegate {
             }
         }
     }
+
+    #if DEBUG
+    private var targetTimer: Timer?
+
+    /// DEBUG test hook (OPENBOT_SHELL_TEST_TARGETS): twice a second, where the page's named controls
+    /// are, as window points. A control counts only when it is the topmost thing at its centre.
+    private func startTestTargets() {
+        guard !config.testTargets.isEmpty, targetTimer == nil else { return }
+        let names = config.testTargets.map(WebController.jsString).joined(separator: ",")
+        let script = """
+        (function (names) {
+          var out = [];
+          var els = Array.prototype.slice.call(document.querySelectorAll('a,button,textarea,input,[contenteditable=true],[role=textbox],[role=button],[role=switch],[role=menuitem],[role=link],[aria-haspopup]'));
+          names.forEach(function (n) {
+            var best = null;
+            for (var i = 0; i < els.length; i++) {
+              var e = els[i];
+              var name = (e.getAttribute('aria-label') || e.innerText || e.getAttribute('placeholder') || '').replace(/\\s+/g, ' ').trim();
+              if (name.indexOf(n) < 0) continue;
+              var r = e.getBoundingClientRect();
+              if (r.width < 2 || r.height < 2) continue;
+              var x = r.left + r.width / 2, y = r.top + r.height / 2;
+              if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue;
+              var top = document.elementFromPoint(x, y);
+              if (!top || !(top === e || e.contains(top) || top.contains(e))) continue;
+              var exact = name === n;
+              if (!best || (exact && !best.exact)) { best = { x: x, y: y, exact: exact }; if (exact) break; }
+            }
+            if (best) out.push(n + '=' + Math.round(best.x) + ',' + Math.round(best.y));
+          });
+          return out.join(';');
+        })([\(names)])
+        """
+        targetTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            guard let self = self, self.model.webVisible else { return }
+            let webView = self.web.webView
+            let origin = webView.convert(CGPoint.zero, to: nil)
+            webView.evaluateJavaScript(script) { [weak self] result, _ in
+                guard let self = self, let text = result as? String else { return }
+                let points = text.split(separator: ";").compactMap { item -> String? in
+                    let parts = item.split(separator: "=")
+                    guard parts.count == 2 else { return nil }
+                    let xy = parts[1].split(separator: ",").compactMap { Double($0) }
+                    guard xy.count == 2 else { return nil }
+                    return "\(parts[0])=\(Int(xy[0] + Double(origin.x))),\(Int(xy[1] + Double(origin.y)))"
+                }.joined(separator: ";")
+                let value = points.isEmpty ? "none" : points
+                if self.model.testRects != value { self.model.testRects = value }
+            }
+        }
+    }
+    #endif
 
     private func launchSignedIn() {
         beginPageLoad("launch")
@@ -806,6 +862,18 @@ final class ShellController: NSObject, WebControllerDelegate {
             // view's own back as before.
             web.updateBack(canGoBack: message["canGoBack"] as? Bool, depth: message["depth"] as? Int,
                            tab: message["tab"] as? String)
+            // WebKit's own history, now and once a pushState has settled (debug state, diagnostics).
+            let readBack = { [weak self] in
+                guard let self = self else { return }
+                let view = self.web.webView
+                let value = "\(view.canGoBack ? 1 : 0)/\(view.backForwardList.backList.count)"
+                if self.model.webKitBack != value {
+                    self.model.webKitBack = value
+                    self.diagnostics.log("webkit-back", ["canGoBack": view.canGoBack, "behind": view.backForwardList.backList.count])
+                }
+            }
+            readBack()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: readBack)
             switch web.backMode {
             case .webHistory: model.backMode = "web"
             case .sendToPage: model.backMode = "page"

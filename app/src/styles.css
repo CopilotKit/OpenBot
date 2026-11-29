@@ -654,7 +654,8 @@ html[data-native-shell] [data-slot="combobox-chip-input"]::placeholder {
  * The sidebar's panels as the phone app's Chats and Bots tabs (components/layout/native-shell-panels):
  * the same rows as on Desktop, at a thumb's height, 44px. Only the sizes change: the title's buttons,
  * the search field, each conversation's row, each Bot's row and its fold caret, and the rows under a
- * Bot (New conversation, Show more).
+ * Bot (New conversation, Show more). With the web app's own navigation
+ * (`data-native-shell-navigation="web"`) the same panels are the sidebar's drawer, and get the same.
  */
 html[data-native-shell] [data-slot="section-panel-header"] {
   height: 3.5rem;
@@ -695,10 +696,21 @@ html[data-native-shell] [data-slot="section-panel"] [data-bot-list-action] {
 }
 
 /*
+ * The sidebar's drawer, with the web app's own navigation: a little wider than a browser's 18rem, so
+ * the shell's larger type below truncates no more of a conversation's name than the browser's did,
+ * and a finger's width of the page still shows beside it to close it. Its width itself, since the
+ * drawer sets `--sidebar-width` inline (components/ui/sidebar.tsx, left as it is); unlayered, so it
+ * outranks the drawer's `w-(--sidebar-width)`.
+ */
+html[data-native-shell] [data-slot="sidebar"][data-mobile="true"] {
+  width: min(20rem, calc(100vw - 3rem));
+}
+
+/*
  * Text in the native shell is set on Tailwind's own 16px base: `text-xs`, `text-sm` and
  * `text-base` are 12, 14 and 16px there, as Tailwind and shadcn define them, where everywhere else
  * they are the same sizes times 15/16 (theme.css). The desktop's denser type is small on a phone
- * held at arm's length. Only the three body sizes move, so headings keep their places on the scale.
+ * held at arm's length, in either navigation. Only the three body sizes move, so headings keep their places on the scale.
  * Not in a layer, so it outranks the utilities, which `@theme inline` writes as fixed values.
  *
  * The same rule outranks a responsive size too, so the two the app uses (`sm:text-sm`,
@@ -730,8 +742,25 @@ html[data-native-shell] .text-xs {
  * In the phone app, what opens over the page (a menu, a popover, a sheet, a dialog) leaves at once
  * when it closes, without its fade: the app takes a picture of the page as a navigation starts, for
  * its swipe back, and a menu half faded would be in it (lib/native-shell/use-tab-navigation.ts).
+ * Only with its tab bar: with the web app's own navigation there is no such picture.
  */
-html[data-native-shell] [data-base-ui-portal] [data-closed] {
+html[data-native-shell]:not([data-native-shell-navigation="web"])
+  [data-base-ui-portal]
+  [data-closed] {
   animation: none;
   transition: none;
+}
+
+/*
+ * A message box one line high (the Routines page's) shows its placeholder on that line, ending in an
+ * ellipsis when it is too long for a phone, where it wrapped and its second line was cut off. The
+ * placeholder is prompt-area's own, drawn over the box's first line.
+ */
+html[data-native-shell]
+  [data-slot="composer"]
+  div.pointer-events-none.absolute.select-none[aria-hidden="true"] {
+  right: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

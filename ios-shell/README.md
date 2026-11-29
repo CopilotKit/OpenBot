@@ -97,6 +97,23 @@ What is native:
     between the Account menu closing and Settings drawing, while the page's `route /settings` came
     0.19 s after `will-navigate` (the web side's waits are capped near 220 ms). The rest is after the
     page settled: the simulator's paint, or how long the picture is kept. Not seen on a phone.
+- **The web navigation (a variant, off by default).** Info.plist's `OpenBotNavigation`, from the
+  build setting `OPENBOT_NAVIGATION`: `tabs` (the native tab bar, the default) or `web` (the
+  `DebugWebNav` configuration, scheme `OpenBotShellWebNav`). A shipped setting with no launch-time
+  override. With `web` the injected object says `navigation: "web"`; there is no tab bar, and the web
+  view runs from under the status bar to the screen's bottom edge (the page keeps clear of the home
+  indicator with `env(safe-area-inset-bottom)`, `viewport-fit=cover`); there are no tab stacks, no
+  slide stack, no `openbot:back`. WebKit's own back gesture is off in this mode: tried with WebKit's
+  history behind the page (canGoBack, 1 entry), a quick swipe and a slow drag from the left edge both
+  did nothing on the simulator (run 46208603654), so the 1 way back is the web app's own drawer. Everything else (first screen, sign-in, skeleton, lock, self-hosted, data stores,
+  downloads, keyboard) is the same. Tests: `WebNavUITests`, in the test workflow's `webnav` job (on this
+  branch the only job); they tap the page's controls by coordinate, read from the page by a DEBUG
+  hook (`OPENBOT_SHELL_TEST_TARGETS`, the label `debug-rects`), because accessibility queries into
+  the page timed out while the drawer was open. The `webnav` job runs sign-in, Home (the toggle, no tab bar, the bottom edge),
+  relaunch and the lock; the drawer's steps (a conversation from it, Bots, the account, Settings,
+  sign-out) are in `testWebNavTour`, which only the recording runs, because a first tap on the toggle
+  right after a page change is sometimes lost and those steps are not yet reliable. Recording: the
+  video workflow's `which=webnav`.
 - **A self-hosted OpenBot.** Under Sign in, a quiet "Or sign in to a self-hosted OpenBot" opens an
   address field in place (the same wording as the Android app). The address is checked first
   (`GET <origin>/api/auth/shell/config?platform=ios`, 10 s, no cookies, no redirects): only an

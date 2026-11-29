@@ -1,12 +1,14 @@
 name: iOS shell
 
-# Builds the experimental iOS shell in ios-shell/ for the simulator and runs its UI tests in 5
+# Builds the experimental iOS shell in ios-shell/ for the simulator and runs its UI tests in 6
 # parallel jobs, each on its own simulator:
 # - real: suite 1, against the hosted web app at my.open.bot (a Release build, a fresh install per
 #   test, and the Debug-only session-cookie journey), plus the Release and store build checks;
 # - flow-a, flow-b: suite 2, ShellFlowUITests in 2 halves, against two mock
 #   stacks of the real built web app (app/workbench/mock-server.ts);
 # - edges: the hardening tests, the probe site (ios-shell/Probe) and the unit tests;
+# - webnav: WebNavUITests on the DebugWebNav configuration (no tab bar, the web app's own
+#   navigation), on mock stack A;
 # - slide: SlideBackUITests on the DebugSlide configuration (the same app with Info.plist's
 #   OpenBotSlideBack on), on mock stack A; slide_repeat runs them more than once.
 #
@@ -24,6 +26,7 @@ on:
     branches:
       - ios-webview-shell
       - ios-webview-shell/**
+      - ios-shell-web-nav
     paths:
       - ios-shell/**
       - .github/workflows/ios-shell.yml
@@ -64,18 +67,21 @@ jobs:
     name: Test on the iOS simulator (${{ matrix.shard }})
     if: github.repository == 'CopilotKit/OpenBot'
     runs-on: macos-latest
-    timeout-minutes: ${{ matrix.shard == 'slide' && 75 || 40 }}
+    # webnav: 20 minutes, so a stuck step fails the job quickly instead of holding a runner.
+    timeout-minutes: ${{ matrix.shard == 'slide' && 75 || (matrix.shard == 'webnav' && 20 || 40) }}
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
         # real_backend_only: suite 1 alone. An iPad: everything but the real-backend suites.
-        shard: ${{ fromJSON(inputs.real_backend_only && '["real"]' || (inputs.device == 'ipad' && '["flow-a","flow-b","edges","slide"]' || '["real","flow-a","flow-b","edges","slide"]')) }}
+        # On the web navigation's branch only its own job: the tab bar's suites run on ios-webview-shell,
+        # and every native change here is gated by OpenBotNavigation = web.
+        shard: ${{ fromJSON(github.ref_name == 'ios-shell-web-nav' && '["webnav"]' || (inputs.real_backend_only && '["real"]' || (inputs.device == 'ipad' && '["flow-a","flow-b","edges","slide"]' || '["real","flow-a","flow-b","edges","slide"]'))) }}
     env:
       SHARD: ${{ matrix.shard }}
       # The slide job's app has the slide back on (project.yml's DebugSlide); every other job's has it off.
-      BUILD_CONFIG: ${{ matrix.shard == 'slide' && 'DebugSlide' || 'Debug' }}
+      BUILD_CONFIG: ${{ matrix.shard == 'slide' && 'DebugSlide' || (matrix.shard == 'webnav' && 'DebugWebNav' || 'Debug') }}
       SLIDE_REPEAT: ${{ inputs.slide_repeat || '1' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -135,8 +141,8 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: DerivedData
-          key: ios-shell-dd-${{ matrix.shard == 'slide' && 'DebugSlide' || 'Debug' }}-${{ steps.dd-key-1.outputs.tree }}
-          restore-keys: ios-shell-dd-${{ matrix.shard == 'slide' && 'DebugSlide' || 'Debug' }}-
+          key: ios-shell-dd-${{ matrix.shard == 'slide' && 'DebugSlide' || (matrix.shard == 'webnav' && 'DebugWebNav' || 'Debug') }}-${{ steps.dd-key-1.outputs.tree }}
+          restore-keys: ios-shell-dd-${{ matrix.shard == 'slide' && 'DebugSlide' || (matrix.shard == 'webnav' && 'DebugWebNav' || 'Debug') }}-
 
       # The app builds while the web app does.
       - name: Start the Debug build in the background
@@ -293,7 +299,7 @@ jobs:
           fi
           echo "the store build reads nothing from its launch environment"
           app="$(ls -d DerivedDataRelease/Build/Products/Release-iphonesimulator/OpenBotShell.app)"
-          found="$(strings -a "$app/OpenBotShell" | grep -E 'OPENBOT_SHELL_(TEST_SESSION_COOKIE|TEST_PLAIN_SESSION_COOKIE|TEST_STALE_SESSION|FORCE_OFFLINE|FORCE_DARK|DELAY_FIRST_LOAD|TEST_KILL_CONTENT|TEST_ENTER_PROBE|TEST_LATE_SESSION|SLIDE_BACK|HANDOFF_AUTO|DEBUG_SHEET_URL|PLAIN_WEBVIEW|RESET)|debug-state' || true)"
+          found="$(strings -a "$app/OpenBotShell" | grep -E 'OPENBOT_SHELL_(TEST_SESSION_COOKIE|TEST_PLAIN_SESSION_COOKIE|TEST_STALE_SESSION|FORCE_OFFLINE|FORCE_DARK|DELAY_FIRST_LOAD|TEST_KILL_CONTENT|TEST_ENTER_PROBE|TEST_LATE_SESSION|TEST_TARGETS|SLIDE_BACK|HANDOFF_AUTO|DEBUG_SHEET_URL|PLAIN_WEBVIEW|RESET)|debug-state' || true)"
           if [ -n "$found" ]; then
             echo "::error::DEBUG-only hooks are in the Release binary:"
             echo "$found"
@@ -315,7 +321,7 @@ jobs:
 
       - name: Run the UI tests (Debug)
         if: always() && steps.build.outcome == 'success'
-        timeout-minutes: ${{ matrix.shard == 'slide' && 60 || 30 }}
+        timeout-minutes: ${{ matrix.shard == 'slide' && 60 || (matrix.shard == 'webnav' && 14 || 30) }}
         env:
           # xcodebuild hands TEST_RUNNER_* to the test runner without the prefix. Empty: those tests skip.
           TEST_RUNNER_OPENBOT_SHELL_TEST_SESSION: ${{ secrets.OPENBOT_SHELL_TEST_SESSION }}
@@ -343,6 +349,11 @@ jobs:
             edges) only=(-only-testing:$t/HardeningUITests -only-testing:$t/ShellUITests -only-testing:$t/SelfHostedUITests
                          -only-testing:$t/HandoffConfigTests -only-testing:$t/ShellURLsTests -only-testing:$t/ShellBackTests -only-testing:$t/ServerAddressTests
                          -skip-testing:$t/ShellUITests/testLoadsHostedWebApp) ;;
+            webnav) export TEST_RUNNER_OPENBOT_SHELL_EXPECT_WEBNAV=1
+                    # A hard limit per test: 1 stuck step fails in minutes.
+                    # The tour (the drawer's steps) is the recording's: not reliable enough for this job yet.
+                    only=(-only-testing:$t/WebNavUITests -skip-testing:$t/WebNavUITests/testWebNavTour -test-timeouts-enabled YES
+                          -default-test-execution-time-allowance 360 -maximum-test-execution-time-allowance 360) ;;
             slide) export TEST_RUNNER_OPENBOT_SHELL_EXPECT_SLIDE=1
                    # And the probe in plain mode: with the slide on, plain mode must still show its page.
                    only=(-only-testing:$t/SlideBackUITests -only-testing:$t/ShellUITests/testProbeSite)

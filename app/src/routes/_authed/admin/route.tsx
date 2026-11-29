@@ -1,8 +1,8 @@
 import {
   createFileRoute,
   Outlet,
-  useRouterState,
   redirect,
+  useRouterState,
 } from "@tanstack/react-router";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
@@ -11,10 +11,10 @@ import { DefaultPageBackProvider } from "@/components/layout/page-shell";
 import { PlanBanner } from "@/components/layout/plan-banner";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { SidebarInset } from "@/components/ui/sidebar";
-import { nativeShell } from "@/lib/native-shell/shell";
 import { BotListScopeProvider } from "@/lib/agents/list-scope";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { nativeNavigation } from "@/lib/native-shell/shell";
 import { currentUserQueryOptions } from "../../../lib/auth/queries";
 
 export const Route = createFileRoute("/_authed/admin")({
@@ -48,7 +48,7 @@ function RouteComponent() {
    * Inside the phone app's native shell, no sidebar (`NativeShellPanel`). Admin's first page lists
    * every Admin page already, and every other page leads back to it.
    */
-  if (nativeShell()) {
+  if (nativeNavigation()) {
     return (
       <NativeShellPanel>
         <ConnectionBanner />

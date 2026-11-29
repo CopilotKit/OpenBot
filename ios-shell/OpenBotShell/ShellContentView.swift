@@ -14,6 +14,9 @@ struct ShellContentHost: UIViewRepresentable {
     var background: UIColor = .systemBackground
     let webVisible: Bool
     let tabBarVisible: Bool
+    /// The web navigation: no tab bar, and the web view runs down to the screen's bottom edge (the
+    /// page keeps its own content clear of the home indicator with env(safe-area-inset-bottom)).
+    var fillsToBottom = false
     let selected: ShellTab
     let isDark: Bool?
     let onSelect: (ShellTab) -> Void
@@ -34,6 +37,7 @@ struct ShellContentHost: UIViewRepresentable {
         view.onLayout = onLayout
 
         view.setWebVisible(webVisible)
+        view.fillsToBottom = fillsToBottom
         view.setTabBarVisible(tabBarVisible)
         view.select(selected)
         view.setDark(isDark)
@@ -53,6 +57,9 @@ final class ShellContentView: UIView, UITabBarDelegate {
     private var keyboardObservers: [NSObjectProtocol] = []
 
     private var tabBarVisible = false
+    var fillsToBottom = false {
+        didSet { if fillsToBottom != oldValue { setNeedsLayout() } }
+    }
     private var lastReported: (CGFloat, CGRect)?
 
     init(webView: WKWebView, slideStack: SlideBackStack? = nil) {
@@ -146,7 +153,7 @@ final class ShellContentView: UIView, UITabBarDelegate {
         if keyboardOverlap > 0 {
             webBottom = bounds.height - keyboardOverlap
         } else {
-            webBottom = bounds.height - (showBar ? barHeight : bottomInset)
+            webBottom = bounds.height - (showBar ? barHeight : (fillsToBottom ? 0 : bottomInset))
         }
         let webFrame = CGRect(x: 0, y: 0, width: bounds.width, height: max(webBottom, 0))
         if let stack = slideStack {
