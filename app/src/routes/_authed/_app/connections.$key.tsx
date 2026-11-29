@@ -6,7 +6,7 @@ import {
   IconPlugOff,
   IconUsers,
 } from "@tabler/icons-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useParams } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { IdentityConnectionPage } from "@/components/connections/identity-connection-page";
@@ -61,7 +61,10 @@ import { useOrganizationAdmins } from "@/lib/organizations/queries";
 import { useBackAfterConnect } from "@/lib/plugins/connect-return";
 import { useConnectionEnding } from "@/lib/plugins/connection-ending";
 import { signsInForDirectory } from "@/lib/plugins/directory-state";
-import { connectAccountMutationOptions } from "@/lib/plugins/mutations";
+import {
+  connectAccountMutationOptions,
+  disconnectBrokeredMutationOptions,
+} from "@/lib/plugins/mutations";
 import {
   directoryProvider,
   disconnectSiblingsNotice,
@@ -92,6 +95,27 @@ export function brokeredFor(server: PluginServer | undefined): boolean {
     fromDirectory(server) &&
     server.accountMode !== "shared"
   );
+}
+
+/**
+ * Whether the signed-in person is who added an app: OpenBot records the adder's email address, and
+ * compares it the way the server does, without regard to case or surrounding spaces.
+ */
+export function addedByMe(
+  addedBy: string | null | undefined,
+  email: string | null | undefined,
+): boolean {
+  if (!addedBy || !email) return false;
+  return addedBy.trim().toLowerCase() === email.trim().toLowerCase();
+}
+
+/**
+ * What a disconnect says when OpenBot ended its own copy of the sign-in but the app couldn't be
+ * asked to end it there: the app offers no way to, or didn't answer. Said plainly, so nobody
+ * believes they ended access the app still lists.
+ */
+export function disconnectedHere(title: string, vendor: string): string {
+  return `Disconnected. No Bot can use your ${title} account now. To remove OpenBot from it too, use your ${vendor} account's third-party access settings.`;
 }
 
 /** The longest action name this page will repeat back. Real ones are far shorter. */
@@ -297,6 +321,18 @@ function AppConnectionPage({
     },
   });
 
+  /*
+   * DISCONNECT, for an app OpenBot signs the person in to itself: the same write a directory app's
+   * row makes (disconnectApp). The app is asked to end the access where it can be, then OpenBot
+   * forgets the sign-in, and the page reads as not connected with Connect offered again. A refusal
+   * is said in the notice above the row, and the row stays Connected.
+   */
+  const queryClient = useQueryClient();
+  const disconnect = useMutation({
+    ...disconnectBrokeredMutationOptions(queryClient),
+    onError: (thrown: Error) => setNotice(thrown),
+  });
+
   const entry = catalogue.data?.find((item) => item.key === key);
   const server = (plugins.data ?? []).find((s) => s.id === key);
   const enabled = server !== undefined;
@@ -310,8 +346,8 @@ function AppConnectionPage({
   ).find((row) => row.serverId === key);
   /*
    * A SIGN-IN THE VENDOR WITHDREW: the row stands and the grant it points at was revoked. The page
-   * read it as connected, offered nothing but a Disconnect that isn't built, and a Reconnect from the
-   * reconnect list arrived here and started nothing. It is offered Reconnect, which is Connect's press.
+   * read it as connected, offered nothing but Disconnect, and a Reconnect from the reconnect list
+   * arrived here and started nothing. It is offered Reconnect, which is Connect's press.
    */
   const withdrawn = connection?.revoked === true;
   /*
@@ -362,7 +398,8 @@ function AppConnectionPage({
   /*
    * ADMIN'S SWITCH, HERE TOO, for an organization's owner or admin in the team edition: the same row
    * Admin draws for the app, so somebody who runs their own organization (OpenBot Cloud's usual case)
-   * removes an app where they added it, without opening Admin. A member is never shown it.
+   * removes an app where they added it, without opening Admin. A member sees it only for an app they
+   * added while apps are open (`removable`, below).
    */
   const signedIn = useQuery(currentUserQueryOptions());
   const role = signedIn.data?.role;
@@ -399,10 +436,16 @@ function AppConnectionPage({
     notice !== null && noticeNamesAdmin && yourAdmins(admins)
       ? { message: `${notice.message} ${yourAdmins(admins)}` }
       : notice;
+  /*
+   * WHO MAY TURN IT OFF: an admin, and while apps are open, the member who added it. Apps open lets a
+   * member add an app as an admin does, so the one who added it can take it away again. The server
+   * holds the same rule (deleteApp); another member's app is never offered.
+   */
   const removable =
     paths.edition === "team" &&
-    isOrganizationAdmin(role) &&
-    server !== undefined;
+    server !== undefined &&
+    (isOrganizationAdmin(role) ||
+      (openToMember && addedByMe(server.addedBy, signedIn.data?.email)));
   /*
    * AN ADMIN'S CONNECT ON AN APP NOBODY HAS ADDED adds it for everyone and goes straight on to their
    * own sign-in, the press Connections' tiles make (`useConnectApp`). So does a member's, with apps
@@ -862,7 +905,9 @@ function AppConnectionPage({
                       ? `Your ${app.title} connection needs reconnecting.`
                       : connection
                         ? "Bots you allow use this as you, and see only what you can see."
-                        : `No Bot can use this as you. Connecting takes you to ${app.vendor} to approve access.`}
+                        : disconnect.data?.revocationRequested === false
+                          ? disconnectedHere(app.title, app.vendor)
+                          : `No Bot can use this as you. Connecting takes you to ${app.vendor} to approve access.`}
               </ItemDescription>
             </ItemContent>
             <ItemActions>
@@ -891,12 +936,17 @@ function AppConnectionPage({
                 <DropdownMenu>
                   <DropdownMenuTrigger
                     render={
-                      <Button size="sm" type="button" variant="outline">
+                      <Button
+                        disabled={disconnect.isPending}
+                        size="sm"
+                        type="button"
+                        variant="outline"
+                      >
                         <span
                           aria-hidden="true"
                           className="size-1.5 rounded-full bg-success"
                         />
-                        Connected
+                        {disconnect.isPending ? "Disconnecting…" : "Connected"}
                         <IconChevronDown />
                       </Button>
                     }
@@ -909,19 +959,11 @@ function AppConnectionPage({
                    */}
                   <DropdownMenuContent align="end" className="w-auto">
                     <DropdownMenuItem
-                      onClick={() =>
-                        /*
-                         * NOT BUILT YET, and it says so rather than appearing to work.
-                         *
-                         * Withdrawing is three acts — revoke at the vendor, revoke the vault
-                         * credential, delete the row — and none exist. An item that closed the menu
-                         * and changed nothing would report that access had been withdrawn when it
-                         * had not, which is the one outcome worse than not offering it.
-                         */
-                        setNotice({
-                          message: `You can't disconnect here yet. To stop access now, remove OpenBot in your ${app.vendor} account's third-party access settings.`,
-                        })
-                      }
+                      disabled={disconnect.isPending}
+                      onClick={() => {
+                        setNotice(null);
+                        disconnect.mutate(key);
+                      }}
                       className="whitespace-nowrap"
                       variant="destructive"
                     >

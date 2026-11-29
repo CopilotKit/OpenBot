@@ -6359,7 +6359,7 @@ paths:
         - Apps
       operationId: deleteApp
       summary: Remove an app
-      description: Remove an app for everybody in the organization. Every member's connection to it is ended, at the app's own service too, every Bot stops being able to use its actions, and a server's key is retired. Recorded on the audit trail. Removing can stop partway when the service behind the app doesn't answer. The app then stays, and removing it again is safe and finishes the job. Routines can't be removed. Only an administrator of the organization may.
+      description: Remove an app for everybody in the organization. Every member's connection to it is ended, at the app's own service too, every Bot stops being able to use its actions, and a server's key is retired. Recorded on the audit trail. Removing can stop partway when the service behind the app doesn't answer. The app then stays, and removing it again is safe and finishes the job. Routines can't be removed. An administrator of the organization may. While the organization's apps are open, so may the member who added the app, as addedBy records them. Nobody else may.
       security:
         - webSession: []
         - appOAuth:
@@ -6973,7 +6973,7 @@ paths:
         - Connections
       operationId: disconnectApp
       summary: Disconnect a person's account from an app
-      description: End a person's connection to an app, with every account they connected there. The app is asked to end the access first, then OpenBot forgets the connection. Other apps that share the same sign-in at the app end with it, as getConnectionDisconnectPreview names them. Safe to repeat. revocationRequested is false where the app had nothing to end. Only the person themselves may disconnect their apps.
+      description: End a person's connection to an app, with every account they connected there. The app is asked to end the access first, then OpenBot forgets the connection. Other apps that share the same sign-in at the app end with it, as getConnectionDisconnectPreview names them. Safe to repeat. revocationRequested is false where the app had nothing to end. For an app OpenBot signs the person in to itself, OpenBot forgets the sign-in even where the app can't be asked to end it (it offers no way to, or doesn't answer). revocationRequested is then false, and the access is ended in the app's own settings. Only the person themselves may disconnect their apps.
       security:
         - webSession: []
         - appOAuth:
@@ -31314,7 +31314,7 @@ components:
       properties:
         revocationRequested:
           type: boolean
-          description: Whether the app was asked to end the access. False where the app had nothing to end, such as a connection already gone or a key the app never kept a sign-in for.
+          description: 'Whether the app was asked to end the access. False where the app had nothing to end, such as a connection already gone or a key the app never kept a sign-in for, and where the app couldn''t be asked: it offers no way to end a sign-in, or didn''t answer.'
     DisconnectPreview:
       type: object
       required:
@@ -45656,7 +45656,7 @@ components:
             idempotency:
               $ref: '#/components/examples/AppIdempotencyConflictExample'
     AppRemovalForbidden:
-      description: The caller is not an administrator, or the app is one every Bot always has.
+      description: The caller is not an administrator, and either didn't add the app or the organization's apps are locked down. Or the app is one every Bot always has.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -45671,6 +45671,17 @@ components:
                 title: Permission denied.
                 status: 403
                 detail: Only an admin can do this.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            notWhoAddedIt:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only an admin or the person who added this app can remove it.
                 code: PERMISSION_DENIED
                 category: permission
                 retryable: false
