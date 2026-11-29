@@ -12,7 +12,14 @@ import {
 import { cleanup, render, within } from "@testing-library/react";
 import { AppsSections } from "@/components/bot-profile/access";
 import type { AgentProfile } from "@/lib/agents/queries";
-import { DEV_ACTOR } from "../../server/src/auth/dev-actor";
+import { ME_PATH, meResponse } from "./accounts-api";
+import { DEPLOYMENT_PATH } from "./admin-settings-api";
+import {
+  botAppsPath,
+  botAppsResponse,
+  botGrantsPath,
+  botGrantsResponse,
+} from "./bot-grants-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -36,6 +43,9 @@ afterEach(() => {
 });
 
 const BOT: AgentProfile = {
+  assignedToMe: false,
+  runsOnOpenBotModel: false,
+  keyFromOpenBot: false,
   id: "harbour-pilot",
   name: "Harbour Pilot",
   title: "Harbour Pilot",
@@ -57,16 +67,20 @@ const BOT: AgentProfile = {
 };
 
 /** The personal edition's server, as its one person sees it, with no app connected yet. */
+/** The one person of a deployment nobody signs in to, as `/api/me` answers for them. */
+const PERSONAL_USER = {
+  id: "dev-local-user",
+  email: "dev@openbot.local",
+  role: "admin" as const,
+};
+
 function servePersonal() {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const path = new URL(String(input), "http://127.0.0.1").pathname;
-    if (path === "/api/capabilities")
-      return Response.json({ edition: "personal" });
-    if (path === `/api/plugins/for/${BOT.id}/apps`)
-      return Response.json({ apps: [] });
-    if (path === `/api/plugins/for/${BOT.id}`)
-      return Response.json({ tools: [], skills: [] });
-    if (path === "/api/me") return Response.json({ user: DEV_ACTOR });
+    if (path === DEPLOYMENT_PATH) return Response.json({ edition: "personal" });
+    if (path === botAppsPath(BOT.id)) return botAppsResponse([]);
+    if (path === botGrantsPath(BOT.id)) return botGrantsResponse();
+    if (path === ME_PATH) return meResponse({ user: PERSONAL_USER });
     return Response.json({});
   }) as unknown as typeof fetch;
 }
@@ -97,7 +111,7 @@ function draw() {
   );
 }
 
-test("in the personal edition, a Bot with no apps points to Connections, not Your apps or an admin", async () => {
+test("in the personal edition, a Bot with no apps points to Apps in the sidebar, not Your apps or an admin", async () => {
   servePersonal();
   const view = draw();
 
@@ -105,12 +119,12 @@ test("in the personal edition, a Bot with no apps points to Connections, not You
   const empty = title.closest("[data-slot='empty']");
   expect(empty).not.toBeNull();
   const text = empty?.textContent ?? "";
-  expect(text).toContain("Connect one on Connections.");
+  expect(text).toContain("Connect one under Apps in the sidebar.");
   expect(text).not.toContain("Your apps");
   expect(text).not.toMatch(/admin/i);
 
   const link = within(empty as HTMLElement).getByRole("link", {
-    name: "Connections",
+    name: "Apps",
   });
   expect(link.getAttribute("href")).toBe("/connections");
 

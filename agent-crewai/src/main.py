@@ -2,8 +2,7 @@
 
 The third harness in the box, and the first built the way every one after it will be: the AG-UI
 integration that CrewAI's own ecosystem publishes, mounted on FastAPI, with nothing of the protocol
-written here. `agent-bot` and `agent-langgraph` speak AG-UI by hand because they predate the rule
-that we do not write adapters. This one imports `ag_ui_crewai` and stops.
+written here: we do not write adapters. This one imports `ag_ui_crewai` and stops.
 
 The contract with the rest of OpenBot is the same one the other Bots meet, and it is small:
 serve AG-UI on a port, answer `/health`, and refuse anybody who does not carry the server's token.
@@ -20,7 +19,10 @@ from typing import Any
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from model_providers import bot_settings
+from empty_turns import without_empty_turns
+from progress_reminder import with_litellm_reminders
+from model_providers import bot_settings, litellm_model_id
+from run_model_key import RunModelKey
 
 import ag_ui_crewai.endpoint as crewai_endpoint
 from ag_ui.core import Message, Tool
@@ -57,7 +59,7 @@ def _model() -> str:
     settings = bot_settings("agent-crewai")
     provider = settings.provider
     model = settings.model
-    return f"{provider}/{model}"
+    return litellm_model_id(provider, model)
 
 
 _PROVIDER_MESSAGE_FIELDS = {
@@ -166,9 +168,16 @@ class OpenBotFlow(Flow):
     @start()
     async def answer(self):
         messages = self.state.get("messages", [])
+        model = _model()
         response = await acompletion(
-            model=_model(),
-            messages=_provider_messages(messages),
+            model=model,
+            # Each step with only the words the model said, never LiteLLM's "[System: Empty
+            # message content sanitised to satisfy protocol]" (shared/empty_turns.py), and after
+            # five silent tool steps in a row a reminder to say a line, in what the model is sent
+            # only (shared/progress_reminder.py).
+            messages=with_litellm_reminders(
+                without_empty_turns(_provider_messages(messages)), model
+            ),
             tools=self.state.get("tools") or None,
             stream=False,
         )
@@ -178,6 +187,8 @@ class OpenBotFlow(Flow):
 
 
 app = FastAPI()
+# Each run's model calls carry its own gateway token, in its organization. See run_model_key.py.
+app.add_middleware(RunModelKey)
 
 
 @app.middleware("http")

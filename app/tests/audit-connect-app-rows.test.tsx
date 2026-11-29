@@ -162,10 +162,7 @@ test("an app the person hasn't connected reads as not connected on Activity, the
   });
   const notConnected = {
     what: ["Fetch emails", "Gmail"],
-    decision: [
-      "Not connected",
-      "Gmail isn't connected. Connect it in Connections.",
-    ],
+    decision: ["Not connected", "Gmail isn't connected. Connect it in Apps."],
   };
   expect(drawn(view.container)).toEqual([
     notConnected,
@@ -174,9 +171,33 @@ test("an app the person hasn't connected reads as not connected on Activity, the
       what: ["Fetch emails", "Gmail"],
       decision: [
         "No longer connected",
-        "Gmail is no longer connected. Reconnect it in Connections.",
+        "Gmail is no longer connected. Reconnect it in Apps.",
       ],
     },
+  ]);
+  expectInWords(view.container);
+});
+
+test("actions a Bot wasn't given, of an app it holds, read as not given, never as not connected", async () => {
+  const view = await renderPage("personal", {
+    [`?${LEAVE_OUT}`]: [
+      failedCall(
+        "tools",
+        4,
+        connectAppRefusal({
+          serverId: "composio-gmail",
+          title: "Gmail",
+          message: "This Bot wasn't given the Gmail actions it needs.",
+          reason: "tools",
+          actions: ["composio-gmail/GMAIL_SEND_EMAIL"],
+          need: "to send an email.",
+        }),
+      ),
+    ],
+  });
+  expect(drawn(view.container)[0]?.decision).toEqual([
+    "Not given",
+    "The Bot needed more of Gmail to send an email.",
   ]);
   expectInWords(view.container);
 });

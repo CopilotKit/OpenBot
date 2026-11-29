@@ -21,6 +21,8 @@ import {
   botSettings,
   providerSpec,
 } from "../../../shared/model-providers";
+import { progressReminder } from "./progress-reminder";
+import { withDefaultToolCallIndexes } from "./tool-call-index";
 
 /** The providers this Bot can drive: the ones whose SDK modules it loads below. */
 const SUPPORTED_PROVIDERS = new Set(["openai", "anthropic"]);
@@ -35,7 +37,7 @@ const SUPPORTED_PROVIDERS = new Set(["openai", "anthropic"]);
  * and one it has that this harness has no module for, used to fall through to the OpenAI branch
  * below and answer with a model the deployment never chose.
  */
-async function buildModel() {
+async function buildModel(runKey?: string) {
   const settings = botSettings("agent-mastra");
   const providerName = settings.provider;
   const spec = providerSpec(providerName);
@@ -56,12 +58,16 @@ async function buildModel() {
   // Provider modules create default clients at import, which reject Compose's empty overrides.
   if (!baseURL) delete process.env[baseVariable];
 
+  // The run's own gateway token, only where the address is OpenBot's model gateway.
+  const key = runKey && baseURL && onTheGateway(baseURL) ? runKey : undefined;
+
   if (spec.id === "anthropic") {
     const { createAnthropic } = await import("@ai-sdk/anthropic");
     // Other harnesses accept an Anthropic origin; AI SDK expects the /v1 API prefix.
     const origin = (baseURL || "https://api.anthropic.com").replace(/\/+$/, "");
     return createAnthropic({
       baseURL: origin.endsWith("/v1") ? origin : `${origin}/v1`,
+      ...(key ? { apiKey: key } : {}),
     })(model);
   }
   const { createOpenAI } = await import("@ai-sdk/openai");
@@ -70,9 +76,14 @@ async function buildModel() {
     baseURL?.replace(/\/+$/, "") !== "https://api.openai.com/v1";
   const openai = createOpenAI({
     baseURL: baseURL || "https://api.openai.com/v1",
-    apiKey: compatible
-      ? apiKeyOrPlaceholder(process.env[spec.keyVariable])
-      : undefined,
+    apiKey:
+      key ??
+      (compatible
+        ? apiKeyOrPlaceholder(process.env[spec.keyVariable])
+        : undefined),
+    // A compatible address may stream tool calls without the index the SDK requires
+    // (tool-call-index.ts). OpenAI's own Responses path never sees a chat chunk.
+    ...(compatible ? { fetch: withDefaultToolCallIndexes() } : {}),
   });
   // Compatible endpoints commonly expose Chat Completions; OpenAI keeps its Responses default.
   return compatible ? openai.chat(model) : openai(model);
@@ -83,11 +94,13 @@ if (!port.ok) throw new Error(port.reason);
 export const openbotBaseInstructions =
   "Answer the question you are asked, briefly and correctly.";
 
-const OPENBOT_CONTEXT_DESCRIPTIONS = [
+const RUN_GUIDANCE_DESCRIPTIONS = [
   "OpenBot standing role",
   "OpenBot granted tools guidance",
-  "OpenBot learned skills",
 ] as const;
+const RUN_GUIDANCE_CAPABILITIES = {
+  custom: { "openbot.runGuidance": { version: 1 } },
+} as const;
 
 type OpenBotInstructionArgs = {
   requestContext?: {
@@ -112,21 +125,21 @@ function agUiContextEntries(
 
 type ContextEntry = { description: string; value: string };
 
-function isUsableEntry(entry: unknown): entry is ContextEntry {
+function isContextEntry(entry: unknown): entry is ContextEntry {
   return (
     typeof entry === "object" &&
     entry !== null &&
     "description" in entry &&
     typeof entry.description === "string" &&
     "value" in entry &&
-    typeof entry.value === "string" &&
-    entry.value.trim().length > 0
+    typeof entry.value === "string"
   );
 }
 
 /**
  * What the model is told: the base line, OpenBot's three model-visible entries in a fixed order,
  * then whatever the calling surface sent, as `description: value`.
+ * Role and tool guidance come from this request only. Blank or duplicate entries add no guidance.
  *
  * Every other `OpenBot …` entry is for this process, not the model: the Bot id, the deployment's
  * tool list, and the signed run assertion, which is a credential. The server keeps callers out of
@@ -141,14 +154,25 @@ export function buildOpenBotInstructions({
   requestContext,
 }: OpenBotInstructionArgs = {}) {
   const contextEntries =
-    agUiContextEntries(requestContext).filter(isUsableEntry);
-  const openbotInstructions = OPENBOT_CONTEXT_DESCRIPTIONS.flatMap(
-    (description) =>
-      contextEntries
-        .filter((entry) => entry.description === description)
-        .map((entry) => entry.value.trim()),
-  );
-  const callerInstructions = contextEntries
+    agUiContextEntries(requestContext).filter(isContextEntry);
+  const guidance = RUN_GUIDANCE_DESCRIPTIONS.flatMap((description) => {
+    const matches = contextEntries.filter(
+      (entry) => entry.description === description,
+    );
+    if (matches.length > 1) {
+      console.warn(
+        `Ignoring duplicate OpenBot run guidance entry: ${description}`,
+      );
+      return [];
+    }
+    const value = matches[0]?.value.trim();
+    return value ? [value] : [];
+  });
+  const nonBlankContext = contextEntries.filter((entry) => entry.value.trim());
+  const learnedSkills = nonBlankContext
+    .filter((entry) => entry.description === "OpenBot learned skills")
+    .map((entry) => entry.value.trim());
+  const callerInstructions = nonBlankContext
     .filter((entry) => !entry.description.startsWith("OpenBot "))
     .map((entry) =>
       entry.description.trim()
@@ -156,16 +180,70 @@ export function buildOpenBotInstructions({
         : entry.value.trim(),
     );
 
-  const instructions = [...openbotInstructions, ...callerInstructions];
+  const instructions = [...guidance, ...learnedSkills, ...callerInstructions];
   if (instructions.length === 0) return openbotBaseInstructions;
   return [openbotBaseInstructions, ...instructions].join("\n\n");
 }
+
+/** OpenBot's model gateway: its OpenAI and Anthropic wires are under this path on the server. */
+const GATEWAY_PATH = "/api/model-provider/";
+
+function onTheGateway(baseURL: string): boolean {
+  try {
+    return `${new URL(baseURL.trim()).pathname.replace(/\/+$/, "")}/`.includes(
+      GATEWAY_PATH,
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The run's own gateway token, in its organization, which the server sends a harness it runs as
+ * the `OpenBot model route` context entry: `{"via": "openai" | "anthropic", "token": ...}`.
+ *
+ * One harness serves every organization of an OpenBot, and the key in its environment is the
+ * deployment's gateway token, which names one organization. A run with none keeps that key.
+ */
+export function runKeyFrom(
+  requestContext?: OpenBotInstructionArgs["requestContext"],
+): string | undefined {
+  const entry = agUiContextEntries(requestContext).find(
+    (candidate): candidate is ContextEntry =>
+      isContextEntry(candidate) &&
+      candidate.description === "OpenBot model route" &&
+      candidate.value.trim().length > 0,
+  );
+  if (!entry) return undefined;
+  try {
+    const route = JSON.parse(entry.value) as { via?: unknown; token?: unknown };
+    if (route.via !== "openai" && route.via !== "anthropic") return undefined;
+    return typeof route.token === "string" && route.token.trim()
+      ? route.token.trim()
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// Built at start, so a provider this Bot cannot drive is refused before it serves anything.
+const deploymentModel = await buildModel();
 
 const openbot = new Agent({
   id: "openbot",
   name: "openbot",
   instructions: buildOpenBotInstructions,
-  model: await buildModel(),
+  // A run that brought its own gateway token answers on a model that calls with it.
+  model: async ({ requestContext }) => {
+    const key = runKeyFrom(requestContext);
+    return key ? buildModel(key) : deploymentModel;
+  },
+  // A line now and then on a long job (progress-reminder.ts). An error processor, so the hook that
+  // adds the reminder to a model call also sees that call refused; Mastra keeps its own stability
+  // error processors alongside it.
+  errorProcessors: [progressReminder],
+  // Mastra's own cap once error processors are configured, said here so it is not a warning.
+  maxProcessorRetries: 3,
 });
 
 /** The one header OpenBot's server sends, compared without leaking length through timing. */
@@ -201,6 +279,12 @@ export const mastra = new Mastra({
         method: "GET",
         handler: async (context) =>
           context.json({ ok: true, harness: "mastra" }),
+      }),
+      // Native Mastra discovery uses a per-agent route outside the built-in `/api` namespace.
+      registerApiRoute(`/${encodeURIComponent(openbot.id)}/capabilities`, {
+        method: "GET",
+        requiresAuth: true,
+        handler: async (context) => context.json(RUN_GUIDANCE_CAPABILITIES),
       }),
     ],
   },

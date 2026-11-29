@@ -6,6 +6,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { queryClient } from "@/query-client";
+import { approvalInboxResponse } from "./approvals-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -33,14 +34,16 @@ beforeAll(() => {
             : input.url,
         "http://localhost",
       );
-      if (url.pathname === "/api/approvals")
-        return Response.json({
+      {
+        const approvals = approvalInboxResponse(url.pathname, {
           enabled: false,
           requests: [],
           rules: [],
           teamRules: [],
           questions: [],
         });
+        if (approvals) return approvals;
+      }
       return Response.json({ error: "not served" }, { status: 404 });
     },
     { preconnect: originalFetch.preconnect },
@@ -128,18 +131,23 @@ test("the step still running shimmers, and stops when its answer arrives", async
   const view = render(transcript(run(false), true));
 
   // Named as the app's page names it, not in its stored order ("Fetch message by thread id").
-  const running = await view.findByText("Fetch thread messages");
-  expect(running.classList.contains(SHIMMER)).toBe(true);
+  // Its row, and its line beneath the folded group saying what is under way: both shimmer.
+  const running = await view.findAllByText("Fetch thread messages");
+  expect(running).toHaveLength(2);
+  for (const step of running)
+    expect(step.classList.contains(SHIMMER)).toBe(true);
   // The steps already answered look as they always have.
   const finished = view.getAllByText("Fetch emails");
   expect(finished).toHaveLength(4);
   for (const step of finished)
     expect(step.classList.contains(SHIMMER)).toBe(false);
 
+  // Answered: nothing is under way, so only its row is left, and it no longer shimmers.
   view.rerender(transcript(run(true), true));
   expect(
     view.getByText("Fetch thread messages").classList.contains(SHIMMER),
   ).toBe(false);
+  expect(view.queryByRole("list", { name: "Working now" })).toBeNull();
 });
 
 test("once every step has its answer and the model is still going, the transcript says it is thinking", async () => {

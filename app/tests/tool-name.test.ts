@@ -93,6 +93,67 @@ describe("naming a tool call", () => {
     });
   });
 
+  test("an initialism in camelCase is its own word", () => {
+    // The capital that starts the next word ends the initialism, so HTML and Content stay apart.
+    expect(readToolName("mcp__web__getHTMLContent")).toEqual({
+      label: "Get HTML content",
+      detail: "web",
+    });
+    expect(readToolName("mcp__github__getPRDiff")).toEqual({
+      label: "Get PR diff",
+      detail: "github",
+    });
+    expect(readToolName("listMCPServers")).toEqual({
+      label: "List mcp servers",
+    });
+  });
+
+  test("a plural initialism in camelCase stays one word", () => {
+    // The s after an initialism makes it plural, it does not start a word: APIs, not AP and Is.
+    expect(readToolName("mcp__catalog__listAPIs")).toEqual({
+      label: "List APIs",
+      detail: "catalog",
+    });
+    expect(readToolName("mcp__web__getURLs")).toEqual({
+      label: "Get URLs",
+      detail: "web",
+    });
+    expect(readToolName("mcp__github__listPRs")).toEqual({
+      label: "List PRs",
+      detail: "github",
+    });
+    expect(readToolName("mcp__docs__createPDFs")).toEqual({
+      label: "Create PDFs",
+      detail: "docs",
+    });
+    expect(readToolName("mcp__users__getIDs")).toEqual({
+      label: "Get IDs",
+      detail: "users",
+    });
+    // A plural initialism in the middle of a name is still one word, and the next word still splits.
+    expect(readToolName("mcp__github__listPRsForRepo")).toEqual({
+      label: "List PRs for repo",
+      detail: "github",
+    });
+    expect(readToolName("getIDsByName")).toEqual({
+      label: "Get ids by name",
+    });
+  });
+
+  test("ordinary camelCase and snake_case names split as before", () => {
+    expect(readToolName("searchNotes")).toEqual({ label: "Search notes" });
+    expect(readToolName("search_notes")).toEqual({ label: "Search notes" });
+    expect(readToolName("list-repos")).toEqual({ label: "List repos" });
+    expect(readToolName("getUserById")).toEqual({ label: "Get user by id" });
+    expect(readToolName("mcp__notes__searchNotes")).toEqual({
+      label: "Search notes",
+    });
+    expect(readToolName("mcp__google-drive__list_files")).toEqual({
+      label: "List files",
+      detail: "google-drive",
+    });
+  });
+
   test("a tool name containing the separator keeps all of it", () => {
     // The server is the first segment and everything after it is the tool, however many
     // separators the vendor used.
@@ -247,5 +308,40 @@ describe("naming what an approval asks to do", () => {
     expect(
       approvalWords({ toolRef: "host/run_command", scope: "grant-1" }),
     ).toEqual({ action: "run a command", place: "grant-1" });
+  });
+
+  test("a share reads as who it goes to, and a hand-off as the Bot it asks", () => {
+    expect(
+      approvalWords({
+        toolRef: "openbot/share_private_information",
+        scope: "handoff:usr_dana",
+        args: { audience: "Pipeline Bot", recipients: 1 },
+      }),
+    ).toEqual({
+      action: "share private information with",
+      place: "Pipeline Bot",
+    });
+    // A share named by its address alone says who in words, never the address.
+    expect(
+      approvalWords({
+        toolRef: "openbot/share_private_information",
+        scope: "group:g1:members:9f2c",
+        args: { audience: "group:g1:members:9f2c" },
+      }),
+    ).toEqual({
+      action: "share private information with",
+      place: "other people",
+    });
+    expect(
+      approvalWords({ toolRef: "bot/message_bot", scope: "Pipeline Bot" }),
+    ).toEqual({ action: "ask", place: "Pipeline Bot" });
+    // One card for a hand-off that also shares: it names the Bot the work is handed to.
+    expect(
+      approvalWords({
+        toolRef: "openbot/share_private_information",
+        scope: "handoff:usr_dana",
+        args: { audience: "Pipeline Bot", handOff: "Pipeline Bot" },
+      }),
+    ).toEqual({ action: "hand this to", place: "Pipeline Bot" });
   });
 });

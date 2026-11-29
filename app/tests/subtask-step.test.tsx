@@ -149,6 +149,34 @@ test("a subtask is one step of the turn's work line, not a card of its own", asy
   expect(line.getByText("2 steps")).toBeTruthy();
 });
 
+/*
+ * FOUND ON DESKTOP: a task's subagent answered "PONG" without calling a tool, and the work was
+ * reported as "0 steps". It ran and it answered, so its line says that, whether the result is a
+ * server's from before (`steps: 0`) or one that gives no count at all.
+ */
+test("a subtask that answered without calling a tool says it answered directly, never 0 steps", async () => {
+  const threadId = await subagentThreadId(
+    answered.parentThreadId,
+    answered.call.id,
+  );
+  for (const result of [
+    { answer: "PONG", threadId, steps: 0 },
+    { answer: "PONG", threadId, worked: "Answered directly" },
+  ]) {
+    const view = await draw(
+      { ...answered, result: JSON.stringify(JSON.stringify(result)) },
+      { settled: true, busy: false },
+      answered.subagent.slice(0, 1),
+    );
+    const line = within(
+      (await view.findByText("Subtask")).closest("summary") as HTMLElement,
+    );
+    expect(line.getByText("Answered directly")).toBeTruthy();
+    expect(view.queryByText(/\b0 steps\b/)).toBeNull();
+    cleanup();
+  }
+});
+
 test("while it works, the line says so, and the row opens to each step as the subagent takes it", async () => {
   // Its first step only: the subagent has asked for the account and the tickets, and nothing is back.
   const view = await draw(answered, { settled: false, busy: true }, [
@@ -156,7 +184,7 @@ test("while it works, the line says so, and the row opens to each step as the su
   ]);
   expect(await view.findByText("Working on a subtask…")).toBeTruthy();
   const row = await subtaskRow(view);
-  expect(row.getByText("Working")).toBeTruthy();
+  expect(await row.findByText("Working · 2 steps")).toBeTruthy();
   expect(await row.findByText("Get account")).toBeTruthy();
   expect(row.getByText("List open tickets")).toBeTruthy();
   expect(row.getAllByText("In progress")).toHaveLength(2);
@@ -240,6 +268,69 @@ test("subtasks started together share one line that counts them while their turn
   );
   expect(await view.findByText("Working on 2 subtasks…")).toBeTruthy();
   expect(view.getAllByText("Subtask")).toHaveLength(2);
-  expect(view.getAllByText("Working")).toHaveLength(2);
+  expect(view.getAllByText(/^Working( · \d+ steps?)?$/)).toHaveLength(2);
   expect(view.queryByText("Not completed")).toBeNull();
 });
+
+/*
+ * FOUND ON OPENBOT CLOUD, in a phone's browser: a Bot gave each row of a table to a subtask, and for
+ * minutes each line said only "Working", which reads the same as a Bot that has stopped. Its line,
+ * closed, now says how many steps it has taken and what it is doing, and keeps up as it works.
+ */
+test("while it works, the folded line shows the subtask under way: what it was asked, the step it is on and how many it has taken", async () => {
+  const threadId = await subagentThreadId(
+    answered.parentThreadId,
+    answered.call.id,
+  );
+  const view = await draw(answered, { settled: false, busy: true }, [
+    ...answered.subagent.slice(0, 2),
+  ]);
+  expect(await view.findByText("Working on a subtask…")).toBeTruthy();
+  // Nothing opened: the turn's line is folded, and what is under way shows beneath it.
+  const group = view
+    .getByText("Working on a subtask…")
+    .closest("details") as HTMLDetailsElement;
+  expect(group.open).toBe(false);
+  const line = () => within(view.getByRole("list", { name: "Working now" }));
+  expect(line().getByText(/For customer account Birch Labs/)).toBeTruthy();
+  expect(await line().findByText("2 steps")).toBeTruthy();
+  expect(line().getByText("List open tickets")).toBeTruthy();
+
+  // The subagent takes another step: the line catches up without being opened.
+  served.set(threadId, [
+    ...answered.subagent.slice(0, 2),
+    {
+      id: "more",
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        {
+          id: "third-call",
+          type: "function",
+          function: { name: "get_account_notes", arguments: "{}" },
+        },
+      ],
+    },
+  ]);
+  /*
+   * The line's next read. In the browser it comes every few seconds on its own; under this test's
+   * DOM the query library loaded before the window existed and keeps no timers, so the read is asked
+   * for here, as its timer would.
+   */
+  await queryClient.refetchQueries({ queryKey: ["subagents"] });
+  expect(await line().findByText("3 steps")).toBeTruthy();
+  expect(line().getByText("Get account notes")).toBeTruthy();
+
+  // Done: nothing is under way, so nothing shows beneath the line.
+  view.rerender(
+    wrap(
+      answered.parentThreadId,
+      <ChatTranscript
+        busy={false}
+        messages={turn(answered, true)}
+        restoring={false}
+      />,
+    ),
+  );
+  expect(view.queryByRole("list", { name: "Working now" })).toBeNull();
+}, 30_000);

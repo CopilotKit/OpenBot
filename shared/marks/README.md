@@ -11,7 +11,16 @@ own repository:
 | `agno.svg` | [`agno-agi/docs`](https://github.com/agno-agi/docs) `favicon.png`, embedded unchanged in an SVG |
 | `langgraph.svg` | LangChain's own symbol, `LangChain_Symbol_Black.svg` from the brand pack on [langchain.com/brand-assets](https://www.langchain.com/brand-assets) (downloaded 2026-11-09), verbatim apart from a `<title>`. Named for the harness id it belongs to |
 | `langroid.svg` | [`langroid/langroid`](https://github.com/langroid/langroid) `public/logo_light.png`, scaled to 128 px and embedded in an SVG |
-| `unbiased.svg` | Unbiased AI's own icon, as served at `platform.unbiased.ai/logos/unbiased-icon.svg` and supplied by Unbiased AI for this row, verbatim apart from a `<title>` and `1em` sizing |
+| `mastra.svg` | The glyph from Mastra's own favicon, [mastra.ai/favicon/new-brand/icon.svg](https://mastra.ai/favicon/new-brand/icon.svg) (downloaded 2026-11-18), the mark from its November 2025 [rebrand](https://mastra.ai/blog/rebrand). Its path is verbatim; the black tile behind it is dropped and the glyph drawn in `currentColor`, scaled into the 24-unit box, with a `<title>` and `1em` sizing. The lobehub set still has the old orb, so `shared/marks.test.ts` pins this path |
+| `kubernetes.svg` | The Kubernetes icon from the CNCF's own artwork repository, [`cncf/artwork`](https://github.com/cncf/artwork) `projects/kubernetes/icon/color/kubernetes-icon-color.svg`, verbatim apart from a `<title>`. Used under the Linux Foundation's trademark usage guidelines, to name the project |
+| `trustedrouter.svg` | TrustedRouter's own monochrome mark, `trustedrouter-mono.svg` from the public media kit at [trustedrouter.com/media-kit](https://trustedrouter.com/media-kit) (downloaded 2026-11-19), verbatim apart from a `<title>` and `1em` sizing. It is already drawn in `currentColor` in the 24-unit box |
+| `privatemode.svg` | Placeholder lock glyph pending Privatemode's own mark |
+
+The clouds on Desktop's OpenBot for Business choice come from that set too, as its colour marks:
+`aws.svg` (`aws-color.svg`), `azure.svg` (`azure-color.svg`) and `google-cloud.svg`
+(`googlecloud-color.svg`), all from `@lobehub/icons-static-svg@1.103.0`, verbatim. Each names a
+cloud OpenBot for Business can run on, beside the words "Your own cloud or on-prem", and nothing
+more: no badge, no claim of partnership.
 
 Google has two from that set. `google.svg` is the single-colour G the model rows use.
 `google-color.svg` is the standard colour G, and it is the one that goes beside a sign-in: Google's
@@ -25,10 +34,6 @@ the linter rejects an SVG without one.
 
 Renamed to the harness or provider id they belong to, so a row finds its mark by its own id and
 there is no second mapping to keep in step.
-
-`aws.svg`, `azure.svg` and `google-cloud.svg` are lobehub's single-colour marks (`aws`, `azure`,
-`googlecloud`, from `@lobehub/icons-static-svg` 1.102.0, unchanged). Desktop's first setup screen
-shows them under "OpenBot for Business on your VPC", for the clouds it deploys to.
 
 Each mark is its owner's trademark, used to identify that product in a picker and for nothing else.
 **Nothing here is invented.** A brand that publishes no mark shows its name alone. A monogram we

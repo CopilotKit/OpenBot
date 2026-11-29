@@ -1,6 +1,15 @@
-import { IconDeviceDesktop, IconTerminal2 } from "@tabler/icons-react";
+import { Link } from "@tanstack/react-router";
+import {
+  IconDeviceDesktop,
+  IconDeviceDesktopOff,
+  IconTerminal2,
+} from "@tabler/icons-react";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { PageEmpty } from "@/components/layout/page-parts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { WindowsComputerView } from "@/components/windows-computer/windows-computer-page";
+import { agentQueryOptions } from "@/lib/agents/queries";
 import {
   followedView,
   onComputerViewRequest,
@@ -9,6 +18,9 @@ import {
   takeRequestedView,
 } from "@/lib/computers/panel-view";
 import { useComputerControl } from "@/lib/computers/use-control";
+import { useNoBotComputers } from "@/lib/deployment/queries";
+import { loadFailure } from "@/lib/load-failure";
+import { windowsComputerQueryOptions } from "@/lib/windows-computer/queries";
 import { ActivityLog } from "./activity-log";
 import { ComputerTerminal } from "./computer-terminal";
 import { ComputerView } from "./computer-view";
@@ -27,6 +39,79 @@ import { ComputerView } from "./computer-view";
  * mounted, and stops polling on its own while it cannot be seen.
  */
 export function ComputerViewPanel({
+  agentId,
+  name,
+}: {
+  agentId: string;
+  name?: string;
+}) {
+  /*
+   * AN OPENBOT WITH NO COMPUTERS FOR BOTS SAYS SO, AND ASKS NOTHING. The server refuses every call
+   * about a computer there. The screen read those refusals as a computer on its way up, so the panel
+   * said "Starting the Bot's computer" for two and a half minutes and then "Can't show the screen
+   * right now", over a wheel that reported it could not be checked. Nothing in the live panel is
+   * drawn in that state, so nothing in it reads a status, the wheel or a screenshot.
+   *
+   * Until the deployment has said which it is, nothing is drawn: the first read of the wheel is
+   * refused at once where there are no computers, and would be on screen as a failure.
+   */
+  const bot = useQuery(agentQueryOptions(agentId));
+  const noComputers = useNoBotComputers();
+  // A Bot set to work on a Windows computer (Bot.computer) shows that one: one computer at a time.
+  if (bot.data?.computer === "windows") return <WindowsComputerPanel />;
+  if (bot.isPending) return null;
+  if (noComputers === undefined) return null;
+  if (noComputers)
+    return (
+      // The empty state brings its own 16px above it, which is the panel's top padding.
+      <section aria-label="Computer sidebar" className="px-4 pb-4">
+        <PageEmpty icon={IconDeviceDesktopOff} title="No computers for Bots">
+          Bots can't browse or run commands on this OpenBot. An admin can set
+          computers up.
+        </PageEmpty>
+      </section>
+    );
+  return <LiveComputerPanel agentId={agentId} name={name} />;
+}
+
+/**
+ * The panel for a Bot that works on a Windows computer: the person's own, whichever of their Bots it is (a person
+ * has one in each organization). Its live screen, who is using it, and its recording; nothing of the browser computer
+ * is drawn: that Bot has none.
+ */
+function WindowsComputerPanel() {
+  const computer = useQuery(windowsComputerQueryOptions());
+  if (computer.isPending) return null;
+  return (
+    <section aria-label="Windows computer sidebar" className="px-4 pb-4">
+      {computer.error ? (
+        <p className="pt-4 text-destructive text-sm" role="alert">
+          {loadFailure(
+            computer.error,
+            "Couldn't load your Windows computer. Try again in a moment.",
+          )}
+        </p>
+      ) : !computer.data ? (
+        <PageEmpty icon={IconDeviceDesktopOff} title="No Windows computers">
+          Windows computers aren't on for this OpenBot.
+        </PageEmpty>
+      ) : !computer.data.enrolled ? (
+        <PageEmpty icon={IconDeviceDesktopOff} title="No Windows computer yet">
+          This Bot works on your Windows computer, and you haven't connected
+          one.{" "}
+          <Link className="underline underline-offset-4" to="/windows-computer">
+            Connect your Windows computer
+          </Link>
+        </PageEmpty>
+      ) : (
+        <WindowsComputerView compact computer={computer.data} />
+      )}
+    </section>
+  );
+}
+
+/** The panel where there are computers for Bots: this Bot's screen, its terminal and what it did. */
+function LiveComputerPanel({
   agentId,
   name,
 }: {
@@ -87,7 +172,7 @@ export function ComputerViewPanel({
           </TabsList>
           {youHaveIt ? (
             <span
-              className="rounded-full bg-amber-500/15 px-2.5 py-1 font-medium text-amber-800 text-xs dark:text-amber-300"
+              className="rounded-full bg-warning/15 px-2.5 py-1 font-medium text-warning text-xs"
               role="status"
             >
               You have control
