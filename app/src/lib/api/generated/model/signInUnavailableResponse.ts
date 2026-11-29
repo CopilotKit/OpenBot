@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * This deployment signs nobody in, as OpenBot Desktop runs for one person, so it has no API keys, no sessions and no single sign-on to set up.
+ * This deployment doesn't offer the API keys, sessions or single sign-on needed by this operation.
  */
 export type SignInUnavailableResponse = Problem;

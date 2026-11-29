@@ -45,19 +45,21 @@ info:
     request is for. Keys start `obk_` and are sent as
     `Authorization: Bearer <key>` or in an `x-api-key` header, on /api/v2
     and on the socket a join token is spent on (createConversationJoinToken).
-    To get a first key, sign in to OpenBot's web app, open Settings, then API
-    keys, and create one. The key is shown once. Only a person signed in to
-    the web app can make or delete keys: a key or an app's sign-in cannot.
+    To get a first key, open Settings → API keys in OpenBot and create one.
+    The key is shown once. On a team install, sign in to the web app to
+    manage your keys. API keys and app OAuth tokens can't manage keys.
     An app that signs people in uses OAuth 2.1 instead, described under the
     appOAuth security scheme: its client ids, redirect addresses, endpoints,
     how long tokens last and the four addresses outside /api/v2 a token also
     works at.
 
 
-    An install for one person on one computer has no sign-in. It signs
-    nobody in, so it has neither OAuth nor API keys, and the operations
-    that manage keys and sessions answer 503 with the code
-    SIGN_IN_UNAVAILABLE.
+    In the personal edition, including a local OpenBot Desktop install,
+    the one person can create, list and revoke their own keys in Settings →
+    API keys without signing in. A valid key authenticates requests to
+    `/api/v2` operations that accept API keys without the install token.
+    Signing in to OpenBot with OAuth and managing sign-in sessions are
+    unavailable in the personal edition.
 
 
     An organization can require its members to sign in through their
@@ -124,7 +126,7 @@ tags:
   - { name: People, description: "The people in the organization: who they are, what they may do, and what is theirs alone (their standing instructions, preferences and first-run onboarding). An administrator sees everybody; anybody else sees themselves, as me." }
   - { name: Linked accounts, description: "A person's accounts at other services, such as Slack and GitHub, that OpenBot knows are theirs, so a Bot answering there knows who it is talking to." }
   - { name: Identity providers, description: "The companies' own identity providers registered for single sign-on, by email domain. Only an administrator manages them." }
-  - { name: API keys, description: "The keys a person makes for automation. A key acts as them, in the organization it was made in, on the API, and only a person signed in to OpenBot can make or manage one." }
+  - { name: API keys, description: "The keys a person makes for automation. A key acts as them in the organization it was made in. Manage your own keys in Settings → API keys, in the signed-in web app or in your local personal edition." }
   - { name: Sessions, description: "Where a person is signed in to OpenBot, so they can see each browser and device and sign one out." }
   - { name: Organization settings, description: "What an administrator sets for everybody, and what this OpenBot offers: sign-in, recording, idle computers, allowlists, the setup checklist, and which models Bots ran on." }
   - { name: Capabilities, description: "The permission switches that decide what people may do, set for the organization, a role or a directory group, and each person's answer." }
@@ -576,8 +578,9 @@ components:
       description: >-
         The web app's server-side session, so no token ever reaches the
         browser. Served over HTTPS the cookie is
-        __Secure-better-auth.session_token. A single-user install signs its
-        one person in without a cookie.
+        __Secure-better-auth.session_token. In the personal edition, a
+        trusted request from the local app acts as the one person without a
+        Better Auth session cookie.
     appOAuth:
       type: oauth2
       description: >-
@@ -757,8 +760,10 @@ components:
         `/api/v2/organizations/{organizationId}/realtime/websocket` included)
         and on the relayed realtime socket at
         `/api/intelligence/client/websocket`, where a join token the key made
-        is spent (createConversationJoinToken). A person makes one in the web
-        app, signed in, under Settings, then API keys (createApiKey).
+        is spent (createConversationJoinToken). Create a key in Settings →
+        API keys (createApiKey), in the signed-in web app or in your local
+        personal edition. A valid key works on `/api/v2` without the personal
+        edition's install token.
     recorderConnection:
       type: http
       scheme: bearer
