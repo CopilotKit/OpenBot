@@ -238,10 +238,9 @@ test("the person's own message has a Copy on hover that copies what they typed, 
   expect(own?.className).toContain("group-hover/message:opacity-100");
   const copy = own?.querySelector("button");
   if (!copy) throw new Error("No Copy beside the person's message");
-  const asked = conversation.find((message) => message.role === "user");
   fireEvent.click(copy);
   await flush();
-  expect(copied).toEqual([asked?.content]);
+  expect(copied).toEqual(["What is on my calendar?"]);
   // Copying their own words is not copying an answer.
   expect(events).toEqual([]);
 });
