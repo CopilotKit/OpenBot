@@ -82,7 +82,7 @@ jobs:
           retention-days: 30
   images:
     needs: prepare
-    uses: $/.github/workflows/images.yml
+    uses: ./.github/workflows/images.yml
     with:
       ref: ${{ needs.prepare.outputs.commit }}
       tags: ""
@@ -96,7 +96,7 @@ jobs:
       attestations: write
   desktop:
     needs: [prepare, images]
-    uses: $/.github/workflows/desktop-build.yml
+    uses: ./.github/workflows/desktop-build.yml
     with:
       ref: ${{ needs.prepare.outputs.commit }}
       channel: internal

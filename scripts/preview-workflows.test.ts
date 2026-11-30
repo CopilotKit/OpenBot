@@ -33,3 +33,9 @@ test("channel promotion is explicit, protected, serialized and not a Stable rele
   expect(publish).toContain('"$REF" != refs/heads/main');
   expect(publish).not.toContain("release-make-latest");
 });
+
+test("reusable builders use GitHub local workflow references", () => {
+  const w = parse(build);
+  expect(w.jobs.images.uses).toBe("./.github/workflows/images.yml");
+  expect(w.jobs.desktop.uses).toBe("./.github/workflows/desktop-build.yml");
+});
