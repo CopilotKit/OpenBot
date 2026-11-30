@@ -2885,7 +2885,7 @@ export const getUploadArtifactAssetUrl = (
 };
 
 /**
- * Store a file the artifact's content refers to, such as an image on a slide, by the SHA-256 of its bytes. The same bytes are stored once, so uploading them again changes nothing and answers the same asset. An asset never changes, so a version that names it always shows the same file. Content names an asset by its address in the answer. At most 20 MiB. Needs the right to edit the artifact.
+ * Store a file the artifact's content refers to, such as an image on a slide, by the SHA-256 of its bytes. The same bytes are stored once, so uploading them again changes nothing and answers the same asset. An asset never changes, so a version that names it always shows the same file. Content names an asset by the ref in the answer (asset:<sha256>). At most 20 MiB. Needs the right to edit the artifact.
  * @summary Add an image or other file an artifact uses
  */
 export const uploadArtifactAsset = async (

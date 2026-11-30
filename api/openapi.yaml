@@ -25441,7 +25441,7 @@ paths:
         - Artifacts
       operationId: uploadArtifactAsset
       summary: Add an image or other file an artifact uses
-      description: Store a file the artifact's content refers to, such as an image on a slide, by the SHA-256 of its bytes. The same bytes are stored once, so uploading them again changes nothing and answers the same asset. An asset never changes, so a version that names it always shows the same file. Content names an asset by its address in the answer. At most 20 MiB. Needs the right to edit the artifact.
+      description: Store a file the artifact's content refers to, such as an image on a slide, by the SHA-256 of its bytes. The same bytes are stored once, so uploading them again changes nothing and answers the same asset. An asset never changes, so a version that names it always shows the same file. Content names an asset by the ref in the answer (asset:<sha256>). At most 20 MiB. Needs the right to edit the artifact.
       security:
         - webSession: []
         - appOAuth:
@@ -44750,7 +44750,7 @@ components:
     ArtifactContent:
       type: object
       additionalProperties: true
-      description: 'An artifact''s content: the kind''s own document. document is { markdown }. slides is { theme?, slides: [{ layout, blocks, notes? }] }. dashboard is { theme?, datasets, widgets }. sheet is { sheets: [{ name, columns, rows }] }. diagram is { format: mermaid | svg, source }. page is { files, entry, packages? }: its source files by path, the file that starts it, and the npm packages it uses at exact versions. theme is { colors?, fontFamily?, radius? } over OpenBot''s own design. The server checks content against its kind before it saves it. Images and other files are named by their asset address (uploadArtifactAsset), never inlined. At most 8 MiB written as JSON.'
+      description: 'An artifact''s content: the kind''s own document. document is { markdown }. slides is { theme?, slides: [{ layout, blocks, notes? }] }. dashboard is { theme?, datasets, widgets }. sheet is { sheets: [{ name, columns, rows }] }. diagram is { format: mermaid | svg, source }. page is { files, entry, packages? }: its source files by path, the file that starts it, and the npm packages it uses at exact versions. theme is { colors?, fontFamily?, radius? } over OpenBot''s own design. The server checks content against its kind before it saves it. Images and other files are uploaded with uploadArtifactAsset and named in content by their ref (asset:<sha256>), never inlined and never by an address. At most 8 MiB written as JSON.'
     ArtifactNote:
       type: string
       maxLength: 500
@@ -45183,6 +45183,7 @@ components:
         - contentType
         - bytes
         - url
+        - ref
       properties:
         sha256:
           type: string
@@ -45195,7 +45196,11 @@ components:
           minimum: 0
         url:
           type: string
-          description: Its address (downloadArtifactAsset). Content names the asset by it.
+          description: Its address here (downloadArtifactAsset).
+        ref:
+          type: string
+          pattern: ^asset:[0-9a-f]{64}$
+          description: 'How content names it: asset: and its SHA-256. A renderer turns a ref into the address of this artifact''s asset wherever it shows the artifact, so content never holds an address and a duplicate or a moved artifact keeps its files.'
   responses:
     InvalidRequest:
       description: A parameter is malformed.
@@ -58142,3 +58147,4 @@ components:
         contentType: image/png
         bytes: 48213
         url: /api/v2/organizations/default/artifacts/q7JvXh2cR0aW9mBkTn4sLe/assets/3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b
+        ref: asset:3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b

@@ -3,7 +3,7 @@
  */
 
 /**
- * An artifact's content: the kind's own document. document is { markdown }. slides is { theme?, slides: [{ layout, blocks, notes? }] }. dashboard is { theme?, datasets, widgets }. sheet is { sheets: [{ name, columns, rows }] }. diagram is { format: mermaid | svg, source }. page is { files, entry, packages? }: its source files by path, the file that starts it, and the npm packages it uses at exact versions. theme is { colors?, fontFamily?, radius? } over OpenBot's own design. The server checks content against its kind before it saves it. Images and other files are named by their asset address (uploadArtifactAsset), never inlined. At most 8 MiB written as JSON.
+ * An artifact's content: the kind's own document. document is { markdown }. slides is { theme?, slides: [{ layout, blocks, notes? }] }. dashboard is { theme?, datasets, widgets }. sheet is { sheets: [{ name, columns, rows }] }. diagram is { format: mermaid | svg, source }. page is { files, entry, packages? }: its source files by path, the file that starts it, and the npm packages it uses at exact versions. theme is { colors?, fontFamily?, radius? } over OpenBot's own design. The server checks content against its kind before it saves it. Images and other files are uploaded with uploadArtifactAsset and named in content by their ref (asset:<sha256>), never inlined and never by an address. At most 8 MiB written as JSON.
  */
 export interface ArtifactContent {
   [key: string]: unknown;

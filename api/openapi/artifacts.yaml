@@ -891,8 +891,9 @@ paths:
         slide, by the SHA-256 of its bytes. The same bytes are stored once,
         so uploading them again changes nothing and answers the same asset.
         An asset never changes, so a version that names it always shows the
-        same file. Content names an asset by its address in the answer. At
-        most 20 MiB. Needs the right to edit the artifact.
+        same file. Content names an asset by the ref in the answer
+        (asset:<sha256>). At most 20 MiB. Needs the right to edit the
+        artifact.
       security:
         - webSession: []
         - appOAuth: [artifacts:write]
@@ -1275,8 +1276,9 @@ components:
         packages it uses at exact versions. theme is { colors?, fontFamily?,
         radius? } over OpenBot's own design. The server checks content
         against its kind before it saves it. Images and other files are
-        named by their asset address (uploadArtifactAsset), never inlined.
-        At most 8 MiB written as JSON.
+        uploaded with uploadArtifactAsset and named in content by their ref
+        (asset:<sha256>), never inlined and never by an address. At most 8
+        MiB written as JSON.
     ArtifactVersionContent:
       type: object
       description: One version of an artifact and its content.
@@ -1519,7 +1521,7 @@ components:
     ArtifactAsset:
       type: object
       description: A file an artifact uses, stored by the SHA-256 of its bytes.
-      required: [sha256, contentType, bytes, url]
+      required: [sha256, contentType, bytes, url, ref]
       properties:
         sha256:
           type: string
@@ -1532,7 +1534,15 @@ components:
           minimum: 0
         url:
           type: string
-          description: Its address (downloadArtifactAsset). Content names the asset by it.
+          description: Its address here (downloadArtifactAsset).
+        ref:
+          type: string
+          pattern: ^asset:[0-9a-f]{64}$
+          description: >-
+            How content names it: asset: and its SHA-256. A renderer turns a
+            ref into the address of this artifact's asset wherever it shows
+            the artifact, so content never holds an address and a duplicate
+            or a moved artifact keeps its files.
     ArtifactVersionConflictProblem:
       description: >-
         A write built on a version that is no longer the current one, with
@@ -2042,3 +2052,4 @@ components:
         contentType: image/png
         bytes: 48213
         url: /api/v2/organizations/default/artifacts/q7JvXh2cR0aW9mBkTn4sLe/assets/3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b
+        ref: asset:3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b

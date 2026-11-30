@@ -399,6 +399,7 @@ export const getUploadArtifactAssetResponseMock = (): ArtifactAsset => ({
   contentType: "image/png",
   bytes: 48213,
   url: "/api/v2/organizations/default/artifacts/q7JvXh2cR0aW9mBkTn4sLe/assets/3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b",
+  ref: "asset:3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b",
 });
 
 export const getDownloadArtifactAssetResponseMock = () => ({});

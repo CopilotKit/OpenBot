@@ -12,6 +12,11 @@ export interface ArtifactAsset {
   contentType: string;
   /** @minimum 0 */
   bytes: number;
-  /** Its address (downloadArtifactAsset). Content names the asset by it. */
+  /** Its address here (downloadArtifactAsset). */
   url: string;
+  /**
+   * How content names it: asset: and its SHA-256. A renderer turns a ref into the address of this artifact's asset wherever it shows the artifact, so content never holds an address and a duplicate or a moved artifact keeps its files.
+   * @pattern ^asset:[0-9a-f]{64}$
+   */
+  ref: string;
 }

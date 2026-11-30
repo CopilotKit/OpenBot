@@ -220,7 +220,7 @@ export const CreateArtifactBody = zod.object({
   content: zod
     .record(zod.string(), zod.unknown())
     .describe(
-      "An artifact's content: the kind's own document. document is { markdown }. slides is { theme?, slides: [{ layout, blocks, notes? }] }. dashboard is { theme?, datasets, widgets }. sheet is { sheets: [{ name, columns, rows }] }. diagram is { format: mermaid | svg, source }. page is { files, entry, packages? }: its source files by path, the file that starts it, and the npm packages it uses at exact versions. theme is { colors?, fontFamily?, radius? } over OpenBot's own design. The server checks content against its kind before it saves it. Images and other files are named by their asset address (uploadArtifactAsset), never inlined. At most 8 MiB written as JSON.",
+      "An artifact's content: the kind's own document. document is { markdown }. slides is { theme?, slides: [{ layout, blocks, notes? }] }. dashboard is { theme?, datasets, widgets }. sheet is { sheets: [{ name, columns, rows }] }. diagram is { format: mermaid | svg, source }. page is { files, entry, packages? }: its source files by path, the file that starts it, and the npm packages it uses at exact versions. theme is { colors?, fontFamily?, radius? } over OpenBot's own design. The server checks content against its kind before it saves it. Images and other files are uploaded with uploadArtifactAsset and named in content by their ref (asset:<sha256>), never inlined and never by an address. At most 8 MiB written as JSON.",
     ),
   note: zod
     .string()
@@ -793,7 +793,7 @@ export const GetArtifactContentResponse = zod
     content: zod
       .record(zod.string(), zod.unknown())
       .describe(
-        "An artifact's content: the kind's own document. document is { markdown }. slides is { theme?, slides: [{ layout, blocks, notes? }] }. dashboard is { theme?, datasets, widgets }. sheet is { sheets: [{ name, columns, rows }] }. diagram is { format: mermaid | svg, source }. page is { files, entry, packages? }: its source files by path, the file that starts it, and the npm packages it uses at exact versions. theme is { colors?, fontFamily?, radius? } over OpenBot's own design. The server checks content against its kind before it saves it. Images and other files are named by their asset address (uploadArtifactAsset), never inlined. At most 8 MiB written as JSON.",
+        "An artifact's content: the kind's own document. document is { markdown }. slides is { theme?, slides: [{ layout, blocks, notes? }] }. dashboard is { theme?, datasets, widgets }. sheet is { sheets: [{ name, columns, rows }] }. diagram is { format: mermaid | svg, source }. page is { files, entry, packages? }: its source files by path, the file that starts it, and the npm packages it uses at exact versions. theme is { colors?, fontFamily?, radius? } over OpenBot's own design. The server checks content against its kind before it saves it. Images and other files are uploaded with uploadArtifactAsset and named in content by their ref (asset:<sha256>), never inlined and never by an address. At most 8 MiB written as JSON.",
       ),
   })
   .describe("One version of an artifact and its content.");
@@ -860,7 +860,7 @@ export const SaveArtifactContentBody = zod.object({
   content: zod
     .record(zod.string(), zod.unknown())
     .describe(
-      "An artifact's content: the kind's own document. document is { markdown }. slides is { theme?, slides: [{ layout, blocks, notes? }] }. dashboard is { theme?, datasets, widgets }. sheet is { sheets: [{ name, columns, rows }] }. diagram is { format: mermaid | svg, source }. page is { files, entry, packages? }: its source files by path, the file that starts it, and the npm packages it uses at exact versions. theme is { colors?, fontFamily?, radius? } over OpenBot's own design. The server checks content against its kind before it saves it. Images and other files are named by their asset address (uploadArtifactAsset), never inlined. At most 8 MiB written as JSON.",
+      "An artifact's content: the kind's own document. document is { markdown }. slides is { theme?, slides: [{ layout, blocks, notes? }] }. dashboard is { theme?, datasets, widgets }. sheet is { sheets: [{ name, columns, rows }] }. diagram is { format: mermaid | svg, source }. page is { files, entry, packages? }: its source files by path, the file that starts it, and the npm packages it uses at exact versions. theme is { colors?, fontFamily?, radius? } over OpenBot's own design. The server checks content against its kind before it saves it. Images and other files are uploaded with uploadArtifactAsset and named in content by their ref (asset:<sha256>), never inlined and never by an address. At most 8 MiB written as JSON.",
     ),
   note: zod
     .string()
@@ -1786,7 +1786,7 @@ export const GetArtifactVersionResponse = zod
     content: zod
       .record(zod.string(), zod.unknown())
       .describe(
-        "An artifact's content: the kind's own document. document is { markdown }. slides is { theme?, slides: [{ layout, blocks, notes? }] }. dashboard is { theme?, datasets, widgets }. sheet is { sheets: [{ name, columns, rows }] }. diagram is { format: mermaid | svg, source }. page is { files, entry, packages? }: its source files by path, the file that starts it, and the npm packages it uses at exact versions. theme is { colors?, fontFamily?, radius? } over OpenBot's own design. The server checks content against its kind before it saves it. Images and other files are named by their asset address (uploadArtifactAsset), never inlined. At most 8 MiB written as JSON.",
+        "An artifact's content: the kind's own document. document is { markdown }. slides is { theme?, slides: [{ layout, blocks, notes? }] }. dashboard is { theme?, datasets, widgets }. sheet is { sheets: [{ name, columns, rows }] }. diagram is { format: mermaid | svg, source }. page is { files, entry, packages? }: its source files by path, the file that starts it, and the npm packages it uses at exact versions. theme is { colors?, fontFamily?, radius? } over OpenBot's own design. The server checks content against its kind before it saves it. Images and other files are uploaded with uploadArtifactAsset and named in content by their ref (asset:<sha256>), never inlined and never by an address. At most 8 MiB written as JSON.",
       ),
   })
   .describe("One version of an artifact and its content.");
@@ -2344,7 +2344,7 @@ export const DuplicateArtifactResponse = zod
   .describe("An artifact after a write, and the version the write made.");
 
 /**
- * Store a file the artifact's content refers to, such as an image on a slide, by the SHA-256 of its bytes. The same bytes are stored once, so uploading them again changes nothing and answers the same asset. An asset never changes, so a version that names it always shows the same file. Content names an asset by its address in the answer. At most 20 MiB. Needs the right to edit the artifact.
+ * Store a file the artifact's content refers to, such as an image on a slide, by the SHA-256 of its bytes. The same bytes are stored once, so uploading them again changes nothing and answers the same asset. An asset never changes, so a version that names it always shows the same file. Content names an asset by the ref in the answer (asset:<sha256>). At most 20 MiB. Needs the right to edit the artifact.
  * @summary Add an image or other file an artifact uses
  */
 
@@ -2393,15 +2393,21 @@ export const uploadArtifactAssetResponseSha256RegExp = new RegExp(
 );
 export const uploadArtifactAssetResponseBytesMin = 0;
 
+export const uploadArtifactAssetResponseRefRegExp = new RegExp(
+  "^asset:[0-9a-f]{64}$",
+);
+
 export const UploadArtifactAssetResponse = zod
   .object({
     sha256: zod.string().regex(uploadArtifactAssetResponseSha256RegExp),
     contentType: zod.string().describe("The type it was uploaded as."),
     bytes: zod.int().min(uploadArtifactAssetResponseBytesMin),
-    url: zod
+    url: zod.string().describe("Its address here (downloadArtifactAsset)."),
+    ref: zod
       .string()
+      .regex(uploadArtifactAssetResponseRefRegExp)
       .describe(
-        "Its address (downloadArtifactAsset). Content names the asset by it.",
+        "How content names it: asset: and its SHA-256. A renderer turns a ref into the address of this artifact's asset wherever it shows the artifact, so content never holds an address and a duplicate or a moved artifact keeps its files.",
       ),
   })
   .describe("A file an artifact uses, stored by the SHA-256 of its bytes.");
