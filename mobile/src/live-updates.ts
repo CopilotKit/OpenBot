@@ -4,8 +4,9 @@
  * each message reads again of what the phone holds (./query-client.ts, keys in ./queries.ts).
  *
  * - A conversation's activity reads again the lists of conversations, and that conversation.
- * - `dataChanged` reads again the kinds it names: approvals, needsYou, routines, and bots (only that Bot's, and the
- *   lists, when it names one). A kind this app doesn't know is ignored.
+ * - `dataChanged` reads again the kinds it names: approvals, needsYou, routines, bots (only that Bot's, and the
+ *   lists, when it names one) and computers (only that Bot's, when it names one). A kind this app doesn't know is
+ *   ignored.
  * - The socket opening, and a resync, read again everything the screens show: nothing was said meanwhile.
  * - The person working in another organization drops everything held, and opens the socket in the new one.
  */
@@ -64,6 +65,8 @@ export function startLiveUpdates(): () => void {
               [...KINDS.bots, "all"],
               [...KINDS.bots, "hidden"],
             );
+          else if (kind === "computers" && botId)
+            readAgain([...KINDS.computers, botId]);
           else if (kind in KINDS && kind !== "conversations")
             readAgain(KINDS[kind as keyof typeof KINDS]);
         }
