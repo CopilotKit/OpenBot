@@ -760,6 +760,12 @@ With `intelligence-platform`, there is one OpenBot organization per host `org.id
 first `admin` to arrive. A `member` who arrives first is refused with `EMBED_NO_ORGANIZATION`. A
 person in several host organizations lands in the one the token names.
 
+**Host pages.** The pages in `OPENBOT_EMBED_ORIGINS` are trusted by OpenBot's sign-in for all its
+sign-in routes, not only the embedded one, so list only host pages you control.
+
+**Switching people.** When the host signs a different person into the same browser, the previous
+person's session is ended, but any Recorder they started keeps running until it finishes on its own.
+
 **Check a token.** Before wiring up a host, check one against the same rules:
 
 ```sh
