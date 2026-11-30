@@ -7,8 +7,8 @@ import type { ArtifactInvite } from "./artifactInvite";
 import type { ArtifactPersonGrant } from "./artifactPersonGrant";
 import type { ArtifactSharingPerson } from "./artifactSharingPerson";
 import type { ArtifactSharingPolicy } from "./artifactSharingPolicy";
+import type { ArtifactSharingVisibility } from "./artifactSharingVisibility";
 import type { ArtifactTeamGrant } from "./artifactTeamGrant";
-import type { ArtifactVisibilityAnswer } from "./artifactVisibilityAnswer";
 
 /**
  * Who can see and edit an artifact. invites and accessRequests are listed only for its owner and its editors, and are empty for anybody else. An artifact has at most 200 people and teams and 50 outside invitations, so the lists are whole.
@@ -20,8 +20,8 @@ export interface ArtifactSharing {
   organizationId: string;
   /** The artifact's link: its address on the artifacts host. The one link to share, whoever it is for; who it opens for is decided by the sharing, never by the link. */
   url: string;
-  visibility: ArtifactVisibilityAnswer;
-  effectiveVisibility: ArtifactVisibilityAnswer;
+  visibility: ArtifactSharingVisibility;
+  effectiveVisibility: ArtifactSharingVisibility;
   owner: ArtifactSharingPerson;
   access: ArtifactCallerAccess;
   /**

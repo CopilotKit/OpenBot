@@ -761,8 +761,8 @@ components:
             exports:write: Start and remove the signed-in person's exports for moving to OpenBot Cloud.
             imports:read: Read the signed-in person's imports into OpenBot Cloud and check what arrived.
             imports:write: Start an import into OpenBot Cloud as the signed-in person, upload its bundle and import it.
-            artifacts:read: Read the artifacts the signed-in person can see, their versions and who they are shared with.
-            artifacts:write: Make and change the signed-in person's artifacts, share them, invite people to them and ask for access to others.
+            artifacts:read: Read the artifacts the signed-in person can open, their versions and the files they use.
+            artifacts:write: Create, save, edit, restore, duplicate, rename, pin and delete artifacts as the signed-in person.
     apiKey:
       type: http
       scheme: bearer

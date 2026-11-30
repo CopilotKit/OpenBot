@@ -25393,8 +25393,8 @@ components:
             exports:write: Start and remove the signed-in person's exports for moving to OpenBot Cloud.
             imports:read: Read the signed-in person's imports into OpenBot Cloud and check what arrived.
             imports:write: Start an import into OpenBot Cloud as the signed-in person, upload its bundle and import it.
-            artifacts:read: Read the artifacts the signed-in person can see, their versions and who they are shared with.
-            artifacts:write: Make and change the signed-in person's artifacts, share them, invite people to them and ask for access to others.
+            artifacts:read: Read the artifacts the signed-in person can open, their versions and the files they use.
+            artifacts:write: Create, save, edit, restore, duplicate, rename, pin and delete artifacts as the signed-in person.
     apiKey:
       type: http
       scheme: bearer
@@ -26222,7 +26222,7 @@ components:
       description: 'The artifact''s id: long, random and opaque, the same id its link carries.'
       schema:
         type: string
-        minLength: 8
+        minLength: 16
         maxLength: 64
         pattern: ^[A-Za-z0-9_-]+$
       example: 6Qm2vX9kLp4Rt8Wz1Nc7Hb
@@ -44345,9 +44345,9 @@ components:
       properties:
         webPushSubscription:
           $ref: '#/components/schemas/WebPushSubscription'
-    ArtifactVisibilityAnswer:
+    ArtifactSharingVisibility:
       type: string
-      description: Who an artifact is open to, as ArtifactVisibility says. A client reads a value it doesn't know as private.
+      description: Who an artifact is open to, as ArtifactVisibilityChoice says. A client reads a value it doesn't know as private.
       x-extensible-enum:
         - private
         - organization
@@ -44604,9 +44604,9 @@ components:
           format: uri
           description: 'The artifact''s link: its address on the artifacts host. The one link to share, whoever it is for; who it opens for is decided by the sharing, never by the link.'
         visibility:
-          $ref: '#/components/schemas/ArtifactVisibilityAnswer'
+          $ref: '#/components/schemas/ArtifactSharingVisibility'
         effectiveVisibility:
-          $ref: '#/components/schemas/ArtifactVisibilityAnswer'
+          $ref: '#/components/schemas/ArtifactSharingVisibility'
         owner:
           $ref: '#/components/schemas/ArtifactSharingPerson'
         access:
@@ -44637,7 +44637,7 @@ components:
             $ref: '#/components/schemas/ArtifactAccessRequest'
         policy:
           $ref: '#/components/schemas/ArtifactSharingPolicy'
-    ArtifactVisibility:
+    ArtifactVisibilityChoice:
       type: string
       description: 'Who an artifact is open to, beside the people and teams it is shared with. private: only its owner and them. organization: everyone in the organization can view it. public: anyone with its link can view it, signed in or not.'
       enum:
@@ -44651,7 +44651,7 @@ components:
         - visibility
       properties:
         visibility:
-          $ref: '#/components/schemas/ArtifactVisibility'
+          $ref: '#/components/schemas/ArtifactVisibilityChoice'
     ArtifactGrantRole:
       type: string
       description: 'What a person or a team may do with an artifact. viewer: read it and its versions. editor: also change it and share it.'
@@ -44789,7 +44789,7 @@ components:
       properties:
         artifactId:
           type: string
-          minLength: 8
+          minLength: 16
           maxLength: 64
           pattern: ^[A-Za-z0-9_-]+$
           description: The artifact the invitation is for.

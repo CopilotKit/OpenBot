@@ -8,7 +8,7 @@ import * as zod from "zod";
  * @summary Read who can see and edit an artifact
  */
 
-export const getArtifactSharingPathArtifactIdMin = 8;
+export const getArtifactSharingPathArtifactIdMin = 16;
 export const getArtifactSharingPathArtifactIdMax = 64;
 
 export const getArtifactSharingPathArtifactIdRegExp = new RegExp(
@@ -56,12 +56,12 @@ export const GetArtifactSharingResponse = zod
     visibility: zod
       .string()
       .describe(
-        "Who an artifact is open to, as ArtifactVisibility says. A client reads a value it doesn't know as private.",
+        "Who an artifact is open to, as ArtifactVisibilityChoice says. A client reads a value it doesn't know as private.",
       ),
     effectiveVisibility: zod
       .string()
       .describe(
-        "Who an artifact is open to, as ArtifactVisibility says. A client reads a value it doesn't know as private.",
+        "Who an artifact is open to, as ArtifactVisibilityChoice says. A client reads a value it doesn't know as private.",
       ),
     owner: zod
       .object({
@@ -284,7 +284,7 @@ export const GetArtifactSharingResponse = zod
  * @summary Set who an artifact is open to
  */
 
-export const setArtifactVisibilityPathArtifactIdMin = 8;
+export const setArtifactVisibilityPathArtifactIdMin = 16;
 export const setArtifactVisibilityPathArtifactIdMax = 64;
 
 export const setArtifactVisibilityPathArtifactIdRegExp = new RegExp(
@@ -352,12 +352,12 @@ export const SetArtifactVisibilityResponse = zod
     visibility: zod
       .string()
       .describe(
-        "Who an artifact is open to, as ArtifactVisibility says. A client reads a value it doesn't know as private.",
+        "Who an artifact is open to, as ArtifactVisibilityChoice says. A client reads a value it doesn't know as private.",
       ),
     effectiveVisibility: zod
       .string()
       .describe(
-        "Who an artifact is open to, as ArtifactVisibility says. A client reads a value it doesn't know as private.",
+        "Who an artifact is open to, as ArtifactVisibilityChoice says. A client reads a value it doesn't know as private.",
       ),
     owner: zod
       .object({
@@ -580,7 +580,7 @@ export const SetArtifactVisibilityResponse = zod
  * @summary Share an artifact with a person
  */
 
-export const shareArtifactWithPersonPathArtifactIdMin = 8;
+export const shareArtifactWithPersonPathArtifactIdMin = 16;
 export const shareArtifactWithPersonPathArtifactIdMax = 64;
 
 export const shareArtifactWithPersonPathArtifactIdRegExp = new RegExp(
@@ -659,12 +659,12 @@ export const ShareArtifactWithPersonResponse = zod
     visibility: zod
       .string()
       .describe(
-        "Who an artifact is open to, as ArtifactVisibility says. A client reads a value it doesn't know as private.",
+        "Who an artifact is open to, as ArtifactVisibilityChoice says. A client reads a value it doesn't know as private.",
       ),
     effectiveVisibility: zod
       .string()
       .describe(
-        "Who an artifact is open to, as ArtifactVisibility says. A client reads a value it doesn't know as private.",
+        "Who an artifact is open to, as ArtifactVisibilityChoice says. A client reads a value it doesn't know as private.",
       ),
     owner: zod
       .object({
@@ -887,7 +887,7 @@ export const ShareArtifactWithPersonResponse = zod
  * @summary Stop sharing an artifact with a person
  */
 
-export const unshareArtifactWithPersonPathArtifactIdMin = 8;
+export const unshareArtifactWithPersonPathArtifactIdMin = 16;
 export const unshareArtifactWithPersonPathArtifactIdMax = 64;
 
 export const unshareArtifactWithPersonPathArtifactIdRegExp = new RegExp(
@@ -958,12 +958,12 @@ export const UnshareArtifactWithPersonResponse = zod
     visibility: zod
       .string()
       .describe(
-        "Who an artifact is open to, as ArtifactVisibility says. A client reads a value it doesn't know as private.",
+        "Who an artifact is open to, as ArtifactVisibilityChoice says. A client reads a value it doesn't know as private.",
       ),
     effectiveVisibility: zod
       .string()
       .describe(
-        "Who an artifact is open to, as ArtifactVisibility says. A client reads a value it doesn't know as private.",
+        "Who an artifact is open to, as ArtifactVisibilityChoice says. A client reads a value it doesn't know as private.",
       ),
     owner: zod
       .object({
@@ -1188,7 +1188,7 @@ export const UnshareArtifactWithPersonResponse = zod
  * @summary Share an artifact with a team
  */
 
-export const shareArtifactWithTeamPathArtifactIdMin = 8;
+export const shareArtifactWithTeamPathArtifactIdMin = 16;
 export const shareArtifactWithTeamPathArtifactIdMax = 64;
 
 export const shareArtifactWithTeamPathArtifactIdRegExp = new RegExp(
@@ -1267,12 +1267,12 @@ export const ShareArtifactWithTeamResponse = zod
     visibility: zod
       .string()
       .describe(
-        "Who an artifact is open to, as ArtifactVisibility says. A client reads a value it doesn't know as private.",
+        "Who an artifact is open to, as ArtifactVisibilityChoice says. A client reads a value it doesn't know as private.",
       ),
     effectiveVisibility: zod
       .string()
       .describe(
-        "Who an artifact is open to, as ArtifactVisibility says. A client reads a value it doesn't know as private.",
+        "Who an artifact is open to, as ArtifactVisibilityChoice says. A client reads a value it doesn't know as private.",
       ),
     owner: zod
       .object({
@@ -1495,7 +1495,7 @@ export const ShareArtifactWithTeamResponse = zod
  * @summary Stop sharing an artifact with a team
  */
 
-export const unshareArtifactWithTeamPathArtifactIdMin = 8;
+export const unshareArtifactWithTeamPathArtifactIdMin = 16;
 export const unshareArtifactWithTeamPathArtifactIdMax = 64;
 
 export const unshareArtifactWithTeamPathArtifactIdRegExp = new RegExp(
@@ -1566,12 +1566,12 @@ export const UnshareArtifactWithTeamResponse = zod
     visibility: zod
       .string()
       .describe(
-        "Who an artifact is open to, as ArtifactVisibility says. A client reads a value it doesn't know as private.",
+        "Who an artifact is open to, as ArtifactVisibilityChoice says. A client reads a value it doesn't know as private.",
       ),
     effectiveVisibility: zod
       .string()
       .describe(
-        "Who an artifact is open to, as ArtifactVisibility says. A client reads a value it doesn't know as private.",
+        "Who an artifact is open to, as ArtifactVisibilityChoice says. A client reads a value it doesn't know as private.",
       ),
     owner: zod
       .object({
@@ -1794,7 +1794,7 @@ export const UnshareArtifactWithTeamResponse = zod
  * @summary Invite somebody outside the organization by email
  */
 
-export const createArtifactInvitePathArtifactIdMin = 8;
+export const createArtifactInvitePathArtifactIdMin = 16;
 export const createArtifactInvitePathArtifactIdMax = 64;
 
 export const createArtifactInvitePathArtifactIdRegExp = new RegExp(
@@ -1929,12 +1929,12 @@ export const CreateArtifactInviteResponse = zod.object({
       visibility: zod
         .string()
         .describe(
-          "Who an artifact is open to, as ArtifactVisibility says. A client reads a value it doesn't know as private.",
+          "Who an artifact is open to, as ArtifactVisibilityChoice says. A client reads a value it doesn't know as private.",
         ),
       effectiveVisibility: zod
         .string()
         .describe(
-          "Who an artifact is open to, as ArtifactVisibility says. A client reads a value it doesn't know as private.",
+          "Who an artifact is open to, as ArtifactVisibilityChoice says. A client reads a value it doesn't know as private.",
         ),
       owner: zod
         .object({
@@ -2170,7 +2170,7 @@ export const CreateArtifactInviteResponse = zod.object({
  * @summary Take back an outside invitation
  */
 
-export const revokeArtifactInvitePathArtifactIdMin = 8;
+export const revokeArtifactInvitePathArtifactIdMin = 16;
 export const revokeArtifactInvitePathArtifactIdMax = 64;
 
 export const revokeArtifactInvitePathArtifactIdRegExp = new RegExp(
@@ -2241,12 +2241,12 @@ export const RevokeArtifactInviteResponse = zod
     visibility: zod
       .string()
       .describe(
-        "Who an artifact is open to, as ArtifactVisibility says. A client reads a value it doesn't know as private.",
+        "Who an artifact is open to, as ArtifactVisibilityChoice says. A client reads a value it doesn't know as private.",
       ),
     effectiveVisibility: zod
       .string()
       .describe(
-        "Who an artifact is open to, as ArtifactVisibility says. A client reads a value it doesn't know as private.",
+        "Who an artifact is open to, as ArtifactVisibilityChoice says. A client reads a value it doesn't know as private.",
       ),
     owner: zod
       .object({
@@ -2469,7 +2469,7 @@ export const RevokeArtifactInviteResponse = zod
  * @summary Turn down a request for access
  */
 
-export const dismissArtifactAccessRequestPathArtifactIdMin = 8;
+export const dismissArtifactAccessRequestPathArtifactIdMin = 16;
 export const dismissArtifactAccessRequestPathArtifactIdMax = 64;
 
 export const dismissArtifactAccessRequestPathArtifactIdRegExp = new RegExp(
@@ -2540,12 +2540,12 @@ export const DismissArtifactAccessRequestResponse = zod
     visibility: zod
       .string()
       .describe(
-        "Who an artifact is open to, as ArtifactVisibility says. A client reads a value it doesn't know as private.",
+        "Who an artifact is open to, as ArtifactVisibilityChoice says. A client reads a value it doesn't know as private.",
       ),
     effectiveVisibility: zod
       .string()
       .describe(
-        "Who an artifact is open to, as ArtifactVisibility says. A client reads a value it doesn't know as private.",
+        "Who an artifact is open to, as ArtifactVisibilityChoice says. A client reads a value it doesn't know as private.",
       ),
     owner: zod
       .object({
@@ -2770,7 +2770,7 @@ export const DismissArtifactAccessRequestResponse = zod
  * @summary Ask for access to an artifact
  */
 
-export const requestArtifactAccessPathArtifactIdMin = 8;
+export const requestArtifactAccessPathArtifactIdMin = 16;
 export const requestArtifactAccessPathArtifactIdMax = 64;
 
 export const requestArtifactAccessPathArtifactIdRegExp = new RegExp(
@@ -2971,7 +2971,7 @@ export const RedeemArtifactInviteHeader = zod.object({
     ),
 });
 
-export const redeemArtifactInviteBodyArtifactIdMin = 8;
+export const redeemArtifactInviteBodyArtifactIdMin = 16;
 export const redeemArtifactInviteBodyArtifactIdMax = 64;
 
 export const redeemArtifactInviteBodyArtifactIdRegExp = new RegExp(

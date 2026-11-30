@@ -5,7 +5,7 @@
 export interface RedeemArtifactInviteRequest {
   /**
    * The artifact the invitation is for.
-   * @minLength 8
+   * @minLength 16
    * @maxLength 64
    * @pattern ^[A-Za-z0-9_-]+$
    */

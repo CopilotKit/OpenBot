@@ -751,7 +751,7 @@ components:
         carries.
       schema:
         type: string
-        minLength: 8
+        minLength: 16
         maxLength: 64
         pattern: ^[A-Za-z0-9_-]+$
       example: 6Qm2vX9kLp4Rt8Wz1Nc7Hb
@@ -800,7 +800,7 @@ components:
         pattern: ^[A-Za-z0-9_-]+$
       example: req_7Hc2Lm9Qx
   schemas:
-    ArtifactVisibility:
+    ArtifactVisibilityChoice:
       type: string
       description: >-
         Who an artifact is open to, beside the people and teams it is shared
@@ -808,10 +808,10 @@ components:
         organization can view it. public: anyone with its link can view it,
         signed in or not.
       enum: [private, organization, public]
-    ArtifactVisibilityAnswer:
+    ArtifactSharingVisibility:
       type: string
       description: >-
-        Who an artifact is open to, as ArtifactVisibility says. A client reads
+        Who an artifact is open to, as ArtifactVisibilityChoice says. A client reads
         a value it doesn't know as private.
       x-extensible-enum: [private, organization, public]
     ArtifactGrantRole:
@@ -1039,9 +1039,9 @@ components:
             link to share, whoever it is for; who it opens for is decided by
             the sharing, never by the link.
         visibility:
-          $ref: '#/components/schemas/ArtifactVisibilityAnswer'
+          $ref: '#/components/schemas/ArtifactSharingVisibility'
         effectiveVisibility:
-          $ref: '#/components/schemas/ArtifactVisibilityAnswer'
+          $ref: '#/components/schemas/ArtifactSharingVisibility'
         owner:
           $ref: '#/components/schemas/ArtifactSharingPerson'
         access:
@@ -1080,7 +1080,7 @@ components:
       required: [visibility]
       properties:
         visibility:
-          $ref: '#/components/schemas/ArtifactVisibility'
+          $ref: '#/components/schemas/ArtifactVisibilityChoice'
     ArtifactGrantRequest:
       type: object
       additionalProperties: false
@@ -1162,7 +1162,7 @@ components:
       properties:
         artifactId:
           type: string
-          minLength: 8
+          minLength: 16
           maxLength: 64
           pattern: ^[A-Za-z0-9_-]+$
           description: The artifact the invitation is for.

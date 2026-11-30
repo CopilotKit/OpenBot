@@ -5,10 +5,10 @@
 /**
  * Who an artifact is open to, beside the people and teams it is shared with. private: only its owner and them. organization: everyone in the organization can view it. public: anyone with its link can view it, signed in or not.
  */
-export type ArtifactVisibility =
-  (typeof ArtifactVisibility)[keyof typeof ArtifactVisibility];
+export type ArtifactVisibilityChoice =
+  (typeof ArtifactVisibilityChoice)[keyof typeof ArtifactVisibilityChoice];
 
-export const ArtifactVisibility = {
+export const ArtifactVisibilityChoice = {
   private: "private",
   organization: "organization",
   public: "public",
