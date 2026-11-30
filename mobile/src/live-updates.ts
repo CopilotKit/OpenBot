@@ -5,8 +5,8 @@
  *
  * - A conversation's activity reads again the lists of conversations, and that conversation.
  * - `dataChanged` reads again the kinds it names: approvals, needsYou, routines, bots (only that Bot's, and the
- *   lists, when it names one) and computers (only that Bot's, when it names one). A kind this app doesn't know is
- *   ignored.
+ *   lists, when it names one), activity, what a Bot is doing for the person (only that Bot's, when it names one), and
+ *   computers (only that Bot's, when it names one). A kind this app doesn't know is ignored.
  * - The socket opening, and a resync, read again everything the screens show: nothing was said meanwhile.
  * - The person working in another organization drops everything held, and opens the socket in the new one.
  */
@@ -65,6 +65,8 @@ export function startLiveUpdates(): () => void {
               [...KINDS.bots, "all"],
               [...KINDS.bots, "hidden"],
             );
+          else if (kind === "activity" && botId)
+            readAgain([...KINDS.activity, botId]);
           else if (kind === "computers" && botId)
             readAgain([...KINDS.computers, botId]);
           else if (kind in KINDS && kind !== "conversations")

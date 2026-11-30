@@ -1,9 +1,10 @@
 /**
  * What changed for the signed-in person, as it happens: the conversationEvents channel of api/asyncapi.yaml, one socket
  * in the organization they work in. A conversation's activity (a message, a Bot starting or finishing, a rename, a pin,
- * a removal), `dataChanged` (their approvals, what needs them, the Bots, the routines), and `resync` when the server lost
- * changes it can't send again. The server only sends, and replays nothing: what changed while the socket was closed was
- * said to nobody, so each time it opens, the app reads again what it shows.
+ * a removal), `dataChanged` (their approvals, what needs them, the Bots, a Bot's Activity, the routines, a Bot's
+ * computer), which the server sends only to a socket opened with the capability `data-changed`, and `resync` when the
+ * server lost changes it can't send again. The server only sends, and replays nothing: what changed while the socket
+ * was closed was said to nobody, so each time it opens, the app reads again what it shows.
  *
  * It closes while the app is in the background (a phone drops it anyway) and opens again when the app is back, which
  * is when the app reads everything again. A socket that drops is opened again, waiting longer each time it fails. The
@@ -69,6 +70,13 @@ export type EventsDeps = {
 
 /** The socket's path under the organization's address. */
 export const EVENTS_PATH = "/conversation-events";
+
+/**
+ * What the app reads on the socket, as its `capabilities` query names it (api/asyncapi.yaml): `dataChanged`. A server
+ * sends it only to a socket that asks, since releases up to v0.0.7 read every message there as a conversation's. A
+ * server from before it sends none, and the app reads when it opens, comes to the front, and on a pull.
+ */
+export const CAPABILITIES = "data-changed";
 
 /** How long to wait before opening a dropped socket again, growing to the last. */
 export const RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000, 60_000];
@@ -195,7 +203,7 @@ export function watchEvents(
     // Nowhere to open it, or nobody to open it for.
     if (!address || !bearer) return;
     const where = address;
-    const url = `${deps.server.replace(/^http/, "ws").replace(/\/+$/, "")}${where.path}`;
+    const url = `${deps.server.replace(/^http/, "ws").replace(/\/+$/, "")}${where.path}${where.path.includes("?") ? "&" : "?"}capabilities=${encodeURIComponent(CAPABILITIES)}`;
     const opened = deps.open(url, {
       ...deps.clientHeaders(),
       Authorization: `Bearer ${bearer}`,
