@@ -25,6 +25,8 @@ import {
   signedInUser,
 } from "../lib/auth/queries";
 import { forgetSignedIn, rememberSignedIn } from "../lib/auth/was-signed-in";
+import { embedConfig } from "../lib/embed/config";
+import { renewEmbedSession } from "../lib/embed/session";
 import { CopilotProvider } from "../lib/copilot/provider";
 import { ReportedErrorComponent } from "../lib/error-reporting";
 import { AppHotkeys } from "../lib/hotkeys/app-hotkeys";
@@ -36,13 +38,40 @@ import { serviceTermsRequired } from "../lib/service-terms/queries";
 import { SkinAccountSync } from "../skins/account-sync";
 import { useActiveSkin } from "../skins/registry";
 
+/** The session renewal the guard runs for an embedded page with no session. Replaced in tests. */
+export const authedGuardDeps = { renew: renewEmbedSession };
+
+/** What a hover on a link says when it finds no session: it never renews, so there is no API refusal to repeat. */
+const EMBED_NO_SESSION = {
+  code: "EMBED_NO_SESSION",
+  message: "Couldn't confirm who you are. Sign in again, then try again.",
+};
+
 export const Route = createFileRoute("/_authed")({
   /*
    * Convention for every route: a `beforeLoad` or `loader` called with `preload: true` only reads. A hover
    * runs it too, and must not change what the person did not choose, so the writes below wait for the visit.
    */
   beforeLoad: async ({ context, location, preload }) => {
-    const user = await signedInUser(context.queryClient);
+    let user = await signedInUser(context.queryClient);
+    /*
+     * Embedded, the person is signed in to the app that hosts OpenBot, so the web sign-in screen is
+     * never theirs: the host's assertion is traded for a session, and a refusal is shown on its own
+     * page. A hover only reads, so it does not renew and is sent there with a generic reason.
+     */
+    if (!user && embedConfig()) {
+      if (preload)
+        throw redirect({ to: "/embed-refused", search: EMBED_NO_SESSION });
+      forgetSignedIn();
+      const renewed = await authedGuardDeps.renew();
+      if (renewed !== "ok")
+        throw redirect({ to: "/embed-refused", search: renewed });
+      // The answers read as nobody are dropped, so the person is asked for again under the new session.
+      await context.queryClient.resetQueries();
+      user = await signedInUser(context.queryClient);
+      if (!user)
+        throw redirect({ to: "/embed-refused", search: EMBED_NO_SESSION });
+    }
     if (!user) {
       // A hover on a link must not leave the invitation behind or sign Desktop out; only the visit does.
       if (!preload) {
