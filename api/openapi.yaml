@@ -10,15 +10,15 @@ info:
 
     An OpenBot install holds one or more organizations, and a person may be a member of several. Where an install allows more than one, people create others and join them by invitation. On a self-hosted install everybody who signs in is a member of `default`, the one organization they share, unless the install gives everybody an organization of their own as they first sign in, as OpenBot Cloud does. Otherwise, and on an install for one person with no sign-in, everybody works in the organization `default`. organizationId is an organization's id or its slug, and the caller must be a member of it: an organization the caller is not in answers exactly as one that does not exist, `default` included.
 
-    A program of your own signs its requests in one of two ways. An API key acts as the person who made it, in the organization it was made in, like a personal access token: the address names the organization each request is for. Keys start `obk_` and are sent as `Authorization: Bearer <key>` or in an `x-api-key` header, on /api/v2 and on the socket a join token is spent on (createConversationJoinToken). To get a first key, sign in to OpenBot's web app, open Settings, then API keys, and create one. The key is shown once. Only a person signed in to the web app can make or delete keys: a key or an app's sign-in cannot. An app that signs people in uses OAuth 2.1 instead, described under the appOAuth security scheme: its client ids, redirect addresses, endpoints, how long tokens last and the four addresses outside /api/v2 a token also works at.
+    A program of your own signs its requests in one of two ways. An API key acts as the person who made it, in the organization it was made in, like a personal access token: the address names the organization each request is for. Keys start `obk_` and are sent as `Authorization: Bearer <key>` or in an `x-api-key` header, on /api/v2 and on the socket a join token is spent on (createConversationJoinToken). To get a first key, open Settings → API keys in OpenBot and create one. The key is shown once. In the team edition, sign in to the web app to manage your keys. API keys and app OAuth tokens can't manage keys. An app that signs people in uses OAuth 2.1 instead, described under the appOAuth security scheme: its client ids, redirect addresses, endpoints, how long tokens last and the four addresses outside /api/v2 a token also works at.
 
-    An install for one person on one computer has no sign-in. It signs nobody in, so it has neither OAuth nor API keys, and the operations that manage keys and sessions answer 503 with the code SIGN_IN_UNAVAILABLE.
+    In the personal edition, including a local OpenBot Desktop install, the one person can create, list and revoke their own keys in Settings → API keys without signing in. A request that carries a valid key needs no install token: the key alone signs it in, on every `/api/v2` operation that takes an API key. The personal edition has no OAuth sign-in, sign-in sessions or single sign-on. `listSessions`, `deleteSession`, `createIdentityProvider` and `createCompanySignInTicket` answer 404 in this edition.
 
     An organization can require its members to sign in through their company's identity provider. A member who hasn't is held out of it: every operation under its address answers 403 with the code SSO_REQUIRED (category permission, not retryable), whose detail tells them to sign in with their work email. getCompanySignIn alone still answers, and says which providers they can use.
 
     OpenBot's own apps name themselves on every request in the header `OpenBot-Client`: `<kind>/<version>`, where kind is web, desktop, mobile or recorder, such as `OpenBot-Client: desktop/1.1.0`. A header may name more than one, separated by spaces: OpenBot Desktop adds its own to the one its window's page sent. getDeployment says which API versions this OpenBot serves and the oldest release of each app it serves (minimumClients). Every other operation under /api/v2 refuses an app older than that with 400 and the code CLIENT_UPDATE_REQUIRED, whose problem names the app (client) and its minimum (minimumVersion) and whose detail tells the person to update OpenBot. When that minimum was raised because of a security problem in older releases, the problem also says security: true, and getDeployment lists it under securityMinimumClients. A program of your own need not send the header; without it nothing is refused for a version.
 
-    An app says which newer answers it understands in the header `OpenBot-Capabilities`: lowercase tokens separated by spaces, such as `OpenBot-Capabilities: computer-step-taken`. The server sends a newer shape of an answer only to a request naming its token, and the shape before it to every other request, so an app never gets an answer it can't read, whatever its version. A token the server doesn't know is ignored. The conversation events socket takes the same list in its `capabilities` query parameter, since a browser can't set a header on a WebSocket. The tokens: `computer-step-taken`, a computer step the server already ran or is running is answered as such, `taken` from runComputerStep and the problems COMPUTER_STEP_RUNNING and COMPUTER_STEP_OUTCOME_UNKNOWN from a direct computer call that names its step by threadId and toolCallId; and `conversation-work-turn`, a conversation's work can name the person's own turn that the server is carrying on (kind turn). A request without a token is answered as before its shape existed. A program of your own need not send the header.
+    An app says which newer answers it understands in the header `OpenBot-Capabilities`: lowercase tokens separated by spaces, such as `OpenBot-Capabilities: computer-step-taken`. The server sends a newer shape of an answer only to a request naming its token, and the shape before it to every other request, so an app never gets an answer it can't read, whatever its version. A token the server doesn't know is ignored. The conversation events socket takes the same list in its `capabilities` query parameter, since a browser can't set a header on a WebSocket. The tokens: `computer-step-taken`, a computer step the server already ran or is running is answered as such, `taken` from runComputerStep and the problems COMPUTER_STEP_RUNNING and COMPUTER_STEP_OUTCOME_UNKNOWN from a direct computer call that names its step by threadId and toolCallId; `conversation-work-turn`, a conversation's work can name the person's own turn that the server is carrying on (kind turn); and, on the conversation events socket only, `data-changed`, the socket is sent dataChanged (api/asyncapi.yaml). A request without a token is answered as before its shape existed. A program of your own need not send the header.
 
     Every answer carries `X-Request-Id`, the id OpenBot's server logs the request under, and a problem's requestId is the same id. So does every other answer under /api, the four addresses outside /api/v2 included. Quote it when reporting a failure, so the request can be found in the server's logs.
 
@@ -42,7 +42,7 @@ tags:
   - name: Identity providers
     description: The companies' own identity providers registered for single sign-on, by email domain. Only an administrator manages them.
   - name: API keys
-    description: The keys a person makes for automation. A key acts as them, in the organization it was made in, on the API, and only a person signed in to OpenBot can make or manage one.
+    description: The keys a person makes for automation. A key acts as them in the organization it was made in. Manage your own keys in Settings → API keys, in the signed-in web app or in your local personal edition.
   - name: Sessions
     description: Where a person is signed in to OpenBot, so they can see each browser and device and sign one out.
   - name: Organization settings
@@ -1379,7 +1379,7 @@ paths:
         - API keys
       operationId: listApiKeys
       summary: List a person's API keys
-      description: 'Return one page of the API keys a person made, newest first. Never a key itself: start is its first characters, enough to tell keys apart. Only the person themselves may list them, signed in to OpenBot rather than with a key or an app''s sign-in. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the API keys a person made, newest first. Never a key itself: start is its first characters, enough to tell keys apart. Only the person themselves may list them, from the signed-in web app or their local personal edition. API keys and app OAuth tokens can''t list keys. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
       parameters:
@@ -1419,7 +1419,7 @@ paths:
         - API keys
       operationId: createApiKey
       summary: Make an API key
-      description: 'Make an API key that acts as the person on the API, in this organization only: the one it was made in. In any other organization it is refused as if the organization did not exist. The key itself is in this answer and never again: OpenBot keeps only a hash of it. Only the person themselves may make one, signed in to OpenBot: a key can never make another key, and neither can an app''s sign-in. A key ends when it expires, when it is deleted, or when an administrator removes the person.'
+      description: 'Make an API key that acts as the person on the API, in this organization only: the one it was made in. In any other organization it is refused as if the organization did not exist. The key itself is in this answer and never again: OpenBot keeps only a hash of it. Only the person themselves may make one, from the signed-in web app or their local personal edition. API keys and app OAuth tokens can''t make keys. A key ends when it expires, when it is deleted, or when an administrator removes the person.'
       security:
         - webSession: []
       parameters:
@@ -1480,7 +1480,7 @@ paths:
         - API keys
       operationId: deleteApiKey
       summary: Delete an API key
-      description: 'End an API key: from now on every request it signs is refused. Only the person who made it may delete it, signed in to OpenBot. A key already deleted is not found.'
+      description: End an API key so it can no longer authenticate requests. Only the person who made it may delete it, from the signed-in web app or their local personal edition. A key already deleted is not found.
       security:
         - webSession: []
       parameters:
@@ -2284,6 +2284,107 @@ paths:
                 lockedDown:
                   value:
                     lockedDown: true
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/windows-allowlist:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Organization settings
+      operationId: getWindowsAllowlist
+      summary: Read the programs Bots may use on Windows computers
+      description: Return the organization's list of the programs Bots may use on its Windows computers, and whether this OpenBot has Windows computers at all (WindowsAllowlist). Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only an administrator of the organization may read it.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The list, and whether it applies here.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsAllowlist'
+              examples:
+                'off':
+                  value:
+                    enabled: false
+                    apps: []
+                    available: true
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Organization settings
+      operationId: updateWindowsAllowlist
+      summary: Choose the programs Bots may use on Windows computers
+      description: Turn OpenBot's list of the programs Bots may use on Windows computers on or off, and set what is on it (WindowsAllowlist). On, it replaces every Windows computer's own list, even when empty, and reaches each computer at once and whenever its link opens. Off, each computer goes back to the list it was installed with. Each name is sent lower case, as the computer compares it, and is saved trimmed and once. The change is recorded on the audit trail. Only an administrator of the organization may change it, and the personal edition keeps it off.
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWindowsAllowlistRequest'
+            examples:
+              notepad:
+                value:
+                  enabled: true
+                  apps:
+                    - notepad.exe
+      responses:
+        '200':
+          description: The list, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsAllowlist'
+              examples:
+                notepad:
+                  value:
+                    enabled: true
+                    apps:
+                      - notepad.exe
+                    available: true
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -3195,7 +3296,7 @@ paths:
         - Conversations
       operationId: createConversation
       summary: Start a conversation
-      description: 'Start a conversation between the caller and one or more Bots they can use. A conversation with the same Bots that the caller already has is returned rather than made twice. With group true it is a group conversation: two or more Bots that answer in the order given, on one transcript other people can be added to. A repeated request with the same Idempotency-Key and body returns the first result.'
+      description: Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot's group and task conversations, so check each one's `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to.
       security:
         - webSession: []
         - appOAuth:
@@ -6359,7 +6460,7 @@ paths:
         - Apps
       operationId: deleteApp
       summary: Remove an app
-      description: Remove an app for everybody in the organization. Every member's connection to it is ended, at the app's own service too, every Bot stops being able to use its actions, and a server's key is retired. Recorded on the audit trail. Removing can stop partway when the service behind the app doesn't answer. The app then stays, and removing it again is safe and finishes the job. Routines can't be removed. Only an administrator of the organization may.
+      description: Remove an app for everybody in the organization. Every member's connection to it is ended, at the app's own service too, every Bot stops being able to use its actions, and a server's key is retired. Recorded on the audit trail. Removing can stop partway when the service behind the app doesn't answer. The app then stays, and removing it again is safe and finishes the job. Routines can't be removed. An administrator of the organization may. While the organization's apps are open, so may the member who added the app, as addedBy records them. Nobody else may.
       security:
         - webSession: []
         - appOAuth:
@@ -6973,7 +7074,7 @@ paths:
         - Connections
       operationId: disconnectApp
       summary: Disconnect a person's account from an app
-      description: End a person's connection to an app, with every account they connected there. The app is asked to end the access first, then OpenBot forgets the connection. Other apps that share the same sign-in at the app end with it, as getConnectionDisconnectPreview names them. Safe to repeat. revocationRequested is false where the app had nothing to end. Only the person themselves may disconnect their apps.
+      description: End a person's connection to an app, with every account they connected there. The app is asked to end the access first, then OpenBot forgets the connection. Other apps that share the same sign-in at the app end with it, as getConnectionDisconnectPreview names them. Safe to repeat. revocationRequested is false where the app had nothing to end. For an app OpenBot signs the person in to itself, OpenBot forgets the sign-in even where the app can't be asked to end it (it offers no way to, or doesn't answer). revocationRequested is then false, and the access is ended in the app's own settings. Only the person themselves may disconnect their apps.
       security:
         - webSession: []
         - appOAuth:
@@ -24517,7 +24618,7 @@ components:
       type: apiKey
       in: cookie
       name: better-auth.session_token
-      description: The web app's server-side session, so no token ever reaches the browser. Served over HTTPS the cookie is __Secure-better-auth.session_token. A single-user install signs its one person in without a cookie.
+      description: 'The web app''s server-side session, so no token ever reaches the browser. Served over HTTPS the cookie is __Secure-better-auth.session_token. The personal edition has no session cookie: it admits its one person''s requests on their own computer, and where the install has a token, only requests that carry it.'
     appOAuth:
       type: oauth2
       description: |-
@@ -24635,7 +24736,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: OpenBot API key
-      description: 'Automation. An API key acts as the person who created it, like a personal access token, in the one organization it was made in. The address of each request names the organization, and any other answers not found. A key starts `obk_` and is sent as `Authorization: Bearer <key>` or in an `x-api-key` header, on /api/v2 (the relayed realtime socket at `/api/v2/organizations/{organizationId}/realtime/websocket` included) and on the relayed realtime socket at `/api/intelligence/client/websocket`, where a join token the key made is spent (createConversationJoinToken). A person makes one in the web app, signed in, under Settings, then API keys (createApiKey).'
+      description: 'Automation. An API key acts as the person who created it, like a personal access token, in the one organization it was made in. The address of each request names the organization, and any other answers not found. A key starts `obk_` and is sent as `Authorization: Bearer <key>` or in an `x-api-key` header, on /api/v2 (the relayed realtime socket at `/api/v2/organizations/{organizationId}/realtime/websocket` included) and on the relayed realtime socket at `/api/intelligence/client/websocket`, where a join token the key made is spent (createConversationJoinToken). Create a key in Settings → API keys (createApiKey), in the signed-in web app or in your local personal edition. A valid key works on `/api/v2` without the personal edition''s install token.'
     recorderConnection:
       type: http
       scheme: bearer
@@ -26905,6 +27006,7 @@ components:
               - google
               - microsoft
               - okta
+              - apple
         hostedSignIn:
           type: boolean
           description: Whether people sign in through OpenBot by CopilotKit's own sign-in, with their account there. The sign-in starts at /api/auth/hosted/sign-in. Absent or false, people sign in only the ways authProviders and ssoConfigured say.
@@ -28730,6 +28832,42 @@ components:
           $ref: '#/components/schemas/ClientRelease'
         recorder:
           $ref: '#/components/schemas/ClientRelease'
+    WindowsAllowlistApps:
+      type: array
+      maxItems: 200
+      description: 'The programs, by executable file name, lower case, such as notepad.exe: a file name Windows allows, with no folder. Name the executable that owns the window, not a launcher.'
+      items:
+        type: string
+        pattern: ^[^\\/:*?"<>|\x00-\x1fA-Z]{1,250}\.exe$
+    WindowsAllowlist:
+      type: object
+      description: The programs Bots may use on Windows computers. Off, the default, each Windows computer keeps the list it was installed with. On, this list replaces every computer's own, even when empty.
+      required:
+        - enabled
+        - apps
+        - available
+      properties:
+        enabled:
+          type: boolean
+          description: Whether OpenBot's list is used.
+        apps:
+          $ref: '#/components/schemas/WindowsAllowlistApps'
+        available:
+          type: boolean
+          readOnly: true
+          description: Whether this OpenBot has Windows computers. False, the list is kept but reaches nothing.
+    UpdateWindowsAllowlistRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - enabled
+        - apps
+      properties:
+        enabled:
+          type: boolean
+          description: True uses OpenBot's list, false hands each computer back its own.
+        apps:
+          $ref: '#/components/schemas/WindowsAllowlistApps'
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot that was asked and has not answered (handoff), a routine running into it (routine), or the person''s own turn, which the server is carrying on with no page open (turn).'
@@ -31314,7 +31452,7 @@ components:
       properties:
         revocationRequested:
           type: boolean
-          description: Whether the app was asked to end the access. False where the app had nothing to end, such as a connection already gone or a key the app never kept a sign-in for.
+          description: 'Whether the app was asked to end the access. False where the app had nothing to end, such as a connection already gone or a key the app never kept a sign-in for, and where the app couldn''t be asked: it offers no way to end a sign-in, or didn''t answer.'
     DisconnectPreview:
       type: object
       required:
@@ -43905,7 +44043,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     SignedInOwnOnly:
-      description: The caller asked about somebody else's API keys or sessions, or signed the request with an API key or an app's sign-in rather than signing in to OpenBot.
+      description: The caller asked about somebody else's API keys or sessions, or authenticated with an API key or app OAuth token. Only the person themselves can make this request from OpenBot.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -44169,7 +44307,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     SignInUnavailable:
-      description: This deployment signs nobody in, as OpenBot Desktop runs for one person, so it has no API keys, no sessions and no single sign-on to set up.
+      description: This OpenBot signs nobody in, so it doesn't offer the API keys, sign-in sessions or single sign-on this operation needs.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -44183,7 +44321,7 @@ components:
                 type: https://open.bot/errors/sign-in-unavailable
                 title: This OpenBot signs nobody in.
                 status: 503
-                detail: This OpenBot signs nobody in, so it has no API keys.
+                detail: This OpenBot signs nobody in, so it has no sessions.
                 code: SIGN_IN_UNAVAILABLE
                 category: dependency
                 retryable: false
@@ -45656,7 +45794,7 @@ components:
             idempotency:
               $ref: '#/components/examples/AppIdempotencyConflictExample'
     AppRemovalForbidden:
-      description: The caller is not an administrator, or the app is one every Bot always has.
+      description: The caller is not an administrator, and either didn't add the app or the organization's apps are locked down. Or the app is one every Bot always has.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -45671,6 +45809,17 @@ components:
                 title: Permission denied.
                 status: 403
                 detail: Only an admin can do this.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            notWhoAddedIt:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only an admin or the person who added this app can remove it.
                 code: PERMISSION_DENIED
                 category: permission
                 retryable: false

@@ -35,6 +35,8 @@ import {
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { motion, useReducedMotion } from "motion/react";
 import {
+  type ComponentProps,
+  type CSSProperties,
   createContext,
   Fragment,
   memo,
@@ -97,6 +99,7 @@ import {
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
+  useMessageScrollerScrollable,
 } from "@/components/ui/message-scroller";
 import { Skeleton } from "@/components/ui/skeleton";
 import { agentListQueryOptions } from "@/lib/agents/queries";
@@ -772,6 +775,39 @@ function Queued({
  * alternative is threading a ref out through three components with no other reason to know a
  * scroller exists.
  */
+/**
+ * While the reader is scrolled up, the transcript fades out under the scroll-to-latest button, so
+ * the button never sits on text.
+ *
+ * The scroller's own fade is the height of a few lines, and the button stood on the half of it
+ * that was still readable: card text like "Taken over and handed back" showed through behind it
+ * (long-tasks screenshots, 2026-11-27, at every width). Here the fade is taller, and the bottom half
+ * of it, where the button is, is fully clear. A mask rather than a band of colour, so it is right on
+ * every background, theme and skin.
+ *
+ * Only while there is more below, which is when the button shows. The fade grows in as the reader
+ * scrolls away from the end and is gone at it (`scroll-fade-b`); where a browser can't drive it by
+ * scrolling, it would otherwise stay over the last message.
+ */
+const UNDER_BUTTON_FADE = {
+  "--scroll-fade-b-size": "calc(var(--spacing) * 24)",
+  "--scroll-fade-mask":
+    "linear-gradient(to bottom, #000 0, #000 calc(100% - var(--scroll-fade-b, 0px)), transparent calc(100% - var(--scroll-fade-b, 0px) / 2), transparent 100%)",
+} as CSSProperties;
+
+function TranscriptViewport({
+  style,
+  ...props
+}: ComponentProps<typeof MessageScrollerViewport>) {
+  const more = useMessageScrollerScrollable().end;
+  return (
+    <MessageScrollerViewport
+      {...props}
+      style={more ? { ...style, ...UNDER_BUTTON_FADE } : style}
+    />
+  );
+}
+
 function ScrollNewestQueuedIntoView({
   newest,
   onQueued,
@@ -1055,9 +1091,17 @@ function ResponsibilityFiring({
  *
  * It is also what keeps the entrance honest — no remount means no replay of the fade.
  */
+/**
+ * Shown when the pointer is over the message, or the keyboard is in it. A screen with no hover (a
+ * phone, a tablet) shows it always: there is no pointer to bring it out with.
+ */
+const ON_HOVER =
+  "transition-opacity focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/message:opacity-100";
+
 const TranscriptMessage = memo(function TranscriptMessage({
   commandLabels = "",
   copy,
+  newestReply = false,
   role,
   slackNames = NO_SLACK_NAMES,
   streaming = false,
@@ -1074,6 +1118,11 @@ const TranscriptMessage = memo(function TranscriptMessage({
    * them. See `replyCopies`.
    */
   copy?: string;
+  /**
+   * This is the conversation's latest reply: its Copy is always shown. An earlier reply's shows on
+   * hover, so a long conversation isn't a column of Copy buttons (Atai, 2026-11-25).
+   */
+  newestReply?: boolean;
   role: "user" | "assistant";
   /** The turn this message asked for was refused before it ran: a routine's says it didn't run. */
   refused?: boolean;
@@ -1254,6 +1303,22 @@ const TranscriptMessage = memo(function TranscriptMessage({
                 </div>
               )}
             </BubbleContent>
+            {/*
+             * Copy for the person's own message, on hover, beside the bubble's last line: it takes no
+             * room, so the conversation's spacing is what it was. What they typed, as they typed it.
+             * No thread is passed, so copying their own words is not counted as copying an answer.
+             */}
+            {isUser && said.trim() !== "" ? (
+              <div
+                className={cn(
+                  "absolute right-full bottom-0 mr-1 w-max",
+                  ON_HOVER,
+                )}
+                data-slot="own-message-copy"
+              >
+                <ReplyToolbar messageId={messageId} text={said} />
+              </div>
+            ) : null}
           </Bubble>
           {/*
            * The Bot chat page's own toolbar, under a finished reply: Copy, as it has there, and as
@@ -1271,7 +1336,11 @@ const TranscriptMessage = memo(function TranscriptMessage({
           {!isUser && copy !== undefined && (settled || streaming) ? (
             <div
               aria-hidden={settled ? undefined : true}
-              className={cn("mt-5", !settled && "invisible")}
+              className={cn(
+                "mt-5",
+                !settled && "invisible",
+                !newestReply && ON_HOVER,
+              )}
               inert={!settled}
             >
               <ReplyToolbar
@@ -2417,6 +2486,8 @@ export function ChatTranscript({
     items,
     (id) => folds.inside.has(id) || readTaskReport(id)?.kind === "steer",
   );
+  // The latest reply's Copy stays shown; earlier ones show on hover (`TranscriptMessage`).
+  const newestReply = [...replies.keys()].at(-1);
   /*
    * The folders this conversation's "Check your folders" steps named, for its other folder steps.
    * The same map while the names are the same: a new one on every render is a new context value,
@@ -2838,6 +2909,7 @@ export function ChatTranscript({
         threadId={threadId}
         messageId={item.id}
         copy={replies.get(item.id)}
+        newestReply={item.id === newestReply}
         settled={!busy || index < turnStart}
         commandLabels={commandLabels}
         role={item.role}
@@ -2934,7 +3006,7 @@ export function ChatTranscript({
               scrollPreviousItemPeek={48}
             >
               <MessageScroller className="@container">
-                <MessageScrollerViewport
+                <TranscriptViewport
                   {...follow.viewportHandlers}
                   data-following={follow.following}
                   onScroll={(event) => {
@@ -3064,7 +3136,7 @@ export function ChatTranscript({
                         renderRow(item, pages.split + offset),
                       )}
                   </MessageScrollerContent>
-                </MessageScrollerViewport>
+                </TranscriptViewport>
                 <MessageScrollerButton
                   onClick={(event) => {
                     // Ours, not the scroller's: it would scroll before it had been told to follow again.

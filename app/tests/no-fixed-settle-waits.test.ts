@@ -60,8 +60,8 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     why: "proves nothing is said or asked after a move; its one settle wait, after styling, is still to move to still()",
   },
   "moved-elsewhere.test.tsx": {
-    most: 8,
-    why: "proves the moved Bots bar does not come back after a reload, a switch or a dismiss",
+    most: 11,
+    why: "proves the moved Bots bar does not come back after a reload, a switch, a dismiss or a finished move, and that pressing Move again starts no second move",
   },
   "organization-unavailable-admin-pages.test.tsx": {
     most: 1,

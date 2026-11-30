@@ -249,7 +249,7 @@ describe("an app's page in the personal edition", () => {
 
   test("goes back to Connections", async () => {
     const view = draw("personal", [notionServer]);
-    const back = await view.findByRole("button", { name: /Connections/ });
+    const back = await view.findByRole("button", { name: /Apps/ });
     expect(back.getAttribute("href")).toBe("/connections");
   });
 });

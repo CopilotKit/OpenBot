@@ -341,21 +341,29 @@ function RouteComponent() {
   };
 
   return (
-    <>
-      <SidebarToggleBar>
-        <BusinessLink />
-        {/* Only inside the phone app's native shell, which has no sidebar. */}
-        <ShellAccountMenu />
-      </SidebarToggleBar>
+    <div className="relative flex flex-1 min-h-0 w-full flex-col">
+      {/*
+       * The toggle bar floats over the top of the scrolling area rather than above it, so the
+       * orb's field runs to the pane's top edge. Drawn above it, the field stopped 80px down
+       * with a hard edge.
+       */}
+      <div className="absolute inset-x-0 top-0 z-10">
+        <SidebarToggleBar>
+          <BusinessLink />
+          {/* Only inside the phone app's native shell, which has no sidebar. */}
+          <ShellAccountMenu />
+        </SidebarToggleBar>
+      </div>
       {/*
        * Home scrolls inside the pane, so a long Explore list can be reached. The gutter is kept on
        * both sides from the first paint: where a scrollbar takes width (Windows, OpenBot Desktop's
        * WebView2), one that appears once a list arrives would otherwise nudge the centred heading
-       * and box sideways.
+       * and box sideways. The top padding is the bar's 48px, the 32px gap that was under it and
+       * the 16px the other sides have, so the page sits where it did.
        */}
       <div
         className={cn(
-          "relative isolate flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable_both-edges] flex flex-col items-center w-full p-4 mt-8",
+          "relative isolate flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable_both-edges] flex flex-col items-center w-full px-4 pb-4 pt-24",
           intro && "home-intro",
         )}
       >
@@ -584,6 +592,6 @@ function RouteComponent() {
       </div>
       {/* A Bot already working somewhere, and the way to it. Nothing while every Bot is idle. */}
       <WorkingNow channels={channels.data} />
-    </>
+    </div>
   );
 }

@@ -315,6 +315,115 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/windows-allowlist:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Organization settings]
+      operationId: getWindowsAllowlist
+      summary: Read the programs Bots may use on Windows computers
+      description: >-
+        Return the organization's list of the programs Bots may use on its
+        Windows computers, and whether this OpenBot has Windows computers at
+        all (WindowsAllowlist). Kept apart from the organization's other
+        settings, whose answer the apps already released hold closed to new
+        fields. Only an administrator of the organization may read it.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [settings:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The list, and whether it applies here.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsAllowlist'
+              examples:
+                off:
+                  value:
+                    enabled: false
+                    apps: []
+                    available: true
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Organization settings]
+      operationId: updateWindowsAllowlist
+      summary: Choose the programs Bots may use on Windows computers
+      description: >-
+        Turn OpenBot's list of the programs Bots may use on Windows computers
+        on or off, and set what is on it (WindowsAllowlist). On, it replaces
+        every Windows computer's own list, even when empty, and reaches each
+        computer at once and whenever its link opens. Off, each computer goes
+        back to the list it was installed with. Each name is sent lower case,
+        as the computer compares it, and is saved trimmed and once. The change
+        is recorded on the audit trail. Only an
+        administrator of the organization may change it, and the personal
+        edition keeps it off.
+      security:
+        - webSession: []
+        - appOAuth: [settings:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWindowsAllowlistRequest'
+            examples:
+              notepad:
+                value:
+                  enabled: true
+                  apps: [notepad.exe]
+      responses:
+        '200':
+          description: The list, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsAllowlist'
+              examples:
+                notepad:
+                  value:
+                    enabled: true
+                    apps: [notepad.exe]
+                    available: true
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/capabilities:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -1213,7 +1322,7 @@ components:
           description: The social sign-ins offered, by id.
           items:
             type: string
-            enum: [google, microsoft, okta]
+            enum: [google, microsoft, okta, apple]
         hostedSignIn:
           type: boolean
           description: >-
@@ -1453,6 +1562,45 @@ components:
             on every Bot. What an administrator or a Bot's owner gave by hand
             stays. Recorded on the audit trail. Ignored with lockedDown false:
             open apps would give it all again.
+    WindowsAllowlistApps:
+      type: array
+      maxItems: 200
+      description: >-
+        The programs, by executable file name, lower case, such as
+        notepad.exe: a file name Windows allows, with no folder. Name the
+        executable that owns the window, not a launcher.
+      items:
+        type: string
+        pattern: '^[^\\/:*?"<>|\x00-\x1fA-Z]{1,250}\.exe$'
+    WindowsAllowlist:
+      type: object
+      description: >-
+        The programs Bots may use on Windows computers. Off, the default, each
+        Windows computer keeps the list it was installed with. On, this list
+        replaces every computer's own, even when empty.
+      required: [enabled, apps, available]
+      properties:
+        enabled:
+          type: boolean
+          description: Whether OpenBot's list is used.
+        apps:
+          $ref: '#/components/schemas/WindowsAllowlistApps'
+        available:
+          type: boolean
+          readOnly: true
+          description: >-
+            Whether this OpenBot has Windows computers. False, the list is
+            kept but reaches nothing.
+    UpdateWindowsAllowlistRequest:
+      type: object
+      additionalProperties: false
+      required: [enabled, apps]
+      properties:
+        enabled:
+          type: boolean
+          description: True uses OpenBot's list, false hands each computer back its own.
+        apps:
+          $ref: '#/components/schemas/WindowsAllowlistApps'
     OrganizationSettings:
       allOf:
         - $ref: '#/components/schemas/OrganizationSettingValues'

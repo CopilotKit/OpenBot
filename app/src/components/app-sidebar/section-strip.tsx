@@ -51,7 +51,6 @@ import { useSignOut } from "./use-sign-out";
  */
 const STRIP_NAMES: Partial<Record<string, string>> = {
   [CONVERSATIONS]: "Chats",
-  connections: "Apps",
 };
 
 /** OpenBot's orb at the top of the strip. It goes home, as the product's name did. */

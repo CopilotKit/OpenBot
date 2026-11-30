@@ -798,6 +798,133 @@ describe("OpenBot Mastra on OpenBot's model gateway", () => {
   }
 });
 
+/**
+ * Gemini 3 refuses the run that brings a tool's result unless the call comes back with the thought
+ * signature it gave it, and the call comes back from the thread without one. The gateway below
+ * keeps Google's rule for the call handed back: missing, refused with Google's 400. See
+ * gemini-signatures.ts.
+ */
+describe("OpenBot Mastra hands a tool call back to Gemini", () => {
+  for (const [model, placeholder] of [
+    ["gemini-3.8-flash", "skip_thought_signature_validator"],
+    ["gpt-5.5", undefined],
+  ] as const) {
+    test(`${model}: the call goes back ${placeholder ? "with Google's placeholder" : "as it was"}`, async () => {
+      const sent: unknown[] = [];
+      const gateway = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        async fetch(request) {
+          const body = await request.json();
+          const [call] = (body.messages ?? []).flatMap(
+            (message: { tool_calls?: unknown[] }) => message.tool_calls ?? [],
+          ) as {
+            extra_content?: { google?: { thought_signature?: string } };
+          }[];
+          sent.push(call);
+          const signature = call?.extra_content?.google?.thought_signature;
+          if (model.startsWith("gemini-") && !signature)
+            return Response.json(
+              [
+                {
+                  error: {
+                    code: 400,
+                    message:
+                      "Function call is missing a thought_signature in functionCall parts.",
+                    status: "INVALID_ARGUMENT",
+                  },
+                },
+              ],
+              { status: 400 },
+            );
+          return Response.json({
+            id: "chat",
+            object: "chat.completion",
+            created: 0,
+            model: body.model,
+            choices: [
+              {
+                index: 0,
+                finish_reason: "stop",
+                message: {
+                  role: "assistant",
+                  content: "Order 42 has shipped.",
+                },
+              },
+            ],
+            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+          });
+        },
+      });
+      const handedBack = [
+        { role: "user", content: "What is the status of order 42?" },
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "call_order",
+              toolName: "look_up_order",
+              input: { order: "42" },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "call_order",
+              toolName: "look_up_order",
+              output: { type: "json", value: { status: "shipped" } },
+            },
+          ],
+        },
+      ];
+      try {
+        const { stdout, stderr, exitCode } = await runProbe(
+          [
+            Bun.argv[0],
+            "--no-env-file",
+            "-e",
+            [
+              'const { mastra } = await import("./agent-mastra/src/mastra/index.ts");',
+              `const result = await mastra.getAgent("openbot").generate(${JSON.stringify(handedBack)});`,
+              "console.log(JSON.stringify({ text: result.text }));",
+            ].join("\n"),
+          ],
+          {
+            PATH: process.env.PATH ?? "/opt/homebrew/bin:/usr/bin:/bin",
+            MASTRA_TELEMETRY_DISABLED: "true",
+            DO_NOT_TRACK: "1",
+            NODE_ENV: "test",
+            BOT_PROVIDER: "openai",
+            BOT_MODEL: model,
+            OPENAI_API_KEY: "deployment-gateway-token",
+            OPENAI_BASE_URL: `${gateway.url.toString().replace(/\/+$/, "")}/api/model-provider/v1`,
+            ANTHROPIC_API_KEY: "",
+            ANTHROPIC_BASE_URL: "",
+          },
+          10_000,
+        );
+        if (exitCode !== 0)
+          throw new Error(`probe exited ${exitCode}\n${stdout}\n${stderr}`);
+        expect(stdout).toContain('"text":"Order 42 has shipped."');
+        expect(sent).toHaveLength(1);
+        expect(
+          (
+            sent[0] as {
+              extra_content?: { google?: { thought_signature?: string } };
+            }
+          ).extra_content?.google?.thought_signature,
+        ).toBe(placeholder);
+      } finally {
+        await gateway.stop(true);
+      }
+    }, 15_000);
+  }
+});
+
 describe("OpenBot Mastra compatible-endpoint tool-call chunks", () => {
   test("defaults a missing tool-call index to its position in the array", () => {
     const chunk = {

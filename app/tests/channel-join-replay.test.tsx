@@ -446,12 +446,13 @@ test("a conversation opened while nothing answers says its history could not be 
   );
 
   const view = opened();
-  // Said once the read on opening and the retries after it have all run out of time.
+  // Said once the read on opening has had all the time a long history is given
+  // (`HISTORY_READ_CEILING_MS`, 15 seconds) and still nothing has answered.
   await view.findByText(/Couldn't load earlier messages\./, undefined, {
-    timeout: 20_000,
+    timeout: 25_000,
   });
   expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull();
-}, 30_000);
+}, 35_000);
 
 /*
  * The conversation's real route, under the app's layout ids, beside a home page to leave it for.

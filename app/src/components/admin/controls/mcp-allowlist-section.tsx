@@ -236,7 +236,7 @@ export function McpAllowlistSection() {
                 <ItemContent>
                   <ItemTitle>Approve a connector by its address</ItemTitle>
                   <ItemDescription>
-                    So people can add it from Connections.
+                    So people can add it from Apps.
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>

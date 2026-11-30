@@ -474,6 +474,47 @@ test("opening reads the history once when the reply has Markdown and paragraphs"
   expect(historyReads).toBe(1);
 }, 10_000);
 
+/*
+ * A LONG CONVERSATION OPENS WITH ITS HISTORY, ASKED FOR ONCE. Seen on OpenBot Cloud: the store
+ * builds a long conversation's whole history for every read, which takes seconds, and the gateway's
+ * replay of it is slower than the join's deadline. Every read of it was cut off at 1.5 seconds and
+ * asked again, five times on one opening, so the conversation opened empty with "Couldn't load
+ * earlier messages", and the store built that history five times over for nothing.
+ */
+test("a long conversation whose history takes seconds to read opens with it, reading it once", async () => {
+  const turns = 150;
+  const stored = Array.from({ length: turns }, (_, index) => [
+    { id: `long-user-${index}`, role: "user", content: `Question ${index}` },
+    {
+      id: `long-reply-${index}`,
+      role: "assistant",
+      content: `Answer number ${index} to the question.`,
+    },
+  ]).flat();
+  const last = `Answer number ${turns - 1} to the question.`;
+  // Slower than the join's deadline, as a long thread's replay is.
+  script = replaying(plainReplay(), 6_000);
+  history = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 4_000));
+    return NativeResponse.json({ messages: stored });
+  };
+  roster(false, last);
+
+  const view = opened();
+  await waitFor(() => expect(shown(view.container, last)).toBe(1), {
+    timeout: 8_000,
+  });
+  // Past every try a failed read would have taken, and the replay's late arrival.
+  await sleep(2_500);
+
+  expect(shown(view.container, last)).toBe(1);
+  expect(shown(view.container, `Question ${turns - 1}`)).toBe(1);
+  expect(view.container.textContent).not.toContain(
+    "Couldn't load earlier messages",
+  );
+  expect(historyReads).toBe(1);
+}, 20_000);
+
 test("a turn still running streams in live", async () => {
   const LIVE_TEXT = "Matching the lookups against the cycle now";
   const start = lookupsReplayStart(channel.threadId);

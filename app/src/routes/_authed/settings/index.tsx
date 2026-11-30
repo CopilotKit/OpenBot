@@ -11,7 +11,7 @@ import { MessageListPreference } from "@/components/settings/message-list-prefer
 import { NameRow } from "@/components/settings/profile";
 import { SettingsPageRows } from "@/components/settings/settings-pages";
 import { StandingInstructionsRow } from "@/components/settings/standing-instructions";
-import { StarOnGitHubSection } from "@/components/settings/star-on-github";
+import { StarOnGitHubButton } from "@/components/settings/star-on-github";
 import { ThemeRow } from "@/components/settings/theme-row";
 import { UsageDataSection } from "@/components/settings/usage-data";
 import {
@@ -66,6 +66,8 @@ function RouteComponent() {
    */
   return (
     <PageShell
+      // OpenBot itself, not one of this person's settings, so beside the title, not in the list.
+      action={<StarOnGitHubButton />}
       description="Set your name, how OpenBot looks, and the instructions every Bot follows."
       title="General"
     >
@@ -126,8 +128,6 @@ function RouteComponent() {
           ))}
         </PageRows>
       </PageSection>
-      {/* OpenBot itself rather than this person's OpenBot. Gone when the deployment says so. */}
-      <StarOnGitHubSection />
       {/* Last, as GitHub and every settings page put it: deleting the account. */}
       <DeleteAccountSection />
     </PageShell>
