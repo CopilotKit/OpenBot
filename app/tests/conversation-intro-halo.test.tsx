@@ -22,7 +22,8 @@ import { deploymentKeys } from "../src/lib/deployment/queries";
  * The ring was the avatar's outline, left floating off a disc that idles at 94% of its box. The
  * hard edge was the transcript's scroller: in the desktop's default window the column gives the orb
  * a 16px gutter, and the halo reaches 40px. The pixels were the halo's pattern, which stood out far
- * more on the dark page, and showed through the disc where its mesh is clear.
+ * more on the dark page, and showed through the disc where its mesh is clear. The orb is drawn in
+ * SVG now, with its edge in the drawing and an opaque ground under its mesh; these hold it there.
  *
  * Rendered in a real Chromium, because what is cut and what is drawn is the browser's to decide. The
  * markup is the real intro inside the transcript's scroller, column and all, as ChatTranscript lays
@@ -160,8 +161,8 @@ type Box = { top: number; right: number; bottom: number; left: number };
 
 /**
  * Where the halo paints, and where it can be seen. The halo is the pattern's box (its mask is gone
- * by the box's edge) and the orb's glow, whose box is blurred outward by the blur's radius. It can
- * be seen inside the window and inside every ancestor that clips what overflows it.
+ * by the box's edge) and the orb, which draws nothing past its own box. It can be seen inside the
+ * window and inside every ancestor that clips what overflows it.
  */
 async function halo(tab: Page) {
   return tab.evaluate(() => {
@@ -170,22 +171,9 @@ async function halo(tab: Page) {
       return { top, right, bottom, left };
     };
     const pattern = document.querySelector(".orb-pattern");
-    const disc = document.querySelector(".bot-orb-live .agent-orb");
-    const glow = disc?.previousElementSibling;
-    if (!pattern || !disc || !glow) throw new Error("No orb in the intro");
-    const blur = Number.parseFloat(
-      /blur\(([\d.]+)px\)/.exec(getComputedStyle(glow).filter)?.[1] ?? "0",
-    );
-    const bloom = box(glow);
-    const painted = [
-      box(pattern),
-      {
-        top: bloom.top - blur,
-        right: bloom.right + blur,
-        bottom: bloom.bottom + blur,
-        left: bloom.left - blur,
-      },
-    ].reduce((all, one) => ({
+    const orb = document.querySelector(".bot-orb");
+    if (!pattern || !orb) throw new Error("No orb in the intro");
+    const painted = [box(pattern), box(orb)].reduce((all, one) => ({
       top: Math.min(all.top, one.top),
       right: Math.max(all.right, one.right),
       bottom: Math.max(all.bottom, one.bottom),
@@ -226,10 +214,10 @@ const whole = { top: true, right: true, bottom: true, left: true };
 /** How the orb is drawn: its outline, the disc's ground, and the halo's pattern against the page. */
 async function drawn(tab: Page) {
   return tab.evaluate(() => {
-    const wrapper = document.querySelector(".bot-orb-live");
-    const disc = wrapper?.querySelector(".agent-orb");
+    const wrapper = document.querySelector(".bot-orb");
+    const ground = wrapper?.querySelector(".bot-orb-ground");
     const pattern = document.querySelector(".orb-pattern");
-    if (!wrapper || !disc || !pattern) throw new Error("No orb in the intro");
+    if (!wrapper || !ground || !pattern) throw new Error("No orb in the intro");
     // Resolved to rgb by drawing each color on a canvas, so oklch and rgb compare alike.
     const canvas = document.createElement("canvas").getContext("2d");
     const rgb = (color: string) => {
@@ -261,7 +249,7 @@ async function drawn(tab: Page) {
       });
     return {
       outlines,
-      ground: rgb(getComputedStyle(disc).backgroundColor),
+      ground: rgb(getComputedStyle(ground).fill),
       halo:
         Number(shown.opacity) *
         Math.abs(lightness(shown.backgroundColor) - lightness(page)),

@@ -8,8 +8,6 @@
 export const REGIONS = [
   // The web app, and the Recorder's pages, which import it.
   "app/src/theme.css",
-  // The live orb, which keeps the light page's ground in both themes.
-  "app/src/styles.css",
   // OpenBot Desktop's setup window, its sign-in page and its native first paint.
   "desktop/src/styles.css",
   "desktop/src-tauri/src/connected/sign_in.rs",
