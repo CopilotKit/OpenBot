@@ -12,9 +12,9 @@ import {
   Text,
 } from "../../../src/components";
 import {
+  IconBell,
   IconBook,
   IconBrain,
-  IconChecks,
   IconChevronRight,
   IconClock,
   IconPlug,
@@ -26,7 +26,7 @@ import { useLoad } from "../../../src/use-load";
 /** Each part's glyph in the app's own set, which what is inside a screen is drawn with. */
 const ICONS: Record<MoreItem["key"], TablerIcon> = {
   routines: IconClock,
-  approvals: IconChecks,
+  notifications: IconBell,
   memory: IconBrain,
   skills: IconBook,
   connections: IconPlug,
@@ -34,8 +34,8 @@ const ICONS: Record<MoreItem["key"], TablerIcon> = {
 
 /**
  * More: the parts of the app that don't have a tab (src/more-items.ts). The routines Bots run, what every Bot
- * remembers, knows and connects to, and the approval inbox. Android's tab. On iOS the same list is a menu that
- * rises from the tab bar (src/more-menu.tsx), and this screen is not opened.
+ * remembers, knows and connects to, and Notifications. Android's tab. On iOS the same list is the system's menu
+ * over the tab bar's last button (app/(tabs)/_layout.tsx), and this screen opens only if that press is missed.
  */
 export default function More() {
   const { data: session } = authClient.useSession();
@@ -57,17 +57,17 @@ export default function More() {
       icon={ICONS[item.key]}
       title={item.title}
       description={
-        item.key === "approvals" && waiting
+        item.key === "notifications" && waiting
           ? `${waiting} waiting for you`
           : item.description
       }
       accessibilityLabel={
-        item.key === "approvals" && waiting
+        item.key === "notifications" && waiting
           ? `${item.title}, ${waiting} waiting`
           : item.title
       }
       trailing={
-        item.key === "approvals" && waiting ? (
+        item.key === "notifications" && waiting ? (
           <WaitingCount count={waiting} />
         ) : undefined
       }

@@ -2,7 +2,7 @@ import { Stack } from "expo-router";
 import { tabRoot, useHeaderOptions } from "../../../src/header";
 
 /**
- * More's stack: the list. What it opens (Routines, Memory, Skills, Connections, the approval inbox)
+ * More's stack: the list. What it opens (Routines, Memory, Skills, Connections, Notifications)
  * lives in the app's own stack, so a Bot's page opens the same screens, and nothing stacks.
  */
 export default function MoreLayout() {

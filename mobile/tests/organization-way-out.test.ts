@@ -96,10 +96,10 @@ test("Account's rows swipe for the way out, and both ways read the person's orga
 test("an empty list says so in the middle of the screen", () => {
   // The page and the list are as tall as what the person sees, and the empty state takes the room left in them.
   const screen = source("src", "components", "screen.tsx");
-  expect(screen).toContain("contentContainerStyle={{ minHeight: seen }}");
   expect(screen).toContain(
-    "contentContainerStyle={[{ minHeight: seen }, props.contentContainerStyle]}",
+    "contentContainerStyle={{ minHeight: seen?.height }}",
   );
+  expect(screen).toContain("{ minHeight: room?.height },");
   expect(source("src", "components", "empty-state.tsx")).toContain(
     'className="grow items-center justify-center',
   );
@@ -108,4 +108,12 @@ test("an empty list says so in the middle of the screen", () => {
     ["app", "(tabs)", "(conversations)", "index.tsx"],
   ])
     expect(source(...list)).toContain("<ScreenList");
+});
+
+test("the fade under the header shows only over what has scrolled under it", () => {
+  const screen = source("src", "components", "screen.tsx");
+  // A page says where it is scrolled to, and one that is at rest has no fade over its own first lines.
+  expect(screen).toContain("scrolledTo(event.nativeEvent.contentOffset.y)");
+  expect(screen).toContain("<TopFade under={under ?? false} />");
+  expect(screen).toContain("under === false ? 0 : 1");
 });

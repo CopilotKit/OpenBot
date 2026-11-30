@@ -11,20 +11,18 @@ import { useCSSVariable } from "uniwind";
 import type { TablerIcon } from "../icons";
 import { cn } from "./cn";
 import { Icon } from "./icon";
-import { Text } from "./text";
 
 /** What a row offers when it is swiped: `danger` for what deletes. */
 export type SwipeAction = {
+  /** What a screen reader calls it, with the row's name in it ("Delete HillClimbing"). Never drawn. */
   label: string;
-  /** What a screen reader calls it: the label names no row ("Delete HillClimbing"). */
-  accessibilityLabel?: string;
   icon: TablerIcon;
   tone?: "default" | "danger";
   onPress: () => void;
 };
 
-/** How wide the action's button is, and the room on each side of it. */
-const WIDTH = 76;
+/** The action's button: a square of this size, with its glyph alone. */
+const SIZE = 52;
 
 /** The one row whose action shows, so swiping a second row puts the first away, as the phone's lists do. */
 let shown: { close: () => void } | null = null;
@@ -49,27 +47,19 @@ function Action({
       <Animated.View style={[{ flex: 1 }, arriving]}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={action.accessibilityLabel ?? action.label}
+          accessibilityLabel={action.label}
           onPress={onPress}
           className={cn(
             "flex-1 items-center justify-center rounded-2xl active:opacity-80",
             danger ? "bg-danger" : "bg-fill",
           )}
-          style={{ width: WIDTH, borderCurve: "continuous" }}
+          style={{ width: SIZE, borderCurve: "continuous" }}
         >
           <Icon
             icon={action.icon}
-            size={22}
+            size={24}
             color={danger ? "accent-danger-foreground" : "accent-foreground"}
           />
-          <Text
-            className={cn(
-              "font-medium text-xs leading-[14px]",
-              danger ? "text-danger-foreground" : "text-foreground",
-            )}
-          >
-            {action.label}
-          </Text>
         </Pressable>
       </Animated.View>
     </View>
@@ -112,7 +102,7 @@ export function SwipeRow({
       ref={swipeable}
       enabled={!disabled}
       overshootRight={false}
-      rightThreshold={WIDTH / 2}
+      rightThreshold={SIZE / 2}
       childrenContainerStyle={{ backgroundColor: ground }}
       onSwipeableWillOpen={() => {
         if (shown !== self) shown?.close();
@@ -126,12 +116,7 @@ export function SwipeRow({
       )}
     >
       <View
-        accessibilityActions={[
-          {
-            name: "activate-swipe",
-            label: action.accessibilityLabel ?? action.label,
-          },
-        ]}
+        accessibilityActions={[{ name: "activate-swipe", label: action.label }]}
         onAccessibilityAction={act}
       >
         {children}

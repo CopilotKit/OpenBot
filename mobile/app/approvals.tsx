@@ -2,7 +2,7 @@ import { Redirect, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
 import { TextArea } from "heroui-native/text-area";
 import { TextField } from "heroui-native/text-field";
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { everyBot, loadApprovalInbox, ME, ORGANIZATION_ID } from "../src/api";
 import {
@@ -23,17 +23,26 @@ import {
   BotOrb,
   cn,
   EmptyState,
+  ListRow,
   Notice,
+  RowGlyph,
   ScrollScreen,
   Text,
+  Toggle,
 } from "../src/components";
-import { IconChecks } from "../src/icons";
+import { IconBell, IconChecks } from "../src/icons";
+import {
+  pushTurnedOn,
+  registerPush,
+  unregisterPush,
+} from "../src/notifications";
 import { useLoad } from "../src/use-load";
 
 /**
- * The approval inbox: what the person's Bots want to do and asked first about, each with only the
- * answers the server takes, and the questions they asked. Each is a row like a chat's, under its
- * Bot's orb, with hairlines between them. A notification opens it at one of them, which is ringed.
+ * Notifications: whether this phone is told, and what waits on the person. The phone's own switch is the first
+ * row. Under it, what the person's Bots want to do and asked first about, each with only the answers the
+ * server takes, and the questions they asked. Each is a row like a chat's, under its Bot's orb, with hairlines
+ * between them. A notification opens it at one of them, which is ringed.
  */
 export default function ApprovalsScreen() {
   const { requestId } = useLocalSearchParams<{ requestId?: string }>();
@@ -41,6 +50,26 @@ export default function ApprovalsScreen() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [pushOn, setPushOn] = useState(false);
+  // Said as it is on this phone, not as it was before the app last started.
+  useEffect(() => {
+    void pushTurnedOn()
+      .then(setPushOn)
+      .catch(() => {});
+  }, []);
+  /** The switch moves at once, and goes back if the phone or OpenBot refuses. */
+  function setNotifications(on: boolean) {
+    setPushOn(on);
+    setError("");
+    void (on ? registerPush() : unregisterPush()).catch((failure) => {
+      setPushOn(!on);
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : "Couldn't change notifications. Try again.",
+      );
+    });
+  }
   const load = useCallback(() => loadApprovalInbox(), []);
   const inbox = useLoad(load, Boolean(session));
   // Each Bot by its name: the list carries only its id.
@@ -101,6 +130,32 @@ export default function ApprovalsScreen() {
         <View className="px-4 pb-2">
           <Notice message={problem} />
         </View>
+      ) : null}
+      <ListRow
+        leading={<RowGlyph icon={IconBell} />}
+        title="Allow notifications"
+        description={
+          pushOn
+            ? "Bots tell you when they finish or need you."
+            : "Get told when a Bot finishes or needs you."
+        }
+        trailing={
+          <Toggle
+            value={pushOn}
+            onValueChange={setNotifications}
+            label="Allow notifications"
+          />
+        }
+      />
+      {pending?.length || questions.length ? (
+        <Text
+          variant="caption"
+          tone="muted"
+          accessibilityRole="header"
+          className="px-4 pt-6 pb-1 font-medium"
+        >
+          Waiting for you
+        </Text>
       ) : null}
       {pending?.map((request, index) => {
         // In the web card's words: what the Bot wants to do, why it asks, and what would change.

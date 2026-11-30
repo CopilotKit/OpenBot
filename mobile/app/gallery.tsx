@@ -335,7 +335,7 @@ export default function Gallery() {
             />
             <SwipeRow
               action={{
-                label: "Delete",
+                label: "Delete Hill Climbing",
                 icon: IconTrash,
                 tone: "danger",
                 onPress: () => {},
