@@ -703,6 +703,62 @@ deny-lists the address, retires the connector credentials they granted and their
 (see Linked accounts), and stops their Bots' computers. Reactivating them lifts a deny-list entry
 SCIM wrote, never one an administrator wrote.
 
+### Embedded sign-in
+
+An app that already signs its own people in can open OpenBot for them without a second login. The
+host app vouches for each person with a short-lived signed token, and OpenBot trusts that one
+issuer. It is off while `OPENBOT_EMBED_ISSUER` is unset.
+
+**The token.** The host signs a JWT and OpenBot checks it against the issuer's published keys.
+
+- Header: `alg` is `ES256`, `RS256` or `EdDSA`, and `kid` is required. Every key in the JWKS has a
+  `kid`. To rotate, publish the new key before signing with it.
+- Claims: `iss`, `aud`, `sub` (stable and never reused for another person), `email`, `name`,
+  `org` (`{ id, name }`), `role` (`"admin"` or `"member"`), `iat`, `exp` (at most `iat` + 300
+  seconds) and `jti` (accepted once, at sign-in).
+- Clock skew of at most 60 seconds is tolerated.
+
+| Variable                        | Meaning                                                                                                                                |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `OPENBOT_EMBED_ISSUER`          | The `iss` OpenBot accepts. Unset switches embedded sign-in off.                                                                        |
+| `OPENBOT_EMBED_JWKS_URL`        | Where the issuer publishes its keys, such as `https://app.example.com/.well-known/jwks.json`.                                          |
+| `OPENBOT_EMBED_AUDIENCE`        | The `aud` the token must carry, such as `https://openbot.example.com`.                                                                 |
+| `OPENBOT_EMBED_ORIGINS`         | Comma-separated origins of the host pages allowed to embed OpenBot, such as `https://app.example.com`.                                 |
+| `OPENBOT_EMBED_CLAIM_EMAIL`     | Claim that holds the email. Default `email`.                                                                                           |
+| `OPENBOT_EMBED_CLAIM_NAME`      | Claim that holds the name. Default `name`.                                                                                             |
+| `OPENBOT_EMBED_CLAIM_ORG`       | Claim that holds the organization. Default `org`.                                                                                      |
+| `OPENBOT_EMBED_CLAIM_ROLE`      | Claim that holds the role. Default `role`.                                                                                             |
+| `OPENBOT_EMBED_SESSION_SECONDS` | How long a session lasts. Default `3600`.                                                                                              |
+| `OPENBOT_EMBED_COOKIE`          | `lax` or `none-partitioned`. Use `lax` when the host is on the same site as OpenBot and `none-partitioned` when it is on another site. |
+
+**Web.** The host page sets `window.__OPENBOT_EMBED__` or calls
+`configureEmbed({ apiBaseUrl, getAssertion, onSignedOut })`. The app POSTs the token to
+`/api/auth/embed/session` and gets OpenBot's normal session cookie back. When a request returns
+`401`, it asks `getAssertion` for a fresh token and renews. **Native apps and devices** skip the
+cookie and send `Authorization: Bearer <token>` to `/api/v2` and `/api/copilotkit`.
+
+**Removing people.** Tokens last at most five minutes, so a person the host stops vouching for
+loses access quickly. To remove them from OpenBot, use `revokePersonAccess` with an admin API key,
+or SCIM.
+
+**Trust.** A new embedded account is linked to an existing person with the same email. The trusted
+issuer can therefore sign in as any address the allowed email domains admit, including accounts
+that already exist. Trust only an issuer you would trust with those accounts.
+
+**Organizations.** With `OPENBOT_ORGANIZATION_AUTHORITY=local`, everyone works in one organization.
+With `intelligence-platform`, there is one OpenBot organization per host `org.id`, created by the
+first `admin` to arrive. A `member` who arrives first is refused with `EMBED_NO_ORGANIZATION`. A
+person in several host organizations lands in the one the token names.
+
+**Check a token.** Before wiring up a host, check one against the same rules:
+
+```sh
+bun scripts/check-embed-token.ts --jwks <url> --issuer <iss> --audience <aud> [--token <jwt>]
+```
+
+Without `--token` it reads the token from stdin. It exits `0` when the token is accepted, `1` when
+it is refused and `2` on a usage error. It does not check `jti` reuse.
+
 ## One Bot handing work to another
 
 | Variable                   | Meaning                                                                                     |
