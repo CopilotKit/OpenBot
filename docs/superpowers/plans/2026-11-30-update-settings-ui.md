@@ -29,3 +29,9 @@ The update dialog shows checking, up-to-date, availability, release notes, byte 
 The frontend consumes native publisher eligibility and configured channel feeds. It cannot grant preview access from a page email. Production preview channels stay unavailable until trusted entitlement provisioning and signed publication are configured.
 
 Native progress currently ends at desktop restart. This slice does not claim persisted post-restart runtime completion. Setup uses the native fallback until its renderer supports the shared modal. Automatic background downloads have no new editable preference in this slice.
+
+## Snapshot reconciliation
+
+New native status exposes `availableVersion` independently of dismissed banner visibility. The dialog uses that field to retire a withdrawn manual offer and only falls back to notes/readiness from the same release identity.
+
+Older shells cannot distinguish a dismissed offer from a withdrawn offer while both answer `version: null`. A later null retires a checked release that native polling previously displayed. A manually checked, already-dismissed release keeps its matching metadata until another explicit check or an observed native offer supersedes it. The new native field removes this ambiguity for current shells.

@@ -59,6 +59,8 @@ export type IntelligenceReadiness =
 export type DesktopAppUpdate = {
   /** The version to offer; null when there is none, or this person closed the banner on it. */
   version: string | null;
+  /** Unhidden native availability, even when the banner was dismissed. Absent on older shells. */
+  availableVersion?: string | null;
   /** The desktop app's own version. */
   current: string;
   /** Set from the click on Update and restart until the app restarts. */

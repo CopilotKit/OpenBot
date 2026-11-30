@@ -3,7 +3,7 @@ import {
   updateOffered,
 } from "@openbot/shared/desktop-updates";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -47,14 +47,34 @@ export function DesktopUpdateDialog() {
         void invokeDesktop("set_update_ui", { ready: false }).catch(() => {});
     };
   }, []);
-  if (!desktopShell()) return null;
   const data = offer.data;
   const checked = dialog.checked;
-  const version =
-    data?.version ??
-    (checked?.found === "available" || checked?.found === "installing"
+  // A legacy shell cannot distinguish a dismissed banner from a withdrawn offer. Keep an
+  // explicit dismissed check only while this check has never observed a visible native offer.
+  // Once native polling displayed an offer, a later null retires that checked snapshot too.
+  const legacyOffer = useRef({ checked, observedVisibleOffer: false });
+  if (legacyOffer.current.checked !== checked) {
+    legacyOffer.current = { checked, observedVisibleOffer: false };
+  }
+  if (data?.version) legacyOffer.current.observedVisibleOffer = true;
+  if (!desktopShell()) return null;
+  const checkedVersion =
+    checked?.found === "available" || checked?.found === "installing"
       ? checked.version
-      : null);
+      : null;
+  const checkStillAvailable =
+    checkedVersion &&
+    (data?.availableVersion !== undefined
+      ? data.availableVersion === checkedVersion
+      : !legacyOffer.current.observedVisibleOffer);
+  const version =
+    data?.version ?? (checkStillAvailable ? checkedVersion : null);
+  const matchingCheck =
+    checked?.found === "available" && checked.version === version
+      ? checked
+      : null;
+  const nativeMatches = version !== null && data?.version === version;
+  const readiness = (nativeMatches ? data.ready : null) ?? matchingCheck?.ready;
   const installing = data?.installing;
   const busy = dialog.installing || !!installing;
   const phase = data?.phase;
@@ -85,7 +105,9 @@ export function DesktopUpdateDialog() {
             ? "Update available"
             : "OpenBot is up to date";
   const notes =
-    data?.notes ?? (checked?.found === "available" ? checked.notes : null);
+    nativeMatches && data.notes !== undefined
+      ? data.notes
+      : matchingCheck?.notes;
   return (
     <Dialog
       open={dialog.open}
@@ -124,7 +146,7 @@ export function DesktopUpdateDialog() {
           ) : version ? (
             <>
               <p className="text-muted-foreground" role="status">
-                {updateOffered(version, data?.ready)}
+                {updateOffered(version, readiness)}
               </p>
               <p className="text-muted-foreground">
                 Updating installs the new version and restarts OpenBot.
