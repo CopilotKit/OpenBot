@@ -113,41 +113,56 @@ function main() {
     { stdout: "pipe", stderr: "pipe" },
   );
   let current: unknown;
+  let currentText: string | undefined;
+  const pointerAssets = new Set<string>();
+  const readPointerAsset = (name: string) => {
+    const currentDir = mkdtempSync(join(tmpdir(), "preview-current-"));
+    try {
+      run([
+        "gh",
+        "release",
+        "download",
+        pointerTag,
+        "--repo",
+        repository,
+        "--pattern",
+        name,
+        "--dir",
+        currentDir,
+      ]);
+      return readFileSync(join(currentDir, name), "utf8");
+    } finally {
+      rmSync(currentDir, { recursive: true, force: true });
+    }
+  };
   if (pointer.exitCode === 0) {
     const state = JSON.parse(pointer.stdout.toString());
     if (state.isPrerelease !== true || state.isDraft !== false)
       throw new Error("Preview pointer must remain a published prerelease");
-    if (
-      state.assets.some(
-        (asset: { name: string }) => asset.name === "latest.json",
-      )
-    ) {
-      const currentDir = mkdtempSync(join(tmpdir(), "preview-current-"));
-      try {
-        run([
-          "gh",
-          "release",
-          "download",
-          pointerTag,
-          "--repo",
-          repository,
-          "--pattern",
-          "latest.json",
-          "--dir",
-          currentDir,
-        ]);
-        current = JSON.parse(
-          readFileSync(join(currentDir, "latest.json"), "utf8"),
-        );
-      } finally {
-        rmSync(currentDir, { recursive: true, force: true });
-      }
+    if (!Array.isArray(state.assets))
+      throw new Error(
+        "Preview pointer assets are unreadable; operator recovery is required",
+      );
+    for (const asset of state.assets)
+      pointerAssets.add(String(object(asset, "pointer asset").name));
+    if (!pointerAssets.has("latest.json")) {
+      throw new Error(
+        `Existing ${pointerTag} has no latest.json; operator recovery is required. Restore its highest validated publication checkpoint before retrying. Do not reinitialize an existing pointer.`,
+      );
+    }
+    currentText = readPointerAsset("latest.json");
+    try {
+      current = JSON.parse(currentText);
+    } catch {
+      throw new Error(
+        `Existing ${pointerTag}/latest.json is corrupt; restore its highest validated publication checkpoint before retrying.`,
+      );
     }
   } else if (!/HTTP 404|release not found/i.test(pointer.stderr.toString()))
     throw new Error(
       `Could not read preview pointer: ${pointer.stderr.toString().trim()}`,
     );
-  const plan = buildPreviewFeed({
+  const feedInput = {
     candidate,
     release: json("release-manifest.json"),
     pins: json("container-images.json"),
@@ -155,7 +170,48 @@ function main() {
     repository,
     releaseTag: tag,
     current,
-  });
+  };
+  const plan = buildPreviewFeed(feedInput);
+  // Immutable intent checkpoints preserve ordering even if an upload's outcome is ambiguous.
+  const checkpoints = [...pointerAssets].filter((name) =>
+    name.startsWith("publication-"),
+  );
+  const checkpointPattern =
+    /^publication-v(\d+\.\d+\.\d+-internal\.[1-9]\d*\.[01]\.g[0-9a-f]{12})\.json$/;
+  for (const name of checkpoints)
+    if (!checkpointPattern.test(name))
+      throw new Error(
+        "Malformed publication checkpoint; operator recovery is required",
+      );
+  checkpoints.sort((a, b) =>
+    Bun.semver.order(
+      checkpointPattern.exec(b)?.[1] ?? "",
+      checkpointPattern.exec(a)?.[1] ?? "",
+    ),
+  );
+  const highest = checkpoints[0];
+  if (highest) {
+    const checkpoint = object(
+      JSON.parse(readPointerAsset(highest)),
+      "publication checkpoint",
+    );
+    if (checkpoint.version !== checkpointPattern.exec(highest)?.[1])
+      throw new Error(
+        "Publication checkpoint identity does not match its immutable name",
+      );
+    buildPreviewFeed({ ...feedInput, current: checkpoint });
+    const checkpointIdentity = object(
+      checkpoint.preview,
+      "checkpoint identity",
+    );
+    run([
+      "git",
+      "merge-base",
+      "--is-ancestor",
+      String(checkpointIdentity.sourceSha),
+      String(candidate.sourceSha),
+    ]);
+  }
   if (current) {
     const old = object(object(current, "current").preview, "previous identity");
     run([
@@ -231,18 +287,60 @@ function main() {
     ]);
   const output = mkdtempSync(join(tmpdir(), "preview-feed-"));
   try {
+    const persistCheckpoint = (feed: unknown, text: string) => {
+      const version = String(object(feed, "checkpoint feed").version);
+      const name = `publication-v${version}.json`;
+      if (!checkpointPattern.test(name))
+        throw new Error("Refusing malformed immutable publication checkpoint");
+      if (pointerAssets.has(name)) {
+        if (readPointerAsset(name) !== text)
+          throw new Error(
+            "An immutable publication checkpoint cannot be replaced",
+          );
+        return;
+      }
+      const file = join(output, name);
+      writeFileSync(file, text);
+      run(["gh", "release", "upload", pointerTag, file, "--repo", repository]);
+      pointerAssets.add(name);
+    };
+    if (currentText !== undefined) persistCheckpoint(current, currentText);
+    const nextText = `${JSON.stringify(plan.feed, null, 2)}\n`;
+    persistCheckpoint(plan.feed, nextText);
     const file = join(output, "latest.json");
-    writeFileSync(file, `${JSON.stringify(plan.feed, null, 2)}\n`);
-    run([
-      "gh",
-      "release",
-      "upload",
-      pointerTag,
-      file,
-      "--repo",
-      repository,
-      "--clobber",
-    ]);
+    writeFileSync(file, nextText);
+    const uploadLatest = () =>
+      run([
+        "gh",
+        "release",
+        "upload",
+        pointerTag,
+        file,
+        "--repo",
+        repository,
+        "--clobber",
+      ]);
+    try {
+      uploadLatest();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (currentText !== undefined) {
+        writeFileSync(file, currentText);
+        try {
+          uploadLatest();
+        } catch {
+          throw new Error(
+            `${message}. Previous feed restoration failed; operator recovery is required. Immutable publication checkpoints remain on ${pointerTag}.`,
+          );
+        }
+        throw new Error(
+          `${message}. Previous feed restored. The intended publication checkpoint remains; retry this candidate or a newer one.`,
+        );
+      }
+      throw new Error(
+        `${message}. Initial feed upload failed; operator recovery is required. Restore the validated publication checkpoint on ${pointerTag}; do not reinitialize it.`,
+      );
+    }
   } finally {
     rmSync(output, { recursive: true, force: true });
   }

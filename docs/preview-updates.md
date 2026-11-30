@@ -58,7 +58,15 @@ Their feed uses Tauri's existing `version`, `notes`, `pub_date`, and `platforms`
 
 The pointer changes after all immutable artifacts exist and every updater signature verifies against the public key in the trusted checkout's signing overlay. A failed verification changes nothing remotely. A failed or older run cannot replace a newer pointer. Publication also requires the previous source commit to be an ancestor of the candidate. Republishing the identical feed is a no-op.
 
-The workflow serializes publishers per channel. GitHub's asset replacement can briefly make `latest.json` unavailable. The desktop controller must retain its last successful answer and retry a failed read. This is not an atomic CDN pointer swap.
+The workflow serializes publishers per channel. Before replacing `latest.json`, the publisher saves immutable `publication-v<full-version>.json` checkpoints for the previous and intended feeds on the channel release. GitHub's asset replacement deletes the old asset before uploading its replacement. If that upload fails, the publisher restores the previous feed when possible. The intended checkpoint remains as a high-water mark because a failed request can have an ambiguous server outcome. A later run cannot publish an older identity, even after restoration.
+
+An existing channel release with a missing or corrupt `latest.json` always fails closed. It is never treated as a new channel. An initial bootstrap whose upload fails also requires operator recovery. The desktop controller must retain its last successful answer and retry a failed read. This is not an atomic CDN pointer swap.
+
+### Recover a missing feed
+
+Only an operator restores a channel whose feed is missing or corrupt. Inspect the release's immutable `publication-v<full-version>.json` assets and the failed run. Identify the highest validated intended version, with the expected channel, repository, source ancestry, and signed artifacts. Restore those exact checkpoint bytes as `latest.json` on that channel release. Then retry the same candidate or a newer one through the protected workflow.
+
+Do not restore a lower checkpoint to bypass an intended higher publication. Do not delete checkpoints or reinitialize an existing pointer. An empty channel release without a validated checkpoint requires investigation of the failed bootstrap before an operator repairs it. The normal publisher does not guess a previous identity.
 
 ## Signed preview packaging
 
