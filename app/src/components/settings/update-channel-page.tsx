@@ -1,4 +1,5 @@
 import {
+  DOESNT_UPDATE_ITSELF,
   type DesktopUpdateChannel,
   type DesktopUpdateSettings,
   UPDATE_CHANNEL_LABEL,
@@ -135,6 +136,8 @@ export function UpdateChannelForm({
       },
     );
   };
+  if (!settings.updatesItself)
+    return <p className="text-muted-foreground">{DOESNT_UPDATE_ITSELF}</p>;
   if (!settings.previewEligible && settings.channel === "stable")
     return (
       <p className="text-muted-foreground">

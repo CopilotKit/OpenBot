@@ -1,3 +1,4 @@
+import { DOESNT_UPDATE_ITSELF } from "@openbot/shared/desktop-updates";
 import {
   afterAll,
   afterEach,
@@ -21,17 +22,26 @@ const settings = {
 };
 let failure: unknown;
 let reads: number;
+let updatesItself: boolean;
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost:3010/" }));
 beforeEach(() => {
   failure = null;
   reads = 0;
+  updatesItself = true;
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
     invoke: async (command: string) => {
       if (!command.endsWith("|update_settings"))
         throw new Error("Unexpected command");
       reads++;
       if (failure) throw failure;
-      return settings;
+      return {
+        ...settings,
+        updatesItself,
+        previewEligible: updatesItself,
+        availableChannels: updatesItself
+          ? settings.availableChannels
+          : ["stable"],
+      };
     },
     transformCallback: () => 0,
   };
@@ -100,4 +110,15 @@ test("a failed refresh preserves cached settings and provides retry", async () =
   await waitFor(() => expect(view.queryByRole("alert")).toBeNull());
   expect(view.getByRole("radio", { name: /^Nightly/ })).toBeTruthy();
   expect(reads).toBe(2);
+});
+
+test("a desktop build that does not update itself shows the shared explanation and no channel controls", async () => {
+  updatesItself = false;
+  const view = open();
+  await view.findByText(DOESNT_UPDATE_ITSELF);
+  expect(
+    view.queryByText("This desktop app follows Stable releases."),
+  ).toBeNull();
+  expect(view.queryByRole("radio")).toBeNull();
+  expect(view.queryByRole("button")).toBeNull();
 });
