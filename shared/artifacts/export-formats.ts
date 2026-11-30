@@ -118,8 +118,8 @@ export function exportFileName(title: string, extension: string): string {
     // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it removes
     .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, " ")
     .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^\.+/, "")
+    // No leading dot (a hidden file) and nothing that reads as a path out of a folder.
+    .replace(/^[.\s]+/, "")
     .slice(0, 120)
     .trim();
   return `${cleaned || "Artifact"}.${extension}`;
