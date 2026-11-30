@@ -30,6 +30,7 @@ import type {
   StartWindowsComputerRecordingHeaders,
   StopWindowsComputerRecordingHeaders,
   TakeWindowsComputerControlHeaders,
+  TooManyRequestsResponse,
   TooManyWindowsComputerEnrollmentCodesResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
@@ -101,6 +102,7 @@ export const getGetWindowsComputerQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | WindowsComputerNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -146,6 +148,7 @@ export type GetWindowsComputerQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | WindowsComputerNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -156,6 +159,7 @@ export function useGetWindowsComputer<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | WindowsComputerNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -189,6 +193,7 @@ export function useGetWindowsComputer<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | WindowsComputerNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -222,6 +227,7 @@ export function useGetWindowsComputer<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | WindowsComputerNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -251,6 +257,7 @@ export function useGetWindowsComputer<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | WindowsComputerNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -336,6 +343,7 @@ export const getTakeWindowsComputerControlMutationOptions = <
     | ForbiddenResponse
     | WindowsComputerNotFoundResponse
     | WindowsComputerConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | WindowsComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -385,6 +393,7 @@ export type TakeWindowsComputerControlMutationError =
   | ForbiddenResponse
   | WindowsComputerNotFoundResponse
   | WindowsComputerConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | WindowsComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -403,6 +412,7 @@ export const useTakeWindowsComputerControl = <
     | ForbiddenResponse
     | WindowsComputerNotFoundResponse
     | WindowsComputerConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | WindowsComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -483,6 +493,7 @@ export const getReleaseWindowsComputerControlMutationOptions = <
     | ForbiddenResponse
     | WindowsComputerNotFoundResponse
     | WindowsComputerConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | WindowsComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -536,6 +547,7 @@ export type ReleaseWindowsComputerControlMutationError =
   | ForbiddenResponse
   | WindowsComputerNotFoundResponse
   | WindowsComputerConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | WindowsComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -554,6 +566,7 @@ export const useReleaseWindowsComputerControl = <
     | ForbiddenResponse
     | WindowsComputerNotFoundResponse
     | WindowsComputerConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | WindowsComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -640,6 +653,7 @@ export const getStartWindowsComputerRecordingMutationOptions = <
     | ForbiddenResponse
     | WindowsComputerNotFoundResponse
     | WindowsComputerConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | WindowsComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -695,6 +709,7 @@ export type StartWindowsComputerRecordingMutationError =
   | ForbiddenResponse
   | WindowsComputerNotFoundResponse
   | WindowsComputerConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | WindowsComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -714,6 +729,7 @@ export const useStartWindowsComputerRecording = <
     | ForbiddenResponse
     | WindowsComputerNotFoundResponse
     | WindowsComputerConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | WindowsComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -800,6 +816,7 @@ export const getStopWindowsComputerRecordingMutationOptions = <
     | ForbiddenResponse
     | WindowsComputerNotFoundResponse
     | WindowsComputerConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | WindowsComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -855,6 +872,7 @@ export type StopWindowsComputerRecordingMutationError =
   | ForbiddenResponse
   | WindowsComputerNotFoundResponse
   | WindowsComputerConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | WindowsComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -874,6 +892,7 @@ export const useStopWindowsComputerRecording = <
     | ForbiddenResponse
     | WindowsComputerNotFoundResponse
     | WindowsComputerConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | WindowsComputerUnavailableResponse
     | UnexpectedErrorResponse,

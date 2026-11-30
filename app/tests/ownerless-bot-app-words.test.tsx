@@ -329,7 +329,7 @@ describe("a member, on a Bot nobody owns, is told only an admin can give it apps
     );
     const text = await page(
       view,
-      `Only an admin can give it apps: ${ADMINS}. Until then this Bot can only talk with you.`,
+      `This is a shared Bot. Apps given to it reach everyone who uses it, so an admin gives them: ${ADMINS}. Until then this Bot can only talk with you.`,
     );
     expect(text).toContain(`Only an admin can give it skills: ${ADMINS}.`);
     expect(text).not.toMatch(/owner/i);

@@ -98,7 +98,7 @@
   --opendots-tag-ink: var(--opendots-active-ink);
 }
 
-/* OpenDots sets its type in the system face, not Inter, at a 14px base. */
+/* OpenDots sets its type in the system face, not Figtree, at a 14px base. */
 :root[data-skin="opendots"],
 :root[data-skin="opendots"] body {
   font-family: var(--opendots-font);

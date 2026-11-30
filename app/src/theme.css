@@ -106,8 +106,11 @@ body {
   min-height: 100vh;
   background: var(--background);
   color: var(--foreground);
-  /* "Inter Variable" is the face @fontsource-variable/inter loads; plain Inter matches only one installed locally. */
-  font-family: "Inter Variable", Inter, ui-sans-serif, system-ui, sans-serif;
+  /*
+   * "Figtree Variable" is the face @fontsource-variable/figtree loads. It covers Latin only:
+   * Cyrillic, Greek and every other script fall through to the system's face, letter by letter.
+   */
+  font-family: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
 }
 
 /*
@@ -145,7 +148,7 @@ body {
   --text-3xl: 1.7578125rem; /* 28.125px */
   --text-4xl: 2.109375rem; /* 33.75px */
   --font-heading: var(--font-sans);
-  --font-sans: "Inter Variable", sans-serif;
+  --font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);

@@ -23,6 +23,7 @@ import type {
   AccountDeletion,
   AccountDeletionConflictResponse,
   AccountDeletionForbiddenResponse,
+  AccountDeletionIncompleteResponse,
   AccountDeletionNotConfirmedResponse,
   AccountDeletionSignInOnlyResponse,
   AccountDeletionUnderWayResponse,
@@ -30,7 +31,6 @@ import type {
   AdvanceOnboardingHeaders,
   AdvanceOnboardingRequest,
   CancelAccountDeletionHeaders,
-  CancelledAccountDeletion,
   CompanySignIn,
   CompanySignInProviderNotFoundResponse,
   CompanySignInTicket,
@@ -39,6 +39,7 @@ import type {
   CompleteOnboardingHeaders,
   CreateCompanySignInTicketHeaders,
   CreateCompanySignInTicketRequest,
+  DeletedAccount,
   ForbiddenResponse,
   GetPersonResponse,
   IdempotencyConflictResponse,
@@ -59,12 +60,12 @@ import type {
   RequestAccountDeletionRequest,
   RestorePersonAccessHeaders,
   RevokePersonAccessHeaders,
-  ScheduledAccountDeletion,
   ServerErrorResponse,
   ServiceTerms,
   ServiceTermsConflictResponse,
   SignInUnavailableResponse,
   StandingInstructions,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UpdatePersonHeaders,
@@ -151,6 +152,7 @@ export const getListPeopleQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -192,6 +194,7 @@ export type ListPeopleQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -202,6 +205,7 @@ export function useListPeople<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -232,6 +236,7 @@ export function useListPeople<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -262,6 +267,7 @@ export function useListPeople<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -288,6 +294,7 @@ export function useListPeople<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -355,6 +362,7 @@ export const getGetPersonQueryOptions = <
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -398,6 +406,7 @@ export type GetPersonQueryError =
   | UnauthenticatedResponse
   | PersonForbiddenResponse
   | PersonNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -408,6 +417,7 @@ export function useGetPerson<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -438,6 +448,7 @@ export function useGetPerson<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -468,6 +479,7 @@ export function useGetPerson<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -494,6 +506,7 @@ export function useGetPerson<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -586,6 +599,7 @@ export const getUpdatePersonMutationOptions = <
     | PersonForbiddenResponse
     | PersonNotFoundResponse
     | PersonConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -640,6 +654,7 @@ export type UpdatePersonMutationError =
   | PersonForbiddenResponse
   | PersonNotFoundResponse
   | PersonConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdatePersonMutationVariables = {
@@ -659,6 +674,7 @@ export const useUpdatePerson = <
     | PersonForbiddenResponse
     | PersonNotFoundResponse
     | PersonConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -739,6 +755,7 @@ export const getRevokePersonAccessMutationOptions = <
     | AdminOnlyResponse
     | PersonNotFoundResponse
     | PersonConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -792,6 +809,7 @@ export type RevokePersonAccessMutationError =
   | AdminOnlyResponse
   | PersonNotFoundResponse
   | PersonConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RevokePersonAccessMutationVariables = {
@@ -810,6 +828,7 @@ export const useRevokePersonAccess = <
     | AdminOnlyResponse
     | PersonNotFoundResponse
     | PersonConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -893,6 +912,7 @@ export const getRestorePersonAccessMutationOptions = <
     | AdminOnlyResponse
     | PersonNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -946,6 +966,7 @@ export type RestorePersonAccessMutationError =
   | AdminOnlyResponse
   | PersonNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RestorePersonAccessMutationVariables = {
@@ -964,6 +985,7 @@ export const useRestorePersonAccess = <
     | AdminOnlyResponse
     | PersonNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1053,6 +1075,7 @@ export const getAdvanceOnboardingMutationOptions = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1107,6 +1130,7 @@ export type AdvanceOnboardingMutationError =
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type AdvanceOnboardingMutationVariables = {
@@ -1126,6 +1150,7 @@ export const useAdvanceOnboarding = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1206,6 +1231,7 @@ export const getCompleteOnboardingMutationOptions = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1259,6 +1285,7 @@ export type CompleteOnboardingMutationError =
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CompleteOnboardingMutationVariables = {
@@ -1277,6 +1304,7 @@ export const useCompleteOnboarding = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1343,6 +1371,7 @@ export const getGetServiceTermsQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1394,6 +1423,7 @@ export type GetServiceTermsQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | PersonNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1404,6 +1434,7 @@ export function useGetServiceTerms<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1438,6 +1469,7 @@ export function useGetServiceTerms<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1472,6 +1504,7 @@ export function useGetServiceTerms<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1502,6 +1535,7 @@ export function useGetServiceTerms<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1599,6 +1633,7 @@ export const getAcceptServiceTermsMutationOptions = <
     | OwnOnlyResponse
     | PersonNotFoundResponse
     | ServiceTermsConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1653,6 +1688,7 @@ export type AcceptServiceTermsMutationError =
   | OwnOnlyResponse
   | PersonNotFoundResponse
   | ServiceTermsConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type AcceptServiceTermsMutationVariables = {
@@ -1672,6 +1708,7 @@ export const useAcceptServiceTerms = <
     | OwnOnlyResponse
     | PersonNotFoundResponse
     | ServiceTermsConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1738,6 +1775,7 @@ export const getGetStandingInstructionsQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1792,6 +1830,7 @@ export type GetStandingInstructionsQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1802,6 +1841,7 @@ export function useGetStandingInstructions<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1836,6 +1876,7 @@ export function useGetStandingInstructions<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1870,6 +1911,7 @@ export function useGetStandingInstructions<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1900,6 +1942,7 @@ export function useGetStandingInstructions<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1997,6 +2040,7 @@ export const getUpdateStandingInstructionsMutationOptions = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2051,6 +2095,7 @@ export type UpdateStandingInstructionsMutationError =
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateStandingInstructionsMutationVariables = {
@@ -2070,6 +2115,7 @@ export const useUpdateStandingInstructions = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2136,6 +2182,7 @@ export const getGetPreferencesQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2182,6 +2229,7 @@ export type GetPreferencesQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2192,6 +2240,7 @@ export function useGetPreferences<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2222,6 +2271,7 @@ export function useGetPreferences<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2252,6 +2302,7 @@ export function useGetPreferences<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2278,6 +2329,7 @@ export function useGetPreferences<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2371,6 +2423,7 @@ export const getUpdatePreferencesMutationOptions = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2425,6 +2478,7 @@ export type UpdatePreferencesMutationError =
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdatePreferencesMutationVariables = {
@@ -2444,6 +2498,7 @@ export const useUpdatePreferences = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2507,6 +2562,7 @@ export const getGetCompanySignInQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2558,6 +2614,7 @@ export type GetCompanySignInQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2568,6 +2625,7 @@ export function useGetCompanySignIn<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2602,6 +2660,7 @@ export function useGetCompanySignIn<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2636,6 +2695,7 @@ export function useGetCompanySignIn<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2666,6 +2726,7 @@ export function useGetCompanySignIn<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2763,6 +2824,7 @@ export const getCreateCompanySignInTicketMutationOptions = <
     | CompanySignInTicketForbiddenResponse
     | CompanySignInProviderNotFoundResponse
     | CompanySignInTicketConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2819,6 +2881,7 @@ export type CreateCompanySignInTicketMutationError =
   | CompanySignInTicketForbiddenResponse
   | CompanySignInProviderNotFoundResponse
   | CompanySignInTicketConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | SignInUnavailableResponse
   | UnexpectedErrorResponse;
@@ -2839,6 +2902,7 @@ export const useCreateCompanySignInTicket = <
     | CompanySignInTicketForbiddenResponse
     | CompanySignInProviderNotFoundResponse
     | CompanySignInTicketConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2870,8 +2934,8 @@ export const getGetAccountDeletionUrl = () => {
 };
 
 /**
- * Return whether the caller's account is scheduled to be deleted, and when, and what stops it being deleted now. An account belongs to the person, not to an organization, so this sits outside every organization's address. blockers lists each organization the person has to deal with first, as GitHub does: one where they are the only owner (only_owner), which they hand to another owner or delete, and one where they are an owner beside others (owner_must_leave), which they leave, and one with no owner where they are the only admin (only_admin, as a self-hosted OpenBot's one organization is run), where they make another member an admin. Other memberships end with the account and block nothing; so does the person's own organization when they are its only member. Once a deletion is scheduled, every other operation answers 403 with the code ACCOUNT_PENDING_DELETION until it is cancelled or the account is gone; this one, cancelAccountDeletion and requestAccountDeletion still answer, so the apps can say when the account goes and offer to cancel it or to delete it now, and so do listOrganizations and getPerson for the person themselves, so an app opened afresh knows who they are. Only the person themselves may read it, signed in to OpenBot or its app, never with an API key.
- * @summary Read where deleting the caller's account stands
+ * Return what stops the caller's account being deleted now, and whether a deletion they confirmed is still finishing. An account belongs to the person, not to an organization, so this sits outside every organization's address. blockers lists each organization the person has to deal with first, as GitHub does: one where they are the only owner (only_owner), which they hand to another owner or delete, and one where they are an owner beside others (owner_must_leave), which they leave, and one with no owner where they are the only admin (only_admin, as a self-hosted OpenBot's one organization is run), where they make another member an admin. Other memberships end with the account and block nothing; so does the person's own organization when they are its only member. status is deleting only when a deletion stopped partway (the server was interrupted): the server finishes it on its own, and requestAccountDeletion finishes it at once. While it is deleting, every other operation answers 403 with the code ACCOUNT_PENDING_DELETION; this one and requestAccountDeletion still answer, and so do listOrganizations and getPerson for the person themselves, so an app opened afresh knows who they are. Only the person themselves may read it, signed in to OpenBot or its app, never with an API key.
+ * @summary Read what stops the caller's account being deleted
  */
 export const getAccountDeletion = async (
   options?: Parameters<typeof apiRequest>[1],
@@ -2891,6 +2955,7 @@ export const getGetAccountDeletionQueryOptions = <
   TError =
     | UnauthenticatedResponse
     | AccountDeletionSignInOnlyResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(options?: {
@@ -2924,6 +2989,7 @@ export type GetAccountDeletionQueryResult = NonNullable<
 export type GetAccountDeletionQueryError =
   | UnauthenticatedResponse
   | AccountDeletionSignInOnlyResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2932,6 +2998,7 @@ export function useGetAccountDeletion<
   TError =
     | UnauthenticatedResponse
     | AccountDeletionSignInOnlyResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2962,6 +3029,7 @@ export function useGetAccountDeletion<
   TError =
     | UnauthenticatedResponse
     | AccountDeletionSignInOnlyResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2992,6 +3060,7 @@ export function useGetAccountDeletion<
   TError =
     | UnauthenticatedResponse
     | AccountDeletionSignInOnlyResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3010,7 +3079,7 @@ export function useGetAccountDeletion<
   queryKey: DataTag<QueryKey, TData, TError>;
 };
 /**
- * @summary Read where deleting the caller's account stands
+ * @summary Read what stops the caller's account being deleted
  */
 
 export function useGetAccountDeletion<
@@ -3018,6 +3087,7 @@ export function useGetAccountDeletion<
   TError =
     | UnauthenticatedResponse
     | AccountDeletionSignInOnlyResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3050,14 +3120,14 @@ export const getRequestAccountDeletionUrl = () => {
 };
 
 /**
- * Schedule the caller's account to be deleted, 14 days from now, or at once with immediate true. From this moment the person is signed out everywhere, their API keys, app sign-ins and connections end, their Bots, routines and computers stop, and nothing runs for them. Their memberships read as deactivated. Signing in again before the deletion is allowed only to see when it happens, to cancel it (cancelAccountDeletion), or to delete it now: asked again with immediate true, the deletion already scheduled is made due at once; asked again without it, the deletion is answered as it stands. When the wait ends, the account is deleted on its own, with everything the person owns. What they wrote in organizations shared with others stays, shown as from a deleted user, and security log entries are kept for 180 days without their name or email. The person confirms by sending the email address they sign in with and the words delete my account; either one wrong is refused with 422. The session must have signed in within the last 10 minutes: an older one is refused with 403 and the code REAUTHENTICATE, and the apps send the person through sign-in again. An organization that blocks it (getAccountDeletion's blockers) refuses it with 409 and the code ACCOUNT_DELETION_BLOCKED, listing them. Only the person themselves may do this, signed in to OpenBot or its app, never with an API key.
+ * Delete the caller's account now, in this request. There is no wait and nothing to cancel: when it answers 200 the account is gone, with every sign-in, API key and app sign-in it had, and nothing of the person's is kept to restore it. Their conversations nobody else is in, memory, Bots nobody else uses, skills, routines, saved logins, connections, files and computers are deleted for good. What other people still need stays without their name: what they said in conversations others are in, shown as from Deleted user; a Bot others use, which passes to the organization's owner; and the organization's security log, kept for 180 days. The person confirms by sending the email address they sign in with and the words delete my account, both typed by them, with immediate true; either one missing or wrong is refused with 422 and deletes nothing. A request without immediate true is an app from before deleting was immediate, whose person may have chosen a 14-day wait: it is refused with 422 and the code ACCOUNT_DELETION_NOT_CONFIRMED, saying to update OpenBot, and deletes nothing. The session must have signed in within the last 10 minutes: an older one is refused with 403 and the code REAUTHENTICATE, and the apps send the person through sign-in again. An organization that blocks it (getAccountDeletion's blockers) refuses it with 409 and the code ACCOUNT_DELETION_BLOCKED, listing them. Safe to send again: a deletion that stopped partway answers 503 with the code ACCOUNT_DELETION_INCOMPLETE, and sending it again (or the server, on its own) finishes it from where it stopped. While another request is deleting the account it answers 409 with the code ACCOUNT_DELETION_UNDER_WAY; send it again in a moment. An answer lost on the way back is followed by 401 on the next request, because the account is gone. Only the person themselves may do this, signed in to OpenBot or its app, never with an API key.
  * @summary Delete the caller's account
  */
 export const requestAccountDeletion = async (
   requestAccountDeletionRequest: RequestAccountDeletionRequest,
   headers: RequestAccountDeletionHeaders,
   options?: Parameters<typeof apiRequest>[1],
-): Promise<ScheduledAccountDeletion> => {
+): Promise<DeletedAccount> => {
   const getHeaders = (
     h?: NonNullable<RequestInit["headers"]>,
   ): Record<string, string | readonly string[]> => {
@@ -3079,7 +3149,7 @@ export const requestAccountDeletion = async (
     }
     return headers;
   };
-  return apiRequest<ScheduledAccountDeletion>(getRequestAccountDeletionUrl(), {
+  return apiRequest<DeletedAccount>(getRequestAccountDeletionUrl(), {
     ...options,
     method: "POST",
     headers: {
@@ -3101,7 +3171,9 @@ export const getRequestAccountDeletionMutationOptions = <
     | AccountDeletionForbiddenResponse
     | AccountDeletionConflictResponse
     | AccountDeletionNotConfirmedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
+    | AccountDeletionIncompleteResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
 >(options?: {
@@ -3149,7 +3221,9 @@ export type RequestAccountDeletionMutationError =
   | AccountDeletionForbiddenResponse
   | AccountDeletionConflictResponse
   | AccountDeletionNotConfirmedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
+  | AccountDeletionIncompleteResponse
   | UnexpectedErrorResponse;
 export type RequestAccountDeletionMutationVariables = {
   data: RequestAccountDeletionRequest;
@@ -3166,7 +3240,9 @@ export const useRequestAccountDeletion = <
     | AccountDeletionForbiddenResponse
     | AccountDeletionConflictResponse
     | AccountDeletionNotConfirmedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
+    | AccountDeletionIncompleteResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
 >(
@@ -3196,13 +3272,14 @@ export const getCancelAccountDeletionUrl = () => {
 };
 
 /**
- * Cancel a scheduled deletion of the caller's account, any time before it starts. The account is the person's again: they use OpenBot as before, their memberships are active again, and they sign in afresh on their other devices, make new API keys and reconnect what was ended when they asked. Cancelling when nothing is scheduled changes nothing. A deletion already under way can't be cancelled: that answers 409 with the code ACCOUNT_DELETION_UNDER_WAY. Only the person themselves may cancel, signed in to OpenBot or its app, never with an API key.
- * @summary Cancel deleting the caller's account
+ * Deprecated: deleting an account is immediate, so there is nothing to cancel. Kept for apps from 1.2.1 to 1.2.3, whose page for a deletion still finishing offers Cancel deletion. It always answers 409 with the code ACCOUNT_DELETION_UNDER_WAY and changes nothing; such an app shows the answer's words. Use requestAccountDeletion to finish a deletion that stopped partway. Only the person themselves may call it, signed in to OpenBot or its app, never with an API key.
+ * @deprecated
+ * @summary Cancel deleting the caller's account (deprecated)
  */
 export const cancelAccountDeletion = async (
   headers: CancelAccountDeletionHeaders,
   options?: Parameters<typeof apiRequest>[1],
-): Promise<CancelledAccountDeletion> => {
+): Promise<UnexpectedErrorResponse> => {
   const getHeaders = (
     h?: NonNullable<RequestInit["headers"]>,
   ): Record<string, string | readonly string[]> => {
@@ -3224,7 +3301,7 @@ export const cancelAccountDeletion = async (
     }
     return headers;
   };
-  return apiRequest<CancelledAccountDeletion>(getCancelAccountDeletionUrl(), {
+  return apiRequest<UnexpectedErrorResponse>(getCancelAccountDeletionUrl(), {
     ...options,
     method: "POST",
     headers: { ...headers, ...getHeaders(options?.headers) },
@@ -3240,6 +3317,7 @@ export const getCancelAccountDeletionMutationOptions = <
     | UnauthenticatedResponse
     | AccountDeletionSignInOnlyResponse
     | AccountDeletionUnderWayResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3287,6 +3365,7 @@ export type CancelAccountDeletionMutationError =
   | UnauthenticatedResponse
   | AccountDeletionSignInOnlyResponse
   | AccountDeletionUnderWayResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CancelAccountDeletionMutationVariables = {
@@ -3294,7 +3373,8 @@ export type CancelAccountDeletionMutationVariables = {
 };
 
 /**
- * @summary Cancel deleting the caller's account
+ * @deprecated
+ * @summary Cancel deleting the caller's account (deprecated)
  */
 export const useCancelAccountDeletion = <
   TError =
@@ -3302,6 +3382,7 @@ export const useCancelAccountDeletion = <
     | UnauthenticatedResponse
     | AccountDeletionSignInOnlyResponse
     | AccountDeletionUnderWayResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

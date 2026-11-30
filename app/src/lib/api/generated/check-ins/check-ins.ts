@@ -47,6 +47,7 @@ import type {
   ServerErrorResponse,
   StartCheckInItemHeaders,
   StartedCheckInItem,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UpdateCheckInHeaders,
@@ -131,6 +132,7 @@ export const getListCheckInsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -172,6 +174,7 @@ export type ListCheckInsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -182,6 +185,7 @@ export function useListCheckIns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -212,6 +216,7 @@ export function useListCheckIns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -242,6 +247,7 @@ export function useListCheckIns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -268,6 +274,7 @@ export function useListCheckIns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -372,6 +379,7 @@ export const getCreateCheckInMutationOptions = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | CheckInConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -420,6 +428,7 @@ export type CreateCheckInMutationError =
   | ForbiddenResponse
   | OrganizationNotFoundResponse
   | CheckInConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateCheckInMutationVariables = {
@@ -439,6 +448,7 @@ export const useCreateCheckIn = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | CheckInConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -524,6 +534,7 @@ export const getUpdateCheckInMutationOptions = <
     | ForbiddenResponse
     | CheckInNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -578,6 +589,7 @@ export type UpdateCheckInMutationError =
   | ForbiddenResponse
   | CheckInNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateCheckInMutationVariables = {
@@ -597,6 +609,7 @@ export const useUpdateCheckIn = <
     | ForbiddenResponse
     | CheckInNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -673,6 +686,7 @@ export const getDeleteCheckInMutationOptions = <
     | ForbiddenResponse
     | CheckInNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -721,6 +735,7 @@ export type DeleteCheckInMutationError =
   | ForbiddenResponse
   | CheckInNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteCheckInMutationVariables = {
@@ -739,6 +754,7 @@ export const useDeleteCheckIn = <
     | ForbiddenResponse
     | CheckInNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -816,6 +832,7 @@ export const getRunCheckInMutationOptions = <
     | ForbiddenResponse
     | CheckInNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -865,6 +882,7 @@ export type RunCheckInMutationError =
   | ForbiddenResponse
   | CheckInNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RunCheckInMutationVariables = {
@@ -884,6 +902,7 @@ export const useRunCheckIn = <
     | ForbiddenResponse
     | CheckInNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -960,6 +979,7 @@ export const getListCheckInItemsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1007,6 +1027,7 @@ export type ListCheckInItemsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1017,6 +1038,7 @@ export function useListCheckInItems<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1051,6 +1073,7 @@ export function useListCheckInItems<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1085,6 +1108,7 @@ export function useListCheckInItems<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1115,6 +1139,7 @@ export function useListCheckInItems<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1207,6 +1232,7 @@ export const getStartCheckInItemMutationOptions = <
     | ForbiddenResponse
     | CheckInItemNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1261,6 +1287,7 @@ export type StartCheckInItemMutationError =
   | ForbiddenResponse
   | CheckInItemNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type StartCheckInItemMutationVariables = {
@@ -1280,6 +1307,7 @@ export const useStartCheckInItem = <
     | ForbiddenResponse
     | CheckInItemNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1361,6 +1389,7 @@ export const getWorkOnCheckInItemMutationOptions = <
     | ForbiddenResponse
     | CheckInItemNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1415,6 +1444,7 @@ export type WorkOnCheckInItemMutationError =
   | ForbiddenResponse
   | CheckInItemNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type WorkOnCheckInItemMutationVariables = {
@@ -1434,6 +1464,7 @@ export const useWorkOnCheckInItem = <
     | ForbiddenResponse
     | CheckInItemNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1514,6 +1545,7 @@ export const getDismissCheckInItemMutationOptions = <
     | ForbiddenResponse
     | CheckInItemNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1567,6 +1599,7 @@ export type DismissCheckInItemMutationError =
   | ForbiddenResponse
   | CheckInItemNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DismissCheckInItemMutationVariables = {
@@ -1585,6 +1618,7 @@ export const useDismissCheckInItem = <
     | ForbiddenResponse
     | CheckInItemNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1664,6 +1698,7 @@ export const getGetCheckInUsageQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1710,6 +1745,7 @@ export type GetCheckInUsageQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1720,6 +1756,7 @@ export function useGetCheckInUsage<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1754,6 +1791,7 @@ export function useGetCheckInUsage<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1788,6 +1826,7 @@ export function useGetCheckInUsage<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1818,6 +1857,7 @@ export function useGetCheckInUsage<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(

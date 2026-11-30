@@ -27,6 +27,7 @@ import { RowMark } from "@/components/layout/row-mark";
 import { MovedAppsNotice } from "@/components/moves/moved-apps-notice";
 import { directoryPressMode } from "@/components/plugins/broker-directory";
 import { AppInitial, PluginLogo } from "@/components/plugins/plugin-logo";
+import { RefusalSaid } from "@/components/plugins/refusal-said";
 import {
   type DirectoryPress,
   useDirectoryPress,
@@ -78,10 +79,12 @@ import {
   identityProvidersQueryOptions,
   linkedAccountsQueryOptions,
 } from "@/lib/identity/queries";
-import { failureSaid, isHeld, loadFailure } from "@/lib/load-failure";
+import { isHeld, loadFailure } from "@/lib/load-failure";
 import { keyedLookup } from "@/lib/lookup";
 import { useManagePaths } from "@/lib/manage-paths";
 import { useReturnToReconnectList } from "@/lib/moves/use-moved-apps";
+import { sentTo } from "@/lib/organizations/admin-names";
+import { useOrganizationAdmins } from "@/lib/organizations/queries";
 import {
   addedByUrlListedOn,
   brokeredAccountsListedOn,
@@ -554,7 +557,7 @@ function RouteComponent() {
   const directoryEntries: DirectoryApp[] = directoryCurrent
     ? (directory.data ?? [])
     : [];
-  const found = directoryRows({
+  const directoryFound = directoryRows({
     entries: directoryEntries,
     mayAdd,
     listed: new Set(
@@ -562,6 +565,19 @@ function RouteComponent() {
     ),
     requested,
   });
+  /*
+   * WHO A REQUEST WENT TO, on a tile asked for and waiting: the organization's admins, any of whom
+   * can answer it, so the person knows who to follow up with. In the tile's one line, where the
+   * app's own line was, and whole in its tooltip. Read only while such a tile is on the page.
+   */
+  const asked = sentTo(
+    useOrganizationAdmins(directoryFound.some((row) => row.requested)),
+  );
+  const found = asked
+    ? directoryFound.map((row) =>
+        row.requested ? { ...row, summary: asked } : row,
+      )
+    : directoryFound;
   // Waiting on the directory for what is typed now: nothing claims "No matches" until it answers.
   const directoryWaiting =
     searchesDirectory &&
@@ -672,12 +688,12 @@ function RouteComponent() {
       ) : null}
       {connectApp.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {failureSaid(connectApp.error)}
+          <RefusalSaid error={connectApp.error} />
         </p>
       ) : null}
       {press.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {failureSaid(press.error)}
+          <RefusalSaid error={press.error} />
         </p>
       ) : null}
       <SignInNote

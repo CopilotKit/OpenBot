@@ -26,10 +26,7 @@ function wrapper(skills: Record<string, (typeof standup)[]>) {
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   for (const [agentId, list] of Object.entries(skills))
-    client.setQueryData(pluginKeys.forAgent(agentId), {
-      tools: [],
-      skills: list,
-    });
+    client.setQueryData(pluginKeys.skillsForAgent(agentId), list);
   return ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );

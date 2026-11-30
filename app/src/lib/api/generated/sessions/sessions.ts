@@ -28,6 +28,7 @@ import type {
   SessionPage,
   SignInUnavailableResponse,
   SignedInOwnOnlyResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -115,6 +116,7 @@ export const getListSessionsQueryOptions = <
     | UnauthenticatedResponse
     | SignedInOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -167,6 +169,7 @@ export type ListSessionsQueryError =
   | UnauthenticatedResponse
   | SignedInOwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | SignInUnavailableResponse
   | UnexpectedErrorResponse;
@@ -178,6 +181,7 @@ export function useListSessions<
     | UnauthenticatedResponse
     | SignedInOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -210,6 +214,7 @@ export function useListSessions<
     | UnauthenticatedResponse
     | SignedInOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -242,6 +247,7 @@ export function useListSessions<
     | UnauthenticatedResponse
     | SignedInOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -270,6 +276,7 @@ export function useListSessions<
     | UnauthenticatedResponse
     | SignedInOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -361,6 +368,7 @@ export const getDeleteSessionMutationOptions = <
     | SignedInOwnOnlyResponse
     | SessionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -416,6 +424,7 @@ export type DeleteSessionMutationError =
   | SignedInOwnOnlyResponse
   | SessionNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | SignInUnavailableResponse
   | UnexpectedErrorResponse;
@@ -436,6 +445,7 @@ export const useDeleteSession = <
     | SignedInOwnOnlyResponse
     | SessionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,

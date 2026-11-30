@@ -169,6 +169,20 @@ pub fn connected_address<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option
         .map(|live| live.session.address().to_owned())
 }
 
+/// The sign-in of the OpenBot the window shows through the relay, while it does: what the
+/// desktop's own calls to that OpenBot carry (`desktop_onepassword`).
+pub(crate) fn live_session<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Option<Arc<sign_in::Session>> {
+    state(app)
+        .connected
+        .live
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|live| live.session.clone())
+}
+
 /// The address of the OpenBot the app is connected to: the one it shows, or else the one on record.
 pub fn address_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
     connected_address(app).or_else(|| chosen(app).connected_to().map(str::to_owned))

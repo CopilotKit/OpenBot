@@ -105,6 +105,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "app_access.cancelled": "Cancel a request for an app",
   "app_access.approved": "Approve a request for an app",
   "app_access.dismissed": "Dismiss a request for an app",
+  "app_access.superseded": "Close a request for an app nobody needs to answer",
   "app_access.refused": "Ask for an app",
   // A Bot's owner switching an app on or off for their own Bot: nothing is shared with anybody.
   "app_access.owner_granted": "Give a Bot an app",
