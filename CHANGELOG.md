@@ -8,6 +8,12 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **OpenBot Mobile: Account in the look of the other tabs, and More as a menu on iOS.** Account is
+  a list to the screen's edges: each organization with its letter and a tick on the one you work
+  in, Notifications as the phone's own switch, which now turns them off too, Sign out as a button,
+  and Delete account under it. The Delete account and Delete organization sheets follow. On iOS the
+  tab bar's last button opens a small menu (Routines, Approval inbox, Memory, Skills, Connections)
+  over the tab you are on. Android keeps More as a tab.
 - **Delete your account from OpenBot Mobile.** Account, then Delete account: type your email address
   and "delete my account". The account goes in 14 days, or at once with Delete now, as in the web
   app. A sign-in older than ten minutes is asked for again first. Somebody who signs in again before

@@ -11,14 +11,18 @@ import {
   Composer,
   ConversationRow,
   EmptyState,
+  Icon,
   IconButton,
+  ListRow,
   Message,
   MessageDay,
   MessageEvent,
   MessageWorking,
+  Monogram,
   Notice,
   PersonAvatar,
   Row,
+  RowGlyph,
   Rows,
   ScrollScreen,
   SearchBar,
@@ -41,6 +45,7 @@ import {
   IconBell,
   IconBook,
   IconBrain,
+  IconCheck,
   IconMessages,
   IconPlayerPause,
   IconPlug,
@@ -316,6 +321,28 @@ export default function Gallery() {
               onPress={() => {}}
             />
             <BotTile name="Analyst" seed="analyst" onPress={() => {}} />
+          </View>
+        </Part>
+        <Part title="A list's rows, to the screen's edges">
+          <View className="-mx-4">
+            <ListRow
+              leading={<Monogram name="Acme" />}
+              title="Acme"
+              description="You're working here"
+              trailing={<Icon icon={IconCheck} size={20} />}
+            />
+            <ListRow
+              leading={<Monogram name="Hill Climbing" />}
+              title="Hill Climbing"
+              onPress={() => {}}
+            />
+            <ListRow
+              leading={<RowGlyph icon={IconBell} />}
+              title="Notifications"
+              description="Get told when a Bot finishes or needs you."
+              onPress={() => {}}
+              chevron
+            />
           </View>
         </Part>
 

@@ -233,8 +233,16 @@ Native's, and builds its own only when neither fits. The development build shows
   counts what waits), and More (Routines, the approval inbox with a count of what waits there, Memory,
   Skills and Connections). Each tab is a stack of its own with the native header, its title at the
   start of the bar. A conversation, a Bot and everything else opened from a tab open in the app's
-  stack over the tabs, so the tab bar steps aside and the message box has the bottom to itself;
-  what opens from More stays in More.
+  stack over the tabs, so the tab bar steps aside and the message box has the bottom to itself.
+- **More is a menu on iOS.** The bar's last button opens a small menu over the tab the person is
+  on, drawn as iOS draws one (its glass, SF Symbols), and what is picked opens in the app's stack
+  (`mobile/src/more-menu.tsx`). A tab that only held a list of five links cost a screen and a second
+  tap. Android keeps More as a tab with the same list. Both read `mobile/src/more-items.ts`.
+- **A tab's own list runs to the screen's edges, with no card** (`ListRow`): Chats, Bots, and your
+  Account, where an organization is a row with its letter and the one worked in has the tick. A
+  card of rows with hairlines and icon tiles (`Rows`) is for a page of settings opened from one.
+  What a row is about shows in its shape: a person is a circle, a Bot its orb, an organization a
+  rounded square with its letter.
 - **Chats** is the word for conversations, everywhere a person reads it.
 - **A chat** is headed as iMessage heads one: the orbs of the Bots in it and their names, and
   tapping it opens the Bot's page, or a group's Bots. It reads from the top down, and opens at its

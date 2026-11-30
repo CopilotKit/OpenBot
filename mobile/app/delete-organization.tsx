@@ -4,9 +4,11 @@ import { Input } from "heroui-native/input";
 import { Label } from "heroui-native/label";
 import { TextField } from "heroui-native/text-field";
 import { useState } from "react";
+import { View } from "react-native";
 import { typedOrganizationName } from "../src/account-deletion";
 import { deleteOrganization } from "../src/api/generated/organizations/organizations";
 import {
+  Monogram,
   Notice,
   Screen,
   ScrollScreen,
@@ -54,36 +56,43 @@ export default function DeleteOrganization() {
     <Screen fade={false}>
       <Stack.Screen options={{ title: TITLE }} />
       <SheetTitle title={TITLE} />
-      <ScrollScreen className="gap-5" fade={false}>
+      <ScrollScreen className="gap-7 pt-3" fade={false}>
         <Notice message={error} />
-        <Text variant="heading">{`Delete ${name ?? "this organization"}?`}</Text>
-        <Text>
-          Its Bots, conversations and computers are deleted for everyone.
-          Members keep their accounts and their other organizations. You can't
-          undo it.
-        </Text>
-        <Text tone="muted">
-          To keep the organization, make someone else an owner first. You do
-          that in OpenBot in a browser, in the organization's settings.
-        </Text>
-        <TextField isRequired>
-          <Label>{`Type ${name ?? "its name"}`}</Label>
-          <Input
-            value={typed}
-            onChangeText={setTyped}
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoComplete="off"
-            editable={!busy}
-          />
-        </TextField>
-        <Button
-          variant="danger"
-          isDisabled={!ready || busy}
-          onPress={() => void remove()}
-        >
-          {busy ? "Deleting…" : "Delete organization"}
-        </Button>
+        <View className="gap-4">
+          <Monogram name={name ?? "?"} size={56} />
+          <View className="gap-2">
+            <Text variant="title">{`Delete ${name ?? "this organization"}?`}</Text>
+            <Text>
+              Its Bots, conversations and computers are deleted for everyone.
+              Members keep their accounts and their other organizations. You
+              can't undo it.
+            </Text>
+            <Text tone="muted" className="text-sm leading-5">
+              To keep the organization, make someone else an owner first. You do
+              that in OpenBot in a browser, in the organization's settings.
+            </Text>
+          </View>
+        </View>
+        <View className="gap-4">
+          <TextField>
+            <Label>{`Type ${name ?? "its name"}`}</Label>
+            <Input
+              value={typed}
+              onChangeText={setTyped}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="off"
+              editable={!busy}
+            />
+          </TextField>
+          <Button
+            variant="danger"
+            isDisabled={!ready || busy}
+            onPress={() => void remove()}
+          >
+            {busy ? "Deleting…" : "Delete organization"}
+          </Button>
+        </View>
       </ScrollScreen>
     </Screen>
   );

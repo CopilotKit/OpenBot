@@ -4,7 +4,8 @@ import { Input } from "heroui-native/input";
 import { Label } from "heroui-native/label";
 import { TextField } from "heroui-native/text-field";
 import { useCallback, useState } from "react";
-import { Alert, View } from "react-native";
+import { ActivityIndicator, Alert, View } from "react-native";
+import { useCSSVariable } from "uniwind";
 import {
   blockerWayOn,
   blockerWords,
@@ -22,26 +23,43 @@ import {
 } from "../src/api/generated/people/people";
 import { authClient, signIn } from "../src/auth";
 import {
+  ListRow,
+  Monogram,
   Notice,
-  Row,
-  Rows,
+  RowGlyph,
   Screen,
   ScrollScreen,
-  Section,
   SheetTitle,
   Text,
 } from "../src/components";
-import { IconBuilding } from "../src/icons";
+import { IconArchive, IconTrash, type TablerIcon } from "../src/icons";
 import { useLoad } from "../src/use-load";
 
 const TITLE = "Delete account";
 
-/** One line of what is deleted or kept. */
-function Line({ children }: { children: string }) {
+/** What happens to one kind of thing: its glyph, the word for it, and each thing it covers on a line of its own. */
+function Outcome({
+  icon,
+  tone,
+  title,
+  lines,
+}: {
+  icon: TablerIcon;
+  tone?: "danger";
+  title: string;
+  lines: string[];
+}) {
   return (
-    <View className="flex-row gap-2">
-      <Text tone="muted">•</Text>
-      <Text className="flex-1">{children}</Text>
+    <View className="flex-row gap-3">
+      <RowGlyph icon={icon} tone={tone} size={36} />
+      <View className="flex-1 gap-1 pt-0.5">
+        <Text variant="label">{title}</Text>
+        {lines.map((line) => (
+          <Text key={line} tone="muted" className="text-sm leading-5">
+            {line}
+          </Text>
+        ))}
+      </View>
     </View>
   );
 }
@@ -69,6 +87,7 @@ export default function DeleteAccount() {
   );
   const [error, setError] = useState("");
   const [signInAgain, setSignInAgain] = useState(false);
+  const muted = useCSSVariable("--color-muted") as string | undefined;
 
   // Back from deleting an organization that stopped it: the list is read again, and has one less.
   const { refresh: readStanding } = standing;
@@ -175,98 +194,108 @@ export default function DeleteAccount() {
     }
   }
 
+  const said = error || standing.error;
   return (
     <Screen fade={false}>
       <Stack.Screen options={{ title: TITLE }} />
       <SheetTitle title={TITLE} />
-      <ScrollScreen className="gap-5" fade={false}>
-        <Notice
-          message={error || standing.error}
-          action={
-            signInAgain ? (
-              <Button
-                size="sm"
-                variant="outline"
-                isDisabled={Boolean(busy)}
-                onPress={() => void again()}
-              >
-                {busy === "sign-in" ? "Opening sign-in…" : "Sign in again"}
-              </Button>
-            ) : undefined
-          }
-        />
-        {blockers.length > 0 ? (
-          // A sentence, not a section's label: a label is one line, and this one doesn't fit one.
-          <View className="gap-3">
-            <Text>
+      <ScrollScreen className="gap-0 px-0 pt-3" fade={false}>
+        {said ? (
+          <View className="px-4 pb-5">
+            <Notice
+              message={said}
+              action={
+                signInAgain ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    isDisabled={Boolean(busy)}
+                    onPress={() => void again()}
+                  >
+                    {busy === "sign-in" ? "Opening sign-in…" : "Sign in again"}
+                  </Button>
+                ) : undefined
+              }
+            />
+          </View>
+        ) : null}
+        {!standing.data ? (
+          // Whether an organization stops the deletion decides what this sheet is, so it waits to be told.
+          standing.error ? null : (
+            <View className="items-center py-16">
+              <ActivityIndicator color={muted} />
+            </View>
+          )
+        ) : blockers.length > 0 ? (
+          <>
+            <Text className="px-4 pb-2">
               Before you can delete your account, sort out these organizations.
             </Text>
-            <Rows>
-              {blockers.map((blocker) => {
-                const onPress = wayOn(blocker);
-                return (
-                  <Row
-                    key={blocker.organizationId}
-                    icon={IconBuilding}
-                    title={blocker.organizationName}
-                    description={blockerWords(blocker)}
-                    chevron={Boolean(onPress)}
-                    onPress={busy ? undefined : onPress}
-                  />
-                );
-              })}
-            </Rows>
-          </View>
+            {blockers.map((blocker) => {
+              const onPress = wayOn(blocker);
+              return (
+                <ListRow
+                  key={blocker.organizationId}
+                  leading={<Monogram name={blocker.organizationName} />}
+                  title={blocker.organizationName}
+                  description={blockerWords(blocker)}
+                  chevron={Boolean(onPress)}
+                  disabled={Boolean(busy)}
+                  onPress={onPress}
+                />
+              );
+            })}
+          </>
         ) : (
-          <>
+          <View className="gap-7 px-4">
             <Text>
               {`Your account is deleted in ${DELETION_WAIT_DAYS} days. Sign in before then to cancel. Delete now deletes it straight away, and you can't undo it.`}
             </Text>
-            <Section title="Deleted">
-              <View className="gap-2 px-1">
-                <Line>
-                  Your conversations, memory, Bots, skills and routines that are
-                  only yours.
-                </Line>
-                <Line>Your saved logins, connections and computer.</Line>
-              </View>
-            </Section>
-            <Section title="Kept">
-              <View className="gap-2 px-1">
-                <Line>
-                  Messages you sent in organizations you share with others. They
-                  show as from Deleted user.
-                </Line>
-                <Line>
-                  Security log entries, for 180 days, without your name or
-                  email.
-                </Line>
-              </View>
-            </Section>
-            <TextField isRequired>
-              <Label>Type your email address</Label>
-              <Input
-                value={typedEmail}
-                onChangeText={setTypedEmail}
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoComplete="off"
-                keyboardType="email-address"
-                editable={!busy}
+            <View className="gap-5">
+              <Outcome
+                icon={IconTrash}
+                tone="danger"
+                title="Deleted"
+                lines={[
+                  "Your conversations, memory, Bots, skills and routines that are only yours.",
+                  "Your saved logins, connections and computer.",
+                ]}
               />
-            </TextField>
-            <TextField isRequired>
-              <Label>{`Type ${DELETE_PHRASE}`}</Label>
-              <Input
-                value={typedPhrase}
-                onChangeText={setTypedPhrase}
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoComplete="off"
-                editable={!busy}
+              <Outcome
+                icon={IconArchive}
+                title="Kept"
+                lines={[
+                  "Messages you sent in organizations you share with others. They show as from Deleted user.",
+                  "Security log entries, for 180 days, without your name or email.",
+                ]}
               />
-            </TextField>
-            <View className="gap-2">
+            </View>
+            <View className="gap-4">
+              <TextField>
+                <Label>Type your email address</Label>
+                <Input
+                  value={typedEmail}
+                  onChangeText={setTypedEmail}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="off"
+                  keyboardType="email-address"
+                  editable={!busy}
+                />
+              </TextField>
+              <TextField>
+                <Label>{`Type ${DELETE_PHRASE}`}</Label>
+                <Input
+                  value={typedPhrase}
+                  onChangeText={setTypedPhrase}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="off"
+                  editable={!busy}
+                />
+              </TextField>
+            </View>
+            <View className="gap-2.5">
               <Button
                 variant="danger"
                 isDisabled={!ready}
@@ -277,14 +306,14 @@ export default function DeleteAccount() {
                   : `Delete in ${DELETION_WAIT_DAYS} days`}
               </Button>
               <Button
-                variant="outline"
+                variant="danger-soft"
                 isDisabled={!ready}
                 onPress={() => void remove(true)}
               >
                 {busy === "now" ? "Deleting…" : "Delete now"}
               </Button>
             </View>
-          </>
+          </View>
         )}
       </ScrollScreen>
     </Screen>

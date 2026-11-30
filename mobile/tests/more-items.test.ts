@@ -1,0 +1,64 @@
+/**
+ * What has no tab of its own (src/more-items.ts): the one list the More menu on iOS and the More screen on Android
+ * both draw, and the tab that opens the menu.
+ */
+
+import { expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { MORE_ITEMS, waitingLabel } from "../src/more-items";
+
+const app = (...parts: string[]) =>
+  join(import.meta.dir, "..", "app", ...parts);
+
+test("every part opens a screen the app has", () => {
+  for (const item of MORE_ITEMS)
+    expect(existsSync(app(`${item.route.slice(1)}.tsx`))).toBe(true);
+});
+
+test("no part is listed twice, and each has its words and its glyph", () => {
+  expect(new Set(MORE_ITEMS.map((item) => item.key)).size).toBe(
+    MORE_ITEMS.length,
+  );
+  expect(new Set(MORE_ITEMS.map((item) => item.route)).size).toBe(
+    MORE_ITEMS.length,
+  );
+  for (const item of MORE_ITEMS) {
+    expect(item.title.length).toBeGreaterThan(0);
+    expect(item.description.length).toBeGreaterThan(0);
+    expect(item.sf).toMatch(/^[a-z0-9.]+$/);
+  }
+});
+
+test("the parts that are about every Bot come last, together", () => {
+  // The menu draws one line before the first of them, and the screen puts them under one heading.
+  const groups = MORE_ITEMS.map((item) => item.yourBots);
+  expect(groups).toEqual([...groups].sort((a, b) => Number(a) - Number(b)));
+  expect(groups.includes(true)).toBe(true);
+  expect(groups.includes(false)).toBe(true);
+});
+
+test("how many wait is said only when some do, and in no more than two digits", () => {
+  expect(waitingLabel(0)).toBeUndefined();
+  expect(waitingLabel(-1)).toBeUndefined();
+  expect(waitingLabel(1)).toBe("1");
+  expect(waitingLabel(99)).toBe("99");
+  expect(waitingLabel(100)).toBe("99+");
+});
+
+test("on iOS the More tab opens the menu and never its own screen", () => {
+  // The tab bar needs a phone, so its source is read: the tab is told not to open, and its press opens the menu.
+  const tabs = readFileSync(app("(tabs)", "_layout.tsx"), "utf8");
+  expect(tabs).toContain('const MORE_IS_A_MENU = Platform.OS === "ios";');
+  expect(tabs).toContain("disabled={MORE_IS_A_MENU}");
+  expect(tabs).toContain('event.target?.startsWith("(more)")');
+});
+
+test("both the menu and the screen draw the one list", () => {
+  const read = (...parts: string[]) =>
+    readFileSync(join(import.meta.dir, "..", ...parts), "utf8");
+  expect(read("src", "more-menu.tsx")).toContain("MORE_ITEMS.map(");
+  expect(read("app", "(tabs)", "(more)", "more.tsx")).toContain(
+    "MORE_ITEMS.filter(",
+  );
+});
