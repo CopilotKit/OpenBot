@@ -1206,6 +1206,7 @@ components:
     CredentialInput: { $ref: './model-connections.yaml#/components/schemas/CredentialInput' }
     ModelKey: { $ref: './model-connections.yaml#/components/schemas/ModelKey' }
     ModelOption: { $ref: './model-connections.yaml#/components/schemas/ModelOption' }
+    ImageModelOption: { $ref: './model-connections.yaml#/components/schemas/ImageModelOption' }
     ModelCatalogue: { $ref: './model-connections.yaml#/components/schemas/ModelCatalogue' }
     ModelChoice: { $ref: './model-connections.yaml#/components/schemas/ModelChoice' }
     ModelChoiceInput: { $ref: './model-connections.yaml#/components/schemas/ModelChoiceInput' }
