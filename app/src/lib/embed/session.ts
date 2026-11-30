@@ -23,8 +23,7 @@ let inFlight: Promise<"ok" | EmbedRefusal> | undefined;
 async function renew(): Promise<"ok" | EmbedRefusal> {
   const noAssertion: EmbedRefusal = {
     code: "EMBED_HOST_NO_ASSERTION",
-    message:
-      "Couldn't confirm who you are. Sign in to the app again, then try again.",
+    message: "Couldn't confirm who you are. Sign in again, then try again.",
   };
   const config = embedConfig();
   if (!config) return noAssertion;

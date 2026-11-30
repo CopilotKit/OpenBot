@@ -83,10 +83,10 @@ test("Try again, when OpenBot accepts the sign-in, goes home", async () => {
 test("Try again, when OpenBot refuses again, shows the new message", async () => {
   embedRefusedDeps.renew = async () => ({
     code: "EMBED_HOST_NO_ASSERTION",
-    message: "Sign in to the app again, then try again.",
+    message: "Sign in again, then try again.",
   });
   const view = openPage("/embed-refused?message=Nope");
   await userEvent.click(await view.findByRole("button", { name: "Try again" }));
-  await view.findByText("Sign in to the app again, then try again.");
+  await view.findByText("Sign in again, then try again.");
   expect(view.queryByText("Nope")).toBeNull();
 });
