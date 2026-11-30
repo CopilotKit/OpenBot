@@ -231,7 +231,7 @@ export type PhoneProvider = {
 
 /**
  * The providers, in the setup window's order, each with its key or address way in. A sign-in (a ChatGPT or Claude
- * plan, a Google, xAI or Unbiased AI account) runs in the browser and comes back to OpenBot on a computer: the API
+ * plan, a Google or xAI account) runs in the browser and comes back to OpenBot on a computer: the API
  * has no way back to the phone, so those are connected there.
  */
 export const PHONE_PROVIDERS: readonly PhoneProvider[] = [
@@ -272,18 +272,6 @@ export const PHONE_PROVIDERS: readonly PhoneProvider[] = [
     },
   },
   {
-    id: "unbiased",
-    name: "Unbiased AI",
-    summary: "Use an Unbiased AI API key for Pareto.",
-    login: "endpoint",
-    preset: {
-      baseUrl: "https://api.unbiased.ai/v1",
-      model: "pareto",
-      keyUrl: "https://platform.unbiased.ai/dashboard/keys",
-      keyLink: "Get an Unbiased AI API key",
-    },
-  },
-  {
     id: "trustedrouter",
     name: "TrustedRouter",
     summary: "Use a TrustedRouter API key for models from many providers.",
@@ -293,6 +281,19 @@ export const PHONE_PROVIDERS: readonly PhoneProvider[] = [
       model: "anthropic/claude-sonnet-5.5",
       keyUrl: "https://trustedrouter.com/console/api-keys",
       keyLink: "Get a TrustedRouter API key",
+    },
+  },
+  {
+    id: "privatemode",
+    name: "Privatemode",
+    summary:
+      "Use a Privatemode API key for models run in confidential computing.",
+    login: "endpoint",
+    preset: {
+      baseUrl: "https://proxyless-api.privatemode.ai/v1",
+      model: "glm-latest",
+      keyUrl: "https://portal.privatemode.ai",
+      keyLink: "Get a Privatemode API key",
     },
   },
   {

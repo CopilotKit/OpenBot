@@ -110,6 +110,11 @@ const ALLOWED: { file: string; word: RegExp; why: string }[] = [
     why: "the last resort: the person installs Compose v2 themselves",
   },
   {
+    file: "desktop/src-tauri/src/acquire.rs",
+    word: /Windows Subsystem for Linux/,
+    why: "a Windows admin turns on the services Windows names Windows Subsystem for Linux",
+  },
+  {
     file: "desktop/src/ProviderPicker.tsx",
     word: /\bcontainers?\b/i,
     why: "an advanced field for a model the person hosts: the address OpenBot's containers use",
@@ -141,7 +146,15 @@ const LOGGING = /^(console\.\w+|log|logger\.\w+|this\.log|options\.log)$/;
 function* files(directory: string, source: RegExp): Generator<string> {
   for (const name of readdirSync(directory)) {
     if (
-      ["node_modules", "dist", "target", "tests", "gen", "marks"].includes(name)
+      [
+        "node_modules",
+        "dist",
+        "target",
+        "tests",
+        "fakeNative",
+        "gen",
+        "marks",
+      ].includes(name)
     )
       continue;
     const path = join(directory, name);

@@ -41,11 +41,20 @@ import type {
 import {
   ConnectAiConnectionBody,
   ConnectAiConnectionResponse,
+  FinishAiSignInBody,
+  FinishPersonalAiSignInBody,
   GetAiConnectionResponse,
+  GetAiSignInResponse,
   GetPersonalAiConnectionResponse,
+  GetPersonalAiSignInResponse,
   ListAiConnectionsResponse,
   MakeAiConnectionDefaultResponse,
+  ReplaceAiConnectionBody,
+  ReplaceAiConnectionResponse,
   StartAiSignInBody,
+  StartAiSignInResponse,
+  StartPersonalAiSignInBody,
+  StartPersonalAiSignInResponse,
 } from "@/lib/api/generated/models/models.zod";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
@@ -110,6 +119,8 @@ const PERSONAL: PersonalAiConnection = {
 type Call = { method: string; path: string; body?: unknown };
 
 let calls: Call[];
+/** The organization's connection in use, as getAiConnection answers it. */
+let orgConnection: AiConnection;
 /** The organization's list, or null for a server older than it (404). */
 let orgList: AiConnectionEntry[] | null;
 let orgSignIns: AiConnectionProvider[];
@@ -120,6 +131,12 @@ let personal: PersonalAiConnection | null;
 let stopsBeforeMakeDefault: AiConnectionEntry["problem"];
 /** How long the person's AI takes to answer: a real server's reads after a change aren't all as quick. */
 let personalDelay: number;
+/** The sign-ins the person's own list names. */
+let personalSignIns: AiConnectionProvider[];
+/** Set: connecting is refused (422) with this sentence, as the server refuses a connection it checked. */
+let connectRefusal: string | null;
+/** The sign-in under way, as the server keeps it: one at a time, either list's. */
+let signIn: { id: string; provider: AiConnectionProvider } | null;
 
 function json(status: number, body: unknown) {
   return new NativeResponse(JSON.stringify(body), {
@@ -152,7 +169,31 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit) {
     typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
   calls.push({ method, path, body });
   if (path === `${ORG}/ai-connection` && method === "GET")
-    return json(200, GetAiConnectionResponse.parse(ORG_CONNECTION));
+    return json(200, GetAiConnectionResponse.parse(orgConnection));
+  if (path === `${ORG}/ai-connection` && method === "PUT") {
+    // As the server answers: the default changes in place, on its provider's id.
+    const input = ReplaceAiConnectionBody.parse(body);
+    orgConnection = {
+      ...orgConnection,
+      provider: input.provider,
+      login: input.login,
+      model: input.model ?? null,
+      endpointHost: input.baseUrl ? new URL(input.baseUrl).host : null,
+      ready: true,
+    };
+    if (orgList) {
+      const replaced = entry(input.provider, {
+        login: input.login,
+        model: input.model ?? null,
+        isDefault: true,
+      });
+      const at = orgList.findIndex((one) => one.provider === input.provider);
+      if (at >= 0) orgList.splice(at, 1, replaced);
+      else orgList.push(replaced);
+      for (const one of orgList) one.isDefault = one.id === input.provider;
+    }
+    return json(200, ReplaceAiConnectionResponse.parse(orgConnection));
+  }
   if (path === `${ORG}/people/me/ai-connection` && method === "GET") {
     if (personalDelay > 0)
       await new Promise((done) => setTimeout(done, personalDelay));
@@ -174,12 +215,28 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit) {
             ListAiConnectionsResponse.parse({
               connections: list,
               nextCursor: null,
-              signIns: scope === "org" ? orgSignIns : PERSONAL.signIns,
+              signIns: scope === "org" ? orgSignIns : personalSignIns,
             }),
           )
         : notFound();
     if (path === base && method === "POST") {
       const input = ConnectAiConnectionBody.parse(body);
+      if (connectRefusal)
+        return new NativeResponse(
+          JSON.stringify({
+            type: "https://open.bot/errors/ai-connection-refused",
+            title: "OpenBot couldn't use that connection.",
+            status: 422,
+            detail: connectRefusal,
+            code: "AI_CONNECTION_ENGINE_NOT_READY",
+            category: "validation",
+            retryable: false,
+          }),
+          {
+            status: 422,
+            headers: { "content-type": "application/problem+json" },
+          },
+        );
       // As the server answers: a provider already connected keeps its id and whether it is the default.
       const added = entry(input.provider, {
         login: input.login,
@@ -232,17 +289,61 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit) {
       return new NativeResponse(null, { status: 204 });
     }
   }
-  if (path === `${ORG}/ai-connection-sign-ins` && method === "POST") {
-    StartAiSignInBody.parse(body);
-    return json(201, {
-      id: "sign-in-1",
-      provider: "anthropic",
-      url: "https://claude.com/cai/oauth/authorize?state=example",
-      userCode: null,
-      expiresAt: "2026-11-23T10:00:00.000Z",
-      interval: 5,
-      finish: "code",
-    });
+  /*
+   * The server's sign-ins, the organization's (startAiSignIn) and a person's own
+   * (startPersonalAiSignIn), as the spec has them: a Claude plan finishes with the code its page
+   * shows, every other with reads until it is approved, which here is the first read.
+   */
+  for (const [scope, base] of [
+    ["org", `${ORG}/ai-connection-sign-ins`],
+    ["personal", `${ORG}/people/me/ai-connection/sign-ins`],
+  ] as const) {
+    if (path === base && method === "POST") {
+      const input =
+        scope === "org"
+          ? StartAiSignInBody.parse(body)
+          : StartPersonalAiSignInBody.parse(body);
+      signIn = { id: `sign-in-${calls.length}`, provider: input.provider };
+      const claude = input.provider === "anthropic";
+      const started = {
+        id: signIn.id,
+        provider: input.provider,
+        url: claude
+          ? "https://claude.com/cai/oauth/authorize?state=example"
+          : "https://example.com/device",
+        userCode: claude ? null : "ABCD-1234",
+        expiresAt: "2026-11-23T10:00:00.000Z",
+        interval: 1,
+        finish: claude ? "code" : "poll",
+      };
+      return json(
+        201,
+        scope === "org"
+          ? StartAiSignInResponse.parse(started)
+          : StartPersonalAiSignInResponse.parse(started),
+      );
+    }
+    const read = new RegExp(`^${base}/([^/]+)(/code)?$`).exec(path);
+    if (read && signIn && read[1] === signIn.id) {
+      if (read[2] && method === "POST")
+        scope === "org"
+          ? FinishAiSignInBody.parse(body)
+          : FinishPersonalAiSignInBody.parse(body);
+      else if (read[2] || method !== "GET") return notFound();
+      const approved = {
+        id: signIn.id,
+        provider: signIn.provider,
+        status: "approved",
+        detail: null,
+        interval: 1,
+      };
+      return json(
+        200,
+        scope === "org"
+          ? GetAiSignInResponse.parse(approved)
+          : GetPersonalAiSignInResponse.parse(approved),
+      );
+    }
   }
   return notFound();
 }
@@ -252,12 +353,16 @@ const originalFetch = global.fetch;
 beforeAll(() => GlobalRegistrator.register({ url: "http://127.0.0.1:3010/" }));
 beforeEach(() => {
   calls = [];
+  orgConnection = ORG_CONNECTION;
   orgList = null;
   orgSignIns = [];
   personalList = null;
   personal = null;
   stopsBeforeMakeDefault = null;
   personalDelay = 0;
+  personalSignIns = ["openai", "anthropic"];
+  connectRefusal = null;
+  signIn = null;
   global.fetch = Object.assign(fakeFetch, {
     preconnect: originalFetch.preconnect,
   }) as typeof fetch;
@@ -626,6 +731,133 @@ test("the organization's list signs in through startAiSignIn when signIns names 
   ).toBe(false);
 });
 
+/*
+ * Reported on 1.2.1: a Claude plan's sign-in showed "Signed in to Anthropic." with Connect below it,
+ * and nothing was saved until Connect was pressed, so leaving the page after the tick lost the
+ * sign-in. A sign-in that succeeds now connects at once, with the call Connect makes, and the list
+ * comes back with it checked: for every provider the server signs in to, in a person's own list and
+ * the organization's.
+ */
+const SIGN_INS: {
+  provider: AiConnectionProvider;
+  row: RegExp;
+  button: string;
+  /** What the person pastes, where the provider's page hands them something to paste. */
+  paste?: string;
+  sent: Record<string, unknown>;
+}[] = [
+  {
+    provider: "anthropic",
+    row: /^Anthropic/,
+    button: "Sign in with Anthropic",
+    paste: "claude-code#example",
+    sent: { provider: "anthropic", login: "plan" },
+  },
+  {
+    provider: "openai",
+    row: /^OpenAI/,
+    button: "Sign in with ChatGPT",
+    sent: { provider: "openai", login: "plan" },
+  },
+  {
+    provider: "xai",
+    row: /^xAI/,
+    button: "Sign in with xAI",
+    sent: { provider: "xai", login: "oauth" },
+  },
+];
+
+for (const scope of ["organization", "personal"] as const)
+  for (const signingIn of SIGN_INS)
+    test(`Connect another AI connects ${signingIn.provider} as soon as its sign-in succeeds, with nothing else pressed, in the ${scope}'s list`, async () => {
+      const list = [entry("google", { login: "endpoint", isDefault: true })];
+      const signIns = SIGN_INS.map((one) => one.provider);
+      if (scope === "personal") {
+        personal = PERSONAL;
+        personalList = list;
+        personalSignIns = signIns;
+      } else {
+        orgList = list;
+        orgSignIns = signIns;
+      }
+      const base =
+        scope === "personal"
+          ? `${ORG}/people/me/ai-connections`
+          : `${ORG}/ai-connections`;
+      const user = userEvent.setup({ document });
+      const { view, router } = renderAt(
+        scope === "personal"
+          ? "/settings/providers/new?owner=personal"
+          : "/settings/providers/new",
+      );
+      await user.click(
+        await view.findByRole("button", { name: signingIn.row }),
+      );
+      await user.click(view.getByRole("button", { name: signingIn.button }));
+      if (signingIn.paste) {
+        await user.type(
+          await view.findByLabelText("Code from your browser"),
+          signingIn.paste,
+        );
+        await user.click(view.getByRole("button", { name: "Finish" }));
+      }
+      // Connect is never pressed: the sign-in itself connects it, and the list comes back with it.
+      await waitFor(
+        () =>
+          expect(
+            within(view.getByRole("button", { name: signingIn.row })).getByRole(
+              "img",
+              { name: "Connected" },
+            ),
+          ).toBeDefined(),
+        { timeout: 8_000 },
+      );
+      const connects = writes().filter((call) => call.path === base);
+      expect(connects).toHaveLength(1);
+      expect(connects[0]?.body).toMatchObject(signingIn.sent);
+      expect(view.getAllByRole("img", { name: "Connected" })).toHaveLength(2);
+      expect(view.getByRole("status").textContent).toContain("is connected.");
+      expect(at(router)).toBe(
+        scope === "personal"
+          ? "/settings/providers/new?owner=personal"
+          : "/settings/providers/new",
+      );
+    }, 15_000);
+
+test("a connect refused after a sign-in succeeded says why on the page, and Connect tries it again", async () => {
+  orgList = [entry("openai", { isDefault: true })];
+  orgSignIns = ["anthropic"];
+  connectRefusal = "Claude hasn't started yet. Try again in a moment.";
+  const user = userEvent.setup({ document });
+  const { view } = renderAt("/settings/providers/new");
+  await user.click(await view.findByRole("button", { name: /^Anthropic/ }));
+  await user.click(
+    view.getByRole("button", { name: "Sign in with Anthropic" }),
+  );
+  await user.type(
+    await view.findByLabelText("Code from your browser"),
+    "claude-code#example",
+  );
+  await user.click(view.getByRole("button", { name: "Finish" }));
+  const alert = await view.findByRole("alert");
+  expect(alert.textContent).toBe(connectRefusal);
+  expect(view.getByText("Signed in to Anthropic.")).toBeDefined();
+  const connects = () =>
+    writes().filter((call) => call.path === `${ORG}/ai-connections`);
+  expect(connects()).toHaveLength(1);
+  // The refusal passes, and Connect makes the same call again.
+  connectRefusal = null;
+  await user.click(view.getByRole("button", { name: "Connect" }));
+  const anthropic = await view.findByRole("button", { name: /^Anthropic/ });
+  await waitFor(() =>
+    expect(
+      within(anthropic).getByRole("img", { name: "Connected" }),
+    ).toBeDefined(),
+  );
+  expect(connects()).toHaveLength(2);
+  expect(connects()[1]?.body).toEqual({ provider: "anthropic", login: "plan" });
+});
+
 test("every provider connected hides Connect another AI", async () => {
   orgList = (
     [
@@ -633,8 +865,8 @@ test("every provider connected hides Connect another AI", async () => {
       "anthropic",
       "google",
       "xai",
-      "unbiased",
       "trustedrouter",
+      "privatemode",
       "openai-compatible",
     ] as const
   ).map((provider, index) =>
@@ -670,26 +902,240 @@ test("a person's own connection's page posts to their own connections", async ()
 });
 
 test("a stopped sign-in leads with Sign in again, a page that opens its provider ready to sign in", async () => {
-  orgSignIns = ["google"];
+  orgSignIns = ["xai"];
   orgList = [
     entry("anthropic", { isDefault: true }),
-    entry("google", {
+    entry("xai", {
       login: "oauth",
-      model: "gemini-3.8-flash",
+      model: "grok-4.7",
       ready: false,
-      problem: { code: "sign-in-ended", detail: "Your Google sign-in ended." },
+      problem: { code: "sign-in-ended", detail: "Your xAI sign-in ended." },
     }),
   ];
   const user = userEvent.setup({ document });
-  const { view, router } = renderAt("/settings/providers/google");
+  const { view, router } = renderAt("/settings/providers/xai");
   await user.click(await view.findByRole("link", { name: /Sign in again/ }));
   expect(
-    await view.findByRole("heading", { name: "Reconnect Google sign-in" }),
+    await view.findByRole("heading", { name: "Reconnect xAI sign-in" }),
   ).toBeDefined();
-  expect(at(router)).toBe("/settings/providers/google/change");
+  expect(at(router)).toBe("/settings/providers/xai/change");
+  expect(view.getByRole("button", { name: "Sign in with xAI" })).toBeDefined();
+});
+
+/** The server's words for a Google sign-in OpenBot no longer offers (problem `sign-in-retired`). */
+const GOOGLE_RETIRED = {
+  code: "sign-in-retired",
+  detail:
+    "Google sign-in for Gemini has ended. Add a Gemini API key in Settings under AI providers to keep using Gemini.",
+};
+
+/*
+ * Gemini takes an API key only. A Google sign-in saved before that is still listed, never hidden:
+ * its page says the sign-in ended, and its one button opens Google Gemini's API key, which saves
+ * on the same connection (its id stays `google`), so every Bot that used it runs on the key.
+ */
+for (const isDefault of [false, true]) {
+  test(`a retired Google sign-in ${isDefault ? "in use as the default" : "beside the default"} says so, and its one button saves a Gemini API key on the same connection`, async () => {
+    // An older server may still name Google among its sign-ins: Google is offered its key alone.
+    orgSignIns = ["google", "xai"];
+    orgList = [
+      entry("anthropic", { isDefault: !isDefault }),
+      entry("google", {
+        login: "oauth",
+        model: "gemini-3-pro",
+        isDefault,
+        ready: false,
+        problem: GOOGLE_RETIRED,
+      }),
+    ];
+    if (isDefault)
+      orgConnection = {
+        ...ORG_CONNECTION,
+        provider: "google",
+        login: "oauth",
+        model: "gemini-3-pro",
+        ready: false,
+      };
+    const user = userEvent.setup({ document });
+    const { view, router } = renderAt("/settings/providers");
+    // Listed, with the server's words.
+    await view.findByText(GOOGLE_RETIRED.detail);
+    await user.click(view.getByRole("link", { name: /Google sign-in/ }));
+
+    // Its page: the notice and its one button, and no way to sign in to Google again.
+    const notice = await view.findByRole("alert");
+    expect(
+      within(notice).getByText("Google sign-in for Gemini has ended"),
+    ).toBeDefined();
+    expect(
+      within(notice).getByText(
+        "Add a Gemini API key to keep your Bots running on Gemini.",
+      ),
+    ).toBeDefined();
+    expect(view.queryByRole("link", { name: /Sign in again/ })).toBeNull();
+    await user.click(
+      within(notice).getByRole("button", { name: "Add a Gemini API key" }),
+    );
+
+    // One press: Google Gemini's API key, prefilled to Google, with no sign-in offered.
+    expect(
+      await view.findByRole("heading", { name: "Add a Gemini API key" }),
+    ).toBeDefined();
+    expect(at(router)).toBe("/settings/providers/google/change");
+    expect(view.queryByRole("tab", { name: "Sign in" })).toBeNull();
+    expect(view.queryByRole("button", { name: /Sign in with/ })).toBeNull();
+    await user.type(
+      view.getByLabelText("Google Gemini API key"),
+      "synthetic-gemini-key",
+    );
+    await user.click(view.getByRole("button", { name: "Connect" }));
+
+    await waitFor(() =>
+      expect(writes()).toEqual([
+        {
+          method: isDefault ? "PUT" : "POST",
+          path: isDefault ? `${ORG}/ai-connection` : `${ORG}/ai-connections`,
+          body: {
+            provider: "google",
+            login: "endpoint",
+            apiKey: "synthetic-gemini-key",
+            baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/",
+            model: "gemini-3.8-flash",
+          },
+        },
+      ]),
+    );
+    // The same connection, now the key, and running.
+    await waitFor(() =>
+      expect(at(router)).toMatch(/^\/settings\/providers\/google\?connected=/),
+    );
+    expect(
+      await view.findByRole("heading", { name: "Google Gemini API key" }),
+    ).toBeDefined();
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(
+      orgList?.map(({ id, login, ready }) => ({ id, login, ready })),
+    ).toEqual(
+      expect.arrayContaining([
+        { id: "google", login: "endpoint", ready: true },
+      ]),
+    );
+  });
+}
+
+/** The server's words for a connection whose provider OpenBot no longer offers (`provider-retired`). */
+const PROVIDER_RETIRED = {
+  code: "provider-retired",
+  detail:
+    "OpenBot no longer offers this AI provider. Remove it and connect another AI.",
+};
+
+/** A connection saved for a provider this app doesn't know, as the server lists it once retired. */
+function retiredEntry(overrides: Partial<AiConnectionEntry> = {}) {
+  return entry("openai", {
+    id: "retired-ai",
+    provider: "retired-ai",
+    login: "endpoint",
+    model: "retired-model",
+    endpointHost: null,
+    ready: false,
+    problem: PROVIDER_RETIRED,
+    ...overrides,
+  });
+}
+
+/*
+ * A connection saved for a provider OpenBot no longer offers is still listed, so it can be removed.
+ * Nothing on it fixes it: its page says the server's words and leads to connecting another AI and
+ * to Disconnect, never to signing in again, a new key or Make default.
+ */
+for (const isDefault of [false, true]) {
+  test(`a retired provider ${isDefault ? "that is the default" : "beside the default"} is listed stopped by its id, and its page offers Connect another AI and Disconnect`, async () => {
+    orgList = [
+      entry("anthropic", { isDefault: !isDefault }),
+      retiredEntry({ isDefault }),
+    ];
+    const user = userEvent.setup({ document });
+    const { view, router } = renderAt("/settings/providers");
+    // Listed by the id it was saved with, stopped, with the server's words.
+    const row = await view.findByRole("link", { name: /retired-ai/ });
+    expect(within(row).getByText(PROVIDER_RETIRED.detail)).toBeDefined();
+    expect(
+      view.getByRole("link", { name: /Connect another AI/ }),
+    ).toBeDefined();
+    await user.click(row);
+
+    const notice = await view.findByRole("alert");
+    expect(within(notice).getByText(PROVIDER_RETIRED.detail)).toBeDefined();
+    expect(
+      view.queryByRole("link", { name: /Replace key|Sign in again/ }),
+    ).toBeNull();
+    expect(view.queryByRole("button", { name: "Make default" })).toBeNull();
+    // The organization's default changes in place to another AI; any other connects one beside it.
+    const another = within(notice).getByRole("button", {
+      name: "Connect another AI",
+    });
+    expect(another.getAttribute("href")).toBe(
+      isDefault
+        ? "/settings/providers/retired-ai/change"
+        : "/settings/providers/new",
+    );
+
+    await user.click(view.getByRole("button", { name: "Disconnect" }));
+    await waitFor(() =>
+      expect(writes()).toEqual([
+        { method: "DELETE", path: `${ORG}/ai-connections/retired-ai` },
+      ]),
+    );
+    await waitFor(() => expect(at(router)).toBe("/settings/providers"));
+    expect(view.queryByText(/retired-ai/)).toBeNull();
+  });
+}
+
+test("the organization's retired default is changed in place to another AI, which every Bot then runs on", async () => {
+  orgList = [retiredEntry({ isDefault: true }), entry("anthropic")];
+  orgConnection = {
+    ...ORG_CONNECTION,
+    provider: "retired-ai",
+    login: "endpoint",
+    model: "retired-model",
+    ready: false,
+  };
+  const user = userEvent.setup({ document });
+  const { view, router } = renderAt("/settings/providers/retired-ai");
+  const notice = await view.findByRole("alert");
+  await user.click(
+    within(notice).getByRole("button", { name: "Connect another AI" }),
+  );
+  await view.findByRole("heading", { name: "Change AI connection" });
+  expect(at(router)).toBe("/settings/providers/retired-ai/change");
+  // Every provider OpenBot offers, to pick from: nothing is preset to the retired one.
+  const providers = view.getByRole("group", { name: "AI provider" });
+  await user.click(within(providers).getByText("OpenAI"));
+  await user.type(view.getByLabelText(/API key/), "sk-example");
+  await user.click(view.getByRole("button", { name: /Connect/ }));
+  await waitFor(() =>
+    expect(writes()).toEqual([
+      {
+        method: "PUT",
+        path: `${ORG}/ai-connection`,
+        body: { provider: "openai", login: "api-key", apiKey: "sk-example" },
+      },
+    ]),
+  );
+});
+
+test("a retired provider's Change page offers no way back to it, only Connect another AI", async () => {
+  orgList = [entry("anthropic", { isDefault: true }), retiredEntry()];
+  const { view } = renderAt("/settings/providers/retired-ai/change");
+  expect(await view.findByText(PROVIDER_RETIRED.detail)).toBeDefined();
   expect(
-    view.getByRole("button", { name: "Sign in with Google" }),
-  ).toBeDefined();
+    view
+      .getByRole("button", { name: "Connect another AI" })
+      .getAttribute("href"),
+  ).toBe("/settings/providers/new");
+  expect(view.queryByRole("button", { name: "Connect" })).toBeNull();
+  expect(writes()).toEqual([]);
 });
 
 test("a stopped key leads with Replace key, a page that opens its provider's key field", async () => {

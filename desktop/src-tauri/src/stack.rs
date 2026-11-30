@@ -1644,6 +1644,34 @@ fn refused_folder_in(said: &str, root: &Path) -> Option<PathBuf> {
     })
 }
 
+/**
+The folder of this installation's that Docker Desktop on a Mac does not share, as the Mac names it.
+
+Docker Desktop hands its VM only the folders its File sharing setting lists (by default `/Users`,
+`/Volumes`, `/private`, `/tmp` and `/var/folders`), and names a shared one there under `/host_mnt`.
+A folder outside that list reaches the daemon as the Mac's own path, which the VM does not have, so
+a bind mount of it is refused as `bind source path does not exist: /Users/<name>/OpenBot/.openbot`
+while the folder is right there on the Mac (#2388). The missing `/host_mnt` is what tells this
+apart from a shared folder that is really missing. Only a folder inside `root` that the Mac has
+counts.
+*/
+fn folder_docker_desktop_does_not_share(said: &str, root: &Path) -> Option<PathBuf> {
+    let roots = [Some(root.to_path_buf()), std::fs::canonicalize(root).ok()];
+    said.lines().find_map(|line| {
+        let (_, after) = line.split_once(
+            "invalid mount config for type \"bind\": bind source path does not exist: ",
+        )?;
+        let folder = PathBuf::from(after.trim_end());
+        (!folder.starts_with("/host_mnt")
+            && roots
+                .iter()
+                .flatten()
+                .any(|root| root.parent().is_some() && folder.starts_with(root))
+            && folder.exists())
+        .then_some(folder)
+    })
+}
+
 /// The image the installation's database runs, which is on the computer before any `up`.
 fn local_image_for_share_refresh(
     engine: &Address,
@@ -1741,6 +1769,26 @@ fn up_retrying(
     let mut waits = waits.iter();
     loop {
         match up_now(engine, root, harness, secrets) {
+            // Not shared at all: waiting and retrying cannot change that, only the person can.
+            Err(problem)
+                if docker_desktop
+                    && problem
+                        .detail
+                        .as_deref()
+                        .and_then(|said| folder_docker_desktop_does_not_share(said, root))
+                        .is_some() =>
+            {
+                log::warn!(
+                    "[compose up] Docker Desktop's File sharing setting does not include the OpenBot folder"
+                );
+                return Err(crate::problem::Problem::with(
+                    format!(
+                        "Docker Desktop isn't sharing your OpenBot folder, so OpenBot can't start. In Docker Desktop's Settings, open File sharing, add {}, and apply the change. Then try again.",
+                        root.display()
+                    ),
+                    problem.detail.unwrap_or_default(),
+                ));
+            }
             Err(problem) if problem.detail.as_deref().is_some_and(folder_not_shared_yet) => {
                 let refused = problem
                     .detail
@@ -7426,20 +7474,51 @@ fn main() {
         }
     }
 
+    /**
+    A listener on `[::1]` alone, on a port the system never hands out by itself.
+
+    The tests that use it let go of it and then expect its port to read free. A port from the
+    system's own range (`[::1]:0`) could not be expected to: while `[::1]` holds a port, Linux hands
+    the same number to another test's `127.0.0.1:0` listener (5 of 5 tries, measured on a CI-sized
+    box), and that listener answers on the port once this one is gone. Below 32768 is outside every
+    system's default range (Linux 32768-60999, macOS and Windows 49152-65535), so only a port taken
+    by number can be there, and one that answers already is passed over.
+    */
     fn ipv6_loopback_listener() -> Option<std::net::TcpListener> {
-        match std::net::TcpListener::bind("[::1]:0") {
-            Ok(listener) => Some(listener),
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    std::io::ErrorKind::AddrNotAvailable | std::io::ErrorKind::Unsupported
-                ) =>
-            {
-                eprintln!("IPv6 loopback unavailable; skipping IPv6 socket regression: {error}");
-                None
+        const FIRST: u16 = 20_000;
+        const COUNT: u16 = 12_000;
+        let start = (std::process::id() % u32::from(COUNT)) as u16;
+        for step in 0..COUNT {
+            let port = FIRST + (start + step) % COUNT;
+            if something_answers(port) {
+                continue;
             }
-            Err(error) => panic!("could not bind the IPv6 regression listener: {error}"),
+            match std::net::TcpListener::bind(("::1", port)) {
+                Ok(listener) => return Some(listener),
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::AddrNotAvailable | std::io::ErrorKind::Unsupported
+                    ) =>
+                {
+                    eprintln!(
+                        "IPv6 loopback unavailable; skipping IPv6 socket regression: {error}"
+                    );
+                    return None;
+                }
+                // Taken by number, or reserved by the system (Windows keeps ranges for Hyper-V).
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::AddrInUse | std::io::ErrorKind::PermissionDenied
+                    ) => {}
+                Err(error) => panic!("could not bind the IPv6 regression listener: {error}"),
+            }
         }
+        panic!(
+            "no port from {FIRST} to {} was free on [::1]",
+            FIRST + COUNT - 1
+        );
     }
 
     fn host_command_line(name: &str) -> &'static str {
@@ -7981,6 +8060,14 @@ fn main() {
         assert!(args.iter().any(|arg| arg == "up"), "unexpected command: {args:?}");
         let tries = std::fs::read_to_string(".fixture-up-tries").unwrap_or_default().len() + 1;
         std::fs::write(".fixture-up-tries", "x".repeat(tries)).unwrap();
+        // Docker Desktop on a Mac whose File sharing leaves the folder out (#2388): the daemon is
+        // handed the Mac's own path, without `/host_mnt`, and its VM has nothing there.
+        if std::path::Path::new(".fixture-not-shared").exists() {
+            let here = std::env::current_dir().unwrap();
+            let said = format!("Error response from daemon: invalid mount config for type \"bind\": bind source path does not exist: {}/.openbot", here.display());
+            eprint!(" Container openbot-desktop-server-1 Creating \n service:server:1 {said} \n{said}\n");
+            std::process::exit(1);
+        }
         if std::path::Path::new(".fixture-stale").exists() {
             let here = std::env::current_dir().unwrap();
             let said = format!("Error response from daemon: invalid mount config for type \"bind\": stat /host_mnt{}/.openbot: operation not permitted", here.display());
@@ -10063,6 +10150,27 @@ fn main() {
         assert_eq!(port_already_taken(&ports), None);
     }
 
+    /// FOUND IN CI: the test above read its port still taken after letting it go, by a listener
+    /// another test had been handed the same number for on `127.0.0.1`. The port the IPv6 tests
+    /// hold is one the system never hands out, so no other test's listener can land on it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_ipv6_port_tests_hold_a_port_the_system_never_hands_out() {
+        let Some(listener) = ipv6_loopback_listener() else {
+            return;
+        };
+        let port = listener.local_addr().unwrap().port();
+        let range = std::fs::read_to_string("/proc/sys/net/ipv4/ip_local_port_range").unwrap();
+        let mut bounds = range
+            .split_whitespace()
+            .map(|bound| bound.parse::<u16>().unwrap());
+        let (first, last) = (bounds.next().unwrap(), bounds.next().unwrap());
+        assert!(
+            !(first..=last).contains(&port),
+            "port {port} is in the range {first}-{last} the system hands to listeners on port 0"
+        );
+    }
+
     #[test]
     fn an_ipv6_only_port_is_not_clear_while_its_listener_is_held() {
         // It needs its port free again once it lets go, as the test above does.
@@ -10907,6 +11015,107 @@ fn main() {
         assert_ne!(problem.said, DOCKER_DESKTOP_STALE_FOLDER);
     }
 
+    /// Docker Desktop 4.93.0's words from OpenBot Desktop 1.2.2 on a Mac (#2388), with the
+    /// person's home in place of theirs. No `/host_mnt`: the folder is outside File sharing.
+    fn not_shared_said(root: &Path) -> String {
+        let said = format!(
+            "Error response from daemon: invalid mount config for type \"bind\": bind source path does not exist: {}/.openbot",
+            root.display()
+        );
+        format!(" Container openbot-desktop-server-1 Creating \n service:server:1 {said} \n{said}")
+    }
+
+    #[test]
+    fn a_folder_docker_desktop_does_not_share_is_read_from_its_own_words_and_only_inside_openbot() {
+        let root = temp_root("not-shared").join("OpenBot");
+        std::fs::create_dir_all(root.join(".openbot")).unwrap();
+        assert_eq!(
+            folder_docker_desktop_does_not_share(&not_shared_said(&root), &root),
+            Some(root.join(".openbot"))
+        );
+        // Shared, and really missing: Docker Desktop names it under /host_mnt.
+        assert_eq!(
+            folder_docker_desktop_does_not_share(
+                &format!(
+                    "Error response from daemon: invalid mount config for type \"bind\": bind source path does not exist: /host_mnt{}/.openbot",
+                    root.display()
+                ),
+                &root
+            ),
+            None
+        );
+        // Not on the Mac either: nothing to share.
+        assert_eq!(
+            folder_docker_desktop_does_not_share(&not_shared_said(&root.join("gone")), &root),
+            None
+        );
+        // Another installation's folder, or somebody else's.
+        let other = root.with_file_name("OpenBot-work");
+        std::fs::create_dir_all(other.join(".openbot")).unwrap();
+        assert_eq!(
+            folder_docker_desktop_does_not_share(&not_shared_said(&other), &root),
+            None
+        );
+        // Docker Desktop's other refusal, for a folder it shares but cannot open yet.
+        assert_eq!(
+            folder_docker_desktop_does_not_share(
+                STALE_SHARE_SAID,
+                Path::new("/Users/person/OpenBot")
+            ),
+            None
+        );
+    }
+
+    /**
+    OpenBot Desktop 1.2.2 on a Mac with Docker Desktop 4.93.0 (#2388): every Start was refused with
+    `bind source path does not exist: /Users/<name>/OpenBot/.openbot` while the folder was there,
+    because Docker Desktop's File sharing left it out. The person read "Something went wrong",
+    and Retry and relaunching repeated it. Start now says Docker Desktop isn't sharing the OpenBot
+    folder and where to add it, at once, without retrying what cannot change by itself.
+
+    Unix only: the fake names the folder by the Mac's path, which a Windows temporary folder
+    (`C:\...`) cannot be.
+    */
+    #[cfg(unix)]
+    #[test]
+    fn up_says_to_share_the_openbot_folder_when_docker_desktop_does_not() {
+        if crate::test_support::isolated_process(
+            "stack::tests::up_says_to_share_the_openbot_folder_when_docker_desktop_does_not",
+        ) {
+            return;
+        }
+        let path = PathFixture::with_fake_engine("stale-share");
+        let [docker, _] = computer_stop_addresses(&path);
+        let (root, _) = computer_stop_root(&path, "OpenBot", "{}");
+        std::fs::create_dir_all(root.join(".openbot")).unwrap();
+        std::fs::write(root.join(".fixture-not-shared"), "").unwrap();
+        let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap_or_default();
+        let zero = [std::time::Duration::ZERO; 4];
+
+        let problem =
+            up_retrying(&docker, &root, false, &Secrets::new(), &zero, "macos").unwrap_err();
+        assert_eq!(read(".fixture-up-tries").len(), 1, "no retries");
+        assert_eq!(read(".fixture-refresh"), "", "nothing is run to refresh it");
+        assert!(
+            problem
+                .said
+                .starts_with("Docker Desktop isn't sharing your OpenBot folder"),
+            "{problem:?}"
+        );
+        assert!(problem.said.contains("open File sharing"), "{problem:?}");
+        assert!(
+            problem.said.contains(&format!("add {},", root.display())),
+            "{problem:?}"
+        );
+        assert!(problem.detail.unwrap().contains("/OpenBot/.openbot"));
+
+        // Not Docker Desktop on a Mac: the engine's own words, as before.
+        std::fs::remove_file(root.join(".fixture-up-tries")).unwrap();
+        let problem =
+            up_retrying(&docker, &root, false, &Secrets::new(), &zero, "linux").unwrap_err();
+        assert!(!problem.said.contains("File sharing"), "{problem:?}");
+    }
+
     #[test]
     fn migrate_is_not_raised_as_a_service() {
         // Raised alongside the others it exits immediately, and Compose reports a service that will
@@ -11477,8 +11686,8 @@ fn main() {
                         published("openbot-agent-claude-sdk", 'c'),
                     ),
                     (
-                        "agent-langgraph-agui",
-                        published("openbot-agent-langgraph-agui", 'a'),
+                        "agent-openai-agents",
+                        published("openbot-agent-openai-agents", 'a'),
                     ),
                 ],
             ),
@@ -11502,8 +11711,8 @@ fn main() {
                         published("openbot-agent-claude-sdk", 'c'),
                     ),
                     (
-                        "agent-langgraph-agui",
-                        published("openbot-agent-langgraph-agui", digest),
+                        "agent-openai-agents",
+                        published("openbot-agent-openai-agents", digest),
                     ),
                 ],
             ),
@@ -11707,7 +11916,7 @@ fn main() {
                 running_earlier_release_with_images(&path, &engine, &format!("images-{name}"));
             let earlier = [
                 published("openbot-agent-computer", 'a'),
-                published("openbot-agent-langgraph-agui", 'a'),
+                published("openbot-agent-openai-agents", 'a'),
                 published("openbot-server", 'a'),
             ];
             let shared = published("openbot-agent-claude-sdk", 'c');
@@ -11738,7 +11947,7 @@ fn main() {
                 EARLIER_DATABASE.to_string(),
                 THIS_DATABASE.to_string(),
                 published("openbot", 'b'),
-                published("openbot-agent-langgraph-agui", 'b'),
+                published("openbot-agent-openai-agents", 'b'),
                 shared,
             ]);
             expected.sort();
@@ -11944,7 +12153,7 @@ fn main() {
                 running_earlier_release_with_images(&path, &engine, &format!("images-used-{name}"));
             let computer = published("openbot-agent-computer", 'a');
             let server = published("openbot-server", 'a');
-            let sign_in = published("openbot-agent-langgraph-agui", 'a');
+            let sign_in = published("openbot-agent-openai-agents", 'a');
             let mut containers = std::fs::read_to_string(root.join(".fixture-containers")).unwrap();
             containers.push_str("computer-ada-1\topenbot-desktop-computers\tcomputer\n");
             containers.push_str("elsewhere-1\tanother-project\tserver\n");
@@ -12080,8 +12289,8 @@ fn main() {
             [
                 published("openbot-agent-claude-sdk", 'c'),
                 published("openbot-agent-computer", 'a'),
-                published("openbot-agent-langgraph-agui", 'a'),
-                published("openbot-agent-langgraph-agui", 'b'),
+                published("openbot-agent-openai-agents", 'a'),
+                published("openbot-agent-openai-agents", 'b'),
                 published("openbot-server", 'a'),
                 published("openbot", 'b'),
             ]
@@ -12090,8 +12299,8 @@ fn main() {
             crate::superseded_images::remove(&docker, &root),
             [
                 published("openbot-agent-computer", 'a'),
-                published("openbot-agent-langgraph-agui", 'a'),
-                published("openbot-agent-langgraph-agui", 'b'),
+                published("openbot-agent-openai-agents", 'a'),
+                published("openbot-agent-openai-agents", 'b'),
                 published("openbot", 'b'),
             ]
         );
@@ -12100,7 +12309,7 @@ fn main() {
         for image in [
             server,
             published("openbot", 'd'),
-            published("openbot-agent-langgraph-agui", 'd'),
+            published("openbot-agent-openai-agents", 'd'),
             published("openbot-agent-claude-sdk", 'c'),
         ] {
             assert!(left.contains(&image), "{image} is gone");

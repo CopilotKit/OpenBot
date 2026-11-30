@@ -95,6 +95,12 @@ CI's `API spec` job runs all of these, and also holds the spec to every release 
 months and to the 12-month window (`scripts/support-window.ts`). What each failure means, and the
 right fix: [api-versioning.md, "What CI enforces"](api-versioning.md#what-ci-enforces).
 
+`api:live:diff` judges every message in `api/asyncapi.yaml` as one the app reads, since it doesn't
+know which way a message goes. So a new value in an enum the app sends (a Bot's screen's mouse and
+keys) fails it, though the table above allows it in a request: list that change in
+`api/accepted-live-breaking-changes.md`, saying the app sends it. A new value of an
+`x-extensible-enum` may go anywhere in its list; taking one out fails.
+
 **Never make CI pass by listing a change in `api/accepted-breaking-changes.md` that takes something
 from a client.** A line there is only for a change no client can notice: the server already refused
 what the spec now forbids, or no release serves the operation yet.

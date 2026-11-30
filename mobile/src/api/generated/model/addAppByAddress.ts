@@ -29,4 +29,11 @@ export interface AddAppByAddress {
    * @pattern \S
    */
   token?: string;
+  /**
+   * The header the key is sent in, for a server that reads its key from a header of its own, such as x-api-key, rather than Authorization. The key is sent in it as given, with no Bearer in front. Only with token. A header HTTP itself uses (Host, Content-Length, Cookie, Connection, Transfer-Encoding and the like) is refused. Absent, the key is sent as Authorization: Bearer.
+   * @minLength 1
+   * @maxLength 100
+   * @pattern ^[!#$%&'*+.^_`|~0-9A-Za-z-]+$
+   */
+  tokenHeader?: string;
 }

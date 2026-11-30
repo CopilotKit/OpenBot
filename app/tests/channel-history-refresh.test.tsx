@@ -995,15 +995,21 @@ test.each([false, true])(
 );
 
 /*
- * A STALL RELEASES THE SEND GATE AT ONCE, AND IS SAID ONLY ONCE ASKING AGAIN HAS FAILED TOO. The
- * read on opening gives up after its deadline, and the message waiting behind it goes then, as it
- * always has. What changed is the notice: a read that was only slow (seen on a link busy with a
- * 95MB picture) used to say "Couldn't load earlier messages" on its first deadline. It is asked
- * again the way a refresh is, and the notice comes only when every try has failed.
+ * A STALL RELEASES THE SEND GATE AT ONCE, AND IS WAITED FOR RATHER THAN ASKED AGAIN. The read on
+ * opening stops holding the message after its deadline, and the message goes then, as it always
+ * has. The read itself goes on. A read that was only slow (a link busy with a 95MB picture, a long
+ * conversation the store takes seconds to build) used to be cut off there and asked again, four
+ * times more, each cut off the same way: a long conversation opened empty and said "Couldn't load
+ * earlier messages", and the store built its history once for every ask. Now the one read is waited
+ * for, and what it brings is merged when it lands.
  */
-test("a stalled mount history read releases the send gate at once, and says so only after its retries fail", async () => {
+test("a stalled mount history read releases the send gate at once, and is waited for rather than asked again", async () => {
   const pending = delayedResponse();
-  const view = mounting((_threadId) => pending.promise, [initial]);
+  // Each request its own answer, as a server gives: one body can be read only once.
+  const view = mounting(
+    (_threadId) => pending.promise.then((response) => response.clone()),
+    [initial],
+  );
   await waitFor(() => expect(historyReads).toHaveLength(1));
   const user = userEvent.setup({ document: view.container.ownerDocument });
   await user.type(
@@ -1012,12 +1018,9 @@ test("a stalled mount history read releases the send gate at once, and says so o
   );
   await user.click(view.getByRole("button", { name: "Send message" }));
 
-  // Released by the first read's deadline, as before, and no notice yet: it is being asked again.
+  // Released by the first read's deadline, as before, and no notice: the read is still on its way.
   await waitFor(() => expect(runRequests).toHaveLength(1), { timeout: 4000 });
   expect(view.queryByText(unavailable)).toBeNull();
-
-  await view.findByText(unavailable, {}, { timeout: 12_000 });
-  expect(historyReads.length).toBeGreaterThanOrEqual(4);
   expect(runRequests[0]?.path).toBe("/api/copilotkit/agent/refresh-bot/run");
   expect(runRequests[0]?.input.threadId).toBe(channel.threadId);
   expect(runRequests[0]?.input.messages.slice(0, -1)).toEqual([initial]);
@@ -1026,10 +1029,24 @@ test("a stalled mount history read releases the send gate at once, and says so o
     content: "Send while history stalls",
   });
 
-  await act(async () => pending.resolve(stored([initial, fresh])));
-  expect(view.queryByText(fresh.content)).toBeNull();
-  expect(currentAgent().messages.map((message) => message.id)).not.toContain(
-    fresh.id,
+  /*
+   * Past every retry a read cut off at its deadline used to make. Two reads: the opening's, still
+   * on its way, and one once the turn sent meanwhile was over, for what that turn stored. None
+   * asked again because a read was slow.
+   */
+  await act(() => new Promise((resolve) => setTimeout(resolve, 5000)));
+  expect(historyReads).toHaveLength(2);
+  expect(view.queryByText(unavailable)).toBeNull();
+
+  // The store answers at last, with the history and the message sent meanwhile: it is merged.
+  const sent = runRequests[0]?.input.messages.at(-1);
+  if (sent?.role !== "user") throw new Error("Missing UI user message");
+  await act(async () => pending.resolve(stored([initial, fresh, sent])));
+  await view.findByText(fresh.content);
+  expect(view.queryByText(unavailable)).toBeNull();
+  const transcript = view.container.textContent ?? "";
+  expect(transcript.indexOf(fresh.content)).toBeLessThan(
+    transcript.indexOf("Send while history stalls"),
   );
 }, 20_000);
 

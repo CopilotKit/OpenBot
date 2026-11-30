@@ -95,12 +95,14 @@ channels:
     description: >-
       What changed in the signed-in person's conversations, as it happens: a
       new message, a Bot starting or finishing work, a rename, a pin, a
-      removal. Also what else changed that the person sees, as a hint to read
-      it again (dataChanged): their approvals, what needs them, the Bots, the
-      routines. One socket per signed-in person and tab. The server only ever
-      sends; anything a client sends is ignored. Nothing is replayed: on
-      opening the socket, and again on a resync message, a client reads its
-      conversations afresh over REST, and whatever else it shows.
+      removal. And, on a socket opened with the capability data-changed, what
+      else changed that the person sees, as a hint to read it again
+      (dataChanged): their approvals, what needs them, the Bots, a Bot's
+      Activity, the routines, and a Bot's computer. One socket per signed-in
+      person and tab. The server only ever sends; anything a client sends is
+      ignored. Nothing is replayed: on opening the socket, and again on a
+      resync message, a client reads its conversations afresh over REST, and
+      whatever else it shows.
     servers:
       - $ref: "#/servers/openbot"
     parameters:
@@ -109,6 +111,21 @@ channels:
     bindings:
       ws:
         method: GET
+        query:
+          type: object
+          properties:
+            capabilities:
+              type: string
+              maxLength: 1024
+              description: >-
+                Which newer messages the app understands, as the
+                OpenBot-Capabilities header lists them on a request: lowercase
+                tokens separated by spaces. A browser can't set a header on a
+                WebSocket, so it is sent here. Optional: a socket opened
+                without it is sent what every release reads. The tokens this
+                socket reads: conversation-work-turn, a conversation's work
+                can name the person's own turn (ConversationWork); and
+                data-changed, the socket is sent dataChanged.
         bindingVersion: 0.1.0
     messages:
       conversationActivity:
@@ -161,6 +178,94 @@ channels:
         $ref: "#/components/messages/ScreenKey"
       screenText:
         $ref: "#/components/messages/ScreenText"
+  windowsComputerScreen:
+    address: /api/v2/organizations/{organizationId}/windows-computer/screen
+    title: A Windows computer's screen
+    description: >-
+      Experimental. The screen of the caller's Windows computer, live: the
+      whole screen, not masked, so whatever is open on it is shown, other
+      programs and notifications included. Frames are whole pictures, so a
+      viewer shows the newest and needs nothing before it. The person's
+      mouse and keyboard go back to it only while they hold control, which
+      they take and hand back with the Windows computer operations in the
+      REST API; while the Bot holds it, input is answered with an input
+      error and goes no further. Positions are in the screen's own pixels,
+      the frame's width and height. Only the person the Windows computer is
+      set up for may watch it. One viewer at a time: a newer one replaces
+      the older, which is told so. An app whose access token may watch and
+      not use computers (computers:read without computers:write) is sent the
+      screen, and its input is answered with an input error.
+    servers:
+      - $ref: "#/servers/openbot"
+    parameters:
+      organizationId:
+        $ref: "#/components/parameters/organizationId"
+    bindings:
+      ws:
+        method: GET
+        bindingVersion: 0.1.0
+    messages:
+      screenHello:
+        $ref: "#/components/messages/ScreenHello"
+      screenFrame:
+        $ref: "#/components/messages/ScreenFrame"
+      screenError:
+        $ref: "#/components/messages/ScreenError"
+      screenInputError:
+        $ref: "#/components/messages/ScreenInputError"
+      screenFrameReceived:
+        $ref: "#/components/messages/ScreenFrameReceived"
+      screenMouse:
+        $ref: "#/components/messages/ScreenMouse"
+      screenWheel:
+        $ref: "#/components/messages/ScreenWheel"
+      screenKey:
+        $ref: "#/components/messages/ScreenKey"
+      screenText:
+        $ref: "#/components/messages/ScreenText"
+  windowsComputerLink:
+    address: /api/v2/organizations/{organizationId}/windows-computer/link
+    title: A Windows computer's link to OpenBot
+    description: >-
+      Experimental. The one connection a Windows computer keeps open to
+      OpenBot, opened BY the Windows computer, so OpenBot never reaches into
+      its network: OpenBot's program on it dials out with the credential it
+      got for an enrollment code (exchangeWindowsComputerEnrollmentCode),
+      and dials again whenever the link drops. organizationId is `default`
+      or the computer's own organization. Everything OpenBot asks of the
+      computer travels on it: OpenBot sends a request, the computer answers
+      it by its id; OpenBot opens a stream (the live screen), and both sides
+      send on it until either closes it. A newer link from the same computer
+      replaces the older, which is told so and closed. A link from a
+      disconnected computer is refused before it opens.
+    servers:
+      - $ref: "#/servers/openbot"
+    parameters:
+      organizationId:
+        $ref: "#/components/parameters/organizationId"
+    bindings:
+      ws:
+        method: GET
+        bindingVersion: 0.1.0
+    messages:
+      linkHello:
+        $ref: "#/components/messages/LinkHello"
+      linkRequest:
+        $ref: "#/components/messages/LinkRequest"
+      linkResponse:
+        $ref: "#/components/messages/LinkResponse"
+      linkOpen:
+        $ref: "#/components/messages/LinkOpen"
+      linkData:
+        $ref: "#/components/messages/LinkData"
+      linkClose:
+        $ref: "#/components/messages/LinkClose"
+      linkBye:
+        $ref: "#/components/messages/LinkBye"
+      linkPing:
+        $ref: "#/components/messages/LinkPing"
+      linkPong:
+        $ref: "#/components/messages/LinkPong"
   botTerminal:
     address: /api/v2/organizations/{organizationId}/computers/{botId}/terminal
     title: A Bot's terminal
@@ -494,6 +599,66 @@ operations:
       - $ref: "#/channels/botScreen/messages/screenWheel"
       - $ref: "#/channels/botScreen/messages/screenKey"
       - $ref: "#/channels/botScreen/messages/screenText"
+  sendWindowsComputerScreen:
+    action: send
+    title: Show a Windows computer's screen
+    summary: The screen's pictures, and why something could not be shown or done.
+    security:
+      - $ref: "#/components/securitySchemes/webSession"
+      - $ref: "#/components/securitySchemes/apiKey"
+      - $ref: "#/components/securitySchemes/computersRead"
+    channel:
+      $ref: "#/channels/windowsComputerScreen"
+    messages:
+      - $ref: "#/channels/windowsComputerScreen/messages/screenHello"
+      - $ref: "#/channels/windowsComputerScreen/messages/screenFrame"
+      - $ref: "#/channels/windowsComputerScreen/messages/screenError"
+      - $ref: "#/channels/windowsComputerScreen/messages/screenInputError"
+  receiveWindowsComputerScreenInput:
+    action: receive
+    title: Take a person's mouse and keyboard
+    summary: The person's input to their Windows computer, and each picture's receipt.
+    security:
+      - $ref: "#/components/securitySchemes/webSession"
+      - $ref: "#/components/securitySchemes/apiKey"
+      - $ref: "#/components/securitySchemes/computersWrite"
+    channel:
+      $ref: "#/channels/windowsComputerScreen"
+    messages:
+      - $ref: "#/channels/windowsComputerScreen/messages/screenFrameReceived"
+      - $ref: "#/channels/windowsComputerScreen/messages/screenMouse"
+      - $ref: "#/channels/windowsComputerScreen/messages/screenWheel"
+      - $ref: "#/channels/windowsComputerScreen/messages/screenKey"
+      - $ref: "#/channels/windowsComputerScreen/messages/screenText"
+  sendWindowsComputerLink:
+    action: send
+    title: Ask a Windows computer
+    summary: Requests to the Windows computer, streams opened on it, what goes on them, and why the link ends.
+    security:
+      - $ref: "#/components/securitySchemes/windowsComputerCredential"
+    channel:
+      $ref: "#/channels/windowsComputerLink"
+    messages:
+      - $ref: "#/channels/windowsComputerLink/messages/linkRequest"
+      - $ref: "#/channels/windowsComputerLink/messages/linkOpen"
+      - $ref: "#/channels/windowsComputerLink/messages/linkData"
+      - $ref: "#/channels/windowsComputerLink/messages/linkClose"
+      - $ref: "#/channels/windowsComputerLink/messages/linkBye"
+      - $ref: "#/channels/windowsComputerLink/messages/linkPong"
+  receiveWindowsComputerLink:
+    action: receive
+    title: Hear from a Windows computer
+    summary: The computer's hello, its answers, and what it sends on a stream.
+    security:
+      - $ref: "#/components/securitySchemes/windowsComputerCredential"
+    channel:
+      $ref: "#/channels/windowsComputerLink"
+    messages:
+      - $ref: "#/channels/windowsComputerLink/messages/linkHello"
+      - $ref: "#/channels/windowsComputerLink/messages/linkResponse"
+      - $ref: "#/channels/windowsComputerLink/messages/linkData"
+      - $ref: "#/channels/windowsComputerLink/messages/linkClose"
+      - $ref: "#/channels/windowsComputerLink/messages/linkPing"
   sendBotTerminal:
     action: send
     title: Show a Bot's terminal
@@ -647,6 +812,17 @@ components:
         __Secure-better-auth.session_token. A single-user install signs its
         one person in without a cookie. A request from another site is
         refused before the socket opens.
+    windowsComputerCredential:
+      type: http
+      scheme: bearer
+      bearerFormat: OpenBot Windows computer credential
+      description: >-
+        A Windows computer's own credential, made when it exchanged an
+        enrollment code (exchangeWindowsComputerEnrollmentCode), sent as
+        Authorization: Bearer on the request that opens its link. OpenBot
+        accepts it nowhere else. It ends when the computer is disconnected,
+        including by another Windows computer being connected for the same
+        person.
     apiKey:
       type: http
       scheme: bearer
@@ -964,6 +1140,62 @@ components:
       summary: The Bot's audio or words, or what the service heard and did.
       payload:
         $ref: "#/components/schemas/VoiceEvent"
+    LinkHello:
+      name: linkHello
+      title: Hello
+      summary: The Windows computer's first message on a new link.
+      payload:
+        $ref: "#/components/schemas/LinkHello"
+    LinkRequest:
+      name: linkRequest
+      title: Request
+      summary: Something OpenBot asks of the Windows computer, answered by its id.
+      payload:
+        $ref: "#/components/schemas/LinkRequest"
+    LinkResponse:
+      name: linkResponse
+      title: Response
+      summary: The Windows computer's answer to a request.
+      payload:
+        $ref: "#/components/schemas/LinkResponse"
+    LinkOpen:
+      name: linkOpen
+      title: Open a stream
+      summary: OpenBot opens a stream on the Windows computer, such as its live screen.
+      payload:
+        $ref: "#/components/schemas/LinkOpen"
+    LinkData:
+      name: linkData
+      title: Stream data
+      summary: One message on an open stream, either way.
+      payload:
+        $ref: "#/components/schemas/LinkData"
+    LinkClose:
+      name: linkClose
+      title: Close a stream
+      summary: Either side ends a stream.
+      payload:
+        $ref: "#/components/schemas/LinkClose"
+    LinkPing:
+      name: linkPing
+      title: Ping
+      summary: >-
+        The computer checks the link is alive. A link the computer hears
+        nothing on for a while is presumed dead, and dialled again.
+      payload:
+        $ref: "#/components/schemas/LinkPing"
+    LinkPong:
+      name: linkPong
+      title: Pong
+      summary: OpenBot's answer to a ping.
+      payload:
+        $ref: "#/components/schemas/LinkPong"
+    LinkBye:
+      name: linkBye
+      title: Bye
+      summary: OpenBot ends the link, and why, just before closing it.
+      payload:
+        $ref: "#/components/schemas/LinkBye"
   schemas:
     ConversationActivity:
       type: object
@@ -1027,7 +1259,11 @@ components:
           description: This person pinned or unpinned the conversation.
         busy:
           type: boolean
-          description: A turn started (true) or ended (false) in the conversation.
+          description: >-
+            A turn started (true) or ended (false) in the conversation. Also
+            true, for a socket opened without the capability
+            conversation-work-turn, while the server is carrying a turn
+            there.
         work:
           type: array
           description: >-
@@ -1053,16 +1289,24 @@ components:
       properties:
         kind:
           type: string
-          enum:
+          x-extensible-enum:
             - handoff
             - routine
-          description: A Bot that was asked and has not answered yet, or a routine that is running.
+            - turn
+          description: >-
+            A Bot that was asked and has not answered yet (handoff), a routine
+            that is running (routine), or the person's own turn, which the
+            server is carrying on with no page open (turn), between one run and
+            the next too. A kind the app doesn't know is still work. turn is
+            sent only to a socket opened with the capability
+            conversation-work-turn; any other is sent work without it, and
+            busy true while the turn goes on.
         key:
           type: string
           description: Stable for this piece of work, so two asks of one Bot are two entries.
         botId:
           type: string
-          description: The Bot that was asked, or the Bot the routine runs as.
+          description: The Bot that was asked, the Bot the routine runs as, or the Bot answering the turn.
         botName:
           type:
             - string
@@ -1074,7 +1318,7 @@ components:
         since:
           type: string
           format: date-time
-          description: When the work started.
+          description: When the work started. For a turn, when the server took it on.
     DataChanged:
       type: object
       description: >-
@@ -1083,9 +1327,17 @@ components:
         costs only freshness, and a resync covers it. It names no
         conversation: a client tells it from a conversation's activity by
         `changed`, and from a resync by having no `resync`. Sent to the people
-        who see what changed, in the organization it changed in.
+        who see what changed, in the organization it changed in, and only on
+        a socket opened with the capability data-changed: releases up to
+        v0.0.7 read every message on this socket as a conversation's
+        activity. At most one a second to a socket: the first at once, and
+        whatever changes in the rest of that second in one more when it is
+        up, its kinds added together. A client reads again only what it
+        shows, and may read once for several messages that come close
+        together.
       required:
         - changed
+        - organizationId
       properties:
         changed:
           type: array
@@ -1095,9 +1347,14 @@ components:
             approvals or its questions (listApprovals, listQuestions).
             `needsYou`: what waits on the person, their check-in items and
             their tasks (listCheckInItems, listTasks). `bots`: a Bot was
-            made, changed, removed, published, paused or resumed, or its
-            activity changed (listBots, getBot, getBotLifecycle,
-            getBotActivity). `routines`: a routine was made, changed or
+            made, changed, removed, published, paused or resumed, or the
+            person hid it, pinned it or changed how it may reach them
+            (listBots, getBot, getBotLifecycle). `activity`: what a Bot is
+            doing for the person changed, when a piece of its work (a
+            follow-up, a routine or a goal and their runs, a hop to another
+            Bot, a wait on the person) is scheduled, changed, handed over,
+            stopped or finished (getBotActivity); never for each message or
+            step of a turn. `routines`: a routine was made, changed or
             removed, or one of its runs started or ended (listRoutines,
             listRoutineRuns). `computers`: a Bot's computer changed hands
             or is changing them (the Bot, or a person, has control; a
@@ -1112,13 +1369,15 @@ components:
               - approvals
               - needsYou
               - bots
+              - activity
               - routines
               - computers
         organizationId:
           type: string
           description: >-
-            The organization it changed in. A client ignores a message for an
-            organization other than the one it shows.
+            The organization it changed in, which is the one the socket was
+            opened in. A client ignores a message for an organization other
+            than the one it shows.
         botId:
           type: string
           description: >-
@@ -1794,3 +2053,163 @@ components:
         type:
           type: string
           description: The event's name, such as session.update or response.output_audio.delta.
+    LinkHello:
+      type: object
+      required:
+        - type
+        - version
+        - contract
+      properties:
+        type:
+          type: string
+          const: hello
+        version:
+          type: string
+          description: The version of OpenBot's program on the Windows computer.
+        contract:
+          type: integer
+          minimum: 1
+          description: The version of the requests it understands.
+    LinkRequest:
+      type: object
+      required:
+        - type
+        - id
+        - method
+        - path
+      properties:
+        type:
+          type: string
+          const: request
+        id:
+          type: string
+          description: Unique on this link. The response carries it back.
+        method:
+          type: string
+          enum:
+            - GET
+            - POST
+            - PUT
+        path:
+          type: string
+          description: What is asked, with its query, such as /desktop/snapshot.
+        seat:
+          $ref: "#/components/schemas/LinkSeat"
+        body:
+          description: The request's JSON body, when it has one.
+    LinkResponse:
+      type: object
+      required:
+        - type
+        - id
+        - status
+      properties:
+        type:
+          type: string
+          const: response
+        id:
+          type: string
+        status:
+          type: integer
+          minimum: 100
+          maximum: 599
+          description: As an HTTP status.
+        body:
+          description: The answer's JSON body, when it has one.
+    LinkOpen:
+      type: object
+      required:
+        - type
+        - stream
+        - path
+      properties:
+        type:
+          type: string
+          const: open
+        stream:
+          type: string
+          description: Unique on this link, chosen by OpenBot.
+        path:
+          type: string
+          description: The stream to open, such as /desktop/screen.
+        seat:
+          $ref: "#/components/schemas/LinkSeat"
+    LinkData:
+      type: object
+      required:
+        - type
+        - stream
+        - data
+      properties:
+        type:
+          type: string
+          const: data
+        stream:
+          type: string
+        data:
+          type: string
+          description: One text message of the stream, as it is.
+    LinkClose:
+      type: object
+      required:
+        - type
+        - stream
+      properties:
+        type:
+          type: string
+          const: close
+        stream:
+          type: string
+        code:
+          type: integer
+          description: A WebSocket close code, when there is one to give.
+        reason:
+          type: string
+          maxLength: 120
+    LinkBye:
+      type: object
+      required:
+        - type
+        - reason
+      properties:
+        type:
+          type: string
+          const: bye
+        reason:
+          type: string
+          x-extensible-enum:
+            - replaced
+            - disconnected
+            - shutting_down
+          description: >-
+            replaced: a newer link from the same computer took over.
+            disconnected: the computer was disconnected from OpenBot, so its
+            credential no longer works. shutting_down: OpenBot is stopping;
+            dial again.
+    LinkSeat:
+      type: object
+      description: Who a request or a stream is for, the person and their Bot, so the computer can refuse any other.
+      required:
+        - personId
+        - botId
+      properties:
+        personId:
+          type: string
+        botId:
+          type: string
+    LinkPing:
+      type: object
+      required:
+        - type
+      properties:
+        type:
+          type: string
+          const: ping
+    LinkPong:
+      type: object
+      required:
+        - type
+      properties:
+        type:
+          type: string
+          const: pong

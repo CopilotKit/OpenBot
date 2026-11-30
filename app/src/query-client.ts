@@ -11,6 +11,10 @@ import {
   type QueryObserverOptions,
 } from "@tanstack/react-query";
 import {
+  pendingDeletionRefusal,
+  showPendingDeletion,
+} from "@/lib/account-deletion/pending";
+import {
   HELD_OUT_NOW,
   heldOutBySso,
   holdOut,
@@ -20,22 +24,24 @@ import {
   holdReadsWhileConnectionLost,
   retryWhileConnectionLost,
 } from "@/lib/desktop/connection-lost";
+import { askAgainAfterMs } from "@/lib/load-failure";
 import {
   currentOrganizationId,
   onOrganizationChange,
 } from "@/lib/organizations/current";
-import { askAgainAfterMs } from "@/lib/load-failure";
 import { inNoOrganization } from "@/lib/organizations/in-no-organization";
 import { refusedInOrganization } from "@/lib/organizations/left";
 import { askWhetherStillMember } from "@/lib/organizations/queries";
 
 /**
  * What is the same whichever organization the person works in: the list of their organizations,
- * and what the deployment can do. Everything else is an organization's own.
+ * what the deployment can do, and deleting their account, which is theirs, not an organization's.
+ * Everything else is an organization's own.
  */
 const EVERY_ORGANIZATION: ReadonlySet<unknown> = new Set([
   "organizations",
   "deployment",
+  "account-deletion",
 ]);
 
 /** Whether a query's answer belongs to the organization it was asked in. */
@@ -149,6 +155,7 @@ class OpenBotQueryClient extends QueryClient {
           if (
             inNoOrganization(error) ||
             heldOutBySso(error) ||
+            pendingDeletionRefusal(error) ||
             refusedInOrganization(error) ||
             askAgainAfterMs(error) !== undefined
           )
@@ -172,20 +179,31 @@ function holdOutWhenRefusedForIt(error: unknown): void {
   holdOut(error instanceof Error ? error.message : HELD_OUT_NOW);
 }
 
+/**
+ * A refusal because the person's account is scheduled to be deleted, from any read or write while
+ * the app is open: the app gives way to the pending page at once (lib/account-deletion/pending.ts).
+ */
+function showPendingWhenRefusedForIt(error: unknown): void {
+  if (pendingDeletionRefusal(error)) showPendingDeletion();
+}
+
 /** Any read in the cache, as its events hand it over. */
 type AnyQuery = Query<unknown, unknown, unknown>;
 
 /** The reads waiting to be asked again after a 503's Retry-After: one wait each, never two. */
 const askingAgain = new WeakSet<AnyQuery>();
 
-/** The soonest a held read is asked again, whatever Retry-After said: never in a tight loop. */
-const SOONEST_ASK_AGAIN_MS = 1_000;
+/**
+ * The soonest a held read is asked again, whatever Retry-After said: never in a tight loop. The page
+ * standing in for a held app waits it too (components/layout/unavailable-page.tsx).
+ */
+export const SOONEST_ASK_AGAIN_MS = 1_000;
 /** The longest a held read waits before it is asked again, whatever Retry-After said. */
 const LONGEST_ASK_AGAIN_MS = 60_000;
 
 /**
  * A read refused 503 with a Retry-After (an organization being moved, or its database out of reach,
- * `lib/load-failure.ts`): asked again by itself after that long, and again after each refusal for as
+ * `lib/load-failure.tsx`): asked again by itself after that long, and again after each refusal for as
  * long as the hold lasts, so the screen fills in within one Retry-After of OpenBot being back. Not
  * when the read is gone by then (the person works in another organization now) or nobody shows it
  * any more: the next screen that wants it asks for it afresh.
@@ -231,6 +249,7 @@ export const queryClient = new OpenBotQueryClient({
   queryCache: new QueryCache({
     onError: (error, query) => {
       holdOutWhenRefusedForIt(error);
+      showPendingWhenRefusedForIt(error);
       askAgainWhenTold(error, query);
       askWhetherStillMemberWhenRefused(error, query.queryKey);
     },
@@ -238,6 +257,7 @@ export const queryClient = new OpenBotQueryClient({
   mutationCache: new MutationCache({
     onError: (error) => {
       holdOutWhenRefusedForIt(error);
+      showPendingWhenRefusedForIt(error);
       askWhetherStillMemberWhenRefused(error, undefined);
     },
   }),
