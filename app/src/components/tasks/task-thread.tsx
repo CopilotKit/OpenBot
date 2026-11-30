@@ -315,14 +315,16 @@ export function TaskCard({
     ...taskQueryOptions(taskId ?? ""),
     enabled: Boolean(taskId),
   });
-  const state = cardState(taskId ? task.data : undefined);
+  const state = cardState(taskId ? (task.data ?? undefined) : undefined);
   const [stopError, setStopError] = useState<Failure | null>(null);
   // The card's clock, once there is a task to time: every second while it works, and every half
   // minute otherwise.
-  const now = useNow(
-    state === "working" ? 1_000 : 30_000,
-    task.data !== undefined,
-  );
+  const now = useNow(state === "working" ? 1_000 : 30_000, Boolean(task.data));
+  /*
+   * A task this OpenBot has no such task for (a conversation moved from another OpenBot names the
+   * tasks that stayed there): no card, rather than one that says Working for ever.
+   */
+  if (taskId && task.data === null) return null;
   if (refusal)
     return (
       <TaskFrame state="failed" title={title}>
@@ -350,7 +352,9 @@ export function TaskCard({
         ) : null
       }
       waiting={
-        tryingAgainAt(task.data, state, now) !== undefined ? "retry" : undefined
+        tryingAgainAt(task.data ?? undefined, state, now) !== undefined
+          ? "retry"
+          : undefined
       }
       action={
         channelId ? (
@@ -477,7 +481,12 @@ export function TaskReport({
   const task = useQuery(taskQueryOptions(taskId));
   const title = task.data?.title;
   const channelId = task.data?.channelId;
-  const live = cardState(task.data);
+  const live = cardState(task.data ?? undefined);
+  /*
+   * A task this OpenBot has no such task for: the Bot's words stay, as it said them, with no task
+   * framed around them, no state that can never change, and no way into a thread that isn't here.
+   */
+  if (task.data === null) return <div className="w-full">{children}</div>;
   if (kind === "result") {
     /*
      * A result that left the task waiting on the person (an app's Request access card drawn under
@@ -666,6 +675,8 @@ export function ThreadLinks({ threads }: { threads: LinkedThread[] }) {
 
 function ThreadLink({ thread }: { thread: LinkedThread }) {
   const task = useQuery(taskQueryOptions(thread.taskId));
+  // A task this OpenBot has no such task for has no thread here to lead into.
+  if (task.data === null) return null;
   const state = cardState(task.data ?? { status: thread.status as TaskStatus });
   return (
     <li data-state={state}>

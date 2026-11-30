@@ -56,6 +56,8 @@ export function TaskSteer({ taskId }: { taskId: string }) {
  */
 export function SteerLanded({ taskId }: { taskId: string }) {
   useEffect(() => {
+    // A task this OpenBot has no such task for is never asked about again (`taskQueryOptions`).
+    if (queryClient.getQueryData(taskKeys.one(taskId)) === null) return;
     void queryClient.invalidateQueries({ queryKey: taskKeys.one(taskId) });
   }, [taskId]);
   return null;
