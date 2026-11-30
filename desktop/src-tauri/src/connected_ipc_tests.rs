@@ -972,13 +972,13 @@ mod connected_ipc {
             let built = &menus[menus.find(entries).unwrap()..];
             let branches = built.find("if connected {").unwrap();
             let entry = built
-                .find("fill_menu_entry(")
+                .find("resume_menu_entry(")
                 .unwrap_or_else(|| panic!("{entries} lacks Allow 1Password Fills Again"));
             assert!(entry < branches, "{entries}: read before the branches split");
-            // Offered only while paused: the gate's own answer, as it is, is the argument.
+            // Offered only while paused and turned on: `resume_menu_entry` asks the gate and the switch.
             assert!(
                 built[entry..]
-                    .starts_with("fill_menu_entry(desktop_onepassword::gate(app).is_paused())"),
+                    .starts_with("resume_menu_entry(app)"),
                 "{entries}: offered only while paused: {}",
                 &built[entry..entry + 80]
             );
@@ -1016,6 +1016,10 @@ mod connected_ipc {
         assert_eq!(
             statements,
             [
+                "// Nothing of 1Password is offered while fills are turned off, so a stale menu lifts nothing.",
+                "if !desktop_onepassword::enabled(app) {",
+                "return;",
+                "}",
                 "desktop_onepassword::gate(app).resume();",
                 "desktop_onepassword::menu_refresh(app).now();"
             ],

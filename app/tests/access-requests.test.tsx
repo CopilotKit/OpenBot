@@ -65,6 +65,8 @@ const request = (
   appTitle: "Gmail",
   kind: "grant",
   status: "pending",
+  note: null,
+  urgent: false,
   agentId: "expenses",
   botName: "Expenses",
   requestedBy: "u_ada",

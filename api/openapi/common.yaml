@@ -442,6 +442,7 @@ paths:
   /api/v2/organizations/{organizationId}/bots/{botId}/unpin: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1unpin' }
   /api/v2/organizations/{organizationId}/bots/{botId}/issue-callback-token: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1issue-callback-token' }
   /api/v2/organizations/{organizationId}/bots/{botId}/revoke-callback-token: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1revoke-callback-token' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/remove-key: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1remove-key' }
   /api/v2/organizations/{organizationId}/bots/{botId}/report-decline: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1report-decline' }
   /api/v2/organizations/{organizationId}/bots/{botId}/handoff: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1handoff' }
   /api/v2/organizations/{organizationId}/bots/{botId}/lifecycle: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1lifecycle' }
@@ -1289,10 +1290,10 @@ components:
       description: >-
         The caller holds no role in this organization, or the organization
         requires signing in through the company's identity provider and the
-        caller hasn't (SSO_REQUIRED). Or the caller's account is scheduled to
-        be deleted (ACCOUNT_PENDING_DELETION), which every operation but
-        getAccountDeletion and cancelAccountDeletion answers until the
-        deletion is cancelled.
+        caller hasn't (SSO_REQUIRED). Or a deletion of the caller's account
+        stopped partway and is still finishing (ACCOUNT_PENDING_DELETION), which
+        every operation but getAccountDeletion and requestAccountDeletion
+        answers until the account is gone.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -1328,7 +1329,7 @@ components:
                 type: https://open.bot/errors/account-pending-deletion
                 title: Your account is being deleted.
                 status: 403
-                detail: Your account is scheduled to be deleted. Cancel the deletion to use OpenBot again.
+                detail: Your account is being deleted.
                 code: ACCOUNT_PENDING_DELETION
                 category: permission
                 retryable: false

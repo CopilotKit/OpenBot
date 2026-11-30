@@ -809,6 +809,7 @@ components:
             - model-key-kept-existing
             - model-key-not-brought
             - item-skipped
+            - bot-key-not-brought
           description: >-
             isolated-bot-made-ordinary: OpenBot Cloud has no isolated
             computers, so a Bot that had one runs on an ordinary one.
@@ -817,7 +818,9 @@ components:
             the person already had an AI connection here, which was kept.
             model-key-not-brought: the person chose not to bring a model key.
             item-skipped: one item couldn't be imported; message says which
-            and why. A later OpenBot may add a code; show the message.
+            and why. bot-key-not-brought: the key a Bot's address sits behind
+            couldn't come across, so the Bot needs it set again here; bots
+            names each one. A later OpenBot may add a code; show the message.
         kind:
           $ref: '#/components/schemas/MoveKind'
         count:
@@ -832,6 +835,24 @@ components:
           description: The names of the items, such as the Bots, when there are a few.
           items:
             type: string
+        bots:
+          type: array
+          description: >-
+            The Bots the note is about, by their id here, so a client can open
+            each one. Only on a note about Bots that need something done
+            (bot-key-not-brought); absent otherwise.
+          items:
+            $ref: '#/components/schemas/MoveNoteBot'
+    MoveNoteBot:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          description: The Bot's id in the organization the move went into.
+        name:
+          type: string
+          description: The Bot's name.
     ExportEstimate:
       type: object
       required: [counts, estimatedBytes, storedBytes, reconnect, modelKeysAvailable]
