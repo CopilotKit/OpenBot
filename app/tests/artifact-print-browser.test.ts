@@ -1,0 +1,398 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { extname, join, normalize } from "node:path";
+import type { Browser, Page } from "playwright-core";
+import {
+  PRINT_SELECTORS,
+  type PrintJob,
+  SLIDE_HEIGHT,
+  SLIDE_WIDTH,
+} from "../src/artifact-print/contract";
+import { DECK, JOBS } from "./artifact-print.fixture";
+
+/**
+ * The built print page, loaded exactly as the export worker loads it: from `app/dist` under a fake
+ * origin, every other request refused, the job set before the page's scripts run. It must draw each
+ * kind, say when it is ready, and never ask for anything outside its own files.
+ *
+ *   bun run --cwd app build
+ *   OPENBOT_APP_BROWSER=1 bun test app/tests/artifact-print-browser.test.ts
+ *
+ * With OPENBOT_APP_SHOTS=<dir> it also saves what the worker would export: every slide as a PNG,
+ * the deck, the document and the dashboard as PDFs, and the dashboard, both diagrams and the HTML
+ * block as PNGs.
+ */
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const shots = process.env.OPENBOT_APP_SHOTS;
+
+const DIST = join(import.meta.dir, "..", "dist");
+const ORIGIN = "http://print.openbot.invalid";
+
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".json": "application/json",
+};
+
+let browser: Browser;
+
+beforeAll(async () => {
+  if (!asked) return;
+  if (!existsSync(join(DIST, "artifact-print.html"))) {
+    throw new Error(
+      "app/dist/artifact-print.html is missing. Run `bun run --cwd app build` first.",
+    );
+  }
+  const { chromium } = await import("playwright-core");
+  browser = await chromium.launch({ channel: "chromium", headless: true });
+  if (shots) mkdirSync(shots, { recursive: true });
+});
+
+afterAll(async () => {
+  await browser?.close();
+}, 30_000);
+
+type Loaded = { page: Page; refused: string[]; served: string[] };
+
+/** Open the print page with `job`, the way the worker does, and wait for it to finish. */
+async function open(
+  job: PrintJob | undefined,
+  viewport: { width: number; height: number },
+): Promise<Loaded> {
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 2 });
+  const page = await context.newPage();
+  const refused: string[] = [];
+  const served: string[] = [];
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== ORIGIN) {
+      refused.push(url.href);
+      await route.abort("blockedbyclient");
+      return;
+    }
+    const path = normalize(decodeURIComponent(url.pathname)).replace(
+      /^\/+/,
+      "",
+    );
+    const file = join(DIST, path);
+    if (!file.startsWith(DIST) || !existsSync(file)) {
+      refused.push(url.href);
+      await route.fulfill({ status: 404, body: "" });
+      return;
+    }
+    served.push(path);
+    await route.fulfill({
+      status: 200,
+      contentType: TYPES[extname(file)] ?? "application/octet-stream",
+      body: readFileSync(file),
+    });
+  });
+  if (job) {
+    await page.addInitScript((value) => {
+      (
+        window as unknown as Record<string, unknown>
+      ).__OPENBOT_ARTIFACT_PRINT__ = value;
+    }, job);
+  }
+  await page.goto(`${ORIGIN}/artifact-print.html`);
+  await page.waitForSelector("html[data-print-ready]", { timeout: 60_000 });
+  return { page, refused, served };
+}
+
+async function ready(page: Page) {
+  return page.evaluate(() => ({
+    state: document.documentElement.dataset.printReady,
+    error: document.documentElement.dataset.printError,
+    dark: document.documentElement.classList.contains("dark"),
+  }));
+}
+
+describe.skipIf(!asked)("the print page in a browser", () => {
+  test("draws every slide of a deck at 1280 x 720, one to a page", async () => {
+    const { page, refused } = await open(JOBS.slides, {
+      width: SLIDE_WIDTH,
+      height: SLIDE_HEIGHT,
+    });
+    expect(await ready(page)).toEqual({
+      state: "true",
+      error: undefined,
+      dark: false,
+    });
+    expect(refused).toEqual([]);
+    const slides = page.locator(PRINT_SELECTORS.slide);
+    expect(await slides.count()).toBe(DECK.slides.length);
+    for (let index = 0; index < DECK.slides.length; index += 1) {
+      const slide = page.locator(`[data-print-slide="${index}"]`);
+      const box = await slide.boundingBox();
+      expect(box?.width).toBe(SLIDE_WIDTH);
+      expect(box?.height).toBe(SLIDE_HEIGHT);
+      if (shots) {
+        await slide.screenshot({
+          path: join(shots, `slide-${String(index + 1).padStart(2, "0")}.png`),
+        });
+      }
+    }
+    // The stored picture is drawn; the one from the web is a placeholder, never fetched.
+    expect(await page.locator('img[src^="data:image/svg+xml"]').count()).toBe(
+      1,
+    );
+    expect(
+      await page.locator("[data-print-image-placeholder]").count(),
+    ).toBeGreaterThan(0);
+    // The HTML block's script never reached the page.
+    expect(await page.locator("[data-print-root] script").count()).toBe(0);
+    const pdf = await page.pdf({
+      preferCSSPageSize: true,
+      printBackground: true,
+      ...(shots ? { path: join(shots, "deck.pdf") } : {}),
+    });
+    // One page per slide, each 1280 x 720 CSS px (960 x 540 points).
+    expect(pageCount(pdf)).toBe(DECK.slides.length);
+    for (const [width, height] of mediaBoxes(pdf)) {
+      expect(Math.round(width)).toBe(960);
+      expect(Math.round(height)).toBe(540);
+    }
+    await page.context().close();
+  }, 120_000);
+
+  test("draws a slide with too much on it smaller, never cut off", async () => {
+    const items = Array.from(
+      { length: 16 },
+      (_, index) =>
+        `Point ${index + 1}: what changed this quarter and why it matters`,
+    );
+    const { page } = await open(
+      {
+        ...JOBS.slides,
+        content: {
+          slides: [
+            {
+              layout: "title-body",
+              blocks: [
+                { type: "title", text: "Everything we learned" },
+                { type: "bullets", items },
+              ],
+            },
+          ],
+        },
+      },
+      { width: SLIDE_WIDTH, height: SLIDE_HEIGHT },
+    );
+    expect((await ready(page)).state).toBe("true");
+    const fit = await page.evaluate(() => {
+      const slide = document.querySelector('[data-print-slide="0"]');
+      const fitted = slide?.querySelector<HTMLElement>("[data-fit]");
+      const last = slide?.querySelector("li:last-child");
+      // The fitted box clips what overflows it; the last point must end inside it and the slide.
+      const box = fitted?.getBoundingClientRect();
+      const page = slide?.getBoundingClientRect();
+      const end = last?.getBoundingClientRect();
+      return {
+        scale: Number(fitted?.dataset.fit),
+        inside: Boolean(
+          box &&
+            page &&
+            end &&
+            end.bottom <= box.bottom &&
+            box.bottom <= page.bottom + 1,
+        ),
+      };
+    });
+    expect(fit.scale).toBeLessThan(1);
+    expect(fit.inside).toBe(true);
+    if (shots) {
+      await page
+        .locator('[data-print-slide="0"]')
+        .screenshot({ path: join(shots, "slide-overfull.png") });
+    }
+    await page.context().close();
+  }, 120_000);
+
+  test("prints a document on A4", async () => {
+    const { page, refused } = await open(JOBS.document, {
+      width: 900,
+      height: 1200,
+    });
+    expect((await ready(page)).state).toBe("true");
+    expect(refused).toEqual([]);
+    expect(await page.locator("[data-print-diagram] svg").count()).toBe(1);
+    expect(await page.locator("[data-print-chart]").count()).toBe(1);
+    expect(await page.locator("[data-print-callout]").count()).toBe(3);
+    expect(await page.locator("[data-print-metric]").count()).toBe(3);
+    if (shots) {
+      await page.screenshot({
+        path: join(shots, "document-screen.png"),
+        fullPage: true,
+      });
+    }
+    const pdf = await page.pdf({
+      preferCSSPageSize: true,
+      printBackground: true,
+      ...(shots ? { path: join(shots, "document.pdf") } : {}),
+    });
+    expect(pageCount(pdf)).toBeGreaterThan(1);
+    // A4, 595 x 842 points, on every page.
+    const boxes = mediaBoxes(pdf);
+    expect(boxes.length).toBe(pageCount(pdf));
+    for (const [width, height] of boxes) {
+      expect(Math.round(width)).toBe(595);
+      expect(Math.round(height)).toBe(842);
+    }
+    await page.context().close();
+  }, 120_000);
+
+  test("lays a dashboard out at 1280px with its filters said in a line", async () => {
+    const { page, refused } = await open(JOBS.dashboard, {
+      width: 1280,
+      height: 900,
+    });
+    expect((await ready(page)).state).toBe("true");
+    expect(refused).toEqual([]);
+    const root = page.locator(PRINT_SELECTORS.root);
+    const box = await root.boundingBox();
+    expect(box?.width).toBe(1280);
+    expect(await page.locator("[data-print-filters]").textContent()).toBe(
+      "Region: EMEA · Owner: All",
+    );
+    expect(await page.locator("[data-print-widget]").count()).toBe(12);
+    if (shots) {
+      await root.screenshot({ path: join(shots, "dashboard.png") });
+      await page.pdf({
+        path: join(shots, "dashboard.pdf"),
+        width: "1280px",
+        height: `${Math.ceil(box?.height ?? 900)}px`,
+        printBackground: true,
+      });
+    }
+    await page.context().close();
+  }, 120_000);
+
+  test("draws a Mermaid diagram as a self-contained SVG", async () => {
+    const { page, refused } = await open(JOBS.mermaid, {
+      width: 1200,
+      height: 900,
+    });
+    expect(await ready(page)).toEqual({
+      state: "true",
+      error: undefined,
+      dark: false,
+    });
+    expect(refused).toEqual([]);
+    const svg = await page
+      .locator(`${PRINT_SELECTORS.diagram} > svg`)
+      .evaluate((element) => element.outerHTML);
+    expect(svg).toMatch(/^<svg[^>]* width="\d+"/);
+    expect(svg).toMatch(/^<svg[^>]* height="\d+"/);
+    expect(svg).toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(svg).not.toContain("foreignObject");
+    // Mermaid caps the drawing at the page's width in its own style; the file is its own size.
+    expect(svg).not.toMatch(/^<svg[^>]*style="[^"]*max-width/);
+    // Labels are SVG text, a word to a tspan.
+    expect(svg.includes("reviews</tspan>")).toBe(true);
+    expect(svg).not.toMatch(/(?:href|src)="(?!#|data:)/);
+    if (shots) {
+      await page
+        .locator(PRINT_SELECTORS.diagram)
+        .screenshot({ path: join(shots, "diagram-mermaid.png") });
+    }
+    await page.context().close();
+  }, 120_000);
+
+  test("draws an SVG diagram with its scripts, handlers and outside loads taken out", async () => {
+    const { page, refused } = await open(JOBS.svg, { width: 900, height: 600 });
+    expect((await ready(page)).state).toBe("true");
+    expect(refused).toEqual([]);
+    const svg = await page
+      .locator(`${PRINT_SELECTORS.diagram} > svg`)
+      .evaluate((element) => element.outerHTML);
+    expect(svg).toContain('width="480"');
+    expect(svg).toContain('height="200"');
+    expect(svg).not.toContain("<script");
+    expect(svg).not.toContain("onload");
+    expect(svg).not.toContain("evil.example.com");
+    expect(svg).not.toContain("javascript:");
+    expect(svg).toContain("url(#arrow)");
+    if (shots) {
+      await page
+        .locator(PRINT_SELECTORS.diagram)
+        .screenshot({ path: join(shots, "diagram-svg.png") });
+    }
+    await page.context().close();
+  }, 120_000);
+
+  test("draws a slide's HTML block at exactly its size, inert", async () => {
+    const { page, refused } = await open(JOBS.htmlBlock, {
+      width: 900,
+      height: 400,
+    });
+    expect((await ready(page)).state).toBe("true");
+    expect(refused).toEqual([]);
+    const block = page.locator(PRINT_SELECTORS.block);
+    const box = await block.boundingBox();
+    expect(box?.width).toBe(720);
+    expect(box?.height).toBe(200);
+    // Drawn in a shadow root, so its styles reach nothing else on the page.
+    const html = await block.evaluate(
+      (element) => element.shadowRoot?.innerHTML ?? "",
+    );
+    expect(html).not.toMatch(/<(script|form|input|button)/);
+    expect(html).not.toContain("onclick");
+    // A form's and a button's words go with them.
+    expect(html).not.toMatch(/Send|Click/);
+    expect(html).not.toContain("evil.example.com");
+    expect(html).toContain("Hours saved");
+    if (shots) {
+      await block.screenshot({
+        path: join(shots, "html-block.png"),
+        omitBackground: true,
+      });
+    }
+    await page.context().close();
+  }, 120_000);
+
+  test("says in a sentence when a diagram can't be drawn", async () => {
+    const { page, refused } = await open(
+      {
+        ...JOBS.mermaid,
+        content: { format: "mermaid", source: "flowchart LR\n  A -->" },
+      },
+      { width: 900, height: 600 },
+    );
+    const outcome = await ready(page);
+    expect(outcome.state).toBe("error");
+    expect(outcome.error).toMatch(/^Couldn't draw this Mermaid diagram.*\.$/);
+    expect(refused).toEqual([]);
+    await page.context().close();
+  }, 120_000);
+
+  test("opened without a job, it says there is nothing to print", async () => {
+    const { page, refused } = await open(undefined, {
+      width: 900,
+      height: 600,
+    });
+    expect(await ready(page)).toEqual({
+      state: "error",
+      error: "No artifact was given to print.",
+      dark: false,
+    });
+    expect(refused).toEqual([]);
+    await page.context().close();
+  }, 60_000);
+});
+
+/** Each page's size in points, from the PDF's `/MediaBox [0 0 w h]` entries. */
+function mediaBoxes(pdf: Buffer): [number, number][] {
+  return [
+    ...pdf.toString("latin1").matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g),
+  ].map((match) => [Number(match[1]), Number(match[2])]);
+}
+
+/** Pages in a PDF Chromium wrote: one `/Type /Page` object each. */
+function pageCount(pdf: Buffer): number {
+  return pdf.toString("latin1").match(/\/Type\s*\/Page(?!s)/g)?.length ?? 0;
+}

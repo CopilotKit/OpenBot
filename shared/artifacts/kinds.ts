@@ -114,7 +114,7 @@ export const ThemeOverride = z
       "Colours used only in dark mode, over `colors`",
     ),
     fontFamily: FontFamily.optional().describe(
-      "Body font stack, e.g. \"Georgia, serif\". Fonts must be installed on the viewer's device; Inter is used otherwise",
+      'Body font stack, e.g. "Georgia, serif". Fonts must be installed on the viewer\'s device; Inter is used otherwise',
     ),
     headingFontFamily: FontFamily.optional().describe(
       "Font stack for titles and headings. Defaults to fontFamily",
@@ -297,9 +297,7 @@ const chartFields = {
     .array(ChartSeries)
     .min(1)
     .max(ARTIFACT_LIMITS.seriesPerChart)
-    .describe(
-      "One or more series. pie and progress use the first series only",
-    ),
+    .describe("One or more series. pie and progress use the first series only"),
   targets: z
     .array(z.number())
     .max(ARTIFACT_LIMITS.pointsPerChart)
@@ -591,7 +589,9 @@ export const Slide = z.strictObject({
   imagePosition: z
     .enum(["left", "right"])
     .optional()
-    .describe("image layout only: which side the image sits. Defaults to right"),
+    .describe(
+      "image layout only: which side the image sits. Defaults to right",
+    ),
 });
 export type Slide = z.infer<typeof Slide>;
 
@@ -849,12 +849,16 @@ export const DashboardContent = z
           need(widget.target, ["target"]);
           break;
         case "table":
-          widget.columns?.forEach((field, i) => need(field, ["columns", i]));
+          widget.columns?.forEach((field, i) => {
+            need(field, ["columns", i]);
+          });
           need(widget.sort?.field, ["sort", "field"]);
           break;
         default:
           need(widget.x, ["x"]);
-          widget.y.forEach((field, i) => need(field, ["y", i]));
+          widget.y.forEach((field, i) => {
+            need(field, ["y", i]);
+          });
           need(widget.seriesBy, ["seriesBy"]);
       }
     });
@@ -886,7 +890,9 @@ export const SheetCell = z.union([
       .regex(/^=/, "A formula starts with =")
       .max(2000)
       .optional()
-      .describe("The spreadsheet formula, e.g. =SUM(B2:B9). value holds its result"),
+      .describe(
+        "The spreadsheet formula, e.g. =SUM(B2:B9). value holds its result",
+      ),
     note: z.string().max(2000).optional(),
   }),
 ]);
@@ -1153,7 +1159,7 @@ export const PageContent = z
       .record(PackageName, ExactVersion)
       .optional()
       .describe(
-        "npm packages the page imports, each at an exact version, e.g. {\"recharts\": \"2.15.4\"}",
+        'npm packages the page imports, each at an exact version, e.g. {"recharts": "2.15.4"}',
       ),
   })
   .superRefine((page, ctx) => {
