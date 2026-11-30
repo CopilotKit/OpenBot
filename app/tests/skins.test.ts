@@ -190,4 +190,13 @@ describe("skin stylesheets", () => {
     const dark = declaredTokens(css, `:root[data-skin="${id}"].dark`);
     expect([...light].filter((token) => !dark.has(token))).toEqual([]);
   });
+
+  // Corners all come from the app's one `--radius` (docs/design-system.md), so a skin takes it.
+  test.each(skinned)("%s sets no radius of its own", (id) => {
+    const css = read(`../src/skins/${id}/skin.css`).replace(
+      /\/\*[\s\S]*?\*\//g,
+      "",
+    );
+    expect(css.match(/--radius[\w-]*\s*:/g) ?? []).toEqual([]);
+  });
 });
