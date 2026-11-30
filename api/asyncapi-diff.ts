@@ -9,12 +9,20 @@
  *
  * So this file relies on the library for one thing, the list of what changed and where, and decides
  * what a payload change means itself, strictly: a change is let through only when it is known to
- * take nothing from a client (new things, a new optional member, wording). Anything else fails,
- * unless api/accepted-live-breaking-changes.md lists it with its reason.
+ * take nothing from a client (new things, a new optional member, wording, an open enum that keeps
+ * every value it had). Anything else fails, unless api/accepted-live-breaking-changes.md lists it
+ * with its reason.
+ *
+ * It doesn't know which way a message goes. A message the app sends (an operation whose action is
+ * `receive`, such as the screen's mouse and keys) is judged by the rules for one the app reads, so a
+ * change that is safe only because the app sends it, a new value in an enum the app sends, fails
+ * here though docs/api-and-migrations.md allows it in a request. List such a change in
+ * api/accepted-live-breaking-changes.md, saying the app sends it.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { parse } from "yaml";
 
 export type Change = {
   action: "add" | "remove" | "edit";
@@ -62,13 +70,71 @@ function isSafeAddition(change: Change): boolean {
   if (/^\/channels\/[^/]+\/messages\/[^/]+$/.test(change.path)) return true;
   if (/^\/operations\/[^/]+\/messages\/[^/]+$/.test(change.path)) return true;
   if (/^\/components\/[^/]+\/[^/]+$/.test(change.path)) return true;
-  // A new value of an open enum (`x-extensible-enum`): a client reads a value it doesn't know as
-  // "other", so it takes nothing from one. A closed `enum` gaining a value still fails.
-  if (/^\/components\/schemas\/.+\/x-extensible-enum\/\d+$/.test(change.path))
-    return true;
   // A new member of a payload. If it is also made required, that is its own change, under
   // `required`, and is not let through here.
   return /^\/components\/schemas\/.+\/properties\/[^/]+$/.test(change.path);
+}
+
+/** The two files, parsed: the diff says where a change is, and an open enum is judged by its values. */
+export type Documents = { base: unknown; head: unknown };
+
+/** The files at these paths, as the check reads them. */
+export function documentsOf(base: string, head: string): Documents {
+  return {
+    base: parse(readFileSync(base, "utf8")),
+    head: parse(readFileSync(head, "utf8")),
+  };
+}
+
+/**
+ * What a path in the diff names in one document. The diff works on the document with every `$ref`
+ * followed, so a path can run through one: it is followed here too.
+ */
+function at(document: unknown, path: string, depth = 0): unknown {
+  // A `$ref` that leads back to itself names nothing.
+  if (depth > 32) return undefined;
+  let node = document;
+  for (const segment of path.split("/").slice(1)) {
+    node = followed(document, node, depth);
+    const key = segment.replaceAll("~1", "/").replaceAll("~0", "~");
+    if (Array.isArray(node)) node = node[Number(key)];
+    else if (node !== null && typeof node === "object")
+      node = (node as Record<string, unknown>)[key];
+    else return undefined;
+  }
+  return followed(document, node, depth);
+}
+
+/** A `$ref` to somewhere in the same document stands for what it names. */
+function followed(document: unknown, node: unknown, depth: number): unknown {
+  if (node === null || typeof node !== "object" || Array.isArray(node))
+    return node;
+  const ref = (node as { $ref?: unknown }).$ref;
+  return typeof ref === "string" && ref.startsWith("#/")
+    ? at(document, ref.slice(1), depth + 1)
+    : node;
+}
+
+/** The open enum (`x-extensible-enum`) a change is to one value of, by its path. */
+function openEnumOf(path: string): string | undefined {
+  return /^(.+\/x-extensible-enum)\/\d+$/.exec(path)?.[1];
+}
+
+/**
+ * Whether an open enum still has every value it had. A client reads a value it doesn't know as
+ * "other", so new values take nothing from it, wherever they went: the diff reports a value put in
+ * the middle of the list as every value after it edited and one more added at the end. The list can
+ * be anywhere, a payload's schema or a channel binding's query. A value taken out fails, as does a
+ * closed `enum` gaining one.
+ */
+function keepsEveryValue(list: string, documents: Documents): boolean {
+  const before = at(documents.base, list);
+  const after = at(documents.head, list);
+  return (
+    Array.isArray(before) &&
+    Array.isArray(after) &&
+    before.every((value) => after.includes(value))
+  );
 }
 
 /** The lines of the accepted file: each names one change as `action path`. */
@@ -82,19 +148,40 @@ export function acceptedChanges(markdown: string): Set<string> {
   return accepted;
 }
 
-/** The changes that fail the check. */
+/** The changes that fail the check, read against the two documents they were found in. */
 export function failing(
   changes: readonly Change[],
+  documents: Documents,
   accepted: ReadonlySet<string> = new Set(),
 ): Change[] {
+  const kept = new Map<string, boolean>();
+  const keeps = (list: string) => {
+    let answer = kept.get(list);
+    if (answer === undefined) {
+      answer = keepsEveryValue(list, documents);
+      kept.set(list, answer);
+    }
+    return answer;
+  };
   return changes.filter((change) => {
     if (isCopy(change.path)) return false;
     if (accepted.has(`${change.action} ${change.path}`)) return false;
     if (isWording(change.path)) return false;
+    const list = openEnumOf(change.path);
+    if (list !== undefined) return !keeps(list);
     if (change.type === "breaking") return true;
     if (change.type === "non-breaking") return false;
     return !isSafeAddition(change);
   });
+}
+
+/** The changes from one file to the other that fail the check. */
+export function check(
+  base: string,
+  head: string,
+  accepted: ReadonlySet<string> = new Set(),
+): Change[] {
+  return failing(differences(base, head), documentsOf(base, head), accepted);
 }
 
 /** Every difference between two files, as the AsyncAPI CLI reports them. */
@@ -139,7 +226,7 @@ if (import.meta.main) {
       "utf8",
     ),
   );
-  const failed = failing(differences(base, head), accepted);
+  const failed = check(base, head, accepted);
   if (failed.length === 0) {
     console.log("No change to api/asyncapi.yaml breaks a client.");
     process.exit(0);
