@@ -80,6 +80,16 @@ class VersionServer extends FakeServer {
   }
 }
 
+/**
+ * The Routines page drawn: its heading, as the page says it (routines-home.test.tsx holds the
+ * words). It was "Routines" until the page became one box and its groups.
+ */
+async function routinesPage(page: Page): Promise<void> {
+  await page
+    .getByRole("heading", { level: 1, name: "Give your Bots some work" })
+    .waitFor();
+}
+
 /** The strip as the window shows it: in the sheet at a phone's width, which the person opens. */
 async function showStrip(page: Page, look: Look): Promise<void> {
   if (look.width < 768) {
@@ -164,7 +174,7 @@ describe.skipIf(!asked)("the version on the strip", () => {
           "/routines",
         );
         try {
-          await page.getByRole("heading", { name: "Routines" }).waitFor();
+          await routinesPage(page);
           await shoot(page, "strip-version", "not-cloud", engine, look);
           await showStrip(page, look);
           await shootFoot(page, "not-cloud", engine, look);
@@ -191,7 +201,7 @@ describe.skipIf(!asked)("the version on the strip", () => {
             "/routines",
           );
           try {
-            await page.getByRole("heading", { name: "Routines" }).waitFor();
+            await routinesPage(page);
             await shoot(page, "strip-version", state, engine, look);
             await showStrip(page, look);
             await shootFoot(page, state, engine, look);
