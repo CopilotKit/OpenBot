@@ -21,6 +21,7 @@ import { Route as AuthedSettingsRouteRouteImport } from './routes/_authed/settin
 import { Route as AuthedTermsRouteImport } from './routes/_authed/terms'
 import { Route as AuthedAppIndexRouteImport } from './routes/_authed/_app/index'
 import { Route as AuthedAppApprovalsRouteImport } from './routes/_authed/_app/approvals'
+import { Route as AuthedAppArtifactsRouteImport } from './routes/_authed/_app/artifacts'
 import { Route as AuthedAppBotRouteImport } from './routes/_authed/_app/bot'
 import { Route as AuthedAppBrowserRouteImport } from './routes/_authed/_app/browser'
 import { Route as AuthedAppMemoryRouteImport } from './routes/_authed/_app/memory'
@@ -70,6 +71,7 @@ import { Route as AuthedSettingsThisComputerRouteImport } from './routes/_authed
 import { Route as AuthedSettingsVaultRouteImport } from './routes/_authed/settings/vault'
 import { Route as AuthedSignInRequestIdRouteImport } from './routes/_authed/sign-in/$requestId'
 import { Route as AuthedAppAgentsIndexRouteImport } from './routes/_authed/_app/agents/index'
+import { Route as AuthedAppArtifactsArtifactIdRouteImport } from './routes/_authed/_app/artifacts_.$artifactId'
 import { Route as AuthedAppBotsIndexRouteImport } from './routes/_authed/_app/bots.index'
 import { Route as AuthedAppCapabilitiesIndexRouteImport } from './routes/_authed/_app/capabilities.index'
 import { Route as AuthedAppCapabilitiesMemoryRouteImport } from './routes/_authed/_app/capabilities.memory'
@@ -204,6 +206,11 @@ const AuthedAppIndexRoute = AuthedAppIndexRouteImport.update({
 const AuthedAppApprovalsRoute = AuthedAppApprovalsRouteImport.update({
   id: '/approvals',
   path: '/approvals',
+  getParentRoute: () => AuthedAppRoute,
+} as any)
+const AuthedAppArtifactsRoute = AuthedAppArtifactsRouteImport.update({
+  id: '/artifacts',
+  path: '/artifacts',
   getParentRoute: () => AuthedAppRoute,
 } as any)
 const AuthedAppBotRoute = AuthedAppBotRouteImport.update({
@@ -457,6 +464,12 @@ const AuthedAppAgentsIndexRoute = AuthedAppAgentsIndexRouteImport.update({
   path: '/agents/',
   getParentRoute: () => AuthedAppRoute,
 } as any)
+const AuthedAppArtifactsArtifactIdRoute =
+  AuthedAppArtifactsArtifactIdRouteImport.update({
+    id: '/artifacts_/$artifactId',
+    path: '/artifacts/$artifactId',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
 const AuthedAppBotsIndexRoute = AuthedAppBotsIndexRouteImport.update({
   id: '/bots/',
   path: '/bots/',
@@ -909,6 +922,7 @@ export interface FileRoutesByFullPath {
   '/onboarding': typeof AuthedOnboardingRoute
   '/terms': typeof AuthedTermsRoute
   '/approvals': typeof AuthedAppApprovalsRoute
+  '/artifacts': typeof AuthedAppArtifactsRoute
   '/bot': typeof AuthedAppBotRoute
   '/browser': typeof AuthedAppBrowserRoute
   '/memory': typeof AuthedAppMemoryRoute
@@ -956,6 +970,7 @@ export interface FileRoutesByFullPath {
   '/sign-in/$requestId': typeof AuthedSignInRequestIdRoute
   '/admin/': typeof AuthedAdminIndexRoute
   '/settings/': typeof AuthedSettingsIndexRoute
+  '/artifacts/$artifactId': typeof AuthedAppArtifactsArtifactIdRoute
   '/capabilities/memory': typeof AuthedAppCapabilitiesMemoryRoute
   '/capabilities/skills': typeof AuthedAppCapabilitiesSkillsRoute
   '/channel/$channelId': typeof AuthedAppChannelChannelIdRoute
@@ -1044,6 +1059,7 @@ export interface FileRoutesByTo {
   '/onboarding': typeof AuthedOnboardingRoute
   '/terms': typeof AuthedTermsRoute
   '/approvals': typeof AuthedAppApprovalsRoute
+  '/artifacts': typeof AuthedAppArtifactsRoute
   '/bot': typeof AuthedAppBotRoute
   '/browser': typeof AuthedAppBrowserRoute
   '/memory': typeof AuthedAppMemoryRoute
@@ -1091,6 +1107,7 @@ export interface FileRoutesByTo {
   '/settings/vault': typeof AuthedSettingsVaultRoute
   '/sign-in/$requestId': typeof AuthedSignInRequestIdRoute
   '/admin': typeof AuthedAdminIndexRoute
+  '/artifacts/$artifactId': typeof AuthedAppArtifactsArtifactIdRoute
   '/capabilities/memory': typeof AuthedAppCapabilitiesMemoryRoute
   '/capabilities/skills': typeof AuthedAppCapabilitiesSkillsRoute
   '/channel/$channelId': typeof AuthedAppChannelChannelIdRoute
@@ -1183,6 +1200,7 @@ export interface FileRoutesById {
   '/_authed/onboarding': typeof AuthedOnboardingRoute
   '/_authed/terms': typeof AuthedTermsRoute
   '/_authed/_app/approvals': typeof AuthedAppApprovalsRoute
+  '/_authed/_app/artifacts': typeof AuthedAppArtifactsRoute
   '/_authed/_app/bot': typeof AuthedAppBotRoute
   '/_authed/_app/browser': typeof AuthedAppBrowserRoute
   '/_authed/_app/memory': typeof AuthedAppMemoryRoute
@@ -1232,6 +1250,7 @@ export interface FileRoutesById {
   '/_authed/_app/': typeof AuthedAppIndexRoute
   '/_authed/admin/': typeof AuthedAdminIndexRoute
   '/_authed/settings/': typeof AuthedSettingsIndexRoute
+  '/_authed/_app/artifacts_/$artifactId': typeof AuthedAppArtifactsArtifactIdRoute
   '/_authed/_app/capabilities/memory': typeof AuthedAppCapabilitiesMemoryRoute
   '/_authed/_app/capabilities/skills': typeof AuthedAppCapabilitiesSkillsRoute
   '/_authed/_app/channel/$channelId': typeof AuthedAppChannelChannelIdRoute
@@ -1324,6 +1343,7 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/terms'
     | '/approvals'
+    | '/artifacts'
     | '/bot'
     | '/browser'
     | '/memory'
@@ -1371,6 +1391,7 @@ export interface FileRouteTypes {
     | '/sign-in/$requestId'
     | '/admin/'
     | '/settings/'
+    | '/artifacts/$artifactId'
     | '/capabilities/memory'
     | '/capabilities/skills'
     | '/channel/$channelId'
@@ -1459,6 +1480,7 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/terms'
     | '/approvals'
+    | '/artifacts'
     | '/bot'
     | '/browser'
     | '/memory'
@@ -1506,6 +1528,7 @@ export interface FileRouteTypes {
     | '/settings/vault'
     | '/sign-in/$requestId'
     | '/admin'
+    | '/artifacts/$artifactId'
     | '/capabilities/memory'
     | '/capabilities/skills'
     | '/channel/$channelId'
@@ -1597,6 +1620,7 @@ export interface FileRouteTypes {
     | '/_authed/onboarding'
     | '/_authed/terms'
     | '/_authed/_app/approvals'
+    | '/_authed/_app/artifacts'
     | '/_authed/_app/bot'
     | '/_authed/_app/browser'
     | '/_authed/_app/memory'
@@ -1646,6 +1670,7 @@ export interface FileRouteTypes {
     | '/_authed/_app/'
     | '/_authed/admin/'
     | '/_authed/settings/'
+    | '/_authed/_app/artifacts_/$artifactId'
     | '/_authed/_app/capabilities/memory'
     | '/_authed/_app/capabilities/skills'
     | '/_authed/_app/channel/$channelId'
@@ -1818,6 +1843,13 @@ declare module '@tanstack/react-router' {
       path: '/approvals'
       fullPath: '/approvals'
       preLoaderRoute: typeof AuthedAppApprovalsRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/artifacts': {
+      id: '/_authed/_app/artifacts'
+      path: '/artifacts'
+      fullPath: '/artifacts'
+      preLoaderRoute: typeof AuthedAppArtifactsRouteImport
       parentRoute: typeof AuthedAppRoute
     }
     '/_authed/_app/bot': {
@@ -2161,6 +2193,13 @@ declare module '@tanstack/react-router' {
       path: '/agents'
       fullPath: '/agents/'
       preLoaderRoute: typeof AuthedAppAgentsIndexRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/artifacts_/$artifactId': {
+      id: '/_authed/_app/artifacts_/$artifactId'
+      path: '/artifacts/$artifactId'
+      fullPath: '/artifacts/$artifactId'
+      preLoaderRoute: typeof AuthedAppArtifactsArtifactIdRouteImport
       parentRoute: typeof AuthedAppRoute
     }
     '/_authed/_app/bots/': {
@@ -2887,6 +2926,7 @@ const AuthedSettingsRouteRouteWithChildren =
 
 interface AuthedAppRouteChildren {
   AuthedAppApprovalsRoute: typeof AuthedAppApprovalsRoute
+  AuthedAppArtifactsRoute: typeof AuthedAppArtifactsRoute
   AuthedAppBotRoute: typeof AuthedAppBotRoute
   AuthedAppBrowserRoute: typeof AuthedAppBrowserRoute
   AuthedAppMemoryRoute: typeof AuthedAppMemoryRoute
@@ -2899,6 +2939,7 @@ interface AuthedAppRouteChildren {
   AuthedAppTeamsRoute: typeof AuthedAppTeamsRoute
   AuthedAppWindowsComputerRoute: typeof AuthedAppWindowsComputerRoute
   AuthedAppIndexRoute: typeof AuthedAppIndexRoute
+  AuthedAppArtifactsArtifactIdRoute: typeof AuthedAppArtifactsArtifactIdRoute
   AuthedAppCapabilitiesMemoryRoute: typeof AuthedAppCapabilitiesMemoryRoute
   AuthedAppCapabilitiesSkillsRoute: typeof AuthedAppCapabilitiesSkillsRoute
   AuthedAppChannelChannelIdRoute: typeof AuthedAppChannelChannelIdRoute
@@ -2946,6 +2987,7 @@ interface AuthedAppRouteChildren {
 
 const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppApprovalsRoute: AuthedAppApprovalsRoute,
+  AuthedAppArtifactsRoute: AuthedAppArtifactsRoute,
   AuthedAppBotRoute: AuthedAppBotRoute,
   AuthedAppBrowserRoute: AuthedAppBrowserRoute,
   AuthedAppMemoryRoute: AuthedAppMemoryRoute,
@@ -2958,6 +3000,7 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppTeamsRoute: AuthedAppTeamsRoute,
   AuthedAppWindowsComputerRoute: AuthedAppWindowsComputerRoute,
   AuthedAppIndexRoute: AuthedAppIndexRoute,
+  AuthedAppArtifactsArtifactIdRoute: AuthedAppArtifactsArtifactIdRoute,
   AuthedAppCapabilitiesMemoryRoute: AuthedAppCapabilitiesMemoryRoute,
   AuthedAppCapabilitiesSkillsRoute: AuthedAppCapabilitiesSkillsRoute,
   AuthedAppChannelChannelIdRoute: AuthedAppChannelChannelIdRoute,

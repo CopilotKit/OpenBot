@@ -1,4 +1,8 @@
-import { IconMessagePlus, IconSearch } from "@tabler/icons-react";
+import {
+  IconLayoutCollage,
+  IconMessagePlus,
+  IconSearch,
+} from "@tabler/icons-react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -13,6 +17,7 @@ import {
   SidebarContent,
   SidebarGroup,
   SidebarMenu,
+  SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { untitledLine } from "@/lib/channels/label";
@@ -398,6 +403,24 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
       <SidebarContent ref={scrollRoot} className="scroll-fade-b">
         <SidebarMenu>
           <SidebarGroup className="gap-px pt-0">
+            {/*
+             * What Bots made in these conversations, kept as things of their own: the Artifacts
+             * page, the one destination in this panel that is not a conversation.
+             */}
+            <SidebarMenuItem className="mb-1.5">
+              <SidebarMenuButton
+                render={(props) => (
+                  <Link
+                    {...props}
+                    activeProps={{ className: "bg-foreground/5" }}
+                    to="/artifacts"
+                  >
+                    <IconLayoutCollage className="size-4 text-muted-foreground" />
+                    <span className="min-w-0 truncate">Artifacts</span>
+                  </Link>
+                )}
+              />
+            </SidebarMenuItem>
             <SidebarMenuItem>
               <InputGroup className="bg-background text-sm rounded-lg h-9">
                 <InputGroupInput

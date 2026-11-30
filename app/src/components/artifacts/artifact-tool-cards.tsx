@@ -379,7 +379,9 @@ export function ArtifactVersionsCard({
                   <span className="truncate">{author}</span>
                   {version.current ? <Chip>Current</Chip> : null}
                 </ItemTitle>
-                <ItemDescription>{details.join(" · ")}</ItemDescription>
+                <ItemDescription className="line-clamp-none break-words">
+                  {details.join(" · ")}
+                </ItemDescription>
               </ItemContent>
             </Item>
           );

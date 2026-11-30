@@ -1,24 +1,32 @@
-import { IconArrowUpRight } from "@tabler/icons-react";
+import { IconAlertTriangle, IconArrowUpRight } from "@tabler/icons-react";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { ArtifactSnapshot } from "@/lib/artifacts/card";
+import { noteArtifactVersion } from "@/lib/artifacts/live";
+import { artifactQueryOptions } from "@/lib/artifacts/queries";
 import { kindName } from "@/lib/artifacts/words";
+import { ClientError } from "@/lib/client";
+import { queryClient } from "@/query-client";
+import { ArtifactGlimpse } from "./artifact-glimpse";
 import { KindIcon } from "./kind-icon";
 
 /**
  * An artifact a Bot made or changed, as it sits in the conversation: what it is, which version this
- * turn made, and Open.
+ * turn made, a glimpse of it, and Open.
  *
- * STANDS IN FOR THE VIEWER'S CARD. The viewer draws this card with a glimpse of the version itself
- * and keeps it in step with the artifact (`components/artifacts/artifact-card.tsx` there, with these
- * same props). This one draws from the tool's answer alone, with the same anatomy, so the tool cards
- * can be built and checked before the viewer lands, and the viewer's replaces it with nothing else
- * changing.
+ * PINNED TO ITS VERSION. Drawn from the tool's result alone (`artifactSnapshotOf`), so a reopened
+ * conversation draws the version that turn made, not what the artifact has become since; Open opens
+ * the viewer on that version, with the newest one step away. When the artifact has moved on, the card
+ * says so.
  *
- * PINNED TO ITS VERSION. Drawn from the tool's result (`artifactSnapshotOf`), so a reopened
- * conversation draws the version that turn made. Open opens the viewer beside the conversation on
- * that version.
+ * Drawn for the narrow chat column: the glimpse across the top, the name and Open under it. The
+ * glimpse opens the artifact too.
+ *
+ * Registered against the artifact tools' results, the same for a built-in Bot and a connected one:
+ * the card reads the result, never who called the tool.
  */
 export function ArtifactCard({
   artifact,
@@ -29,6 +37,16 @@ export function ArtifactCard({
   onOpen?: (artifact: ArtifactSnapshot) => void;
 }) {
   const navigate = useNavigate();
+  const record = useQuery(artifactQueryOptions(artifact.id));
+
+  // A card naming a newer version than the app has seen: an open viewer and the lists catch up.
+  useEffect(() => {
+    noteArtifactVersion(queryClient, {
+      artifactId: artifact.id,
+      version: artifact.version,
+    });
+  }, [artifact.id, artifact.version]);
+
   const open = () => {
     if (onOpen) return onOpen(artifact);
     void navigate({
@@ -44,47 +62,82 @@ export function ArtifactCard({
     } as never);
   };
 
+  const gone =
+    record.error instanceof ClientError &&
+    (record.error.status === 404 || record.error.status === 403);
+  const title = record.data?.title ?? artifact.title;
+  const newer =
+    record.data && record.data.currentVersion > artifact.version
+      ? record.data.currentVersion
+      : null;
+
+  if (gone)
+    return (
+      <div
+        className="my-2 flex w-full max-w-md items-center gap-3 rounded-xl border border-border border-dashed p-3 text-muted-foreground"
+        data-slot="artifact-card"
+        role="note"
+      >
+        <IconAlertTriangle aria-hidden className="size-5 shrink-0" />
+        <p className="min-w-0 text-sm">
+          “{artifact.title}” was deleted, or it isn't shared with you any more.
+        </p>
+      </div>
+    );
+
   return (
     <Card
-      className="group/artifact my-2 w-full max-w-md overflow-hidden rounded-xl transition-colors hover:border-ring/60"
+      className="my-2 w-full max-w-md overflow-hidden rounded-xl transition-colors hover:border-ring"
       data-slot="artifact-card"
     >
-      <button
-        aria-label={`Open ${artifact.title}, version ${artifact.version}`}
-        className="block w-full cursor-pointer text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-        onClick={open}
-        type="button"
-      >
-        <div
-          aria-hidden
-          className="relative flex h-24 flex-col gap-2 overflow-hidden bg-background p-4"
-          data-slot="artifact-card-glimpse"
-        >
-          <div className="grid flex-1 place-items-center rounded-md bg-muted/60">
-            <KindIcon
-              className="size-8 text-muted-foreground/60"
-              kind={artifact.kind}
-            />
-          </div>
-        </div>
-      </button>
+      {/*
+       * The glimpse opens it too, for the pointer. The keyboard and a screen reader have Open, so
+       * the glimpse is not a second control to them.
+       */}
+      <div aria-hidden className="cursor-pointer" onClick={open}>
+        <ArtifactGlimpse
+          artifactId={artifact.id}
+          kind={artifact.kind}
+          title={title}
+          version={artifact.version}
+        />
+      </div>
       <div className="flex items-center gap-3 border-border border-t p-3">
         <span className="grid size-9 shrink-0 place-items-center rounded-md bg-background text-muted-foreground ring-1 ring-border">
           <KindIcon className="size-4" kind={artifact.kind} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate font-medium text-sm" title={artifact.title}>
-            {artifact.title}
+          <p className="truncate font-medium text-sm" title={title}>
+            {title}
           </p>
           <p className="truncate text-muted-foreground text-xs">
             {kindName(artifact.kind)} · v{artifact.version}
             {artifact.restoredFrom
               ? ` · Restored v${artifact.restoredFrom}`
               : null}
-            {artifact.note ? ` · ${artifact.note}` : null}
           </p>
+          {artifact.note ? (
+            // What changed, in full: a note is a sentence or two, and the narrow chat column would
+            // cut it off on the line above.
+            <p
+              className="mt-0.5 break-words text-muted-foreground text-xs"
+              data-slot="artifact-card-note"
+            >
+              {artifact.note}
+            </p>
+          ) : null}
+          {newer ? (
+            <p className="truncate text-muted-foreground text-xs">
+              Updated since. v{newer} is the newest.
+            </p>
+          ) : null}
         </div>
-        <Button onClick={open} size="sm" variant="outline">
+        <Button
+          aria-label={`Open ${title}`}
+          onClick={open}
+          size="sm"
+          variant="outline"
+        >
           Open
           <IconArrowUpRight data-icon="inline-end" />
         </Button>

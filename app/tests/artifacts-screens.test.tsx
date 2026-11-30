@@ -1,0 +1,913 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type {
+  Browser,
+  BrowserType,
+  Page,
+  WebSocketRoute,
+} from "playwright-core";
+import { compile } from "tailwindcss";
+import {
+  ARTIFACTS_HOST,
+  DASHBOARD_ID,
+  PAGE_ID,
+  PLAN_ID,
+  SHARED_ID,
+} from "./artifacts-api";
+import { marksPlugin } from "./marks-plugin";
+import { still } from "./page-still";
+
+/**
+ * The artifact screens, in a real browser: the card a Bot's artifact tool draws in a conversation,
+ * the viewer it opens in the panel (versions, source, what changed, restore), the Share dialog, the
+ * Download menu, the Artifacts page, an artifact full screen, and the artifacts host's own page for
+ * people outside the organization.
+ *
+ * The app is the real one: the Artifacts page and full screen on the app's real route tree, the
+ * artifacts host booted as main.tsx boots it, and the conversation's cards and panel the real
+ * components wired as the conversation route wires them. The server is in the page
+ * (`artifacts-browser.ts`): the artifacts, sharing and export areas answered by `artifacts-api.ts`,
+ * which parses every answer with the generated response schema and every write with its request
+ * schema, so it can't drift from the spec without failing here. Sockets are the browser's own,
+ * answered by the test.
+ *
+ *   OPENBOT_APP_BROWSER=1 bun test app/tests/artifacts-screens.test.tsx
+ *
+ * Chromium by default, as CI has it. With OPENBOT_APP_SHOTS=<dir> every screen is saved as
+ * <screen>-<theme>-<width>.png, in light and dark, wide (1440), narrow (700, the panel a sheet) and
+ * at a phone's width (390), beside one of the app's own pages (Teams) to compare them with.
+ */
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const shots = process.env.OPENBOT_APP_SHOTS;
+
+const APP = join(import.meta.dir, "..");
+const ORIGIN = "http://openbot.test";
+
+const WIDE = { width: 1440, height: 900 };
+const NARROW = { width: 700, height: 900 };
+const PHONE = { width: 390, height: 844 };
+const THEMES = ["light", "dark"] as const;
+type Theme = (typeof THEMES)[number];
+type Window = { width: number; height: number };
+
+async function bundle(entry: string): Promise<string> {
+  const built = await Bun.build({
+    entrypoints: [join(import.meta.dir, entry)],
+    target: "browser",
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    // An optional map renderer a library loads only when asked to draw a map; not installed.
+    external: ["maplibre-gl"],
+    plugins: [marksPlugin],
+  });
+  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  const script = built.outputs.find((output) => output.kind === "entry-point");
+  if (!script) throw new Error("bundle has no entry point");
+  return script.text();
+}
+
+/** The directory of an installed package, from the app or the repository root. */
+function packageDir(name: string): string {
+  const dir = [
+    join(APP, "node_modules", name),
+    join(APP, "..", "node_modules", name),
+  ].find(existsSync);
+  if (!dir) throw new Error(`no package ${name}`);
+  return dir;
+}
+
+/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
+function packageStylesheet(id: string): string {
+  const parts = id.split("/");
+  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+  const dir = packageDir(name as string);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const subpath = `.${id.slice((name as string).length)}`;
+  const entry = pkg.exports?.[subpath];
+  const file =
+    typeof entry === "string"
+      ? entry
+      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
+  return join(dir, file);
+}
+
+/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
+async function stylesheet(classes: string[]): Promise<string> {
+  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
+  const entry = join(APP, "src", "styles.css");
+  const compiler = await compile(readFileSync(entry, "utf8"), {
+    base: dirname(entry),
+    loadStylesheet: async (id, base) => {
+      const path =
+        id === "tailwindcss"
+          ? join(tailwind, "index.css")
+          : id.startsWith(".")
+            ? join(base, id)
+            : packageStylesheet(id);
+      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
+    },
+  });
+  return compiler.build(classes);
+}
+
+let browser: Browser;
+const scripts: Record<string, string> = {};
+
+beforeAll(async () => {
+  if (!asked) return;
+  scripts.app = await bundle("artifacts-app.fixture.tsx");
+  scripts.conversation = await bundle("artifacts-conversation.fixture.tsx");
+  const playwright = await import("playwright-core");
+  const chromium: BrowserType = playwright.chromium;
+  // The CI job installs full Chromium without the headless shell.
+  browser = await chromium.launch({ channel: "chromium" });
+}, 180_000);
+
+afterAll(async () => {
+  await browser?.close();
+});
+
+/** What a sandboxed page artifact's content looks like when the artifacts host serves it. */
+const PAGE_CONTENT = `<!doctype html><html><head><meta charset="utf-8"></head><body style="font-family:system-ui;margin:0;padding:24px;background:#fff;color:#111"><h1 style="margin:0 0 8px">Pricing</h1><p>Seats × price, as a page a Bot built.</p></body></html>`;
+
+type Opened = {
+  page: Page;
+  /** The artifact sockets the page opened, by artifact id. */
+  sockets: Map<string, WebSocketRoute>;
+};
+
+/**
+ * One page of the app: the conversation stand-in or the real app (`entry`), at `path` on the app's
+ * address or on the artifacts host (`host`), in a theme and a window, with the server's setup in
+ * `query`.
+ */
+async function open(options: {
+  entry: "app" | "conversation";
+  path: string;
+  theme: Theme;
+  window: Window;
+  host?: boolean;
+  ready: (page: Page) => Promise<unknown>;
+}): Promise<Opened> {
+  const page = await browser.newPage({
+    viewport: options.window,
+    colorScheme: options.theme,
+    reducedMotion: "reduce",
+    acceptDownloads: true,
+  });
+  page.on("pageerror", (error) => console.error(error));
+  const inter = join(packageDir("@fontsource-variable/figtree"), "files");
+  const script = scripts[options.entry] as string;
+  const html = (meta: string) =>
+    `<!doctype html><html lang="en" class="${options.theme}" style="color-scheme: ${options.theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">${meta}</head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`;
+  const serve =
+    (meta: string) => async (route: import("playwright-core").Route) => {
+      const url = new URL(route.request().url());
+      const path = url.pathname;
+      if (path === "/screens.js")
+        return route.fulfill({ contentType: "text/javascript", body: script });
+      // OpenBot's mark, which the bundle names by a file of its own.
+      if (/openbot-logo.*\.png$/.test(path))
+        return route.fulfill({
+          path: join(APP, "src", "assets", "openbot-logo.png"),
+        });
+      const font = join(inter, path.split("/").pop() ?? "");
+      if (path.startsWith("/files/") && existsSync(font))
+        return route.fulfill({ path: font });
+      // A file the Download menu hands the browser to save: the export's own address.
+      if (/\/exports\/[^/]+\/file$/.test(path))
+        return route.fulfill({
+          status: 200,
+          body: "%PDF-1.7 fake",
+          headers: {
+            "content-type": "application/pdf",
+            "content-disposition": 'attachment; filename="Q3 launch plan.pdf"',
+          },
+        });
+      // A page artifact's content, as the artifacts host serves it: sandboxed, whatever frames it.
+      if (/\/content$/.test(path))
+        return route.fulfill({
+          status: 200,
+          body: PAGE_CONTENT,
+          headers: {
+            "content-type": "text/html",
+            "content-security-policy":
+              "sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'",
+          },
+        });
+      return route.fulfill({ contentType: "text/html", body: html(meta) });
+    };
+  await page.route(`${ORIGIN}/**`, serve(""));
+  await page.route(
+    `${ARTIFACTS_HOST}/**`,
+    serve('<meta name="openbot-artifacts-host" content="default">'),
+  );
+  const sockets = new Map<string, WebSocketRoute>();
+  await page.routeWebSocket(/.*/, (socket) => {
+    const found = /\/artifacts\/([^/]+)\/events/.exec(socket.url());
+    if (found) sockets.set(decodeURIComponent(found[1] as string), socket);
+  });
+  await page.goto(`${options.host ? ARTIFACTS_HOST : ORIGIN}${options.path}`);
+  await options.ready(page);
+  await restyle(page);
+  return { page, sockets };
+}
+
+/** Styles what the page draws now: a press drew things the last stylesheet was not built for. */
+async function restyle(page: Page) {
+  const classes = await page.evaluate(() =>
+    [...document.querySelectorAll("[class]")].flatMap((element) => [
+      ...element.classList,
+    ]),
+  );
+  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await page.evaluate(() => document.fonts.ready);
+  await still(page);
+}
+
+async function shoot(page: Page, name: string) {
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot({ path: join(shots, `${name}.png`) });
+}
+
+/** What a person would see wrong: sideways scroll, a control cut off, a dialog off the screen. */
+async function measured(page: Page) {
+  return page.evaluate(() => {
+    const inside = (rect: DOMRect) =>
+      rect.left >= -0.5 && rect.right <= innerWidth + 0.5;
+    const shown = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        style.visibility !== "hidden" &&
+        rect.bottom > 0 &&
+        rect.top < innerHeight
+      );
+    };
+    const dialog = document.querySelector("[data-slot=dialog-content]");
+    const scope: Element = dialog ?? document.body;
+    const cut = [
+      ...scope.querySelectorAll(
+        "button, a, input, [role=combobox], [role=switch], [role=tab]",
+      ),
+    ]
+      .filter(shown)
+      .filter((control) => !control.matches("[data-sidebar=rail]"))
+      // Inside a scroller that scrolls sideways on purpose (a table, the code), a control past the
+      // edge is reached by scrolling it.
+      .filter((control) => !control.closest(".overflow-x-auto"))
+      // The detail panel, closed: folded to no width and clipped, so nothing in it is on screen.
+      .filter(
+        (control) =>
+          (control
+            .closest("[data-slot=detail-pane]")
+            ?.parentElement?.getBoundingClientRect().width ?? 1) > 0,
+      )
+      .filter((control) => !inside(control.getBoundingClientRect()))
+      .map(
+        (control) =>
+          control.textContent?.trim() ||
+          control.getAttribute("aria-label") ||
+          control.tagName,
+      );
+    const box = dialog?.getBoundingClientRect();
+    return {
+      sideways:
+        document.documentElement.scrollWidth > innerWidth ||
+        document.body.scrollWidth > innerWidth,
+      cut,
+      dialogInside: box
+        ? inside(box) && box.top >= 0 && box.bottom <= innerHeight + 0.5
+        : true,
+    };
+  });
+}
+
+const HOLDS = { sideways: false, cut: [], dialogInside: true };
+
+async function unanswered(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    window.unanswered.filter((line) => line.startsWith("SPEC")),
+  );
+}
+
+async function asks(page: Page) {
+  return page.evaluate(() =>
+    window.artifactsServer.asked.map((one) => ({
+      method: one.method,
+      path: one.path,
+      ifMatch: one.headers["if-match"],
+      key: one.headers["idempotency-key"],
+      body: one.body,
+    })),
+  );
+}
+
+const conversation = (query = "") => `/channel/launch${query}`;
+/** Inside the open viewer, not a glimpse of the same artifact in a card or a tile. */
+const inViewer = (page: Page) => page.locator("[data-slot=artifact-viewer]");
+const cardsReady = (page: Page) =>
+  page.getByRole("button", { name: "Open Pricing calculator" }).waitFor();
+
+/* ------------------------------------------------------------------------------------- The flows */
+
+describe.skipIf(!asked)("artifacts in a conversation", () => {
+  test("a card opens its version in the panel; step, compare and restore", async () => {
+    const { page } = await open({
+      entry: "conversation",
+      path: conversation(),
+      theme: "light",
+      window: WIDE,
+      ready: cardsReady,
+    });
+    try {
+      // Each card is pinned to the version its turn made, and says when the artifact moved on.
+      const cards = page.locator("[data-slot=artifact-card]");
+      await expect(cards.nth(0).textContent()).resolves.toContain(
+        "Document · v1",
+      );
+      await expect(cards.nth(1).textContent()).resolves.toContain(
+        "v2 · Added the risks",
+      );
+      await cards
+        .nth(1)
+        .getByText("Updated since. v3 is the newest.")
+        .waitFor();
+
+      await cards
+        .nth(1)
+        .getByRole("button", { name: "Open Q3 launch plan" })
+        .click();
+      await page.getByText("You're looking at v2. The newest is v3.").waitFor();
+      const url = new URL(page.url());
+      expect(url.searchParams.get("artifact")).toBe(PLAN_ID);
+      expect(url.searchParams.get("artifactVersion")).toBe("2");
+      // The version on screen, by who made it: a Bot for the person looking.
+      await page.getByText("Researcher for you").first().waitFor();
+      await page.getByRole("heading", { name: "Risks" }).waitFor();
+      await restyle(page);
+      await shoot(page, "flow-panel-older-version");
+
+      // Back to the first version, which has nothing earlier to compare.
+      await page.getByRole("button", { name: "Previous version" }).click();
+      await page.getByRole("button", { name: /Version 1 of 3/ }).waitFor();
+      await page.getByRole("tab", { name: "Changes" }).click();
+      await page.getByText("This is the first version").waitFor();
+      // Forward again: v2 against v1 adds the risks.
+      await page.getByRole("button", { name: "Next version" }).click();
+      await page
+        .locator("[data-change=add]", { hasText: "## Risks" })
+        .waitFor();
+      await restyle(page);
+      await shoot(page, "flow-panel-changes");
+
+      // Restore v2 as the newest, built on v3 as current (If-Match "3").
+      await page.getByRole("button", { name: "Restore v2" }).click();
+      await page.getByText("Restored v2 as v4").waitFor();
+      await page.getByRole("button", { name: /Version 4 of 4/ }).waitFor();
+      expect(await page.getByText("You're looking at").count()).toBe(0);
+      const restore = (await asks(page)).find((one) =>
+        one.path.endsWith("/versions/2/restore"),
+      );
+      expect(restore).toMatchObject({ method: "POST", ifMatch: '"3"' });
+      expect(restore?.key).toBeTruthy();
+      expect(
+        await page.evaluate(
+          (id) =>
+            window.artifactsServer.store.get(id)?.versions.at(-1)?.restoredFrom,
+          PLAN_ID,
+        ),
+      ).toBe(2);
+      // The card stays pinned to its own version, and now says v4 is the newest.
+      await cards
+        .nth(1)
+        .getByText("Updated since. v4 is the newest.")
+        .waitFor();
+      expect(await unanswered(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
+  test("Share: audience, a request answered, roles, a team, an outside invite, someone removed", async () => {
+    const { page } = await open({
+      entry: "conversation",
+      path: conversation(`?artifact=${PLAN_ID}`),
+      theme: "light",
+      window: WIDE,
+      ready: (one) => one.getByRole("button", { name: "Share" }).waitFor(),
+    });
+    try {
+      await page.getByRole("button", { name: "Share" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByText(`${ARTIFACTS_HOST}/${PLAN_ID}`).waitFor();
+      await restyle(page);
+      await shoot(page, "flow-share-dialog");
+      const stored = () =>
+        page.evaluate((id) => {
+          const one = window.artifactsServer.store.get(id);
+          return {
+            visibility: one?.visibility,
+            people: one?.people.map(
+              (grant) => `${grant.person.id}:${grant.role}`,
+            ),
+            teams: one?.teams.map((team) => `${team.id}:${team.role}`),
+            invites: one?.invites.map((invite) => invite.email),
+            requests: one?.requests.length,
+          };
+        }, PLAN_ID);
+
+      await dialog
+        .getByRole("combobox", { name: "Who the link opens for" })
+        .click();
+      await page
+        .getByRole("option", { name: "Everyone in the organization" })
+        .click();
+      await dialog
+        .getByText("Anyone in the organization with the link can view it.")
+        .waitFor();
+
+      // Priya asked for access: shared with her as she asked.
+      await dialog.getByRole("button", { name: "Share", exact: true }).click();
+      await dialog
+        .getByRole("combobox", { name: "What Priya Nair can do" })
+        .waitFor();
+
+      await dialog
+        .getByRole("combobox", { name: "What Sam Ortiz can do" })
+        .click();
+      await page.getByRole("option", { name: "Viewer" }).click();
+
+      await dialog.getByRole("combobox", { name: "Add a team" }).click();
+      await page.getByRole("option", { name: "Finance" }).click();
+      await dialog.getByText("12 people").waitFor();
+
+      await dialog
+        .getByRole("textbox", { name: "Email address" })
+        .fill("jo@partner.example");
+      await dialog.getByRole("button", { name: "Invite", exact: true }).click();
+      await dialog.getByText("jo@partner.example").waitFor();
+
+      await dialog.getByRole("button", { name: "Remove Sam Ortiz" }).click();
+      await dialog
+        .getByRole("combobox", { name: "What Sam Ortiz can do" })
+        .waitFor({ state: "detached" });
+
+      expect(await stored()).toEqual({
+        visibility: "organization",
+        people: ["priya:viewer"],
+        teams: ["team_sales:viewer", "team_finance:viewer"],
+        invites: ["jo@partner.example", "alex@partner.example"],
+        requests: 0,
+      });
+      await restyle(page);
+      await shoot(page, "flow-share-dialog-after");
+      expect(await measured(page)).toEqual(HOLDS);
+      expect(await unanswered(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
+  test("Share, where an admin turned public links and outside invites off", async () => {
+    const { page } = await open({
+      entry: "conversation",
+      path: conversation(`?policy=off&artifact=${PLAN_ID}`),
+      theme: "light",
+      window: WIDE,
+      ready: (one) => one.getByRole("button", { name: "Share" }).waitFor(),
+    });
+    try {
+      await page.getByRole("button", { name: "Share" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog
+        .getByText("An admin turned off links anyone can open")
+        .waitFor();
+      await restyle(page);
+      await dialog
+        .getByText(
+          "An admin turned off inviting people outside the organization.",
+        )
+        .waitFor();
+      expect(
+        await dialog.getByRole("textbox", { name: "Email address" }).count(),
+      ).toBe(0);
+      // The invitation sent before is still listed, to be taken back.
+      await dialog.getByText("alex@partner.example").waitFor();
+      await dialog
+        .getByRole("combobox", { name: "Who the link opens for" })
+        .click();
+      const anyone = page.getByRole("option", { name: "Anyone with the link" });
+      expect(await anyone.getAttribute("aria-disabled")).toBe("true");
+      await page.keyboard.press("Escape");
+      await restyle(page);
+      await shoot(page, "flow-share-policy-off");
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("Download makes the file on the server and saves it when ready", async () => {
+    const { page } = await open({
+      entry: "conversation",
+      path: conversation(`?artifact=${PLAN_ID}`),
+      theme: "light",
+      window: WIDE,
+      ready: (one) =>
+        one.getByRole("button", { name: "Download", exact: true }).waitFor(),
+    });
+    try {
+      await page.getByRole("button", { name: "Download", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Word" }).waitFor();
+      await restyle(page);
+      await shoot(page, "flow-download-menu");
+      const saved = page.waitForEvent("download");
+      await page.getByRole("menuitem", { name: "PDF" }).click();
+      const download = await saved;
+      expect(download.suggestedFilename()).toBe("Q3 launch plan.pdf");
+      const exported = (await asks(page)).filter((one) =>
+        one.path.includes("/exports"),
+      );
+      expect(exported[0]).toMatchObject({
+        method: "POST",
+        body: { format: "pdf", version: 3 },
+      });
+      // Read until the server said it was ready.
+      expect(
+        exported.filter((one) => one.method === "GET").length,
+      ).toBeGreaterThanOrEqual(2);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("an open artifact closes when the person's access ends", async () => {
+    const { page, sockets } = await open({
+      entry: "conversation",
+      path: conversation(`?artifact=${PLAN_ID}`),
+      theme: "light",
+      window: WIDE,
+      ready: (one) => one.getByRole("button", { name: "Share" }).waitFor(),
+    });
+    try {
+      const socket = sockets.get(PLAN_ID);
+      expect(socket).toBeDefined();
+      socket?.send(
+        JSON.stringify({
+          artifactId: PLAN_ID,
+          organizationId: "default",
+          reason: "unshared",
+        }),
+      );
+      await page
+        .getByText("This artifact isn't shared with you any more.")
+        .waitFor();
+      expect(await page.getByRole("button", { name: "Share" }).count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+});
+
+describe.skipIf(!asked)("the Artifacts page and full screen", () => {
+  test("lists, narrows, opens into the panel, pins", async () => {
+    const { page } = await open({
+      entry: "app",
+      path: "/artifacts",
+      theme: "light",
+      window: WIDE,
+      ready: (one) =>
+        one.getByRole("button", { name: "Pricing calculator" }).waitFor(),
+    });
+    try {
+      const tiles = page.locator("[data-slot=artifact-tile]");
+      expect(await tiles.count()).toBe(6);
+      // The sidebar's Artifacts row is the current page, under Conversations.
+      await page.getByRole("link", { name: "Artifacts" }).first().waitFor();
+
+      await page.getByRole("button", { name: "Shared with me" }).click();
+      await page.waitForFunction(
+        () =>
+          document.querySelectorAll("[data-slot=artifact-tile]").length === 1,
+      );
+      await tiles
+        .getByRole("button", { name: "EMEA renewals review" })
+        .waitFor();
+
+      await page.getByRole("button", { name: "All", exact: true }).click();
+      await page
+        .getByRole("textbox", { name: "Search artifacts" })
+        .fill("plan");
+      await page.waitForFunction(
+        () =>
+          document.querySelectorAll("[data-slot=artifact-tile]").length === 1,
+      );
+      expect(new URL(page.url()).searchParams.get("q")).toBe("plan");
+      await page.getByRole("textbox", { name: "Search artifacts" }).fill("zzz");
+      await page.getByText("No matches").waitFor();
+      await page.getByRole("textbox", { name: "Search artifacts" }).fill("");
+
+      await page.getByRole("combobox", { name: "Kind" }).click();
+      await page.getByRole("option", { name: "Dashboard" }).click();
+      await page.waitForFunction(
+        () =>
+          document.querySelectorAll("[data-slot=artifact-tile]").length === 1,
+      );
+      await page.getByRole("button", { name: "List" }).click();
+      await page.getByRole("button", { name: /Pipeline dashboard/ }).click();
+      await page.getByRole("tab", { name: "Preview" }).waitFor();
+      await inViewer(page).getByText("Deals by stage").first().waitFor();
+      expect(new URL(page.url()).searchParams.get("artifact")).toBe(
+        DASHBOARD_ID,
+      );
+
+      // Pinned from the viewer's menu: it joins the Pinned list.
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Pin" }).click();
+      await page.getByRole("combobox", { name: "Kind" }).click();
+      await page.getByRole("option", { name: "Every kind" }).click();
+      await page.getByRole("button", { name: "Pinned", exact: true }).click();
+      await page.getByRole("button", { name: /Pipeline dashboard/ }).waitFor();
+      await page.getByRole("button", { name: /Q3 launch plan/ }).waitFor();
+      expect(await unanswered(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
+  test("full screen, from the panel's menu", async () => {
+    const { page } = await open({
+      entry: "app",
+      path: `/artifacts?artifact=${PLAN_ID}`,
+      theme: "light",
+      window: WIDE,
+      ready: (one) =>
+        one.getByRole("button", { name: "More actions" }).waitFor(),
+    });
+    try {
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Open full screen" }).click();
+      // The viewer's own title, above the document's first heading.
+      await page
+        .getByRole("heading", { name: "Q3 launch plan", level: 1 })
+        .first()
+        .waitFor();
+      expect(new URL(page.url()).pathname).toBe(`/artifacts/${PLAN_ID}`);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+});
+
+describe.skipIf(!asked)("the artifacts host", () => {
+  test("a public link shows the artifact, labelled as made by a Bot, and nothing else", async () => {
+    const { page } = await open({
+      entry: "app",
+      path: `/${SHARED_ID}?outside=1`,
+      host: true,
+      theme: "light",
+      window: WIDE,
+      ready: (one) =>
+        one.getByText("Nine renewals are due this quarter.").waitFor(),
+    });
+    try {
+      await page.getByText("Made by a Bot").waitFor();
+      expect(await page.getByRole("tab").count()).toBe(0);
+      expect(await page.getByRole("button", { name: "Share" }).count()).toBe(0);
+      expect(
+        await page.getByRole("button", { name: "Previous version" }).count(),
+      ).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("an invitation's code opens an artifact that isn't public", async () => {
+    const { page } = await open({
+      entry: "app",
+      path: `/${PLAN_ID}?outside=1`,
+      host: true,
+      theme: "light",
+      window: WIDE,
+      ready: (one) => one.getByLabel("Were you sent a code?").waitFor(),
+    });
+    try {
+      await page.getByLabel("Were you sent a code?").fill("WRONG-CODE");
+      await page.getByRole("button", { name: "Open" }).click();
+      await page.getByText("didn't work").first().waitFor();
+      await page.getByLabel("Were you sent a code?").fill("k7qxm 2rtpb");
+      await page.getByRole("button", { name: "Open" }).click();
+      // The viewer's own title, above the document's first heading.
+      await page
+        .getByRole("heading", { name: "Q3 launch plan", level: 1 })
+        .first()
+        .waitFor();
+      await page.getByText("Made by a Bot").waitFor();
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+});
+
+/* ----------------------------------------------------------------------- Every screen, looked at */
+
+type Screen = {
+  name: string;
+  entry: "app" | "conversation";
+  path: string;
+  host?: boolean;
+  ready: (page: Page) => Promise<unknown>;
+  /** What the person does next, once the screen is styled. */
+  press?: (page: Page) => Promise<unknown>;
+  /** Drawn only to be looked at beside the artifact screens, when screenshots are asked for. */
+  lookOnly?: boolean;
+};
+
+/** The viewer, with the version's content drawn in it (styled after that, not before). */
+const panelReady = (page: Page) =>
+  inViewer(page)
+    .locator(
+      ":is([data-slot=artifact-document],[data-slot=artifact-slides],[data-slot=artifact-dashboard],[data-slot=artifact-sheet],[data-slot=artifact-diagram],[data-slot=artifact-page-frame])",
+    )
+    .first()
+    .waitFor();
+
+const SCREENS: Screen[] = [
+  {
+    name: "conversation-cards",
+    entry: "conversation",
+    path: conversation(),
+    ready: cardsReady,
+  },
+  {
+    name: "panel-older-version",
+    entry: "conversation",
+    path: conversation(`?artifact=${PLAN_ID}&artifactVersion=2`),
+    ready: (page) => page.getByText("You're looking at v2.").waitFor(),
+  },
+  {
+    name: "panel-source",
+    entry: "conversation",
+    path: conversation(`?artifact=${PLAN_ID}`),
+    ready: panelReady,
+    press: (page) => page.getByRole("tab", { name: "Source" }).click(),
+  },
+  {
+    name: "panel-versions-menu",
+    entry: "conversation",
+    path: conversation(`?artifact=${PLAN_ID}`),
+    ready: panelReady,
+    press: async (page) => {
+      await page.getByRole("button", { name: /Choose a version/ }).click();
+      await page.getByRole("menuitemradio").first().waitFor();
+    },
+  },
+  {
+    name: "panel-dashboard",
+    entry: "conversation",
+    path: conversation(`?artifact=${DASHBOARD_ID}`),
+    ready: (page) =>
+      inViewer(page).getByText("Deals by stage").first().waitFor(),
+  },
+  {
+    name: "panel-page",
+    entry: "conversation",
+    path: conversation(`?artifact=${PAGE_ID}`),
+    ready: (page) => page.locator("[data-slot=artifact-page-frame]").waitFor(),
+  },
+  {
+    name: "share-dialog",
+    entry: "conversation",
+    path: conversation(`?artifact=${PLAN_ID}`),
+    ready: panelReady,
+    press: async (page) => {
+      await page.getByRole("button", { name: "Share" }).click();
+      await page.getByRole("dialog").getByText("Asked for access").waitFor();
+    },
+  },
+  {
+    name: "share-dialog-link-to-pass-on",
+    entry: "conversation",
+    path: conversation(`?mail=off&artifact=${PLAN_ID}`),
+    ready: panelReady,
+    press: async (page) => {
+      await page.getByRole("button", { name: "Share" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByText("Asked for access").waitFor();
+      // The dialog is drawn with classes of its own, styled before anything in it is pressed.
+      await restyle(page);
+      await dialog
+        .getByRole("textbox", { name: "Email address" })
+        .fill("jo@partner.example");
+      await dialog.getByRole("button", { name: "Invite", exact: true }).click();
+      await dialog.getByText("Send them this link yourself.").waitFor();
+      await dialog
+        .getByText("Send them this link yourself.")
+        .scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    name: "artifacts-grid",
+    entry: "app",
+    path: "/artifacts",
+    ready: (page) =>
+      page.getByRole("button", { name: "Pricing calculator" }).waitFor(),
+  },
+  {
+    name: "artifacts-list",
+    entry: "app",
+    path: "/artifacts?layout=list",
+    ready: (page) =>
+      page.getByRole("button", { name: /Pricing calculator/ }).waitFor(),
+  },
+  {
+    name: "artifacts-empty",
+    entry: "app",
+    path: "/artifacts?empty=1",
+    ready: (page) => page.getByText("No artifacts yet").waitFor(),
+  },
+  {
+    name: "artifacts-with-panel",
+    entry: "app",
+    path: `/artifacts?artifact=${DASHBOARD_ID}`,
+    ready: (page) =>
+      inViewer(page).getByText("Deals by stage").first().waitFor(),
+  },
+  {
+    name: "full-screen-dashboard",
+    entry: "app",
+    path: `/artifacts/${DASHBOARD_ID}`,
+    ready: (page) =>
+      inViewer(page).getByText("Deals by stage").first().waitFor(),
+  },
+  {
+    name: "full-screen-slides",
+    entry: "app",
+    path: `/artifacts/Zx3Ty8Wq1Pk6Lm2Nb7Vc4D`,
+    ready: (page) => inViewer(page).getByText("Highlights").first().waitFor(),
+  },
+  {
+    name: "host-outside-public",
+    entry: "app",
+    path: `/${SHARED_ID}?outside=1`,
+    host: true,
+    ready: (page) =>
+      page.getByText("Nine renewals are due this quarter.").waitFor(),
+  },
+  {
+    name: "host-outside-code",
+    entry: "app",
+    path: `/${PLAN_ID}?outside=1`,
+    host: true,
+    ready: (page) => page.getByLabel("Were you sent a code?").waitFor(),
+  },
+  {
+    name: "host-member",
+    entry: "app",
+    path: `/${PLAN_ID}`,
+    host: true,
+    ready: panelReady,
+  },
+  // One of the app's own pages, to look at beside the new ones.
+  {
+    name: "teams-page",
+    entry: "app",
+    path: "/teams",
+    lookOnly: true,
+    ready: (page) => page.getByText("Finance").first().waitFor(),
+  },
+];
+
+describe.skipIf(!asked)("the artifact screens hold their layout", () => {
+  for (const screen of SCREENS) {
+    if (screen.lookOnly && !shots) continue;
+    for (const theme of THEMES)
+      for (const window of [WIDE, NARROW, PHONE]) {
+        test(`${screen.name} in ${theme}, ${window.width}px`, async () => {
+          const { page } = await open({
+            entry: screen.entry,
+            path: screen.path,
+            host: screen.host,
+            theme,
+            window,
+            ready: screen.ready,
+          });
+          try {
+            if (screen.press) {
+              await screen.press(page);
+              await restyle(page);
+            }
+            await shoot(page, `${screen.name}-${theme}-${window.width}`);
+            if (screen.lookOnly) return;
+            expect(await measured(page)).toEqual(HOLDS);
+            expect(await unanswered(page)).toEqual([]);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+      }
+  }
+});

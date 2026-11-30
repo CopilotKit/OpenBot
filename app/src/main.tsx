@@ -22,10 +22,25 @@ if (!rootElement) {
   throw new Error("OpenBot could not find the application root element.");
 }
 
-createRoot(rootElement).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} context={{ queryClient }} />
-    </QueryClientProvider>
-  </StrictMode>,
-);
+/*
+ * The artifacts host (`artifacts.open.bot/<id>`) serves this same page with a meta tag naming the
+ * artifact's organization: it boots the artifact's own page, in a chunk of its own, not the app.
+ */
+const artifactsHost = document
+  .querySelector('meta[name="openbot-artifacts-host"]')
+  ?.getAttribute("content")
+  ?.trim();
+
+if (artifactsHost) {
+  void import("./artifacts-host/boot").then(({ bootArtifactsHost }) =>
+    bootArtifactsHost(rootElement, artifactsHost),
+  );
+} else {
+  createRoot(rootElement).render(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} context={{ queryClient }} />
+      </QueryClientProvider>
+    </StrictMode>,
+  );
+}

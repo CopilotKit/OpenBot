@@ -148,6 +148,7 @@
         "app/src/lib/channels/use-channel-events.ts",
         "app/src/components/computer/live-screen.tsx",
         "app/src/components/computer/live-terminal.tsx",
+        "app/src/lib/artifacts/events.ts",
         "app/src/lib/voice/websocket.ts",
         "mobile/src/api/request.ts",
         "mobile/app/computer.tsx",

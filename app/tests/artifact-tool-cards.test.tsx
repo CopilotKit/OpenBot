@@ -167,34 +167,37 @@ test("every answer here is one the contract reads", () => {
 });
 
 test("a made, changed, restored or read artifact is its card, pinned to the version the answer names", async () => {
-  const pinned: [Case, string, string][] = [
-    [CASES.create, "Q4 launch plan", "Document · v1"],
-    [CASES.edit, "Q4 launch plan", "Document · v3 · Tightened the summary"],
+  // The card is the viewer's ArtifactCard: the kind and version on one line, what changed in full
+  // on its own line under it.
+  const pinned: [Case, string, string, string | null][] = [
+    [CASES.create, "Q4 launch plan", "Document · v1", null],
+    [CASES.edit, "Q4 launch plan", "Document · v3", "Tightened the summary"],
     [
       CASES.rewrite,
       "Q4 launch plan",
-      "Document · v4 · Rewrote it for the board",
+      "Document · v4",
+      "Rewrote it for the board",
     ],
     [
       CASES.patch,
       "Board update, November",
-      "Slides · v5 · Retitled the first slide",
+      "Slides · v5",
+      "Retitled the first slide",
     ],
-    [CASES.restore, "Q4 launch plan", "Document · v6 · Restored v2"],
-    [CASES.read, "Q4 launch plan", "Document · v3"],
+    [CASES.restore, "Q4 launch plan", "Document · v6 · Restored v2", null],
+    [CASES.read, "Q4 launch plan", "Document · v3", null],
   ];
-  for (const [call, title, line] of pinned)
+  for (const [call, title, line, note] of pinned)
     await bothWays([call], async (view) => {
-      const card = await view.findByRole("button", {
-        name: new RegExp(`^Open ${title}, version`),
-      });
-      const frame = card.closest("[data-slot=artifact-card]") as HTMLElement;
+      const open = await view.findByRole("button", { name: `Open ${title}` });
+      const frame = open.closest("[data-slot=artifact-card]") as HTMLElement;
       expect(frame).not.toBeNull();
       expect(within(frame).getByText(title)).toBeTruthy();
       expect(said(frame)).toContain(line);
-      expect(
-        within(frame).getByRole("button", { name: /^Open$/ }),
-      ).toBeTruthy();
+      if (note)
+        expect(
+          frame.querySelector("[data-slot=artifact-card-note]")?.textContent,
+        ).toBe(note);
       // Never the answer itself.
       expect(said(view.container)).not.toContain('"ok"');
     });
@@ -202,7 +205,9 @@ test("a made, changed, restored or read artifact is its card, pinned to the vers
 
 test("Open on the card opens the artifact beside the conversation, at the version the card shows", async () => {
   const view = draw(turn([CASES.edit]));
-  fireEvent.click(await view.findByRole("button", { name: /^Open$/ }));
+  fireEvent.click(
+    await view.findByRole("button", { name: "Open Q4 launch plan" }),
+  );
   await waitFor(() =>
     expect(view.router.state.location.search).toMatchObject({
       artifact: PLAN.id,
@@ -404,9 +409,12 @@ test("a share waits on the person's answer as the approval card, then says who c
   const card = await waiting.findByRole("region", {
     name: "Waiting for your approval",
   });
-  // A link for anyone and a person added: asked as one change, in the approval card's own words.
+  // A link for anyone and a person added: asked as one change that names everybody it reaches, in
+  // the approval card's own words.
   expect(
-    within(card).getByText("Change who can open “Q4 launch plan”"),
+    within(card).getByText(
+      "Share “Q4 launch plan” with anyone who has the link and share it with sam@example.com as an editor",
+    ),
   ).toBeTruthy();
   expect(waiting.queryByRole("region", { name: /^Who can open/ })).toBeNull();
   cleanup();

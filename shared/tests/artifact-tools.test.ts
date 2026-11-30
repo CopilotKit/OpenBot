@@ -210,13 +210,34 @@ describe("the approval card for a share", () => {
           { who: "kim@example.com", role: "viewer" },
         ],
       },
-      "share “Q4 launch plan” with sam@example.com and 2 others",
+      "share “Q4 launch plan” with sam@example.com and kim@example.com as viewers and Design as an editor",
     ],
-    [{ remove: ["sam@example.com"] }, "take people off “Q4 launch plan”"],
+    [
+      {
+        add: [
+          { who: "sam@example.com", role: "editor" },
+          { who: "Design", role: "editor" },
+        ],
+      },
+      "share “Q4 launch plan” with sam@example.com and Design as editors",
+    ],
+    [
+      { remove: ["sam@example.com"] },
+      "take sam@example.com off “Q4 launch plan”",
+    ],
     [
       { visibility: "organization", remove: ["sam@example.com"] },
-      "change who can open “Q4 launch plan”",
+      "share “Q4 launch plan” with your organization and take sam@example.com off it",
     ],
+    [
+      {
+        visibility: "public",
+        add: [{ who: "alex@partner.example", role: "viewer" }],
+        remove: ["Design", "kim@example.com"],
+      },
+      "share “Q4 launch plan” with anyone who has the link, share it with alex@partner.example and take Design and kim@example.com off it",
+    ],
+    [{}, "change who can open “Q4 launch plan”"],
   ])("%j asks %s", (args, words) => {
     expect(artifactShareAsk(args, target)).toBe(words);
     expect(

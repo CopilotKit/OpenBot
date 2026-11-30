@@ -22,6 +22,7 @@
  * an edit that changed nothing as done.
  */
 import { z } from "zod";
+import { ARTIFACT_EXPORT_FORMATS } from "./export-formats";
 
 export const ARTIFACT_CREATE_TOOL = "artifact_create";
 export const ARTIFACT_EDIT_TOOL = "artifact_edit";
@@ -86,19 +87,14 @@ export const ARTIFACT_VISIBILITIES = [
 
 export type ArtifactVisibilityName = (typeof ARTIFACT_VISIBILITIES)[number];
 
-/** What an artifact can be exported as. Which ones a kind takes is the export's to say. */
-export const ARTIFACT_EXPORT_FORMATS = [
-  "pdf",
-  "png",
-  "docx",
-  "pptx",
-  "xlsx",
-  "csv",
-  "md",
-  "html",
-] as const;
-
-export type ArtifactExportFormat = (typeof ARTIFACT_EXPORT_FORMATS)[number];
+/**
+ * What an artifact can be exported as: the export API's own formats (export-formats.ts). Which ones
+ * a kind takes is the export's to say.
+ */
+export {
+  ARTIFACT_EXPORT_FORMATS,
+  type ArtifactExportFormat,
+} from "./export-formats";
 
 /**
  * The shape of each kind's content, said to the model in the `content` argument's description.
@@ -266,7 +262,7 @@ export const artifactExportParameters = z.object({
   format: z
     .enum(ARTIFACT_EXPORT_FORMATS)
     .describe(
-      "The file to make: pdf or png for any kind; docx or md for a document; pptx for slides; xlsx or csv for a sheet or a dashboard's data; html for a page.",
+      "The file to make: pdf, docx or markdown for a document; pptx, pdf or png for slides; pdf or png for a dashboard; xlsx or csv for a sheet; svg, png or pdf for a diagram; html, pdf or png for a page.",
     ),
   version: z
     .number()
@@ -319,10 +315,18 @@ export const artifactShareParameters = z.object({
  */
 export const ARTIFACT_SHARE_TOOL_REF = "openbot/artifact_share";
 
+/** "a", "a and b", "a, b and c". */
+function listed(items: readonly string[]): string {
+  if (items.length <= 1) return items[0] ?? "";
+  return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
+
 /**
- * What the approval card asks, from the share's arguments and the artifact it names (`target.artifact`):
+ * What the approval card asks, from the share's arguments and the artifact it names (`target.artifact`),
+ * naming everybody the share would reach so the person approves exactly that:
  * "share “Q4 launch plan” with anyone who has the link", "make “Q4 launch plan” private",
- * "share “Q4 launch plan” with sam@example.com and 2 others".
+ * "share “Q4 launch plan” with sam@example.com and kim@example.com as viewers and Design as an
+ * editor", "share “Q4 launch plan” with your organization and take sam@example.com off it".
  */
 export function artifactShareAsk(args: unknown, target: unknown): string {
   const given = (args && typeof args === "object" ? args : {}) as {
@@ -339,31 +343,59 @@ export function artifactShareAsk(args: unknown, target: unknown): string {
       ? `“${artifact.title.trim()}”`
       : "an artifact";
   const added = Array.isArray(given.add)
-    ? given.add.flatMap((entry) =>
-        entry &&
-        typeof entry === "object" &&
-        typeof (entry as { who?: unknown }).who === "string"
-          ? [(entry as { who: string }).who.trim()]
-          : [],
+    ? given.add.flatMap((entry) => {
+        if (!entry || typeof entry !== "object") return [];
+        const { who, role } = entry as { who?: unknown; role?: unknown };
+        if (typeof who !== "string" || !who.trim()) return [];
+        return [
+          { who: who.trim(), role: role === "editor" ? "editor" : "viewer" },
+        ];
+      })
+    : [];
+  const removed = Array.isArray(given.remove)
+    ? given.remove.flatMap((who) =>
+        typeof who === "string" && who.trim() ? [who.trim()] : [],
       )
     : [];
-  const removed = Array.isArray(given.remove) ? given.remove.length : 0;
   const visibility =
     typeof given.visibility === "string" ? given.visibility : undefined;
-  const changes = [visibility, added.length > 0, removed > 0].filter(
-    Boolean,
-  ).length;
-  if (changes > 1) return `change who can open ${title}`;
+
+  const viewers = added
+    .filter((one) => one.role === "viewer")
+    .map((one) => one.who);
+  const editors = added
+    .filter((one) => one.role === "editor")
+    .map((one) => one.who);
+  // With a single role, nobody needs telling which: "share it with sam@example.com".
+  const people =
+    viewers.length > 0 && editors.length > 0
+      ? listed([
+          `${listed(viewers)} as ${viewers.length === 1 ? "a viewer" : "viewers"}`,
+          `${listed(editors)} as ${editors.length === 1 ? "an editor" : "editors"}`,
+        ])
+      : editors.length > 0
+        ? `${listed(editors)} as ${editors.length === 1 ? "an editor" : "editors"}`
+        : listed(viewers);
+
+  const clauses: string[] = [];
   if (visibility === "public")
-    return `share ${title} with anyone who has the link`;
-  if (visibility === "organization")
-    return `share ${title} with your organization`;
-  if (visibility === "private") return `make ${title} private`;
-  if (added.length === 1) return `share ${title} with ${added[0]}`;
-  if (added.length > 1)
-    return `share ${title} with ${added[0]} and ${added.length - 1} ${added.length === 2 ? "other" : "others"}`;
-  if (removed > 0) return `take people off ${title}`;
-  return `change who can open ${title}`;
+    clauses.push(`share ${title} with anyone who has the link`);
+  else if (visibility === "organization")
+    clauses.push(`share ${title} with your organization`);
+  else if (visibility === "private") clauses.push(`make ${title} private`);
+  if (people)
+    clauses.push(
+      clauses.length > 0
+        ? `share it with ${people}`
+        : `share ${title} with ${people}`,
+    );
+  if (removed.length > 0)
+    clauses.push(
+      clauses.length > 0
+        ? `take ${listed(removed)} off it`
+        : `take ${listed(removed)} off ${title}`,
+    );
+  return clauses.length > 0 ? listed(clauses) : `change who can open ${title}`;
 }
 
 /** Every tool's description, written for the model. */
