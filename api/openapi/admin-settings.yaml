@@ -1322,7 +1322,7 @@ components:
           description: The social sign-ins offered, by id.
           items:
             type: string
-            enum: [google, microsoft, okta]
+            enum: [google, microsoft, okta, apple]
         hostedSignIn:
           type: boolean
           description: >-

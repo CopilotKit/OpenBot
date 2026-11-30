@@ -69,7 +69,7 @@ export const GetDeploymentResponse = zod
       .boolean()
       .describe("Whether conversations are kept between restarts."),
     authProviders: zod
-      .array(zod.enum(["google", "microsoft", "okta"]))
+      .array(zod.enum(["google", "microsoft", "okta", "apple"]))
       .describe("The social sign-ins offered, by id."),
     hostedSignIn: zod
       .boolean()
