@@ -14,6 +14,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   what OpenBot is doing (Updating OpenBot or Starting OpenBot) over its steps, and the page beside
   it. A running update starts at the top of the page, not partway down, and a screen that stopped
   leads with what to do.
+- **Home's background now reaches the top of the page.** The soft glow and rings of dots behind
+  the message box stopped about 80px down, with a hard edge under a plain band. Now they run to the
+  top, behind the sidebar button.
 - **Moving your Bots into the organization you work in starts one move, however often you press
   it.** The bar that says your Bots are in another of your organizations offered Move them to it
   again after a reload while a move was still running, and a quick second press could start another
