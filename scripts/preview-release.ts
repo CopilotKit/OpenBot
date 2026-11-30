@@ -30,17 +30,18 @@ export type PreviewCandidate = {
 };
 const sourcePattern = /^[0-9a-f]{40}$/;
 const previewVersion =
-  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-internal\.([1-9]\d*)\.g([0-9a-f]{12})$/;
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-internal\.([1-9]\d*)\.([01])\.g([0-9a-f]{12})$/;
 function identity(value: unknown): PreviewCandidate {
   const v = object(value, "preview identity");
-  previewChannel(v.channel);
+  const channel = previewChannel(v.channel);
   const match =
     typeof v.version === "string" ? previewVersion.exec(v.version) : null;
   if (
     v.schemaVersion !== 1 ||
     !match ||
     !sourcePattern.test(String(v.sourceSha)) ||
-    match[5] !== String(v.sourceSha).slice(0, 12) ||
+    match[6] !== String(v.sourceSha).slice(0, 12) ||
+    match[5] !== (channel === "nightly" ? "0" : "1") ||
     Number(match[4]) !== v.sequence ||
     !Number.isSafeInteger(v.sequence) ||
     !/^[\w.-]+\/[\w.-]+$/.test(String(v.repository))
@@ -56,7 +57,10 @@ export function previewCandidate(
   repository: string,
 ): PreviewCandidate {
   const record = object(metadata, "desktop build identity");
-  if (record.channel !== "internal")
+  if (
+    record.channel !== "internal" ||
+    (record.previewChannel !== undefined && record.previewChannel !== channel)
+  )
     throw new Error(
       "Preview packaging requires an internal main build, never a stable release or RC",
     );
@@ -96,7 +100,7 @@ function compareVersion(a: string, b: string): number {
     right = previewVersion.exec(b);
   if (!left || !right)
     throw new Error("Cannot compare malformed preview versions");
-  for (let i = 1; i <= 4; i++) {
+  for (let i = 1; i <= 5; i++) {
     const result = BigInt(left[i] ?? "") - BigInt(right[i] ?? "");
     if (result !== 0n) return result > 0n ? 1 : -1;
   }

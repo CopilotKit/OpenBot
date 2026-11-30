@@ -7,11 +7,12 @@ import {
 } from "./preview-release";
 
 const commit = "a".repeat(40);
-const version = `1.2.4-internal.200.g${commit.slice(0, 12)}`;
+const version = `1.2.4-internal.200.1.g${commit.slice(0, 12)}`;
 const repository = "CopilotKit/OpenBot";
-const releaseTag = `v${version}`;
-const base = `https://github.com/${repository}/releases/download/${releaseTag}`;
 function fixture(channel = "dev") {
+  const version = `1.2.4-internal.200.${channel === "nightly" ? 0 : 1}.g${commit.slice(0, 12)}`;
+  const releaseTag = `v${version}`;
+  const base = `https://github.com/${repository}/releases/download/${releaseTag}`;
   const release = JSON.parse(
     readFileSync(
       "desktop/src-tauri/test-fixtures/release-manifest-v1.1.0.json",
@@ -50,11 +51,15 @@ function fixture(channel = "dev") {
 }
 
 describe("preview candidates", () => {
-  test("continuous and nightly candidates share the same globally ordered build identity", () => {
+  test("continuous and nightly candidates have distinct identities ordered after the shared sequence", () => {
     const metadata = { version, sourceSha: commit, channel: "internal" };
     const dev = previewCandidate(metadata, "dev", repository);
-    const nightly = previewCandidate(metadata, "nightly", repository);
-    expect(dev.version).toBe(nightly.version);
+    const nightly = previewCandidate(
+      { ...metadata, version: fixture("nightly").candidate.version },
+      "nightly",
+      repository,
+    );
+    expect(dev.version).not.toBe(nightly.version);
     expect(dev.sequence).toBe(200);
     expect(nightly.channel).toBe("nightly");
   });
@@ -114,7 +119,7 @@ describe("complete preview feeds", () => {
     (channel) => {
       const result = buildPreviewFeed(fixture(channel));
       expect(result.pointerTag).toBe(`updates-${channel}`);
-      expect(result.feed.version).toBe(version);
+      expect(result.feed.version).toBe(fixture(channel).candidate.version);
       expect(result.feed.preview.channel).toBe(channel);
       expect(result.archives).toHaveLength(3);
     },
@@ -151,10 +156,10 @@ describe("complete preview feeds", () => {
       buildPreviewFeed({
         ...f,
         current: {
-          version: "1.2.4-internal.201.gbbbbbbbbbbbb",
+          version: "1.2.4-internal.201.1.gbbbbbbbbbbbb",
           preview: {
             ...f.candidate,
-            version: "1.2.4-internal.201.gbbbbbbbbbbbb",
+            version: "1.2.4-internal.201.1.gbbbbbbbbbbbb",
             sequence: 201,
             sourceSha: "b".repeat(40),
           },
@@ -200,4 +205,46 @@ test("publication invokes cryptographic archive verification and propagates refu
   expect(called[0]).toBe("minisign");
   expect(called).toContain("-V");
   expect(called).toContain("/signed/archive");
+});
+
+test("one main SHA publishes both channels without replacing either immutable release", () => {
+  const dev = fixture("dev");
+  const nightly = fixture("nightly");
+  const immutable = new Map<string, string>();
+  for (const candidate of [dev, nightly]) {
+    expect(immutable.has(candidate.releaseTag)).toBe(false);
+    immutable.set(candidate.releaseTag, JSON.stringify(candidate));
+  }
+  const originalDev = immutable.get(dev.releaseTag);
+  const originalNightly = immutable.get(nightly.releaseTag);
+  const devPublished = buildPreviewFeed(dev);
+  const nightlyPublished = buildPreviewFeed(nightly);
+  expect(devPublished.feed.preview.sourceSha).toBe(
+    nightlyPublished.feed.preview.sourceSha,
+  );
+  expect(devPublished.feed.version).not.toBe(nightlyPublished.feed.version);
+  expect(devPublished.archives[0]?.url).not.toBe(
+    nightlyPublished.archives[0]?.url,
+  );
+  expect(
+    buildPreviewFeed({ ...dev, current: devPublished.feed }).unchanged,
+  ).toBe(true);
+  expect(
+    buildPreviewFeed({ ...nightly, current: nightlyPublished.feed }).unchanged,
+  ).toBe(true);
+  expect(immutable.get(dev.releaseTag)).toBe(originalDev);
+  expect(immutable.get(nightly.releaseTag)).toBe(originalNightly);
+  expect(() =>
+    buildPreviewFeed({ ...nightly, releaseTag: dev.releaseTag }),
+  ).toThrow();
+});
+
+test("channel rank cannot be relabeled under the other channel", () => {
+  expect(() =>
+    previewCandidate(
+      { version, sourceSha: commit, channel: "internal" },
+      "nightly",
+      repository,
+    ),
+  ).toThrow();
 });

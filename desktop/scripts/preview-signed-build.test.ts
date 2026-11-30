@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { previewSignedBuild } from "./preview-signed-build";
 const sourceSha = "a".repeat(40);
 const metadata = {
-  version: `1.2.4-internal.200.g${sourceSha.slice(0, 12)}`,
+  version: `1.2.4-internal.200.1.g${sourceSha.slice(0, 12)}`,
   sourceSha,
   channel: "internal",
 };
@@ -66,5 +66,32 @@ test("refuses incomplete runtime, unsigned config, or another source commit", ()
       ...env,
       TAURI_SIGNING_PRIVATE_KEY: "",
     }),
+  ).toThrow();
+});
+
+test("Nightly packaging uses its distinct app version and exact native runtime tag", () => {
+  const nightlyVersion = metadata.version.replace(".200.1.", ".200.0.");
+  const nightlyMetadata = {
+    ...metadata,
+    version: nightlyVersion,
+    previewChannel: "nightly",
+  };
+  const nightlyManifest = { ...manifest, version: `v${nightlyVersion}` };
+  const nightlyEnv = {
+    ...env,
+    OPENBOT_UPDATE_BUILD_CHANNEL: "nightly",
+    OPENBOT_NIGHTLY_UPDATE_ENDPOINT:
+      "https://updates.example/nightly/latest.json",
+  };
+  const plan = previewSignedBuild(
+    nightlyMetadata,
+    nightlyManifest,
+    overlay,
+    nightlyEnv,
+  );
+  expect(plan.candidate.version).toBe(nightlyVersion);
+  expect(plan.manifest.version).toBe(`v${nightlyVersion}`);
+  expect(() =>
+    previewSignedBuild(nightlyMetadata, manifest, overlay, nightlyEnv),
   ).toThrow();
 });

@@ -12,7 +12,7 @@ on:
         options: [nightly, dev]
         required: true
       candidate_tag:
-        description: Immutable signed prerelease tag (vX.Y.Z-internal.N.gSHA)
+        description: Immutable signed prerelease tag (vX.Y.Z-internal.N.CHANNEL.gSHA)
         type: string
         required: true
 permissions:
@@ -38,7 +38,7 @@ jobs:
             exit 1
           fi
           case "$CHANNEL" in nightly|dev) ;; *) exit 1 ;; esac
-          if ! [[ "$CANDIDATE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-internal\.[1-9][0-9]*\.g[0-9a-f]{12}$ ]]; then
+          if ! [[ "$CANDIDATE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-internal\.[1-9][0-9]*\.[01]\.g[0-9a-f]{12}$ ]]; then
             echo "::error::Expected an immutable internal preview tag."
             exit 1
           fi

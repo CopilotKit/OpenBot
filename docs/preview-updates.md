@@ -22,13 +22,13 @@ These candidate installers are ordinary internal build artifacts. They are not s
 
 ## Build and feed identity
 
-All previews use the existing internal version scheme:
+Preview preparation extends the existing internal version scheme with a numeric channel rank:
 
 ```text
-1.2.4-internal.4821.g123456789abc
+1.2.4-internal.4821.0.g123456789abc
 ```
 
-Nightly and Dev use the same scheme. The numeric commit count orders builds across both channels. A channel name or a timestamp in SemVer build metadata does not establish ordering. A candidate from a release-candidate branch is refused by this foundation.
+Nightly uses rank `0`; Dev uses rank `1`. For example, Dev at the same commit is `1.2.4-internal.4821.1.g123456789abc`. Both channels therefore have distinct app versions and immutable release tags, even when they select the same commit. The numeric commit count precedes the rank and orders builds across both channels. A later Nightly with count 4822 is newer than Dev with count 4821. A channel name or a timestamp in SemVer build metadata does not establish ordering. A candidate from a release-candidate branch is refused by this foundation. Ordinary internal builds retain their existing version scheme. A legacy `internal.N.gSHA` build sorts above a channel-ranked build at the same count. Initial preview adoption must use a newer source sequence; relabeling a legacy build does not make it an upgrade.
 
 `preview-candidate.json` records:
 
@@ -36,7 +36,7 @@ Nightly and Dev use the same scheme. The numeric commit count orders builds acro
 {
   "schemaVersion": 1,
   "channel": "nightly",
-  "version": "1.2.4-internal.4821.g123456789abc",
+  "version": "1.2.4-internal.4821.0.g123456789abc",
   "sourceSha": "123456789abc123456789abc123456789abc1234",
   "sequence": 4821,
   "repository": "CopilotKit/OpenBot"
@@ -66,6 +66,7 @@ Prepare the internal build identity with the existing version script, from the f
 
 ```sh
 bun desktop/scripts/desktop-version.ts internal
+bun desktop/scripts/preview-version.ts nightly
 bun desktop/scripts/preview-signed-build.ts darwin arm64 \
   src-tauri/tauri.macos-signing.conf.json /absolute/path/container-images.json
 ```
@@ -83,7 +84,7 @@ Required configuration:
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Updater key password, when applicable |
 | Existing OS signing settings | Developer ID/notarization on Mac; Authenticode on Windows |
 
-The endpoint for the selected build channel is mandatory. The signing overlay's public key and Stable endpoints remain intact. Downloaded metadata cannot replace the compiled key or choose another endpoint. The wrapper sets `OPENBOT_PINNED_DEPLOYMENT` to the validated image manifest. It never prints the private signing key.
+Run `preview-version.ts dev` when packaging Dev instead. That step keeps `build-version.json`, Tauri's version overlay, and the Mac plist on the same full app version; numeric OS version fields stay unchanged. The reusable candidate installer workflow runs the same step through its optional `preview_channel` input. The endpoint for the selected build channel is mandatory. The signing overlay's public key and Stable endpoints remain intact. Downloaded metadata cannot replace the compiled key or choose another endpoint. The wrapper sets `OPENBOT_PINNED_DEPLOYMENT` to the validated image manifest. It never prints the private signing key.
 
 ## Activation and remaining integration
 
@@ -106,7 +107,7 @@ A failed Nightly run leaves the previous successful Nightly available. Returning
 ## Checks
 
 ```sh
-bun test scripts/preview-release.test.ts scripts/preview-workflows.test.ts desktop/scripts/preview-signed-build.test.ts
+bun test scripts/preview-release.test.ts scripts/preview-workflows.test.ts desktop/scripts/preview-signed-build.test.ts desktop/scripts/preview-version.test.ts
 ```
 
 These tests cover identity, platform completeness, feed isolation, stale publication refusal, signature-verifier refusal, and packaging configuration. Actual signatures and a live signed replacement require protected credentials and disposable installed apps. No real preview release was signed, published, or installed while implementing this foundation.

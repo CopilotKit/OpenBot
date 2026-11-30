@@ -39,3 +39,22 @@ test("reusable builders use GitHub local workflow references", () => {
   expect(w.jobs.images.uses).toBe("./.github/workflows/images.yml");
   expect(w.jobs.desktop.uses).toBe("./.github/workflows/desktop-build.yml");
 });
+
+test("preview candidates and reusable installers prepare the same channel-distinct version", () => {
+  const candidate = parse(build);
+  const desktop = parse(
+    readFileSync(".github/workflows/desktop-build.yml", "utf8"),
+  );
+  expect(candidate.jobs.desktop.with.preview_channel).toBe(
+    `\${{ needs.prepare.outputs.channel }}`,
+  );
+  expect(build).toContain('bun desktop/scripts/preview-version.ts "$channel"');
+  expect(desktop.on.workflow_call.inputs.preview_channel.default).toBe("");
+  const prepare = desktop.jobs.app.steps.find(
+    (s: { name?: string }) => s.name === "Prepare build version",
+  );
+  expect(prepare.env.PREVIEW_CHANNEL).toBe(`\${{ inputs.preview_channel }}`);
+  expect(prepare.run).toContain(
+    'bun scripts/preview-version.ts "$PREVIEW_CHANNEL"',
+  );
+});

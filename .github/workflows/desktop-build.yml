@@ -15,6 +15,10 @@ on:
         description: The build channel passed to desktop-version.ts, internal or release.
         type: string
         default: internal
+      preview_channel:
+        description: Optional nightly or dev identity for an internal preview build.
+        type: string
+        default: ""
       bundle_cli:
         description: Bundle the CLI and its Node runtime into the macOS and Windows installers.
         type: boolean
@@ -62,7 +66,13 @@ jobs:
         shell: bash
         env:
           CHANNEL: ${{ inputs.channel }}
+          PREVIEW_CHANNEL: ${{ inputs.preview_channel }}
         run: |
+          case "$PREVIEW_CHANNEL" in
+            "") ;;
+            nightly|dev) test "$CHANNEL" = internal || exit 1 ;;
+            *) echo "::error::preview_channel must be nightly, dev, or empty"; exit 1 ;;
+          esac
           case "$CHANNEL" in
             internal|release) ;;
             *) echo "::error::channel must be internal or release, got '$CHANNEL'"; exit 1 ;;
@@ -118,7 +128,12 @@ jobs:
         shell: bash
         env:
           CHANNEL: ${{ inputs.channel }}
-        run: bun scripts/desktop-version.ts "$CHANNEL"
+          PREVIEW_CHANNEL: ${{ inputs.preview_channel }}
+        run: |
+          bun scripts/desktop-version.ts "$CHANNEL"
+          if [ -n "$PREVIEW_CHANNEL" ]; then
+            bun scripts/preview-version.ts "$PREVIEW_CHANNEL"
+          fi
         working-directory: desktop
       # The CLI ships only in the macOS and Windows installers. A tree from before the bundled CLI
       # existed has no overlay to add it, so it builds without one and says so rather than failing.

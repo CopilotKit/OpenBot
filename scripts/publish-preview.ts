@@ -39,11 +39,11 @@ function main() {
     dir = resolve(values.directory ?? "");
   if (
     !values.directory ||
-    !/^v\d+\.\d+\.\d+-internal\.[1-9]\d*\.g[0-9a-f]{12}$/.test(tag) ||
+    !/^v\d+\.\d+\.\d+-internal\.[1-9]\d*\.[01]\.g[0-9a-f]{12}$/.test(tag) ||
     !/^[\w.-]+\/[\w.-]+$/.test(repository)
   )
     throw new Error(
-      "Expected --channel nightly|dev --tag vX.Y.Z-internal.N.gSHA --directory <downloaded-release> --repository owner/repo",
+      "Expected --channel nightly|dev --tag vX.Y.Z-internal.N.CHANNEL.gSHA --directory <downloaded-release> --repository owner/repo",
     );
   const run: Command = (args) => {
     const r = Bun.spawnSync(args, { stdout: "pipe", stderr: "pipe" });

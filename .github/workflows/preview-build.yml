@@ -69,6 +69,7 @@ jobs:
           git merge-base --is-ancestor "$selected" origin/main
           git checkout --detach "$selected"
           bun desktop/scripts/desktop-version.ts internal
+          bun desktop/scripts/preview-version.ts "$channel"
           bun scripts/preview-release.ts --metadata desktop/build-version.json --channel "$channel" --repository "$REPOSITORY" --output preview-candidate.json
       - id: identity
         name: Export immutable candidate identity
@@ -100,6 +101,7 @@ jobs:
     with:
       ref: ${{ needs.prepare.outputs.commit }}
       channel: internal
+      preview_channel: ${{ needs.prepare.outputs.channel }}
       bundle_cli: true
       manifest_artifact: ${{ needs.images.outputs.manifest-artifact }}
       retention_days: 30
