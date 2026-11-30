@@ -149,8 +149,11 @@ export function emojiData(): Plugin {
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
         const requestPath = (request.url ?? "/").split("?")[0];
+        // Under the path the app is served at: `/`, or the workbench's `/__app/`.
         const file = EMOJIBASE_FILES.find(
-          (name) => requestPath === `${EMOJIBASE_URL}/${name}`,
+          (name) =>
+            requestPath ===
+            `${server.config.base}${EMOJIBASE_URL.slice(1)}/${name}`,
         );
         if (!file) return next();
         response.setHeader("content-type", "application/json");

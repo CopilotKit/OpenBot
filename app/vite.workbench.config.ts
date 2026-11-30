@@ -14,7 +14,7 @@ import {
   busyPortMessage,
   workbenchPort,
 } from "../desktop/workbench/server";
-import { routeCodeSplittingOptions } from "./vite.config";
+import { emojiData, routeCodeSplittingOptions } from "./vite.config";
 import { readDesktopPageScripts } from "./workbench/rustScripts";
 
 // The ports, the busy-port message and the no-restart plugin are the desktop workbench's own, so
@@ -124,6 +124,7 @@ export default defineConfig({
     }),
     react(),
     tailwindcss(),
+    emojiData(),
   ],
   resolve: {
     alias: {

@@ -11,5 +11,12 @@ export const EMOJIBASE_VERSION = "18.0.0";
 
 export const EMOJIBASE_URL = `/emojibase/${EMOJIBASE_VERSION}`;
 
+/**
+ * The address the picker fetches from: `EMOJIBASE_URL` under the path the app is served at. The app
+ * is served at `/`, but the workbench serves it at `/__app/`, and a bare `/emojibase` there is the
+ * workbench's own page, not the data.
+ */
+export const EMOJIBASE_ADDRESS = `${(import.meta.env?.BASE_URL ?? "/").replace(/\/$/, "")}${EMOJIBASE_URL}`;
+
 /** The files the picker asks for, for each language. OpenBot asks in English. */
 export const EMOJIBASE_FILES = ["en/data.json", "en/messages.json"] as const;

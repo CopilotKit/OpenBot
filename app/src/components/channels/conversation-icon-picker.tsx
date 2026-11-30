@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/popover";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { channelListQueryOptions } from "@/lib/channels/queries";
-import { EMOJIBASE_URL } from "@/lib/emoji-data";
+import { EMOJIBASE_ADDRESS } from "@/lib/emoji-data";
 import { ORB_PALETTES } from "@/lib/orb-palette";
 import { useConversationIcon } from "@/lib/settings/conversation-icons";
 import { ChannelAvatar } from "./avatar";
@@ -129,7 +129,7 @@ export function ConversationIconPicker({ channelId }: { channelId: string }) {
 
 /**
  * frimousse's picker, drawn with the scheme's tokens. It reads emojibase's files from this app's
- * own address (`EMOJIBASE_URL`), and only once it is opened.
+ * own address (`EMOJIBASE_ADDRESS`), and only once it is opened.
  */
 function EmojiChooser({
   onPick,
@@ -157,7 +157,7 @@ function EmojiChooser({
     <EmojiPicker.Root
       className="flex h-80 flex-col gap-2"
       columns={8}
-      emojibaseUrl={EMOJIBASE_URL}
+      emojibaseUrl={EMOJIBASE_ADDRESS}
       onEmojiSelect={({ emoji }) => onPick(emoji)}
       resolveEmojiData={resolveEmojiData}
     >
