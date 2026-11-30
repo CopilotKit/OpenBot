@@ -19,6 +19,7 @@ declare global {
 
 let configured: EmbedConfig | undefined;
 let globalRead = false;
+let globalError: Error | undefined;
 
 function assertOrigin(apiBaseUrl: string): void {
   let url: URL;
@@ -45,9 +46,14 @@ export function embedConfig(): EmbedConfig | undefined {
   if (!configured && !globalRead) {
     globalRead = true;
     if (typeof window !== "undefined" && window.__OPENBOT_EMBED__) {
-      configureEmbed(window.__OPENBOT_EMBED__);
+      try {
+        configureEmbed(window.__OPENBOT_EMBED__);
+      } catch (e) {
+        globalError = e instanceof Error ? e : new Error(String(e));
+      }
     }
   }
+  if (!configured && globalError) throw globalError;
   return configured;
 }
 
@@ -60,4 +66,5 @@ export function apiUrl(path: string): string {
 export function resetEmbedForTests(): void {
   configured = undefined;
   globalRead = false;
+  globalError = undefined;
 }

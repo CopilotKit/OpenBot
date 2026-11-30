@@ -59,3 +59,18 @@ test("the window global is picked up", () => {
   expect(embedConfig()?.apiBaseUrl).toBe("https://openbot.example.com");
   expect(apiUrl("/api/v2/x")).toBe("https://openbot.example.com/api/v2/x");
 });
+
+test("an invalid window global keeps refusing instead of falling back to standalone", () => {
+  window.__OPENBOT_EMBED__ = {
+    apiBaseUrl: "https://openbot.example.com/path",
+    getAssertion,
+  };
+  expect(() => embedConfig()).toThrow();
+  expect(() => embedConfig()).toThrow();
+  expect(() => apiUrl("/api/v2/x")).toThrow();
+  expect(() => apiUrl("/api/v2/x")).toThrow();
+
+  const valid = { apiBaseUrl: "https://openbot.example.com", getAssertion };
+  configureEmbed(valid);
+  expect(embedConfig()).toBe(valid);
+});
