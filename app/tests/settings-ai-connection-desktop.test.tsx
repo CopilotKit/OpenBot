@@ -91,6 +91,11 @@ const MANUAL = claudeAuthorize(
 
 let connection: AiConnection;
 let refuse: boolean;
+/**
+ * What `prepare_ai_connection` rejects with when set: Desktop's Problem (`said` + `detail`), so the
+ * dialog can show the technical details the setup sentence points at.
+ */
+let prepareRefusal: { said: string; detail?: string } | null;
 /** What this Desktop answers `begin_plan_sign_in` for Claude with. */
 let claudeUrl: string;
 /** Everything Desktop and the server were asked, in order. */
@@ -122,6 +127,7 @@ async function shellInvoke(command: string, args?: Record<string, unknown>) {
     case "settle_ai_connection":
       return null;
     case "prepare_ai_connection":
+      if (prepareRefusal) throw prepareRefusal;
       return { ready: true };
   }
   throw `command ${command} not found`;
@@ -133,6 +139,7 @@ beforeAll(() => GlobalRegistrator.register({ url: "http://127.0.0.1:3010/" }));
 beforeEach(() => {
   calls = [];
   refuse = false;
+  prepareRefusal = null;
   connection = OPENAI_KEY;
   claudeUrl = LOOPBACK;
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
@@ -208,22 +215,20 @@ async function startClaude(view: ReturnType<typeof renderProviders>) {
   return dialog;
 }
 
-/** Sign in with the Claude plan: approved in the browser, which comes back to Desktop. */
+/**
+ * Sign in with the Claude plan: approved in the browser, which comes back to Desktop. The sign-in
+ * switches to it at once, with nothing else pressed.
+ */
 async function signInWithClaude(view: ReturnType<typeof renderProviders>) {
-  const dialog = await startClaude(view);
-  await within(dialog).findByText("Signed in to Anthropic.");
-  return dialog;
+  return startClaude(view);
 }
 
 test("a Claude plan: signed in, its engine started alone, the server switched, Desktop settled, and OpenBot never stopped", async () => {
   const view = renderProviders();
   const dialog = await signInWithClaude(view);
+  await within(dialog).findByText("Connected to Anthropic");
   // Nothing to paste: the sign-in finished on its own.
   expect(within(dialog).queryByLabelText("Code from your browser")).toBeNull();
-  await userEvent.click(
-    within(dialog).getByRole("button", { name: "Connect" }),
-  );
-  await within(dialog).findByText("Connected to Anthropic");
 
   const asked = aiCalls();
   expect(asked.map((call) => call.what)).toEqual([
@@ -255,12 +260,16 @@ test("a Claude plan in an older Desktop: the code Claude's page shows is pasted,
     "code#state",
   );
   await userEvent.click(within(dialog).getByRole("button", { name: "Finish" }));
-  await within(dialog).findByText("Signed in to Anthropic.");
+  // Finish signs in and switches at once.
+  await within(dialog).findByText("Connected to Anthropic");
   const asked = aiCalls();
   expect(asked.map((call) => call.what)).toEqual([
     "ai_providers",
     "begin_plan_sign_in",
     "finish_plan_sign_in",
+    "prepare_ai_connection",
+    "replaceAiConnection",
+    "settle_ai_connection",
   ]);
   expect(asked[2]?.args).toEqual({ plan: "claude", code: "code#state" });
 });
@@ -286,10 +295,9 @@ test("a refused switch says why in one sentence, and Desktop settles back to the
   refuse = true;
   const view = renderProviders();
   const dialog = await signInWithClaude(view);
-  await userEvent.click(
-    within(dialog).getByRole("button", { name: "Connect" }),
-  );
+  // The switch the sign-in makes at once is refused: why, in the dialog, still signed in.
   const alert = await within(dialog).findByRole("alert");
+  expect(within(dialog).getByText("Signed in to Anthropic.")).toBeDefined();
   expect(alert.textContent).toBe(
     "Claude hasn't started yet. Try again in a moment.",
   );
@@ -302,6 +310,38 @@ test("a refused switch says why in one sentence, and Desktop settles back to the
   expect(calls.map((call) => call.what)).not.toContain("change_ai_connection");
 });
 
+/**
+ * Prepare keeps Problem.detail for the page (#2258): the setup sentence promises details below, and
+ * the dialog shows them behind Technical details instead of dropping them at the IPC boundary.
+ */
+test("a prepare failure shows Desktop's sentence and its technical details", async () => {
+  const refusal = {
+    said: "Something went wrong while setting OpenBot up. The details below are worth sending to whoever set this up.",
+    detail: "compose up: engine refused: port 4202 is already allocated",
+  };
+  prepareRefusal = refusal;
+  const view = renderProviders();
+  const dialog = await signInWithClaude(view);
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "Connect" }),
+  );
+  const alert = await within(dialog).findByRole("alert");
+  expect(alert.textContent).toContain(refusal.said);
+  expect(
+    within(alert).getByText("Technical details").closest("details"),
+  ).toBeDefined();
+  expect(alert.textContent).toContain(refusal.detail);
+  // Prepare refused before the server switch; settle restores the connection still in use.
+  expect(aiCalls().map((call) => call.what)).toContain("prepare_ai_connection");
+  expect(aiCalls().map((call) => call.what)).not.toContain(
+    "replaceAiConnection",
+  );
+  expect(aiCalls().at(-1)).toEqual({
+    what: "settle_ai_connection",
+    args: { provider: "openai", login: "api-key" },
+  });
+});
+
 test("after a switch, the models a person may pick and each conversation's pick are read again", async () => {
   queryClient.setQueryData(modelKeys.catalogue, { models: [] });
   queryClient.setQueryData(modelKeys.conversation("channel-1"), {
@@ -310,9 +350,6 @@ test("after a switch, the models a person may pick and each conversation's pick 
   });
   const view = renderProviders();
   const dialog = await signInWithClaude(view);
-  await userEvent.click(
-    within(dialog).getByRole("button", { name: "Connect" }),
-  );
   await within(dialog).findByText("Connected to Anthropic");
   expect(queryClient.getQueryState(modelKeys.catalogue)?.isInvalidated).toBe(
     true,

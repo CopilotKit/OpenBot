@@ -150,7 +150,7 @@ export function consentHandoffWords(handoff: {
     paragraphs.push(
       "Slack may also say “App not approved by Slack”. That's Slack's note about Composio's app, and it's expected.",
     );
-  paragraphs.push(`You can disconnect ${app} any time in Connections.`);
+  paragraphs.push(`You can disconnect ${app} any time in Apps.`);
   return {
     heading: `Connecting ${app}`,
     paragraphs,

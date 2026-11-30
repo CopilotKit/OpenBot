@@ -1587,6 +1587,14 @@ components:
         systemOwned:
           type: boolean
           description: Whether it comes with OpenBot rather than belonging to a person.
+        ownerless:
+          type: boolean
+          readOnly: true
+          description: >-
+            Whether nobody owns it, as with a Bot OpenBot made for everyone in
+            the organization. Only an admin can give such a Bot apps. Absent
+            or false for a Bot a person owns. Never accepted when a Bot is
+            created or changed.
         packageBotId:
           type: [string, 'null']
           readOnly: true
@@ -1618,6 +1626,14 @@ components:
           description: >-
             Whether its owner asked for it to have a computer of its own.
             isolationActive says whether it has one now.
+        computer:
+          type: string
+          x-extensible-enum: [browser, windows]
+          description: >-
+            The computer it works on: browser, the Bot's own browser computer,
+            which every Bot has unless told otherwise; or windows, the Windows
+            computer of the person it works for: in a conversation, theirs; in a
+            routine, its owner's. One at a time. Experimental.
         instructions:
           type: string
           description: >-
@@ -1803,6 +1819,13 @@ components:
       description: >-
         Whether it gets a computer of its own. Absent leaves it as it is. True
         needs the owner's Isolated Bots switch.
+    BotComputer:
+      type: string
+      enum: [browser, windows]
+      description: >-
+        The computer it works on. browser unless set; windows, the Windows
+        computer of the person it works for, wherever Windows computers are on.
+        Absent leaves it as it is. Experimental.
     BotInstructions:
       type: string
       minLength: 1
@@ -1829,6 +1852,8 @@ components:
           $ref: '#/components/schemas/BotKey'
         isolated:
           $ref: '#/components/schemas/BotIsolated'
+        computer:
+          $ref: '#/components/schemas/BotComputer'
         instructions:
           $ref: '#/components/schemas/BotInstructions'
         defaultModel:

@@ -1517,6 +1517,11 @@ a:hover {
   line-height: 20px;
 }
 
+/* Its Try again or Retry, with the sentence it answers: as far under it as the logs are. */
+.blocker > .row {
+  margin-top: 16px;
+}
+
 /*
  * A notice above the list (a saved Google sign-in that ended): where the list would start, and apart
  * from the first row, so it reads as the screen's and not as a row's.

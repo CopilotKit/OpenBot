@@ -16,7 +16,7 @@ import {
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { apiSocketPath, socketUrl as buildSocketUrl } from "@/lib/socket-url";
 import { type BotTask, taskKeys } from "@/lib/tasks/queries";
-import { forgetHeardBusy, noteBusyHeard } from "./held-busy";
+import { forgetHeardBusy, noteBusyHeard, withOwnTurnHeld } from "./held-busy";
 import {
   type AgentChannel,
   type ChannelPage,
@@ -477,12 +477,15 @@ export function applyToRoster(
   // Held apart from the cache as well, so a read of the roster that says nothing of it keeps it.
   if (activity.busy !== undefined)
     noteBusyHeard(activity.channelId, activity.busy);
+  // A run's end said while this tab's own turn goes on leaves its row working (`withOwnTurnHeld`).
+  const shown = withOwnTurnHeld(activity);
+  if (!shown) return;
   let listed = true;
   queryClient.setQueryData(
     channelKeys.list(),
     (data: ChannelCache | undefined) => {
       if (!data) return data;
-      const patched = applyChannelEvent(data, activity);
+      const patched = applyChannelEvent(data, shown);
       if (patched !== "unknown") return patched;
       listed = false;
       return data;
@@ -558,6 +561,8 @@ export function applyToBotLists(
   activity: ChannelActivityEvent,
 ): void {
   const moves = saidSomething(activity);
+  const shown = withOwnTurnHeld(activity);
+  if (!shown) return;
   const missing: { botId: string; query: Query }[] = [];
   for (const query of queryClient
     .getQueryCache()
@@ -565,7 +570,7 @@ export function applyToBotLists(
     const botId = query.queryKey[2];
     const data = query.state.data as ChannelCache | undefined;
     if (typeof botId !== "string" || !data) continue;
-    const patched = applyChannelEvent(data, activity);
+    const patched = applyChannelEvent(data, shown);
     if (patched !== "unknown") {
       /*
        * A patch reorders only the page that holds the row. Past a Bot's first page (after Show
