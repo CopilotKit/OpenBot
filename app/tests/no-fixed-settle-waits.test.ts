@@ -55,6 +55,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     most: 2,
     why: "photographs what a first message shows a set time after Send, and after a run starts with nothing said yet",
   },
+  "generated-image-browser.test.tsx": {
+    most: 1,
+    why: "photographs a picture card's paint-in at set times as it goes from outline to drawn",
+  },
   "moved-apps-reconnect.test.tsx": {
     most: 9,
     why: "proves nothing is said or asked after a move; its one settle wait, after styling, is still to move to still()",

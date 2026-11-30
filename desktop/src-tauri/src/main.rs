@@ -13915,6 +13915,10 @@ fn chose(app: &tauri::AppHandle, item: &str) {
 /// enter, and rebuild the menus without the item. Its own function, over any runtime, so a test can
 /// run what `chose` runs: `chose` itself takes the app's own runtime.
 fn resume_onepassword_fills<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    // Nothing of 1Password is offered while fills are turned off, so a stale menu lifts nothing.
+    if !desktop_onepassword::enabled(app) {
+        return;
+    }
     desktop_onepassword::gate(app).resume();
     desktop_onepassword::menu_refresh(app).now();
 }
@@ -14236,8 +14240,7 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
     let tray_entries = || -> tauri::Result<Vec<MenuEntry<R>>> {
         let icon = |name: &str| menu_icon(name, dark);
         // Only while 1Password fills are paused, in both branches below.
-        let resume =
-            desktop_onepassword::fill_menu_entry(desktop_onepassword::gate(app).is_paused());
+        let resume = desktop_onepassword::resume_menu_entry(app);
         if connected {
             let mut entries = vec![
                 MenuEntry::Icon(IconMenuItem::with_id(
@@ -14374,7 +14377,7 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
         )?));
         // Only while 1Password fills are paused, connected or not.
         entries.extend(
-            desktop_onepassword::fill_menu_entry(desktop_onepassword::gate(app).is_paused())
+            desktop_onepassword::resume_menu_entry(app)
                 .map(resume_fills)
                 .transpose()?,
         );

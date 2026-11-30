@@ -13,6 +13,10 @@ import {
 } from "@openbot/shared/connect-prompt";
 import { answeredBy } from "@openbot/shared/handoff-markers";
 import { readBrief, readTaskReport } from "@openbot/shared/orchestration";
+import {
+  GENERATE_IMAGE_TOOL,
+  parseGenerateImageResult,
+} from "@openbot/shared/generate-image";
 import { SEND_FILE_TOOL } from "@openbot/shared/send-file";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
 import {
@@ -2544,8 +2548,13 @@ export function ChatTranscript({
     files: [],
   });
   const sent = visible.flatMap((item) => {
-    if (item.kind !== "tool" || item.toolCall.function.name !== SEND_FILE_TOOL)
-      return [];
+    if (item.kind !== "tool") return [];
+    // A picture a Bot made is a file of the conversation too, linked by its name the same way.
+    if (item.toolCall.function.name === GENERATE_IMAGE_TOOL) {
+      const made = parseGenerateImageResult(item.result);
+      return made?.ok ? [{ name: made.image.name, url: made.image.url }] : [];
+    }
+    if (item.toolCall.function.name !== SEND_FILE_TOOL) return [];
     const file = sentFileOf(readOutcome(item.result));
     return file ? [{ name: file.name, url: file.url }] : [];
   });
