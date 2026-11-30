@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { chooseOrganization, organizationChoices } from "../../../src/api";
+import { getAccountDeletion } from "../../../src/api/generated/people/people";
 import { authClient, serverUrl } from "../../../src/auth";
 import {
   Icon,
@@ -18,6 +19,7 @@ import {
   IconBuilding,
   IconCheck,
   IconLogout,
+  IconTrash,
 } from "../../../src/icons";
 import {
   pushTurnedOn,
@@ -47,6 +49,10 @@ export default function Account() {
   const organizations = useLoad(loadOrganizations, Boolean(session), {
     keep: true,
   });
+  // Deleting the account is offered where this OpenBot has it: one that answers where the deletion stands.
+  // The person's own too, so the line stays while it is read again.
+  const loadDeletion = useCallback(() => getAccountDeletion(), []);
+  const deletion = useLoad(loadDeletion, Boolean(session), { keep: true });
   async function act(name: string, work: () => Promise<unknown>) {
     setBusy(name);
     setError("");
@@ -165,6 +171,15 @@ export default function Account() {
                   })
           }
         />
+        {deletion.data ? (
+          <Row
+            icon={IconTrash}
+            title="Delete account"
+            description="Delete your account and everything that's only yours."
+            tone="danger"
+            onPress={busy ? undefined : () => router.push("/delete-account")}
+          />
+        ) : null}
       </Rows>
     </ScrollScreen>
   );

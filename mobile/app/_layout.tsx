@@ -13,6 +13,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { setSignedInPerson } from "../src/api";
 import { authClient } from "../src/auth";
+import { DeletionGate, useDeletionGate } from "../src/deletion-gate";
 import { withSecurityFloor } from "../src/floor-gate";
 import { announceGallery } from "../src/gallery/announce";
 import { NO_HEADER_LEFT, useHeaderOptions } from "../src/header";
@@ -96,6 +97,8 @@ function Layout() {
   const signedIn = Boolean(session);
   // Whether a signed-in person has setting up to finish (the terms, onboarding, their AI): src/setup-gate.tsx.
   const setup = useSetupGate(signedIn, session?.user.id);
+  // Whether the person's account is scheduled to be deleted: then only that is shown (src/deletion-gate.tsx).
+  const deletion = useDeletionGate(signedIn);
   // Once set up, the cards this app draws are announced, as the web app does on load: src/gallery/announce.ts.
   const setUp = signedIn && setup.facts !== null && setup.step === null;
   useEffect(() => {
@@ -193,6 +196,14 @@ function Layout() {
               name="connections"
               options={{ title: "Connections" }}
             />
+            <Stack.Screen
+              name="delete-account"
+              options={{
+                title: "Delete account",
+                ...SHEET,
+                sheetAllowedDetents: [SHEET_FULL],
+              }}
+            />
             <Stack.Screen name="connection" options={{ title: "" }} />
             {/* Only the way back to an app's screen after its sign-in page: never seen, so no header flashes. */}
             <Stack.Screen
@@ -234,6 +245,8 @@ function Layout() {
       </OrbFlightProvider>
       {/* Finishing setting up, over the app until it is done; Update OpenBot over that. */}
       <SetupGate gate={setup} />
+      {/* An account scheduled to be deleted: when it goes and how to cancel, over everything but an update. */}
+      <DeletionGate gate={deletion} />
       <VersionGate verdict={verdict} onRetry={() => void check()} />
     </View>
   );
