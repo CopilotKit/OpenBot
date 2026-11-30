@@ -1,7 +1,30 @@
 import { ssoClient } from "@better-auth/sso/client";
 import { createAuthClient } from "better-auth/react";
 import { withClientName } from "@/lib/client";
+import { apiUrl, embedConfig } from "@/lib/embed/config";
 import type { AuthProviderId } from "./queries";
+
+/**
+ * Better Auth builds its URLs from the page's origin when the module loads. Embedded, the server is
+ * somewhere else, so a page-origin `/api/` address is pointed at the configured one at call time.
+ */
+function toApiAddress(input: Parameters<typeof fetch>[0]): typeof input {
+  if (!embedConfig()) return input;
+  const raw =
+    typeof input === "string"
+      ? input
+      : input instanceof URL
+        ? input.href
+        : undefined;
+  if (raw === undefined) return input;
+  const url = new URL(raw, window.location.origin);
+  if (
+    url.origin !== window.location.origin ||
+    !url.pathname.startsWith("/api/")
+  )
+    return input;
+  return apiUrl(url.pathname + url.search);
+}
 
 export const authClient = createAuthClient({
   plugins: [ssoClient()],
@@ -9,7 +32,11 @@ export const authClient = createAuthClient({
     // The page's fetch at the time of each call, as every other request in the app uses it, rather
     // than the one there was when this module loaded. Naming this app, as every request does.
     customFetchImpl: (input, init) =>
-      fetch(input, { ...init, headers: withClientName(init?.headers) }),
+      fetch(toApiAddress(input), {
+        ...init,
+        headers: withClientName(init?.headers),
+        credentials: "include",
+      }),
   },
 });
 
