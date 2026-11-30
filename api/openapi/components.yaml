@@ -54,6 +54,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -125,6 +127,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -171,6 +175,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ComponentNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -207,6 +213,8 @@ paths:
           $ref: '#/components/responses/ComponentNotFound'
         '409':
           $ref: '#/components/responses/ComponentConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -292,6 +300,8 @@ paths:
           $ref: '#/components/responses/ComponentNotFound'
         '409':
           $ref: '#/components/responses/ComponentConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -341,6 +351,8 @@ paths:
           $ref: '#/components/responses/ComponentNotFound'
         '409':
           $ref: '#/components/responses/ComponentConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -389,6 +401,8 @@ paths:
           $ref: '#/components/responses/ComponentNotFound'
         '409':
           $ref: '#/components/responses/ComponentConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -438,6 +452,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ComponentNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -486,6 +502,8 @@ paths:
           $ref: '#/components/responses/ComponentNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -520,6 +538,8 @@ paths:
           $ref: '#/components/responses/ComponentNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -569,6 +589,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -610,6 +632,8 @@ paths:
           $ref: '#/components/responses/BotComponentNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -645,6 +669,8 @@ paths:
           $ref: '#/components/responses/BotComponentNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -710,6 +736,8 @@ paths:
           $ref: './common.yaml#/components/responses/BotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -776,6 +804,8 @@ paths:
           $ref: './common.yaml#/components/responses/BotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':

@@ -55,6 +55,8 @@ paths:
           $ref: './common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: './common.yaml#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -122,6 +124,8 @@ paths:
           $ref: './common.yaml#/components/responses/BotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -183,6 +187,8 @@ paths:
           $ref: '#/components/responses/BotOrAppNotFound'
         '409':
           $ref: '#/components/responses/BotGrantConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -248,6 +254,8 @@ paths:
           $ref: '#/components/responses/BotOrAppNotFound'
         '409':
           $ref: '#/components/responses/BotGrantConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -323,6 +331,8 @@ paths:
           $ref: './common.yaml#/components/responses/BotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -361,6 +371,8 @@ paths:
           $ref: '#/components/responses/BotGrantNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -409,6 +421,8 @@ paths:
           $ref: './common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: './common.yaml#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -473,6 +487,8 @@ paths:
           $ref: './common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/BotOrAppNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -541,6 +557,8 @@ paths:
           $ref: '#/components/responses/BotOrAppNotFound'
         '409':
           $ref: '#/components/responses/BotAppConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -588,6 +606,8 @@ paths:
           $ref: '#/components/responses/BotOrAppNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -657,6 +677,8 @@ paths:
           $ref: '#/components/responses/BotOrAppNotFound'
         '409':
           $ref: '#/components/responses/BotAppConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -704,6 +726,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/AppOrTeamNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -758,6 +782,8 @@ paths:
           $ref: '#/components/responses/AppOrTeamNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -807,6 +833,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -861,6 +889,8 @@ paths:
           $ref: './common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -989,6 +1019,8 @@ paths:
           $ref: '#/components/responses/AppAccessRequestNotFound'
         '409':
           $ref: '#/components/responses/AppAccessRequestConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1060,6 +1092,8 @@ paths:
           $ref: '#/components/responses/AppAccessRequestNotFound'
         '409':
           $ref: '#/components/responses/AppAccessRequestConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -1119,6 +1153,8 @@ paths:
           $ref: '#/components/responses/AppAccessRequestNotFound'
         '409':
           $ref: '#/components/responses/AppAccessRequestConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -2219,7 +2255,10 @@ components:
                 requestId: req_example
                 traceId: trace_example
     TooManyPendingRequests:
-      description: The person already has as many requests waiting as they may.
+      description: >-
+        The person already has as many requests waiting as they may. Or the
+        caller is asking too fast for the limit every signed-in operation
+        has (TooManyRequests), answered with RATE_LIMITED and Retry-After.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'

@@ -46,6 +46,7 @@ import type {
   OrganizationNotFoundResponse,
   ReplayApprovalRulesHeaders,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   TranslateApprovalRulesHeaders,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
@@ -112,6 +113,7 @@ export const getGetApprovalSettingsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -157,6 +159,7 @@ export type GetApprovalSettingsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -167,6 +170,7 @@ export function useGetApprovalSettings<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -200,6 +204,7 @@ export function useGetApprovalSettings<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -233,6 +238,7 @@ export function useGetApprovalSettings<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -262,6 +268,7 @@ export function useGetApprovalSettings<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -353,6 +360,7 @@ export const getUpdateApprovalSettingsMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -406,6 +414,7 @@ export type UpdateApprovalSettingsMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateApprovalSettingsMutationVariables = {
@@ -424,6 +433,7 @@ export const useUpdateApprovalSettings = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -503,6 +513,7 @@ export const getListApprovalRulesQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -550,6 +561,7 @@ export type ListApprovalRulesQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -560,6 +572,7 @@ export function useListApprovalRules<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -594,6 +607,7 @@ export function useListApprovalRules<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -628,6 +642,7 @@ export function useListApprovalRules<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -658,6 +673,7 @@ export function useListApprovalRules<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -748,6 +764,7 @@ export const getCreateApprovalRuleMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -796,6 +813,7 @@ export type CreateApprovalRuleMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateApprovalRuleMutationVariables = {
@@ -814,6 +832,7 @@ export const useCreateApprovalRule = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -903,6 +922,7 @@ export const getUpdateApprovalRuleMutationOptions = <
     | AdminOnlyResponse
     | ApprovalRuleNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -957,6 +977,7 @@ export type UpdateApprovalRuleMutationError =
   | AdminOnlyResponse
   | ApprovalRuleNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateApprovalRuleMutationVariables = {
@@ -976,6 +997,7 @@ export const useUpdateApprovalRule = <
     | AdminOnlyResponse
     | ApprovalRuleNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1059,6 +1081,7 @@ export const getDeleteApprovalRuleMutationOptions = <
     | AdminOnlyResponse
     | ApprovalRuleNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1112,6 +1135,7 @@ export type DeleteApprovalRuleMutationError =
   | AdminOnlyResponse
   | ApprovalRuleNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteApprovalRuleMutationVariables = {
@@ -1130,6 +1154,7 @@ export const useDeleteApprovalRule = <
     | AdminOnlyResponse
     | ApprovalRuleNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1215,6 +1240,7 @@ export const getTranslateApprovalRulesMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -1270,6 +1296,7 @@ export type TranslateApprovalRulesMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ModelFailedResponse
   | ModelNotConfiguredResponse
@@ -1290,6 +1317,7 @@ export const useTranslateApprovalRules = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -1377,6 +1405,7 @@ export const getReplayApprovalRulesMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | NoTrailToReplayResponse
     | UnexpectedErrorResponse,
@@ -1426,6 +1455,7 @@ export type ReplayApprovalRulesMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | NoTrailToReplayResponse
   | UnexpectedErrorResponse;
@@ -1445,6 +1475,7 @@ export const useReplayApprovalRules = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | NoTrailToReplayResponse
     | UnexpectedErrorResponse,
@@ -1531,6 +1562,7 @@ export const getBatchCreateApprovalRulesMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1584,6 +1616,7 @@ export type BatchCreateApprovalRulesMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type BatchCreateApprovalRulesMutationVariables = {
@@ -1602,6 +1635,7 @@ export const useBatchCreateApprovalRules = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

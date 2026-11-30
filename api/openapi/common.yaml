@@ -72,6 +72,12 @@ info:
     answers, and says which providers they can use.
 
 
+    Every signed-in operation can answer 429 with the code RATE_LIMITED
+    (category rate_limit, retryable) when the caller, a person, an API key
+    or an organization, asks faster than this OpenBot answers for it. Wait
+    the whole seconds its Retry-After header gives, then try again.
+
+
     OpenBot's own apps name themselves on every request in the header
     `OpenBot-Client`: `<kind>/<version>`, where kind is web, desktop,
     mobile or recorder, such as `OpenBot-Client: desktop/1.1.0`. A header
@@ -1542,6 +1548,37 @@ components:
                 code: PAYLOAD_TOO_LARGE
                 category: validation
                 retryable: false
+                requestId: req_example
+                traceId: trace_example
+    TooManyRequests:
+      description: >-
+        The caller (the person, their API key or their organization) is
+        asking faster than this OpenBot answers for any one of them, or
+        already has one of these running. Any signed-in operation can answer
+        this. Normal use doesn't reach the limit. Try again after the
+        seconds Retry-After gives.
+      headers:
+        Retry-After:
+          description: Whole seconds to wait before trying again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            tooFast:
+              value:
+                type: https://open.bot/errors/rate-limited
+                title: Too many requests.
+                status: 429
+                detail: You're sending requests too quickly. Try again in a few seconds.
+                code: RATE_LIMITED
+                category: rate_limit
+                retryable: true
                 requestId: req_example
                 traceId: trace_example
     ServerError:

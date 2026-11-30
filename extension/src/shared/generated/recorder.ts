@@ -383,7 +383,7 @@ export type PayloadTooLargeResponse = Problem;
 export type RecorderJsonOnlyResponse = Problem;
 
 /**
- * Too many connect codes are live for this person at once.
+ * Too many connect codes are live for this person at once. Or the caller is asking too fast for the limit every signed-in operation has (TooManyRequests), answered with RATE_LIMITED and Retry-After.
  */
 export type TooManyRecorderConnectCodesResponse = Problem;
 
@@ -396,6 +396,11 @@ export type ServerErrorResponse = Problem;
  * Any other status, in the same problem details shape. The statuses listed for an operation are the ones its own rules produce; this covers the rest, such as a proxy in front of the server refusing a request too large to read (413, 414, 431) or a gateway that cannot reach it (502, 503, 504). A client reads detail and retryable from it like any other problem.
  */
 export type UnexpectedErrorResponse = Problem;
+
+/**
+ * The caller (the person, their API key or their organization) is asking faster than this OpenBot answers for any one of them, or already has one of these running. Any signed-in operation can answer this. Normal use doesn't reach the limit. Try again after the seconds Retry-After gives.
+ */
+export type TooManyRequestsResponse = Problem;
 
 /**
  * There is no such live connection: it was never the person's, or it has already ended. Or the organization does not exist.
