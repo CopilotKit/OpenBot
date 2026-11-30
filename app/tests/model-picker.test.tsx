@@ -85,6 +85,8 @@ let writes: ({ channelId: string } & ConversationModel)[] = [];
 let offered: ModelCatalogue = catalogue;
 /** Whether this person may connect an AI provider themselves (OpenBot Cloud's own AI). */
 let mayConnect = false;
+/** Every read of who may connect a provider, the person's own and the organization's. */
+let connectionReads: string[] = [];
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
@@ -93,6 +95,8 @@ beforeAll(() => {
       const url = new URL(String(input), "http://localhost/");
       if (catalogueView(url) === "offered")
         return Response.json(catalogueBody(offered));
+      if (url.pathname.endsWith("/ai-connection"))
+        connectionReads.push(url.pathname);
       if (url.pathname.endsWith("/people/me/ai-connection"))
         return mayConnect
           ? Response.json({
@@ -146,6 +150,7 @@ afterEach(() => {
   pendingWrite = undefined;
   offered = catalogue;
   mayConnect = false;
+  connectionReads = [];
 });
 afterAll(async () => {
   await settleReactWork();
@@ -879,4 +884,19 @@ test("on its efforts alone the picker shows no plus, and the arrows never land o
   expect(
     within(open).queryByRole("link", { name: "Connect more providers" }),
   ).toBeNull();
+});
+
+test("a closed picker asks nothing about connecting providers; opening it does", async () => {
+  mayConnect = true;
+  const view = render(<Conversation />, { wrapper });
+  const trigger = await view.findByRole("combobox", { name: /GPT-5\.5/ });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  expect(connectionReads).toEqual([]);
+  const user = userEvent.setup({ document });
+  await user.click(trigger);
+  const popup = await view.findByRole("dialog");
+  await within(popup).findByRole("link", { name: "Connect more providers" });
+  expect(connectionReads.length).toBeGreaterThan(0);
 });

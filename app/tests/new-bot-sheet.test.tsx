@@ -34,6 +34,7 @@ import {
 } from "@/lib/agents/isolation";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import type { ModelCatalogue } from "@/lib/models/queries";
+import { queryClient as appQueryClient } from "@/query-client";
 import {
   DEPLOYMENT_PATH,
   deploymentResponse,
@@ -116,6 +117,8 @@ let requested: string[] = [];
 let createRefusal: string | undefined;
 /** The models this person may pick, or none when the catalogue isn't served. */
 let models: ModelCatalogue | undefined;
+/** Whether this person may connect an AI provider themselves (OpenBot Cloud's own AI). */
+let mayConnect = false;
 
 const CATALOGUE: ModelCatalogue = {
   provider: "openai",
@@ -138,6 +141,8 @@ const CATALOGUE: ModelCatalogue = {
 beforeEach(() => {
   createRefusal = undefined;
   models = undefined;
+  mayConnect = false;
+  appQueryClient.clear();
   builtInAvailable = true;
   isolationAvailable = true;
   mayIsolate = true;
@@ -158,6 +163,12 @@ beforeEach(() => {
         catalogueView(new URL(String(path), "http://localhost/")) === "offered"
       )
         return Response.json(catalogueBody(models));
+      if (mayConnect && String(path).endsWith("/people/me/ai-connection"))
+        return Response.json({
+          available: true,
+          required: false,
+          uses: "organization",
+        });
       if (path === DEPLOYMENT_PATH) {
         return deploymentResponse({
           edition,
@@ -951,4 +962,21 @@ test("connecting your own agent never sends a default model", async () => {
   await user.click(view.getByRole("button", { name: "Create Bot" }));
   await waitFor(() => expect(creates).toHaveLength(1));
   expect(Object.hasOwn(creates[0] ?? {}, "defaultModel")).toBe(false);
+});
+
+test("the Default model field offers no Connect more providers, so the half-made Bot is never left behind", async () => {
+  models = CATALOGUE;
+  mayConnect = true;
+  const { view, user } = await opened();
+  await user.type(view.getByLabelText("Name"), "Designer");
+  await user.click(await defaultModelPicker(view));
+  const popup = await pickerPopup(view);
+  await settle();
+  expect(
+    within(popup).queryByRole("link", { name: "Connect more providers" }),
+  ).toBeNull();
+  // Nor does it ask who may connect one.
+  expect(
+    requested.some((path) => path.endsWith("/people/me/ai-connection")),
+  ).toBe(false);
 });

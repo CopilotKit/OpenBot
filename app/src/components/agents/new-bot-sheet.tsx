@@ -537,6 +537,8 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
                         </FieldLabel>
                         <ModelPicker
                           catalogue={catalogue}
+                          // Leaving for Settings would lose everything typed here.
+                          connectMore={false}
                           onChange={setDefaultPick}
                           showValue
                           value={defaultPick ?? shownPick(null, catalogue)}

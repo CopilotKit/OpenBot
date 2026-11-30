@@ -14,11 +14,19 @@ import {
  * nothing should send them to it. False until both answers are in.
  *
  * On the app's own query client, as the voice controls read theirs, so a picker drawn anywhere
- * (a settings field, a test) needs no provider above it.
+ * (a settings field, a test) needs no provider above it. `enabled` false asks nothing, and is
+ * false.
  */
-export function useCanConnectProviders(): boolean {
-  const connection = useQuery(aiConnectionQueryOptions(), queryClient);
-  const personal = useQuery(personalAiConnectionQueryOptions(), queryClient);
+export function useCanConnectProviders(enabled = true): boolean {
+  const connection = useQuery(
+    { ...aiConnectionQueryOptions(), enabled },
+    queryClient,
+  );
+  const personal = useQuery(
+    { ...personalAiConnectionQueryOptions(), enabled },
+    queryClient,
+  );
+  if (!enabled) return false;
   if (connection.isPending || personal.isPending) return false;
   return (
     personal.data?.available === true ||
