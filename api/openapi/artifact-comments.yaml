@@ -1,0 +1,1173 @@
+# Artifact comments and presence: the threads people leave on an artifact, the Bot they send a
+# thread to, who has an artifact open right now, and the admin's switch for presence.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+#
+# An artifact's comments are for the people who can open it inside OpenBot: anybody signed in who
+# may view the artifact may read and write them. Somebody who opens it on its public link, or with
+# an emailed one-time code and no OpenBot account, sees the artifact alone, never its comments or
+# who else has it open, and every operation here answers them not found.
+#
+# A thread is anchored to the version it was written on, and optionally to a stretch of text (a
+# W3C Web Annotation text quote: the exact words with a little of what comes before and after, so
+# it can be found again after an edit) or to one element of the page.
+#
+# "Send to Bot" hands a thread to a Bot. The Bot answers it as "<Bot> for <person>", acting for the
+# person who sent it with their access and nobody else's, and may resolve it. Its tools
+# (artifact_comments_read, artifact_comment_reply, artifact_comment_resolve) are answered on the
+# server, so every Bot gets them, a Bot connected over AG-UI as much as one OpenBot runs.
+#
+# What changes reaches an open viewer as artifactActivity on the conversation events socket
+# (api/asyncapi.yaml): a hint to read the threads again, and who has the artifact open.
+paths:
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/comment-threads:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/CommentedArtifactId'
+    get:
+      tags: [Artifact comments]
+      operationId: listArtifactCommentThreads
+      summary: List an artifact's comment threads
+      description: >-
+        Return one page of the artifact's comment threads, newest first, each
+        with every comment in it. Open threads only unless status says
+        otherwise. Anybody signed in who may view the artifact may list them.
+        A missing cursor starts at the first page and nextCursor null ends the
+        list.
+      security:
+        - webSession: []
+        - appOAuth: [artifact-comments:read]
+        - apiKey: []
+      parameters:
+        - name: status
+          in: query
+          description: Which threads to list. open by default.
+          schema:
+            type: string
+            enum: [open, resolved, all]
+            default: open
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of comment threads.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactCommentThreadPage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/ArtifactCommentThreadPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ArtifactCommentsNotFound'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    post:
+      tags: [Artifact comments]
+      operationId: createArtifactCommentThread
+      summary: Start a comment thread
+      description: >-
+        Start a thread on the artifact with its first comment, on the version
+        the person is looking at, and optionally on a stretch of its text or
+        one of its elements. With sendToBot, the thread is handed to a Bot at
+        once, as sendArtifactCommentThreadToBot does. Anybody signed in who
+        may view the artifact may start one.
+      security:
+        - webSession: []
+        - appOAuth: [artifact-comments:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateArtifactCommentThreadRequest'
+            examples:
+              onText:
+                value:
+                  version: 3
+                  body: Can we say this in one sentence?
+                  anchor:
+                    kind: text
+                    exact: Revenue grew in every region except the north
+                    prefix: 'In the third quarter, '
+                    suffix: ', where'
+              toBot:
+                value:
+                  version: 3
+                  body: Make the chart a line chart.
+                  sendToBot: {}
+      responses:
+        '201':
+          description: The thread, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactCommentThread'
+              examples:
+                saved:
+                  $ref: '#/components/examples/ArtifactCommentThreadExample'
+        '400':
+          $ref: '#/components/responses/InvalidArtifactComment'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ArtifactCommentsNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/comment-threads/{threadId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/CommentedArtifactId'
+      - $ref: '#/components/parameters/ArtifactCommentThreadId'
+    get:
+      tags: [Artifact comments]
+      operationId: getArtifactCommentThread
+      summary: Read a comment thread
+      description: >-
+        Return one thread with every comment in it, open or resolved.
+        Anybody signed in who may view the artifact may read it.
+      security:
+        - webSession: []
+        - appOAuth: [artifact-comments:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The thread.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactCommentThread'
+              examples:
+                thread:
+                  $ref: '#/components/examples/ArtifactCommentThreadExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ArtifactCommentsNotFound'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/comment-threads/{threadId}/comments:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/CommentedArtifactId'
+      - $ref: '#/components/parameters/ArtifactCommentThreadId'
+    post:
+      tags: [Artifact comments]
+      operationId: createArtifactComment
+      summary: Reply in a comment thread
+      description: >-
+        Add a comment to a thread. A reply to a resolved thread opens it
+        again. Anybody signed in who may view the artifact may reply.
+      security:
+        - webSession: []
+        - appOAuth: [artifact-comments:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateArtifactCommentRequest'
+            examples:
+              reply:
+                value:
+                  body: Agreed, and drop the second paragraph too.
+      responses:
+        '201':
+          description: The thread, with the new comment last.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactCommentThread'
+              examples:
+                saved:
+                  $ref: '#/components/examples/ArtifactCommentThreadExample'
+        '400':
+          $ref: '#/components/responses/InvalidArtifactComment'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ArtifactCommentsNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/comment-threads/{threadId}/comments/{commentId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/CommentedArtifactId'
+      - $ref: '#/components/parameters/ArtifactCommentThreadId'
+      - $ref: '#/components/parameters/ArtifactCommentId'
+    delete:
+      tags: [Artifact comments]
+      operationId: deleteArtifactComment
+      summary: Delete a comment
+      description: >-
+        Delete one of the caller's own comments. Deleting a thread's only
+        comment deletes the thread. Only the person who wrote it may delete
+        it, and a Bot's reply is deleted by the person it answered for.
+      security:
+        - webSession: []
+        - appOAuth: [artifact-comments:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The comment is deleted.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactCommentNotYours'
+        '404':
+          $ref: '#/components/responses/ArtifactCommentsNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/comment-threads/{threadId}/resolve:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/CommentedArtifactId'
+      - $ref: '#/components/parameters/ArtifactCommentThreadId'
+    post:
+      tags: [Artifact comments]
+      operationId: resolveArtifactCommentThread
+      summary: Resolve a comment thread
+      description: >-
+        Mark a thread resolved. Resolving one already resolved changes
+        nothing. The person who started it, and anybody who may edit the
+        artifact, may resolve it.
+      security:
+        - webSession: []
+        - appOAuth: [artifact-comments:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The thread, resolved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactCommentThread'
+              examples:
+                resolved:
+                  $ref: '#/components/examples/ArtifactCommentThreadExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactCommentNotYours'
+        '404':
+          $ref: '#/components/responses/ArtifactCommentsNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/comment-threads/{threadId}/reopen:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/CommentedArtifactId'
+      - $ref: '#/components/parameters/ArtifactCommentThreadId'
+    post:
+      tags: [Artifact comments]
+      operationId: reopenArtifactCommentThread
+      summary: Reopen a comment thread
+      description: >-
+        Open a resolved thread again. Reopening one already open changes
+        nothing. Anybody who may resolve it may reopen it.
+      security:
+        - webSession: []
+        - appOAuth: [artifact-comments:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The thread, open.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactCommentThread'
+              examples:
+                open:
+                  $ref: '#/components/examples/ArtifactCommentThreadExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactCommentNotYours'
+        '404':
+          $ref: '#/components/responses/ArtifactCommentsNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/comment-threads/{threadId}/send-to-bot:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/CommentedArtifactId'
+      - $ref: '#/components/parameters/ArtifactCommentThreadId'
+    post:
+      tags: [Artifact comments]
+      operationId: sendArtifactCommentThreadToBot
+      summary: Send a comment thread to a Bot
+      description: >-
+        Hand the thread to a Bot, which reads it and answers as "<Bot> for
+        <person>" with the caller's access, and may change the artifact and
+        resolve the thread. The Bot is the one that made the artifact unless
+        botId names another, and must be one the caller may use. The Bot
+        works in a conversation of the caller's own with it, which
+        botRequest.conversationId names. Sending a thread again, after the
+        Bot answered or failed, asks it again. Anybody signed in who may view
+        the artifact may send a thread.
+      security:
+        - webSession: []
+        - appOAuth: [artifact-comments:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendArtifactCommentThreadToBotRequest'
+            examples:
+              artifactBot:
+                value: {}
+              anotherBot:
+                value:
+                  botId: research-bot
+      responses:
+        '200':
+          description: The thread, waiting on the Bot.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactCommentThread'
+              examples:
+                sent:
+                  $ref: '#/components/examples/ArtifactCommentThreadExample'
+        '400':
+          $ref: '#/components/responses/InvalidArtifactComment'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ArtifactCommentsNotFound'
+        '409':
+          $ref: '#/components/responses/ArtifactCommentBotUnavailable'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/presence:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/CommentedArtifactId'
+    get:
+      tags: [Artifact presence]
+      operationId: listArtifactViewers
+      summary: List who has an artifact open
+      description: >-
+        Return one page of the people who have the artifact open in OpenBot
+        right now, the caller included, longest open first. Somebody counts as
+        open until their viewer stops saying so (joinArtifactPresence) for 60
+        seconds. Empty while the organization has presence turned off.
+        Anybody signed in who may view the artifact may list them.
+      security:
+        - webSession: []
+        - appOAuth: [artifact-comments:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the people who have it open.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactViewerPage'
+              examples:
+                two:
+                  $ref: '#/components/examples/ArtifactViewerPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ArtifactCommentsNotFound'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    put:
+      tags: [Artifact presence]
+      operationId: joinArtifactPresence
+      summary: Say the caller has an artifact open
+      description: >-
+        Say the caller has the artifact open, and keep saying it: a viewer
+        sends this when it opens the artifact and again every 20 seconds while
+        it stays open. The first one tells the others who have it open, over
+        artifactActivity. Answers the people who have it open now. While the
+        organization has presence turned off, nothing is recorded and the list
+        is empty.
+      security:
+        - webSession: []
+        - appOAuth: [artifact-comments:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The people who have the artifact open now, the first page.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactViewerPage'
+              examples:
+                two:
+                  $ref: '#/components/examples/ArtifactViewerPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ArtifactCommentsNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    delete:
+      tags: [Artifact presence]
+      operationId: leaveArtifactPresence
+      summary: Say the caller closed an artifact
+      description: >-
+        Say the caller closed the artifact, so the others stop seeing them at
+        once instead of after 60 seconds. Closing one not open changes
+        nothing.
+      security:
+        - webSession: []
+        - appOAuth: [artifact-comments:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The caller no longer has it open.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ArtifactCommentsNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/artifact-collaboration:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Organization settings]
+      operationId: getArtifactCollaborationSetting
+      summary: Read the organization's artifact collaboration switches
+      description: >-
+        Return whether people see who else has an artifact open (presence),
+        and whether pages in artifacts may use the viewer's connected apps
+        (appsInPages). Both are on by default. Every member may read them, so
+        the viewer knows what to offer. Kept apart from the organization's
+        other settings, whose answer the apps already released hold closed to
+        new fields.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [settings:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The switches.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactCollaborationSetting'
+              examples:
+                defaults:
+                  value:
+                    presence: true
+                    appsInPages: true
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Organization settings]
+      operationId: updateArtifactCollaborationSetting
+      summary: Turn artifact presence or connected apps in pages on or off
+      description: >-
+        Turn presence, or pages' use of connected apps, on or off for the
+        organization. Turning presence off clears who has what open at once;
+        turning apps off refuses every page's app call from then on. The
+        change is recorded on the audit trail. Only an administrator of the
+        organization may change them.
+      security:
+        - webSession: []
+        - appOAuth: [settings:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateArtifactCollaborationSettingRequest'
+            examples:
+              presenceOff:
+                value:
+                  presence: false
+      responses:
+        '200':
+          description: The switches, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactCollaborationSetting'
+              examples:
+                presenceOff:
+                  value:
+                    presence: false
+                    appsInPages: true
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  parameters:
+    CommentedArtifactId:
+      name: artifactId
+      in: path
+      required: true
+      description: The artifact's id, as its link carries it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: ^[A-Za-z0-9_-]+$
+      example: 7f3kQ9xVb2LmN8pR4sT6wA
+    ArtifactCommentThreadId:
+      name: threadId
+      in: path
+      required: true
+      description: The comment thread's id.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+      example: 3c1f9a2e-5b7d-4e8a-9f6c-2d4b8e1a7c90
+    ArtifactCommentId:
+      name: commentId
+      in: path
+      required: true
+      description: The comment's id.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+      example: 9e2b4d6f-1a3c-4e5b-8d7f-0c2a4e6b8d10
+  schemas:
+    ArtifactCommentAuthor:
+      type: object
+      description: >-
+        Who wrote a comment: a person, or a Bot answering for the person who
+        sent it the thread, shown as "<botName> for <forPersonName>".
+      required: [kind, personId, name, image, botId, botName]
+      properties:
+        kind:
+          type: string
+          x-extensible-enum: [person, bot]
+        personId:
+          type: string
+          description: The person, or for a Bot the person it answered for.
+        name:
+          type: [string, 'null']
+          description: The person's name, or for a Bot the name of the person it answered for.
+        image:
+          type: [string, 'null']
+          description: The person's picture.
+        botId:
+          type: [string, 'null']
+          description: The Bot that wrote it. Null for a person.
+        botName:
+          type: [string, 'null']
+          description: The Bot's name. Null for a person.
+    ArtifactCommentAnchor:
+      type: object
+      description: >-
+        Where on the artifact a thread was started. text: a stretch of its
+        text, found again by its exact words and what comes before and after
+        them (a W3C Web Annotation text quote). element: one element of a
+        page, by a CSS selector the page can answer, with a label for people.
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [text, element]
+        exact:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: The words commented on. Required for text.
+        prefix:
+          type: string
+          maxLength: 64
+          description: A few words just before them.
+        suffix:
+          type: string
+          maxLength: 64
+          description: A few words just after them.
+        selector:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: The element, as a CSS selector. Required for element.
+        label:
+          type: string
+          maxLength: 200
+          description: What the element is, in a few words, such as "Revenue chart".
+    ArtifactComment:
+      type: object
+      required: [id, threadId, body, author, createdAt, canDelete]
+      properties:
+        id:
+          type: string
+        threadId:
+          type: string
+        body:
+          type: string
+          description: The comment, as Markdown.
+        author:
+          $ref: '#/components/schemas/ArtifactCommentAuthor'
+        createdAt:
+          type: string
+          format: date-time
+        canDelete:
+          type: boolean
+          description: Whether the caller may delete it.
+    ArtifactCommentBotRequest:
+      type: object
+      description: The Bot a thread was sent to, and where that stands.
+      required: [botId, botName, sentBy, sentByName, sentAt, state, conversationId]
+      properties:
+        botId:
+          type: string
+        botName:
+          type: [string, 'null']
+        sentBy:
+          type: string
+          description: The person who sent it, whom the Bot answers for.
+        sentByName:
+          type: [string, 'null']
+        sentAt:
+          type: string
+          format: date-time
+        state:
+          type: string
+          x-extensible-enum: [waiting, answered, failed]
+          description: >-
+            waiting: the Bot has it and hasn't answered. answered: it replied
+            or resolved the thread. failed: it couldn't start, or finished
+            without answering; sending again asks it again.
+        conversationId:
+          type: [string, 'null']
+          description: The conversation of the sender's own the Bot works on it in.
+    ArtifactCommentThread:
+      type: object
+      required:
+        - id
+        - artifactId
+        - version
+        - anchor
+        - status
+        - createdBy
+        - createdAt
+        - updatedAt
+        - resolvedAt
+        - resolvedBy
+        - botRequest
+        - comments
+        - canResolve
+      properties:
+        id:
+          type: string
+        artifactId:
+          type: string
+        version:
+          type: integer
+          minimum: 1
+          description: The version it was started on.
+        anchor:
+          oneOf:
+            - $ref: '#/components/schemas/ArtifactCommentAnchor'
+            - type: 'null'
+          description: Where on the artifact it was started, or null for the whole artifact.
+        status:
+          type: string
+          x-extensible-enum: [open, resolved]
+        createdBy:
+          $ref: '#/components/schemas/ArtifactCommentAuthor'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+          description: When it last changed, a comment, a resolve or a send included.
+        resolvedAt:
+          type: [string, 'null']
+          format: date-time
+        resolvedBy:
+          oneOf:
+            - $ref: '#/components/schemas/ArtifactCommentAuthor'
+            - type: 'null'
+        botRequest:
+          oneOf:
+            - $ref: '#/components/schemas/ArtifactCommentBotRequest'
+            - type: 'null'
+          description: The Bot it was last sent to, or null when it never was.
+        comments:
+          type: array
+          description: Every comment, oldest first.
+          items:
+            $ref: '#/components/schemas/ArtifactComment'
+        canResolve:
+          type: boolean
+          description: Whether the caller may resolve and reopen it.
+    ArtifactCommentThreadPage:
+      type: object
+      required: [threads, nextCursor]
+      properties:
+        threads:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArtifactCommentThread'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
+    CreateArtifactCommentThreadRequest:
+      type: object
+      additionalProperties: false
+      required: [version, body]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          description: The version the person is looking at.
+        body:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          pattern: \S
+          description: The first comment, as Markdown. Trimmed.
+        anchor:
+          $ref: '#/components/schemas/ArtifactCommentAnchor'
+        sendToBot:
+          $ref: '#/components/schemas/SendArtifactCommentThreadToBotRequest'
+    CreateArtifactCommentRequest:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          pattern: \S
+          description: The comment, as Markdown. Trimmed.
+    SendArtifactCommentThreadToBotRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        botId:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: \S
+          description: The Bot to send it to. The one that made the artifact when left out.
+    ArtifactViewer:
+      type: object
+      description: Somebody who has the artifact open.
+      required: [personId, name, image, since, isMe]
+      properties:
+        personId:
+          type: string
+        name:
+          type: [string, 'null']
+        image:
+          type: [string, 'null']
+        since:
+          type: string
+          format: date-time
+          description: When they opened it.
+        isMe:
+          type: boolean
+          description: Whether it is the caller.
+    ArtifactViewerPage:
+      type: object
+      required: [viewers, nextCursor]
+      properties:
+        viewers:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArtifactViewer'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
+    ArtifactCollaborationSetting:
+      type: object
+      required: [presence, appsInPages]
+      properties:
+        presence:
+          type: boolean
+          description: Whether people see who else has an artifact open.
+        appsInPages:
+          type: boolean
+          description: Whether pages in artifacts may use the viewer's connected apps, with the viewer's consent.
+    UpdateArtifactCollaborationSettingRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        presence:
+          type: boolean
+        appsInPages:
+          type: boolean
+  responses:
+    ArtifactCommentsNotFound:
+      description: >-
+        No artifact the caller may view has that id, the thread or comment
+        isn't on it, the caller opened it without an OpenBot account, or the
+        organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/artifact-comment-not-found
+                title: Comment not found.
+                status: 404
+                detail: Couldn't find that comment.
+                code: ARTIFACT_COMMENT_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ArtifactCommentNotYours:
+      description: >-
+        The caller may read the thread but not do this to it: delete a comment
+        somebody else wrote, or resolve or reopen a thread they didn't start
+        on an artifact they can't edit.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            notYours:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only the person who wrote this comment can delete it.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    InvalidArtifactComment:
+      description: >-
+        A field is missing, blank once trimmed or too long, the anchor lacks
+        what its kind needs, or the version is newer than the artifact's.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            blank:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: Write a comment first.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ArtifactCommentBotUnavailable:
+      description: >-
+        The Bot can't take the thread: the caller can't use it, the artifact
+        was made by no Bot and botId names none, the Bot is paused, or the
+        Idempotency-Key was already used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            notYourBot:
+              value:
+                type: https://open.bot/errors/artifact-comment-bot-unavailable
+                title: That Bot can't answer this.
+                status: 409
+                detail: You can't use the Bot that made this artifact. Pick one of your Bots instead.
+                code: ARTIFACT_COMMENT_BOT_UNAVAILABLE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    ArtifactCommentThreadExample:
+      summary: A thread on a stretch of text, sent to the Bot that made the artifact.
+      value:
+        id: 3c1f9a2e-5b7d-4e8a-9f6c-2d4b8e1a7c90
+        artifactId: 7f3kQ9xVb2LmN8pR4sT6wA
+        version: 3
+        anchor:
+          kind: text
+          exact: Revenue grew in every region except the north
+          prefix: 'In the third quarter, '
+          suffix: ', where'
+        status: open
+        createdBy:
+          kind: person
+          personId: user_ana
+          name: Ana Ruiz
+          image: null
+          botId: null
+          botName: null
+        createdAt: '2026-11-30T10:00:00.000Z'
+        updatedAt: '2026-11-30T10:01:00.000Z'
+        resolvedAt: null
+        resolvedBy: null
+        botRequest:
+          botId: general-assistant
+          botName: Atlas
+          sentBy: user_ana
+          sentByName: Ana Ruiz
+          sentAt: '2026-11-30T10:00:05.000Z'
+          state: answered
+          conversationId: 5a7c9e1b-3d5f-4a6c-8e0b-2c4e6a8c0e12
+        comments:
+          - id: 9e2b4d6f-1a3c-4e5b-8d7f-0c2a4e6b8d10
+            threadId: 3c1f9a2e-5b7d-4e8a-9f6c-2d4b8e1a7c90
+            body: Can we say this in one sentence?
+            author:
+              kind: person
+              personId: user_ana
+              name: Ana Ruiz
+              image: null
+              botId: null
+              botName: null
+            createdAt: '2026-11-30T10:00:00.000Z'
+            canDelete: true
+          - id: 1b3d5f7a-9c2e-4b6d-8f0a-3c5e7a9b1d20
+            threadId: 3c1f9a2e-5b7d-4e8a-9f6c-2d4b8e1a7c90
+            body: Done. It now reads "Revenue grew everywhere but the north."
+            author:
+              kind: bot
+              personId: user_ana
+              name: Ana Ruiz
+              image: null
+              botId: general-assistant
+              botName: Atlas
+            createdAt: '2026-11-30T10:01:00.000Z'
+            canDelete: true
+        canResolve: true
+    ArtifactCommentThreadPageExample:
+      summary: One open thread.
+      value:
+        threads:
+          - id: 3c1f9a2e-5b7d-4e8a-9f6c-2d4b8e1a7c90
+            artifactId: 7f3kQ9xVb2LmN8pR4sT6wA
+            version: 3
+            anchor: null
+            status: open
+            createdBy:
+              kind: person
+              personId: user_ana
+              name: Ana Ruiz
+              image: null
+              botId: null
+              botName: null
+            createdAt: '2026-11-30T10:00:00.000Z'
+            updatedAt: '2026-11-30T10:00:00.000Z'
+            resolvedAt: null
+            resolvedBy: null
+            botRequest: null
+            comments:
+              - id: 9e2b4d6f-1a3c-4e5b-8d7f-0c2a4e6b8d10
+                threadId: 3c1f9a2e-5b7d-4e8a-9f6c-2d4b8e1a7c90
+                body: Should the title say Q3?
+                author:
+                  kind: person
+                  personId: user_ana
+                  name: Ana Ruiz
+                  image: null
+                  botId: null
+                  botName: null
+                createdAt: '2026-11-30T10:00:00.000Z'
+                canDelete: true
+            canResolve: true
+        nextCursor: null
+    ArtifactViewerPageExample:
+      summary: Two people have the artifact open.
+      value:
+        viewers:
+          - personId: user_ana
+            name: Ana Ruiz
+            image: null
+            since: '2026-11-30T10:00:00.000Z'
+            isMe: true
+          - personId: user_ben
+            name: Ben Okafor
+            image: https://example.com/ben.png
+            since: '2026-11-30T10:02:00.000Z'
+            isMe: false
+        nextCursor: null

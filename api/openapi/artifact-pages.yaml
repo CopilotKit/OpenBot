@@ -1,0 +1,1020 @@
+# Artifact pages: what a page artifact may ask of the person viewing it, through the viewer, with
+# their consent. A page runs sandboxed with no network of its own; when it asks for a capability,
+# OpenBot's viewer asks the person once, and then calls these operations as them.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+#
+# The capabilities:
+#   storage  small JSON documents the page keeps, in two places: mine (the viewer's own, nobody
+#            else reads them) and shared (every viewer of the artifact reads and writes them).
+#   model    the organization's model, called as the viewer, streamed, and paid for by the
+#            viewer's organization like any of their own use.
+#   apps     the viewer's connected apps' actions, run as the viewer through one of their Bots,
+#            with that Bot's apps, the organization's rules and approvals, and the audit trail.
+#   user     who is viewing: their id, name and picture.
+#
+# Every capability needs the viewer's yes, kept per person and artifact (setArtifactPagePermission).
+# Without it the operation answers 403 ARTIFACT_PAGE_PERMISSION_REQUIRED. Somebody who opened the
+# artifact without an OpenBot account has no capability: every operation here answers them not
+# found, and the page is told the capability is unavailable.
+#
+# A page's documents are not the artifact's content and never part of its versions: they are the
+# state a page keeps while people use it (a poll's votes, a checklist's ticks), small, structured
+# and kept per person or shared. Files and anything large belong in the artifact.
+paths:
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/page/permissions:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './artifact-comments.yaml#/components/parameters/CommentedArtifactId'
+    get:
+      tags: [Artifact pages]
+      operationId: getArtifactPagePermissions
+      summary: Read what a page may use
+      description: >-
+        Return each capability a page can ask for: whether it is available to
+        the caller here, and what the caller answered when the page first
+        asked (null until they do). Anybody signed in who may view the
+        artifact may read their own.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [artifact-pages:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The capabilities and the caller's answers.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactPagePermissions'
+              examples:
+                firstVisit:
+                  $ref: '#/components/examples/ArtifactPagePermissionsExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ArtifactPageNotFound'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/page/permissions/{capability}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './artifact-comments.yaml#/components/parameters/CommentedArtifactId'
+      - $ref: '#/components/parameters/ArtifactPageCapability'
+    put:
+      tags: [Artifact pages]
+      operationId: setArtifactPagePermission
+      summary: Allow or refuse a page a capability
+      description: >-
+        Keep the caller's answer when the page asked for a capability: allow
+        or deny. For apps, botId names which of the caller's Bots the page
+        acts through, and so whose apps it may use; it must be a Bot they may
+        use. A capability that isn't available here can't be allowed. The
+        answer is recorded on the audit trail.
+      security:
+        - webSession: []
+        - appOAuth: [artifact-pages:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetArtifactPagePermissionRequest'
+            examples:
+              allow:
+                value:
+                  decision: allow
+              apps:
+                value:
+                  decision: allow
+                  botId: general-assistant
+      responses:
+        '200':
+          description: Every capability, with the answer kept.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactPagePermissions'
+              examples:
+                allowed:
+                  $ref: '#/components/examples/ArtifactPagePermissionsExample'
+        '400':
+          $ref: '#/components/responses/InvalidArtifactPageRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ArtifactPageNotFound'
+        '409':
+          $ref: '#/components/responses/ArtifactPageCapabilityUnavailable'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    delete:
+      tags: [Artifact pages]
+      operationId: resetArtifactPagePermission
+      summary: Forget the answer about a capability
+      description: >-
+        Forget the caller's answer, so the page asks again next time it wants
+        the capability. Forgetting one never given changes nothing.
+      security:
+        - webSession: []
+        - appOAuth: [artifact-pages:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The answer is forgotten.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ArtifactPageNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/page/data/{scope}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './artifact-comments.yaml#/components/parameters/CommentedArtifactId'
+      - $ref: '#/components/parameters/ArtifactPageDataScope'
+    get:
+      tags: [Artifact pages]
+      operationId: listArtifactPageDocuments
+      summary: List a page's documents
+      description: >-
+        Return one page of the page's documents in one place, by key: the
+        caller's own (mine) or everybody's (shared). prefix keeps the keys
+        that start with it. Needs the caller's yes to storage. A missing
+        cursor starts at the first page and nextCursor null ends the list.
+      security:
+        - webSession: []
+        - appOAuth: [artifact-pages:read]
+        - apiKey: []
+      parameters:
+        - name: prefix
+          in: query
+          description: Only the keys that start with this.
+          schema:
+            type: string
+            maxLength: 200
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of documents.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactPageDocumentPage'
+              examples:
+                votes:
+                  $ref: '#/components/examples/ArtifactPageDocumentPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactPagePermissionRequired'
+        '404':
+          $ref: '#/components/responses/ArtifactPageNotFound'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/page/data/{scope}/{key}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './artifact-comments.yaml#/components/parameters/CommentedArtifactId'
+      - $ref: '#/components/parameters/ArtifactPageDataScope'
+      - $ref: '#/components/parameters/ArtifactPageDocumentKey'
+    get:
+      tags: [Artifact pages]
+      operationId: getArtifactPageDocument
+      summary: Read one of a page's documents
+      description: >-
+        Return one document by its key. Needs the caller's yes to storage.
+      security:
+        - webSession: []
+        - appOAuth: [artifact-pages:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The document.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactPageDocument'
+              examples:
+                vote:
+                  $ref: '#/components/examples/ArtifactPageDocumentExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactPagePermissionRequired'
+        '404':
+          $ref: '#/components/responses/ArtifactPageNotFound'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    put:
+      tags: [Artifact pages]
+      operationId: putArtifactPageDocument
+      summary: Write one of a page's documents
+      description: >-
+        Write a document whole, making it if it is new. With ifVersion, the
+        write happens only if the document is still at that version (0 for
+        one that must not exist yet), and otherwise answers 409
+        ARTIFACT_PAGE_DOCUMENT_CHANGED with nothing written, so two viewers
+        never overwrite each other unseen. A shared write tells everybody
+        with the artifact open, over artifactActivity. Needs the caller's yes
+        to storage.
+      security:
+        - webSession: []
+        - appOAuth: [artifact-pages:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PutArtifactPageDocumentRequest'
+            examples:
+              vote:
+                value:
+                  value:
+                    choice: Thursday
+                  ifVersion: 0
+      responses:
+        '200':
+          description: The document, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactPageDocument'
+              examples:
+                vote:
+                  $ref: '#/components/examples/ArtifactPageDocumentExample'
+        '400':
+          $ref: '#/components/responses/InvalidArtifactPageRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactPagePermissionRequired'
+        '404':
+          $ref: '#/components/responses/ArtifactPageNotFound'
+        '409':
+          $ref: '#/components/responses/ArtifactPageDocumentChanged'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    delete:
+      tags: [Artifact pages]
+      operationId: deleteArtifactPageDocument
+      summary: Delete one of a page's documents
+      description: >-
+        Delete a document. With ifVersion, only if it is still at that
+        version. Deleting one that doesn't exist changes nothing. Needs the
+        caller's yes to storage.
+      security:
+        - webSession: []
+        - appOAuth: [artifact-pages:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+        - name: ifVersion
+          in: query
+          description: Delete only if the document is still at this version.
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '204':
+          description: The document is gone.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactPagePermissionRequired'
+        '404':
+          $ref: '#/components/responses/ArtifactPageNotFound'
+        '409':
+          $ref: '#/components/responses/ArtifactPageDocumentChanged'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/page/model:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './artifact-comments.yaml#/components/parameters/CommentedArtifactId'
+    post:
+      tags: [Artifact pages]
+      operationId: askArtifactPageModel
+      summary: Ask the model for a page
+      description: >-
+        Ask the organization's model, as the caller and on their model
+        connection, and stream the answer as server-sent events: one
+        `delta` event per piece of text ({"text": "..."}), then one `done`
+        event ({"stopReason": "..."}), or one `error` event ({"detail":
+        "..."}) if the model fails partway. A refusal before the first
+        piece is answered as a problem, never as a broken stream. The
+        organization's model rules apply as to any use of theirs. Needs the
+        caller's yes to model.
+      security:
+        - webSession: []
+        - appOAuth: [artifact-pages:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AskArtifactPageModelRequest'
+            examples:
+              summarise:
+                value:
+                  system: Answer in one sentence.
+                  messages:
+                    - role: user
+                      content: Summarise this week's votes.
+      responses:
+        '200':
+          description: The answer, streamed as server-sent events.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: 'Events: delta, done and error, each with a JSON data line.'
+              examples:
+                answer:
+                  value: "event: delta\ndata: {\"text\":\"Thursday won\"}\n\nevent: delta\ndata: {\"text\":\", 6 votes to 4.\"}\n\nevent: done\ndata: {\"stopReason\":\"end\"}\n\n"
+        '400':
+          $ref: '#/components/responses/InvalidArtifactPageRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactPagePermissionRequired'
+        '404':
+          $ref: '#/components/responses/ArtifactPageNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '502':
+          $ref: './common.yaml#/components/responses/ModelFailed'
+        '503':
+          $ref: './common.yaml#/components/responses/ModelNotConfigured'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/page/apps:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './artifact-comments.yaml#/components/parameters/CommentedArtifactId'
+    get:
+      tags: [Artifact pages]
+      operationId: listArtifactPageAppActions
+      summary: List the app actions a page may run
+      description: >-
+        Return one page of the app actions the page may run for the caller:
+        those of the Bot they chose when they allowed apps, as that Bot may
+        use them for them now. Needs the caller's yes to apps, and the
+        organization's switch for apps in pages on.
+      security:
+        - webSession: []
+        - appOAuth: [artifact-pages:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of app actions.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactPageAppActionPage'
+              examples:
+                drive:
+                  $ref: '#/components/examples/ArtifactPageAppActionPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactPagePermissionRequired'
+        '404':
+          $ref: '#/components/responses/ArtifactPageNotFound'
+        '409':
+          $ref: '#/components/responses/ArtifactPageCapabilityUnavailable'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/page/apps/call:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './artifact-comments.yaml#/components/parameters/CommentedArtifactId'
+    post:
+      tags: [Artifact pages]
+      operationId: callArtifactPageAppAction
+      summary: Run an app action for a page
+      description: >-
+        Run one of the app actions listArtifactPageAppActions lists, as the
+        caller through the Bot they chose: the Bot's apps, the organization's
+        boundaries and approval rules decide as for any of the Bot's actions,
+        and the call is on the audit trail. An action the rules would ask the
+        caller about is refused here, since a page can't ask; its refusal
+        says so. A refusal is an answer (refused true), not an error. Needs
+        the caller's yes to apps, and the organization's switch for apps in
+        pages on.
+      security:
+        - webSession: []
+        - appOAuth: [artifact-pages:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CallArtifactPageAppActionRequest'
+            examples:
+              search:
+                value:
+                  action: google-drive/search_files
+                  args:
+                    query: roadmap
+      responses:
+        '200':
+          description: What the action answered, or why it was refused.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactPageAppActionResult'
+              examples:
+                found:
+                  value:
+                    refused: false
+                    result: '[{"name":"Roadmap 2027","id":"1a2b"}]'
+                needsApproval:
+                  value:
+                    refused: true
+                    result: This action needs your approval, so a page can't run it. Ask your Bot in a conversation instead.
+        '400':
+          $ref: '#/components/responses/InvalidArtifactPageRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactPagePermissionRequired'
+        '404':
+          $ref: '#/components/responses/ArtifactPageNotFound'
+        '409':
+          $ref: '#/components/responses/ArtifactPageCapabilityUnavailable'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/page/user:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './artifact-comments.yaml#/components/parameters/CommentedArtifactId'
+    get:
+      tags: [Artifact pages]
+      operationId: getArtifactPageUser
+      summary: Read who is viewing, for a page
+      description: >-
+        Return who the caller is, as a page may know them: their id, name
+        and picture, never their email. Needs the caller's yes to user.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [artifact-pages:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The viewer.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactPageUser'
+              examples:
+                ana:
+                  value:
+                    id: user_ana
+                    name: Ana Ruiz
+                    image: null
+                    isOwner: false
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactPagePermissionRequired'
+        '404':
+          $ref: '#/components/responses/ArtifactPageNotFound'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  parameters:
+    ArtifactPageCapability:
+      name: capability
+      in: path
+      required: true
+      description: The capability.
+      schema:
+        type: string
+        enum: [storage, model, apps, user]
+      example: storage
+    ArtifactPageDataScope:
+      name: scope
+      in: path
+      required: true
+      description: >-
+        Whose documents: mine, the caller's own, or shared, everybody's who
+        views the artifact.
+      schema:
+        type: string
+        enum: [mine, shared]
+      example: shared
+    ArtifactPageDocumentKey:
+      name: key
+      in: path
+      required: true
+      description: >-
+        The document's key: letters, digits and . _ - : only, so a page can
+        build keys like votes:ana.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: ^[A-Za-z0-9._:-]+$
+      example: 'votes:ana'
+  schemas:
+    ArtifactPageCapabilityState:
+      type: object
+      required: [available, decision, botId, botName]
+      properties:
+        available:
+          type: boolean
+          description: >-
+            Whether the page can have it here at all. apps is unavailable
+            while the organization has apps in pages turned off; model while
+            OpenBot has no model to answer with.
+        decision:
+          type: [string, 'null']
+          x-extensible-enum: [allow, deny]
+          description: What the caller answered, or null until they do.
+        botId:
+          type: [string, 'null']
+          description: For apps, the Bot the page acts through.
+        botName:
+          type: [string, 'null']
+    ArtifactPagePermissions:
+      type: object
+      required: [storage, model, apps, user, defaultBotId]
+      properties:
+        storage:
+          $ref: '#/components/schemas/ArtifactPageCapabilityState'
+        model:
+          $ref: '#/components/schemas/ArtifactPageCapabilityState'
+        apps:
+          $ref: '#/components/schemas/ArtifactPageCapabilityState'
+        user:
+          $ref: '#/components/schemas/ArtifactPageCapabilityState'
+        defaultBotId:
+          type: [string, 'null']
+          description: >-
+            The Bot to offer first for apps: the one that made the artifact
+            when the caller may use it, else null.
+    SetArtifactPagePermissionRequest:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [allow, deny]
+        botId:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: \S
+          description: For apps, which of the caller's Bots the page acts through. Required to allow apps.
+    ArtifactPageDocument:
+      type: object
+      required: [key, scope, value, version, updatedAt, updatedBy]
+      properties:
+        key:
+          type: string
+        scope:
+          type: string
+          x-extensible-enum: [mine, shared]
+        value:
+          description: The document, any JSON value.
+        version:
+          type: integer
+          minimum: 1
+          description: Goes up by one with every write; send it back as ifVersion.
+        updatedAt:
+          type: string
+          format: date-time
+        updatedBy:
+          type: string
+          description: The person who wrote it last.
+    ArtifactPageDocumentPage:
+      type: object
+      required: [documents, nextCursor]
+      properties:
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArtifactPageDocument'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
+    PutArtifactPageDocumentRequest:
+      type: object
+      additionalProperties: false
+      required: [value]
+      properties:
+        value:
+          description: The document, any JSON value. At most 64 KB as JSON.
+        ifVersion:
+          type: integer
+          minimum: 0
+          description: Write only if the document is at this version; 0 when it must not exist yet.
+    AskArtifactPageModelMessage:
+      type: object
+      additionalProperties: false
+      required: [role, content]
+      properties:
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+          minLength: 1
+          maxLength: 100000
+    AskArtifactPageModelRequest:
+      type: object
+      additionalProperties: false
+      required: [messages]
+      properties:
+        system:
+          type: string
+          maxLength: 20000
+          description: What the model is told before the messages.
+        messages:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/AskArtifactPageModelMessage'
+        maxTokens:
+          type: integer
+          minimum: 1
+          maximum: 8192
+          default: 1024
+    ArtifactPageAppAction:
+      type: object
+      required: [action, app, title, description, inputSchema, effect]
+      properties:
+        action:
+          type: string
+          description: The action, as appId/actionName. Send it to callArtifactPageAppAction.
+        app:
+          type: string
+          description: The app's name, for people.
+        title:
+          type: string
+        description:
+          type: string
+        inputSchema:
+          type: object
+          additionalProperties: true
+          description: The JSON Schema of what the action is called with.
+        effect:
+          type: string
+          x-extensible-enum: [read, write]
+    ArtifactPageAppActionPage:
+      type: object
+      required: [actions, nextCursor]
+      properties:
+        actions:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArtifactPageAppAction'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
+    CallArtifactPageAppActionRequest:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: \S
+          description: The action, as appId/actionName.
+        args:
+          type: object
+          default: {}
+          additionalProperties: true
+          description: What to call it with. At most 32 KB as JSON.
+    ArtifactPageAppActionResult:
+      type: object
+      required: [refused, result]
+      properties:
+        refused:
+          type: boolean
+          description: True when the rules refused it; result then says why, for the person.
+        result:
+          type: string
+          description: What the action answered, as text (often JSON), or why it was refused.
+    ArtifactPageUser:
+      type: object
+      required: [id, name, image, isOwner]
+      properties:
+        id:
+          type: string
+        name:
+          type: [string, 'null']
+        image:
+          type: [string, 'null']
+        isOwner:
+          type: boolean
+          description: Whether the viewer owns the artifact.
+  responses:
+    ArtifactPageNotFound:
+      description: >-
+        No artifact the caller may view has that id, the document doesn't
+        exist, the caller opened it without an OpenBot account, or the
+        organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/artifact-page-not-found
+                title: Not found.
+                status: 404
+                detail: Couldn't find that artifact.
+                code: ARTIFACT_PAGE_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ArtifactPagePermissionRequired:
+      description: The caller hasn't allowed the page this capability, or refused it.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            notAllowed:
+              value:
+                type: https://open.bot/errors/artifact-page-permission-required
+                title: Not allowed.
+                status: 403
+                detail: You haven't allowed this page to save data.
+                code: ARTIFACT_PAGE_PERMISSION_REQUIRED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ArtifactPageCapabilityUnavailable:
+      description: >-
+        The capability isn't available here: apps while the organization has
+        apps in pages turned off, or a Bot the caller can't use. Or the
+        Idempotency-Key was already used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            appsOff:
+              value:
+                type: https://open.bot/errors/artifact-page-capability-unavailable
+                title: Not available.
+                status: 409
+                detail: Your organization doesn't let pages use connected apps.
+                code: ARTIFACT_PAGE_CAPABILITY_UNAVAILABLE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ArtifactPageDocumentChanged:
+      description: >-
+        The document isn't at the version ifVersion named: somebody wrote it
+        since. Nothing was written. Read it again and write again. Or the
+        Idempotency-Key was already used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            changed:
+              value:
+                type: https://open.bot/errors/artifact-page-document-changed
+                title: The document changed.
+                status: 409
+                detail: Somebody changed this since you read it. Read it again, then save.
+                code: ARTIFACT_PAGE_DOCUMENT_CHANGED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    InvalidArtifactPageRequest:
+      description: >-
+        A field is missing or too big, a document is over 64 KB or the page
+        has too many, or allowing apps names no Bot.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            tooBig:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: This document is over 64 KB. Keep page data small.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    ArtifactPagePermissionsExample:
+      summary: A viewer who has allowed storage and not been asked for the rest.
+      value:
+        storage:
+          available: true
+          decision: allow
+          botId: null
+          botName: null
+        model:
+          available: true
+          decision: null
+          botId: null
+          botName: null
+        apps:
+          available: true
+          decision: null
+          botId: null
+          botName: null
+        user:
+          available: true
+          decision: null
+          botId: null
+          botName: null
+        defaultBotId: general-assistant
+    ArtifactPageDocumentExample:
+      summary: One viewer's vote, kept where everybody can see it.
+      value:
+        key: 'votes:user_ana'
+        scope: shared
+        value:
+          choice: Thursday
+        version: 1
+        updatedAt: '2026-11-30T10:00:00.000Z'
+        updatedBy: user_ana
+    ArtifactPageDocumentPageExample:
+      summary: Two votes.
+      value:
+        documents:
+          - key: 'votes:user_ana'
+            scope: shared
+            value:
+              choice: Thursday
+            version: 1
+            updatedAt: '2026-11-30T10:00:00.000Z'
+            updatedBy: user_ana
+          - key: 'votes:user_ben'
+            scope: shared
+            value:
+              choice: Friday
+            version: 2
+            updatedAt: '2026-11-30T10:03:00.000Z'
+            updatedBy: user_ben
+        nextCursor: null
+    ArtifactPageAppActionPageExample:
+      summary: One read action.
+      value:
+        actions:
+          - action: google-drive/search_files
+            app: Google Drive
+            title: Search files
+            description: Search the files in your Google Drive by name or content.
+            inputSchema:
+              type: object
+              properties:
+                query:
+                  type: string
+              required: [query]
+            effect: read
+        nextCursor: null

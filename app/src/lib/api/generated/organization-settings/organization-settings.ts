@@ -20,6 +20,7 @@ import type {
 import type {
   AdminOnlyResponse,
   AppsSetting,
+  ArtifactCollaborationSetting,
   CheckSetupHeaders,
   ComputerActionPage,
   Deployment,
@@ -42,6 +43,8 @@ import type {
   UnexpectedErrorResponse,
   UpdateAppsSettingHeaders,
   UpdateAppsSettingRequest,
+  UpdateArtifactCollaborationSettingHeaders,
+  UpdateArtifactCollaborationSettingRequest,
   UpdateOrganizationSettingsHeaders,
   UpdateOrganizationSettingsRequest,
   UpdateWindowsAllowlistHeaders,
@@ -2317,4 +2320,374 @@ export const useCheckSetup = <
   TContext
 > => {
   return useMutation(getCheckSetupMutationOptions(options), queryClient);
+};
+export const getGetArtifactCollaborationSettingUrl = (
+  organizationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/artifact-collaboration`;
+};
+
+/**
+ * Return whether people see who else has an artifact open (presence), and whether pages in artifacts may use the viewer's connected apps (appsInPages). Both are on by default. Every member may read them, so the viewer knows what to offer. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields.
+ * @summary Read the organization's artifact collaboration switches
+ */
+export const getArtifactCollaborationSetting = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ArtifactCollaborationSetting> => {
+  return apiRequest<ArtifactCollaborationSetting>(
+    getGetArtifactCollaborationSettingUrl(organizationId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetArtifactCollaborationSettingQueryKey = (
+  organizationId: string,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/settings/artifact-collaboration`,
+  ] as const;
+};
+
+export const getGetArtifactCollaborationSettingQueryOptions = <
+  TData = Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+  TError =
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetArtifactCollaborationSettingQueryKey(organizationId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getArtifactCollaborationSetting>>
+  > = ({ signal }) =>
+    getArtifactCollaborationSetting(organizationId, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: organizationId !== null && organizationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetArtifactCollaborationSettingQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getArtifactCollaborationSetting>>
+>;
+export type GetArtifactCollaborationSettingQueryError =
+  | UnauthenticatedResponse
+  | OrganizationNotFoundResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useGetArtifactCollaborationSetting<
+  TData = Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+  TError =
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+          TError,
+          Awaited<ReturnType<typeof getArtifactCollaborationSetting>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetArtifactCollaborationSetting<
+  TData = Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+  TError =
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+          TError,
+          Awaited<ReturnType<typeof getArtifactCollaborationSetting>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetArtifactCollaborationSetting<
+  TData = Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+  TError =
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read the organization's artifact collaboration switches
+ */
+
+export function useGetArtifactCollaborationSetting<
+  TData = Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+  TError =
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetArtifactCollaborationSettingQueryOptions(
+    organizationId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getUpdateArtifactCollaborationSettingUrl = (
+  organizationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/artifact-collaboration`;
+};
+
+/**
+ * Turn presence, or pages' use of connected apps, on or off for the organization. Turning presence off clears who has what open at once; turning apps off refuses every page's app call from then on. The change is recorded on the audit trail. Only an administrator of the organization may change them.
+ * @summary Turn artifact presence or connected apps in pages on or off
+ */
+export const updateArtifactCollaborationSetting = async (
+  organizationId: string,
+  updateArtifactCollaborationSettingRequest: UpdateArtifactCollaborationSettingRequest,
+  headers: UpdateArtifactCollaborationSettingHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ArtifactCollaborationSetting> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<ArtifactCollaborationSetting>(
+    getUpdateArtifactCollaborationSettingUrl(organizationId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(updateArtifactCollaborationSettingRequest),
+    },
+  );
+};
+
+export const getUpdateArtifactCollaborationSettingMutationKey = () =>
+  ["updateArtifactCollaborationSetting"] as const;
+
+export const getUpdateArtifactCollaborationSettingMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateArtifactCollaborationSetting>>,
+    TError,
+    UpdateArtifactCollaborationSettingMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateArtifactCollaborationSetting>>,
+  TError,
+  UpdateArtifactCollaborationSettingMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateArtifactCollaborationSettingMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateArtifactCollaborationSetting>>,
+    UpdateArtifactCollaborationSettingMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return updateArtifactCollaborationSetting(
+      organizationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateArtifactCollaborationSettingMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateArtifactCollaborationSetting>>
+>;
+export type UpdateArtifactCollaborationSettingMutationBody =
+  UpdateArtifactCollaborationSettingRequest;
+export type UpdateArtifactCollaborationSettingMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type UpdateArtifactCollaborationSettingMutationVariables = {
+  organizationId: string;
+  data: UpdateArtifactCollaborationSettingRequest;
+  headers: UpdateArtifactCollaborationSettingHeaders;
+};
+
+/**
+ * @summary Turn artifact presence or connected apps in pages on or off
+ */
+export const useUpdateArtifactCollaborationSetting = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateArtifactCollaborationSetting>>,
+      TError,
+      UpdateArtifactCollaborationSettingMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateArtifactCollaborationSetting>>,
+  TError,
+  UpdateArtifactCollaborationSettingMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getUpdateArtifactCollaborationSettingMutationOptions(options),
+    queryClient,
+  );
 };
