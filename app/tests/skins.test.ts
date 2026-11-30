@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { RENAMED_SKIN_IDS } from "@openbot/shared/user-preferences";
+import { contrast, type Rgb } from "../../tokens/src/color";
+import { TOKENS } from "../../tokens/src/scheme";
 import { SKINS } from "../src/skins/registry";
 import {
   applySkin,
@@ -10,6 +12,7 @@ import {
   SKIN_STORAGE_KEY,
 } from "../src/skins/store";
 import { SKIN_IDS, skinDrawsOwnFrame } from "../src/skins/types";
+import { layered, skinColor } from "./skin-colors";
 
 const read = (path: string) =>
   readFileSync(new URL(path, import.meta.url), "utf8");
@@ -190,4 +193,61 @@ describe("skin stylesheets", () => {
     const dark = declaredTokens(css, `:root[data-skin="${id}"].dark`);
     expect([...light].filter((token) => !dark.has(token))).toEqual([]);
   });
+
+  /*
+   * A skin wears the scheme's colors and sets none of them (docs/design-system.md, "One system"):
+   * one that set `--background` would draw its own page, and a customer's theme would stop at it.
+   */
+  test.each(skinned)("%s sets none of the scheme's colors", (id) => {
+    const css = read(`../src/skins/${id}/skin.css`).replace(
+      /\/\*[\s\S]*?\*\//g,
+      "",
+    );
+    const set = [...css.matchAll(/(?<![\w-])--([\w-]+)\s*:/g)]
+      .map((match) => match[1] as string)
+      .filter((name) => (TOKENS as string[]).includes(name));
+    expect(set).toEqual([]);
+  });
+});
+
+/*
+ * Each state a skin draws is a fill of its own, in light and in dark. In light the scheme's
+ * secondary, muted and accent are one color, so a skin that pointed its hover at one and its
+ * selected tab at another drew them alike. Each step, from the surface under it, is at least 1.04:1
+ * from the one before: the scheme's own page and a card on it are about 1.05:1 apart.
+ */
+describe("skin states", () => {
+  const STEP = 1.04;
+  const LADDERS: Array<[string, string, string[]]> = [
+    [
+      "openfuse",
+      "--openfuse-pill",
+      ["--openfuse-hover", "--openfuse-selected", "--openfuse-pressed"],
+    ],
+    [
+      "opendots",
+      "--opendots-topbar",
+      ["--opendots-tab-hover", "--opendots-tab"],
+    ],
+  ];
+
+  for (const mode of ["light", "dark"] as const) {
+    test.each(LADDERS)(
+      `${mode}: %s draws each state on %s apart from the one before`,
+      (id, ground, states) => {
+        const under = skinColor(id, mode, ground);
+        const steps = [
+          under,
+          ...states.map((state) =>
+            layered([skinColor(id, mode, state), under]),
+          ),
+        ];
+        for (let i = 1; i < steps.length; i++) {
+          expect(
+            contrast(steps[i - 1] as Rgb, steps[i] as Rgb),
+          ).toBeGreaterThanOrEqual(STEP);
+        }
+      },
+    );
+  }
 });

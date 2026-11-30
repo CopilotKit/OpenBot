@@ -382,7 +382,9 @@ function Topbar({
           aria-expanded={computerOpen}
           className={cn(
             "size-8 [&_svg:not([class*='size-'])]:size-[18px]",
-            computerOpen && "bg-(--opendots-tab) text-foreground",
+            computerOpen
+              ? "bg-(--opendots-tab) text-foreground hover:bg-(--opendots-tab)"
+              : "hover:bg-(--opendots-tab-hover)",
           )}
           label={computerOpen ? "Hide computer" : "Show computer"}
           onClick={onToggleComputer}

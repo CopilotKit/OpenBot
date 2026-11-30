@@ -83,9 +83,9 @@ export function BotsSheet({ onClose }: { onClose: () => void }) {
                 <Item
                   aria-pressed={selected}
                   className={cn(
-                    "flex-nowrap gap-3.5 rounded-[18px] border-0 px-2 py-2 text-left hover:bg-[var(--openfuse-pressed)]",
+                    "flex-nowrap gap-3.5 rounded-[18px] border-0 px-2 py-2 text-left hover:bg-[var(--openfuse-hover)]",
                     selected &&
-                      "bg-[var(--openfuse-sky)] hover:bg-[var(--openfuse-sky)]",
+                      "bg-[var(--openfuse-selected)] hover:bg-[var(--openfuse-selected)]",
                   )}
                   key={agent.id}
                   render={

@@ -45,30 +45,14 @@
 :root[data-skin="openduet"].dark {
   --openduet-surface: var(--background);
   --openduet-card: var(--card);
-  --openduet-bubble: var(--secondary);
   --openduet-ink: var(--foreground);
   --openduet-ink-2: var(--muted-foreground);
-  --openduet-ink-3: var(--muted-foreground);
   --openduet-hair: var(--border);
-  --openduet-hair-2: var(--border);
   --openduet-tile: var(--muted);
   --openduet-accent: var(--primary);
-  --openduet-accent-soft: var(--accent);
   --openduet-on-accent: var(--primary-foreground);
-  --openduet-done: var(--success);
-  --openduet-done-soft: color-mix(in oklab, var(--success) 10%, transparent);
-  --openduet-needs: var(--warning);
-  --openduet-needs-soft: color-mix(in oklab, var(--warning) 10%, transparent);
-  --openduet-working: var(--success);
-  --openduet-working-soft: color-mix(in oklab, var(--success) 10%, transparent);
+  --openduet-focus: var(--ring);
   --openduet-problem: var(--destructive);
-  --openduet-problem-soft: color-mix(
-    in oklab,
-    var(--destructive) 10%,
-    transparent
-  );
-  --openduet-black: var(--primary);
-  --openduet-on-black: var(--primary-foreground);
   --openduet-glass: color-mix(in oklab, var(--card) 80%, transparent);
   --openduet-veil: color-mix(in oklab, var(--background) 74%, transparent);
   --openduet-fade: linear-gradient(var(--background) 55%, transparent);
@@ -82,26 +66,14 @@
 @theme inline {
   --color-openduet-surface: var(--openduet-surface);
   --color-openduet-card: var(--openduet-card);
-  --color-openduet-bubble: var(--openduet-bubble);
   --color-openduet-ink: var(--openduet-ink);
   --color-openduet-ink-2: var(--openduet-ink-2);
-  --color-openduet-ink-3: var(--openduet-ink-3);
   --color-openduet-hair: var(--openduet-hair);
-  --color-openduet-hair-2: var(--openduet-hair-2);
   --color-openduet-tile: var(--openduet-tile);
   --color-openduet-accent: var(--openduet-accent);
-  --color-openduet-accent-soft: var(--openduet-accent-soft);
   --color-openduet-on-accent: var(--openduet-on-accent);
-  --color-openduet-done: var(--openduet-done);
-  --color-openduet-done-soft: var(--openduet-done-soft);
-  --color-openduet-needs: var(--openduet-needs);
-  --color-openduet-needs-soft: var(--openduet-needs-soft);
-  --color-openduet-working: var(--openduet-working);
-  --color-openduet-working-soft: var(--openduet-working-soft);
+  --color-openduet-focus: var(--openduet-focus);
   --color-openduet-problem: var(--openduet-problem);
-  --color-openduet-problem-soft: var(--openduet-problem-soft);
-  --color-openduet-black: var(--openduet-black);
-  --color-openduet-on-black: var(--openduet-on-black);
   --shadow-openduet-float: var(--openduet-shadow-float);
   --shadow-openduet-card: var(--openduet-shadow-card);
   --shadow-openduet-raised: var(--openduet-shadow-raised);

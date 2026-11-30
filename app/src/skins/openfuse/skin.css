@@ -38,43 +38,46 @@
 :root[data-skin="openfuse"],
 :root[data-skin="openfuse"].dark {
   --openfuse-accent: var(--primary);
-  --openfuse-blue: var(--secondary);
   --openfuse-sky: var(--muted);
   --openfuse-green: var(--muted);
   --openfuse-lavender: var(--muted);
   --openfuse-orange: var(--muted);
-  --openfuse-chip: var(--secondary);
   --openfuse-danger-tint: color-mix(
     in oklab,
     var(--destructive) 10%,
     transparent
   );
-  --openfuse-pressed: var(--accent);
+  /*
+   * A tab, a row or a button in its states, as steps of one fill: selected is the scheme's
+   * secondary, hovered is half of it, and pressed is a shade deeper, as OpenBot's own bubble
+   * darkens on hover (components/ui/bubble.tsx). In light the scheme's secondary, muted and accent
+   * are one color, so pointing each state at one of them would draw all three alike.
+   */
+  --openfuse-selected: var(--secondary);
+  --openfuse-hover: color-mix(in oklab, var(--secondary) 50%, transparent);
+  --openfuse-pressed: color-mix(
+    in oklch,
+    var(--secondary),
+    var(--foreground) 5%
+  );
   --openfuse-primary-hover: color-mix(
     in oklab,
     var(--primary) 90%,
     transparent
   );
-  --openfuse-task: var(--muted);
-  --openfuse-tab-active: var(--secondary);
-  --openfuse-tab-hover: var(--accent);
   --openfuse-pill: var(--card);
   --openfuse-pill-border: var(--border);
   --openfuse-handle: var(--border);
-  --openfuse-group: var(--muted);
-  --openfuse-group-line: var(--border);
-  --openfuse-group-soft: var(--muted);
   --openfuse-quiet: var(--muted-foreground);
-  --openfuse-quiet-text: var(--muted-foreground);
   --openfuse-green-dot: var(--success);
   --openfuse-green-ring: color-mix(in oklab, var(--success) 25%, transparent);
-  --openfuse-green-text: var(--success);
   --openfuse-blue-dot: var(--primary);
   --openfuse-blue-ring: color-mix(in oklab, var(--primary) 15%, transparent);
-  --openfuse-amber: var(--warning);
   --openfuse-focus: var(--ring);
-  --openfuse-user-bubble: var(--secondary);
-  --openfuse-bot-bubble: var(--muted);
+  /* The person's words on the fill OpenBot gives them; the Bot's on a card, with a hairline. */
+  --openfuse-user-bubble: var(--muted);
+  --openfuse-bot-bubble: var(--card);
+  --openfuse-bot-bubble-line: var(--border);
   --openfuse-composer: var(--card);
   --openfuse-composer-border: var(--border);
   --openfuse-send-idle: var(--muted);
@@ -166,7 +169,7 @@
   }
 }
 
-/* The person's words: OpenFuse's pale-blue bubble with its tucked corner. */
+/* The person's words, with OpenFuse's tucked corner. */
 :root[data-skin="openfuse"]
   .openfuse-stage
   [data-slot="bubble"][data-align="end"]
@@ -179,12 +182,13 @@
   line-height: 24px;
 }
 
-/* The Bot's words: OpenFuse's soft grey bubble, tucked on the other side. */
+/* The Bot's words, on a card with a hairline, tucked on the other side. */
 :root[data-skin="openfuse"]
   .openfuse-stage
   [data-slot="bubble"][data-variant="ghost"][data-align="start"]
   > [data-slot="bubble-content"] {
   background: var(--openfuse-bot-bubble);
+  border-color: var(--openfuse-bot-bubble-line);
   border-radius: 22px 22px 22px 7px;
   padding: 13px 16px;
   font-size: 15px;

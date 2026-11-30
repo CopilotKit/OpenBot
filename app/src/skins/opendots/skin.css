@@ -10,7 +10,6 @@
   color-scheme: light;
   --radius: 0.5625rem;
   --opendots-font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --opendots-scrim: #2f34464d;
   --opendots-pane-shadow: -8px 0 28px #20263418;
   --opendots-composer-shadow: 0 3px 14px #00000006;
 }
@@ -19,7 +18,6 @@
   color-scheme: dark;
   --radius: 0.5625rem;
   --opendots-font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --opendots-scrim: #00000080;
   --opendots-pane-shadow: -8px 0 28px #00000026;
   --opendots-composer-shadow: 0 3px 14px #0000000a;
 }
@@ -39,8 +37,11 @@
   --opendots-hover: var(--accent);
   --opendots-active: var(--sidebar-accent);
   --opendots-active-ink: var(--sidebar-accent-foreground);
-  /* The Bot's name under a conversation, and a count: quiet text, no chip of its own. */
-  --opendots-tag: var(--sidebar);
+  /*
+   * The Bot's name under a conversation, and a count: quiet text with no fill of its own, so a
+   * hovered or open row's tint runs under it. On the row you are on it takes the row's ink (below).
+   */
+  --opendots-tag: transparent;
   --opendots-tag-ink: var(--muted-foreground);
   --opendots-nav-ink: var(--muted-foreground);
   --opendots-dot-ink: var(--sidebar-foreground);
@@ -50,13 +51,19 @@
   --opendots-faint: var(--muted-foreground);
   --opendots-icon: var(--muted-foreground);
   --opendots-rail-icon: var(--muted-foreground);
-  --opendots-teal: var(--primary);
+  --opendots-accent: var(--primary);
   --opendots-crumb: var(--muted-foreground);
-  --opendots-crumb-ink: var(--muted-foreground);
+  --opendots-crumb-ink: var(--foreground);
   --opendots-toggle-ink: var(--muted-foreground);
   --opendots-pause-ink: var(--muted-foreground);
   --opendots-menu-ink: var(--foreground);
   --opendots-tab: var(--muted);
+  /* A closed tab or toggle under the pointer: half of the fill it takes when open. */
+  --opendots-tab-hover: color-mix(
+    in oklab,
+    var(--opendots-tab) 50%,
+    transparent
+  );
   --opendots-eyebrow: var(--muted-foreground);
   --opendots-user-bubble: var(--secondary);
   --opendots-user-bubble-ink: var(--secondary-foreground);
@@ -74,6 +81,14 @@
   --opendots-error-ink: var(--destructive);
 }
 
+/*
+ * The row you are on, in the sidebar: the Bot's name and a count under it take the row's ink, as
+ * its title does. The quiet ink measures 4.49:1 on the open row's tint in light, under 4.5.
+ */
+:root[data-skin="opendots"] [aria-current="page"] {
+  --opendots-tag-ink: var(--opendots-active-ink);
+}
+
 /* OpenDots sets its type in the system face, not Inter, at a 14px base. */
 :root[data-skin="opendots"],
 :root[data-skin="opendots"] body {
@@ -87,7 +102,7 @@
  * OpenDots' colours.
  */
 
-/* Your own message is OpenDots' teal bubble with its one squared corner. */
+/* Your own message, with OpenDots' one squared corner. */
 :root[data-skin="opendots"]
   [data-opendots-main]
   [data-slot="bubble"][data-align="end"]

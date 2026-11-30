@@ -262,8 +262,8 @@ export function OpenFuseFrame({ children }: { children: ReactNode }) {
                 const className = cn(
                   "flex h-[47px] flex-1 items-center justify-center rounded-[28px] text-foreground outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none",
                   active
-                    ? "bg-[var(--openfuse-tab-active)]"
-                    : "hover:bg-[var(--openfuse-tab-hover)]",
+                    ? "bg-[var(--openfuse-selected)]"
+                    : "hover:bg-[var(--openfuse-hover)]",
                 );
                 return item.id === "chat" ? (
                   <MainChatLink

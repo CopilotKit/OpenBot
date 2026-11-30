@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { oklchToRgb, type Rgb } from "../src/color";
+import { contrast, hexToRgb, oklchToRgb, over, type Rgb } from "../src/color";
 import { type Mode, scheme, type Token } from "../src/scheme";
 
 /*
@@ -8,8 +8,9 @@ import { type Mode, scheme, type Token } from "../src/scheme";
  * text, 3:1 for the ring. A color that fails here is changed in the scheme, never answered with a
  * second token for "the same color, as text".
  *
- * WCAG 2's relative luminance and contrast ratio, on the scheme's sRGB values. A translucent color
- * (the selected sidebar row's tint) is laid over the surface it sits on first.
+ * WCAG 2's relative luminance and contrast ratio (tokens/src/color.ts), on the scheme's sRGB
+ * values. A translucent color (the selected sidebar row's tint) is laid over the surface it sits
+ * on first.
  */
 
 const TEXT = 4.5;
@@ -40,33 +41,6 @@ const PAIRS: [Token, Token[], number][] = [
   ["sidebar-ring", ["sidebar"], NON_TEXT],
 ];
 
-/** `top` laid over `under`, both 0–255. */
-function over(top: Rgb, under: Rgb): Rgb {
-  const mix = (a: number, b: number) => a * top.alpha + b * (1 - top.alpha);
-  return {
-    r: mix(top.r, under.r),
-    g: mix(top.g, under.g),
-    b: mix(top.b, under.b),
-    alpha: 1,
-  };
-}
-
-function luminance({ r, g, b }: Rgb) {
-  const channel = (v: number) => {
-    const c = v / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
-}
-
-export function contrast(a: Rgb, b: Rgb) {
-  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [
-    number,
-    number,
-  ];
-  return (light + 0.05) / (dark + 0.05);
-}
-
 function surface(mode: Mode, layers: Token[]): Rgb {
   const colors = layers.map((token) => oklchToRgb(scheme[mode][token]));
   return colors.reduceRight((under, top) => over(top, under));
@@ -74,14 +48,14 @@ function surface(mode: Mode, layers: Token[]): Rgb {
 
 describe("the scheme's contrast", () => {
   test("the measure agrees with WCAG's own examples", () => {
-    const rgb = (hex: string): Rgb => ({
-      r: Number.parseInt(hex.slice(1, 3), 16),
-      g: Number.parseInt(hex.slice(3, 5), 16),
-      b: Number.parseInt(hex.slice(5, 7), 16),
-      alpha: 1,
-    });
-    expect(contrast(rgb("#000000"), rgb("#ffffff"))).toBeCloseTo(21, 5);
-    expect(contrast(rgb("#767676"), rgb("#ffffff"))).toBeCloseTo(4.54, 2);
+    expect(contrast(hexToRgb("#000000"), hexToRgb("#ffffff"))).toBeCloseTo(
+      21,
+      5,
+    );
+    expect(contrast(hexToRgb("#767676"), hexToRgb("#ffffff"))).toBeCloseTo(
+      4.54,
+      2,
+    );
   });
 
   for (const mode of ["light", "dark"] as const) {
