@@ -38,6 +38,18 @@ const ENTRANCE_SECONDS = 0.4;
 const ENTRANCE_STAGGER_SECONDS = 0.08;
 const ENTRANCE_OFFSET = "translateY(12px)";
 
+/**
+ * The Apple button, held to Apple's rules for a custom Sign in with Apple button (Human Interface
+ * Guidelines, Sign in with Apple). The fill is white and the logo and title black, in both themes:
+ * on the light page it is Apple's "white with outline" style, with the same outline as the buttons
+ * beside it, and on the dark page Apple's "white" style. Apple never allows a dark grey fill or a
+ * coloured title, so hovering, pressing and waiting keep those colours; hovering darkens the outline
+ * instead, which Apple allows. The title stays "Continue with Apple" while Apple opens, since Apple
+ * allows no other title. Its size, shape and spacing are the other buttons', which Apple allows too.
+ */
+const APPLE_BUTTON =
+  "bg-white text-black hover:bg-white hover:text-black hover:border-black/40 aria-expanded:bg-white aria-expanded:text-black disabled:opacity-100 dark:border-white dark:hover:border-white";
+
 export const Route = createFileRoute("/sign")({
   /*
    * `?flow_id=` is the handle a brokered authorization arrived with, sent here when its session had
@@ -168,7 +180,11 @@ function SignScreen() {
          * that configured three has three, and none of them is the recommended one.
          */
         <Button
-          className="h-10 w-full justify-start gap-3 px-3 tracking-tight"
+          aria-busy={opening === provider ? true : undefined}
+          className={cn(
+            "h-10 w-full justify-start gap-3 px-3 tracking-tight",
+            provider === "apple" && APPLE_BUTTON,
+          )}
           disabled={opening !== null}
           key={provider}
           onClick={() => handleSignIn(provider)}
@@ -178,7 +194,7 @@ function SignScreen() {
           <ProviderLogo provider={provider} />
           {/* Centred against the button, not against the space left of the mark. */}
           <span className="flex-1 text-center">
-            {opening === provider
+            {opening === provider && provider !== "apple"
               ? `Opening ${providerName(provider)}…`
               : `Continue with ${providerName(provider)}`}
           </span>
