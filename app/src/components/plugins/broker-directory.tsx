@@ -219,7 +219,7 @@ export function BrokerDirectory({
     <PageShell
       backButton={
         place === "connections"
-          ? { label: "Connections", linkProps: { to: "/connections" } }
+          ? { label: "Apps", linkProps: { to: "/connections" } }
           : { label: paths.pluginsLabel, linkProps: paths.plugins() }
       }
       description={description.page}
