@@ -133,6 +133,22 @@ type Props = {
    * the screen is what the person came to type into (the full-size view of a Bot's screen).
    */
   autoFocus?: boolean;
+  /**
+   * Where the stream is, under the organization's API address, when it is not a Bot's computer's: the
+   * Windows computer's screen (`/windows-computer/screen`).
+   */
+  socketPath?: string;
+  /**
+   * Whether the person holds control right now, asked again before input is taken after a reconnect.
+   * A Bot's computer's control unless given: the Windows computer's page asks its own.
+   */
+  ownership?: () => Promise<boolean>;
+  /**
+   * How the picture is sized: across its container's width (the default), or as large as its container allows both
+   * ways at the screen's own shape (`contain`), for a container with a height of its own, such as a full-size view.
+   * Input is mapped through the picture's box, so either is driven the same way.
+   */
+  fit?: "width" | "contain";
   ref?: Ref<LiveScreenHandle>;
 };
 
@@ -145,11 +161,14 @@ type FrameMessage = {
 export function LiveScreen({
   computerId,
   driving,
+  socketPath,
+  ownership,
   onProblem,
   onReconnecting,
   retryKey = 0,
   label = "The Bot's screen. You have control. Click and type here.",
   autoFocus = false,
+  fit = "width",
   ref,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -455,7 +474,8 @@ export function LiveScreen({
         const socket = new WebSocket(
           socketUrl(
             apiSocketPath(
-              `/computers/${encodeURIComponent(computerId)}/screen`,
+              socketPath ??
+                `/computers/${encodeURIComponent(computerId)}/screen`,
             ),
           ),
         );
@@ -482,6 +502,7 @@ export function LiveScreen({
         };
       },
       verifyOwnership: async () => {
+        if (ownership) return ownership();
         const state = await readControl(computerId);
         return state?.holder === "human" && !state.transitioning;
       },
@@ -533,10 +554,16 @@ export function LiveScreen({
     )
       return;
     let live = true;
-    void readControl(computerId)
-      .then((state) => {
+    void (
+      ownership
+        ? ownership()
+        : readControl(computerId).then(
+            (state) => state?.holder === "human" && !state.transitioning,
+          )
+    )
+      .then((holds) => {
         if (!live || socketRef.current?.readyState !== WebSocket.OPEN) return;
-        inputReady.current = state?.holder === "human" && !state.transitioning;
+        inputReady.current = holds;
         setConnected(inputReady.current);
       })
       .catch(() => {
@@ -545,7 +572,7 @@ export function LiveScreen({
     return () => {
       live = false;
     };
-  }, [computerId, driving]);
+  }, [computerId, driving, ownership]);
 
   /**
    * A move or a scroll not sent yet, held until the next animation frame.
@@ -907,7 +934,7 @@ export function LiveScreen({
     <>
       <canvas
         ref={canvasRef}
-        className={`block h-auto w-full ${driving ? "cursor-default focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring" : ""}`}
+        className={`block ${fit === "contain" ? "mx-auto h-auto max-h-full w-auto max-w-full" : "h-auto w-full"} ${driving ? "cursor-default focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring" : ""}`}
         // Only forward input during takeover. Then the screen is a stop in the Tab order and takes every key while it has
         // the focus, which is what a screen reader is told by `application`.
         {...(driving

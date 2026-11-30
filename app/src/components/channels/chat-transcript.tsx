@@ -184,10 +184,12 @@ import { ReplyToolbar } from "./telemetry-assistant-message";
 import {
   dropRepeatedAppCards,
   groupToolSteps,
+  ServerStepIcon,
   ToolActivity,
   type ToolGroup,
   type TranscriptItem,
   useDrawnTool,
+  useReportsDesktopActivity,
 } from "./tool-activity";
 import { ToolRenderBoundary, toolCallFinal } from "./tool-boundary";
 import { ToolLine } from "./tool-line";
@@ -1260,8 +1262,13 @@ const TranscriptMessage = memo(function TranscriptMessage({
            * Its room is kept while the reply is still being written, unseen and out of reach, so the
            * reply does not move when its turn ends and the toolbar shows: the transcript holds a
            * reply still at that moment (transcript-room.test.tsx).
+           *
+           * ONLY WHILE IT IS THE NEWEST ROW. A line the Bot says on the way, with a step drawn after
+           * it, is the last words of the reply so far too, and kept the room: the step under way sat
+           * about 80 pixels under it, three times the gap between any other two rows, until the
+           * Bot said its next line (step-rows-layout.test.tsx).
            */}
-          {!isUser && copy !== undefined ? (
+          {!isUser && copy !== undefined && (settled || streaming) ? (
             <div
               aria-hidden={settled ? undefined : true}
               className={cn("mt-5", !settled && "invisible")}
@@ -1802,7 +1809,12 @@ const ToolCallBody = memo(function ToolCallBody({
             fallback={
               // OpenBot settings' tools draw their own cards (components/settings-tools).
               settingsToolCardFor(name) ? (
-                <SettingsToolCall args={args} name={name} result={result} />
+                <SettingsToolCall
+                  args={args}
+                  name={name}
+                  place={{ toolCallId, latest }}
+                  result={result}
+                />
               ) : (
                 <ServerToolLine
                   args={args}
@@ -1874,6 +1886,7 @@ const ToolRow = memo(function ToolRow({
   spokeAfter,
 }: ToolRowProps) {
   const [only] = steps;
+  useReportsDesktopActivity(steps, active);
   return (
     <TurnInFlightContext.Provider value={inFlight}>
       <Arriving>
@@ -2030,6 +2043,7 @@ export function ServerToolLine({
       <ToolLine
         {...(detail ? { detail } : {})}
         bare
+        icon={<ServerStepIcon name={name} />}
         label={label}
         running={running}
       >
@@ -2050,6 +2064,7 @@ export function ServerToolLine({
       {...(failed && ownToolFailedLabel(name)
         ? { failedLabel: ownToolFailedLabel(name) ?? undefined }
         : {})}
+      icon={<ServerStepIcon name={name} />}
       label={label}
       refused={refused}
       failed={failed}
@@ -2187,6 +2202,12 @@ const SEND_SCROLL_MS = 700;
  * of a channel being opened: the conversation visibly loaded and then slid. The first id seen once
  * history is in is the baseline, never a send.
  *
+ * And history keeps arriving after that baseline, too: the gateway snapshot can lag the store, so
+ * the stored thread merges in once the restore gate lifts (a join still answering at its deadline
+ * shows what has arrived so far); a slow voice service delivers its cards late; a roster re-read
+ * can add a turn. Any of those can bring a newer user message, which is the same signal a send
+ * gives, so the glide also asks what arrived with the new id: see `arrivedAsOneSend`.
+ *
  * Exported so it can be checked without mounting anything.
  */
 export function shouldGlideOnSend({
@@ -2194,18 +2215,46 @@ export function shouldGlideOnSend({
   next,
   restoring,
   reducedMotion,
+  oneSend,
 }: {
   previous: string | null;
   next: string | null;
   restoring: boolean;
   reducedMotion: boolean;
+  /** Whether the rows that arrived with the new id are one send: see `arrivedAsOneSend`. */
+  oneSend: boolean;
 }): boolean {
   return (
     !restoring &&
     !reducedMotion &&
     previous !== null &&
     next !== null &&
-    previous !== next
+    previous !== next &&
+    oneSend
+  );
+}
+
+/**
+ * Whether the rows that arrived in one commit are a single send from the person.
+ *
+ * A send is one turn of the person's own: their words, and the files sent with them, which are a
+ * row of their own (`${messageId}:attachments`), so a send with a file and words is two rows. The
+ * Bot's answer arrives after it, in renders of its own. History is anything else arriving at once:
+ * more than one of the person's turns (the stored thread merging in), or the Bot's rows alongside
+ * theirs (a turn read back with its answer). That never glides.
+ *
+ * `arrived` is the rows whose ids were not in the transcript at the last commit, in order.
+ * Exported so it can be checked without mounting anything.
+ */
+export function arrivedAsOneSend(arrived: readonly TranscriptItem[]): boolean {
+  const first = arrived[0];
+  if (first === undefined) return false;
+  const turn = turnOf(first);
+  return arrived.every(
+    (item) =>
+      turnOf(item) === turn &&
+      (item.kind === "attachments" ||
+        (item.kind === "text" && isPersonSentMessage(item.role, item.text))),
   );
 }
 
@@ -2214,6 +2263,7 @@ function useSmoothSendScroll(
   newestUserMessageId: string | null,
   restoring: boolean,
   onSend: () => void,
+  items: readonly TranscriptItem[],
 ) {
   const reducedMotion = useReducedMotion();
   const seenRef = useRef<string | null>(null);
@@ -2223,6 +2273,25 @@ function useSmoothSendScroll(
    * that holds only firings, the person's first message has nothing before it and is still a send.
    */
   const openRef = useRef(false);
+  /*
+   * The rows on screen at the last commit, and whether what this commit added is one send.
+   *
+   * WORKED OUT IN AN EFFECT THAT RUNS ON EVERY COMMIT, NOT IN RENDER. Render can run more than once
+   * for one commit (StrictMode does it on every update in development), and a count kept in render
+   * saw the send the first time and nothing the second, so a send never glided. A commit happens
+   * once. And on every commit, not only when the newest person-sent id changes: the Bot's rows
+   * arrive in commits of their own, and must be counted as seen by the time the next send lands.
+   * Declared before the glide's effect, so it has run by the time that one reads it.
+   */
+  const committedIdsRef = useRef<ReadonlySet<string> | null>(null);
+  const oneSendRef = useRef(false);
+  useLayoutEffect(() => {
+    const committed = committedIdsRef.current;
+    oneSendRef.current =
+      committed !== null &&
+      arrivedAsOneSend(items.filter((item) => !committed.has(item.id)));
+    committedIdsRef.current = new Set(items.map((item) => item.id));
+  });
 
   useLayoutEffect(() => {
     const element = viewport.current;
@@ -2249,6 +2318,7 @@ function useSmoothSendScroll(
         next: newestUserMessageId,
         restoring,
         reducedMotion: reducedMotion ?? false,
+        oneSend: oneSendRef.current,
       })
     ) {
       return;
@@ -2469,6 +2539,7 @@ export function ChatTranscript({
     newestUserMessageId,
     restoring,
     followOnSend,
+    items,
   );
 
   /* Which tool calls are still the latest thing, for an app card: see `latestFrom`. */

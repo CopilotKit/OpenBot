@@ -2025,7 +2025,11 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
                 ? "OpenBot is ready on this computer."
                 : leftoverVolumes.length > 0
                   ? "OpenBot starts once you choose what happens to the data a previous installation left."
-                  : "OpenBot is setting up on this computer. This can take a few minutes."}
+                  : // Not "setting up" over a failure: it isn't, and the line pushed Retry below
+                    // the fold at the window's smallest size.
+                    local.stopped && (startFailure ?? local.problem)
+                    ? "OpenBot didn't start. See what to do below."
+                    : "OpenBot is setting up on this computer. This can take a few minutes."}
             </p>
           </header>
           <div className="setup-body">

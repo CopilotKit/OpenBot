@@ -214,7 +214,7 @@ const events = (page: Page) =>
   page.evaluate(() => (window as unknown as { __events: string[] }).__events);
 
 async function search(page: Page, term: string) {
-  await page.getByRole("textbox", { name: "Search connections" }).fill(term);
+  await page.getByRole("textbox", { name: "Search apps" }).fill(term);
 }
 
 describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {

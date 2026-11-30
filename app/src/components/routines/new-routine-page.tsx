@@ -621,10 +621,7 @@ export function NewRoutinePage({
                                           <FieldDescription>
                                             Events come from the repositories
                                             you connected in{" "}
-                                            <Link to="/connections">
-                                              Connections
-                                            </Link>
-                                            .
+                                            <Link to="/connections">Apps</Link>.
                                           </FieldDescription>
                                         ) : null}
                                       </Field>

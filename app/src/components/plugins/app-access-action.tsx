@@ -1136,7 +1136,7 @@ function AddAndConnectAction({
         candidate.title.toLocaleLowerCase() === name.toLocaleLowerCase(),
     );
     if (!entry)
-      throw new Error(`Couldn't find ${name} to add. Find it in Connections.`);
+      throw new Error(`Couldn't find ${name} to add. Find it in Apps.`);
     return entry.id;
   };
   const turnOn = adding
