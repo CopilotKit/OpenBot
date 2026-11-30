@@ -68,7 +68,8 @@ export function artifactSnapshotOf(
     kind: artifact.kind,
     version: artifact.version,
     ...(artifact.url ? { url: artifact.url } : {}),
-    note: typeof given.note === "string" && given.note.trim() ? given.note : null,
+    note:
+      typeof given.note === "string" && given.note.trim() ? given.note : null,
     restoredFrom: parsed.data.restoredFrom ?? null,
   };
 }
