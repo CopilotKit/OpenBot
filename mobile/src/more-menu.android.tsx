@@ -27,6 +27,8 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useCSSVariable, useUniwind } from "uniwind";
+import { Icon } from "./components/icon";
+import { MORE_ICONS } from "./more-icons";
 import { MORE_ITEMS, waitingLabel } from "./more-items";
 
 export function MoreMenu({
@@ -98,6 +100,14 @@ export function MoreMenu({
                     router.push(item.route);
                   }}
                 >
+                  <DropdownMenuItem.LeadingIcon>
+                    {/* The app's own glyph, as More's screen and every other screen draw it. */}
+                    <RNHostView matchContents>
+                      <View>
+                        <Icon icon={MORE_ICONS[item.key]} size={20} />
+                      </View>
+                    </RNHostView>
+                  </DropdownMenuItem.LeadingIcon>
                   <DropdownMenuItem.Text>
                     <MenuText>{item.title}</MenuText>
                   </DropdownMenuItem.Text>

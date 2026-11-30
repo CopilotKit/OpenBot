@@ -10,26 +10,10 @@ import {
   Section,
   Text,
 } from "../../../src/components";
-import {
-  IconBell,
-  IconBook,
-  IconBrain,
-  IconChevronRight,
-  IconClock,
-  IconPlug,
-  type TablerIcon,
-} from "../../../src/icons";
+import { IconChevronRight } from "../../../src/icons";
+import { MORE_ICONS } from "../../../src/more-icons";
 import { MORE_ITEMS, type MoreItem } from "../../../src/more-items";
 import { useWaitingCount } from "../../../src/waiting-count";
-
-/** Each part's glyph in the app's own set, which what is inside a screen is drawn with. */
-const ICONS: Record<MoreItem["key"], TablerIcon> = {
-  routines: IconClock,
-  notifications: IconBell,
-  memory: IconBrain,
-  skills: IconBook,
-  connections: IconPlug,
-};
 
 /**
  * More: the parts of the app that don't have a tab (src/more-items.ts). The routines Bots run, what every Bot
@@ -45,7 +29,7 @@ export default function More() {
   const row = (item: MoreItem) => (
     <Row
       key={item.key}
-      icon={ICONS[item.key]}
+      icon={MORE_ICONS[item.key]}
       title={item.title}
       description={
         item.key === "notifications" && waiting
