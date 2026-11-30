@@ -368,9 +368,13 @@ test.skipIf(!compose)(
           >;
         }
       ).services;
+      // With the artifacts store and its bucket set-up, which `server` waits on, so Compose brings
+      // them up for those apps too.
       expect(Object.keys(services).sort()).toEqual([
         "agent-computer",
         "migrate",
+        "object-storage",
+        "object-storage-init",
         "postgres",
         "server",
         "worker",
