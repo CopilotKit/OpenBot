@@ -175,6 +175,7 @@ tags:
   - { name: CopilotKit management, description: "Connecting a self-hosted OpenBot to CopilotKit's management service, which keeps it up to date in the company's own cluster through an agent installed there. Only the administrators of the organization `default` manage it, and only on the team edition a company runs itself." }
   - { name: Web push, description: "The browsers a person turned notifications on in, which their Bots send push notifications to through each browser's own push service, and the key a browser subscribes with." }
   - { name: Moving to OpenBot Cloud, description: "Moving what a person has in an OpenBot on their own computer to an organization on OpenBot Cloud: exporting it there as a bundle, importing the bundle on Cloud, and checking that everything arrived before anything is removed. Connections to apps never carry their sign-in, and a model key moves only when the person chooses, sealed to the import." }
+  - { name: Artifact sharing, description: "Who can see and edit an artifact: its audience (only its owner, everyone in the organization, or anyone with its link), the people and teams it is shared with as viewers or editors, people outside the organization invited by email with a one-time code, requests for access, and the organization's artifact policy. Every route that touches an artifact asks the same rule." }
 paths:
   /api/v2/organizations/{organizationId}/reactions: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reactions' }
   /api/v2/organizations/{organizationId}/bots: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots' }
@@ -573,6 +574,16 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/conversations/{conversationId}/approvals: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1conversations~1{conversationId}~1approvals' }
   /api/v2/organizations/{organizationId}/web-push-key: { $ref: './web-push.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1web-push-key' }
   /api/v2/organizations/{organizationId}/people/{personId}/web-push-subscriptions/{subscriptionId}: { $ref: './web-push.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1web-push-subscriptions~1{subscriptionId}' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/sharing: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1sharing' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/sharing/visibility: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1sharing~1visibility' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/sharing/people/{personId}: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1sharing~1people~1{personId}' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/sharing/teams/{teamId}: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1sharing~1teams~1{teamId}' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/sharing/invites: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1sharing~1invites' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/sharing/invites/{inviteId}: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1sharing~1invites~1{inviteId}' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/sharing/access-requests/{requestId}: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1sharing~1access-requests~1{requestId}' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/access-requests: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1access-requests' }
+  /api/v2/organizations/{organizationId}/settings/artifacts: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1artifacts' }
+  /api/v2/artifact-invites/redeem: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1artifact-invites~1redeem' }
 components:
   securitySchemes:
     webSession:
@@ -750,6 +761,8 @@ components:
             exports:write: Start and remove the signed-in person's exports for moving to OpenBot Cloud.
             imports:read: Read the signed-in person's imports into OpenBot Cloud and check what arrived.
             imports:write: Start an import into OpenBot Cloud as the signed-in person, upload its bundle and import it.
+            artifacts:read: Read the artifacts the signed-in person can see, their versions and who they are shared with.
+            artifacts:write: Make and change the signed-in person's artifacts, share them, invite people to them and ask for access to others.
     apiKey:
       type: http
       scheme: bearer
