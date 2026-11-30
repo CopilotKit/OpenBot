@@ -6,11 +6,12 @@ import {
   IconCloud,
   IconCpu,
   IconCube,
+  IconPlus,
 } from "@tabler/icons-react";
 import { useMemo, useRef, useState } from "react";
 import { HarnessMark } from "@/components/agents/harness-mark";
 import { reconnectPath } from "@/components/channels/stopped-connection-notice";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Combobox,
   ComboboxCollection,
@@ -26,7 +27,9 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useCanConnectProviders } from "@/lib/ai-connection/can-connect";
 import { connectionName } from "@/lib/ai-connection/describe";
+import { PROVIDERS_ADDRESS } from "@/lib/ai-connection/paths";
 import { providerById, providerRetired } from "@/lib/ai-connection/providers";
 import { markFor } from "@/lib/marks";
 import {
@@ -47,6 +50,9 @@ import type {
   ModelOption,
 } from "@/lib/models/queries";
 import { cn } from "@/lib/utils";
+
+/** The plus beside the search, and its tooltip. */
+const CONNECT_MORE = "Connect more providers";
 
 /** The composer's message box around `inside`, if it is in one. */
 function messageBox(inside: HTMLElement | null): HTMLElement | null {
@@ -376,6 +382,8 @@ function Picker({
   /** The providers rail, down the left: with two connections or more, beside the models. */
   const rail = connections.length > 1 && !effortsOnly;
   const modelsColumn = rail ? "col-start-2" : "col-start-1";
+  /** Beside the search, for whoever can connect another AI: Settings → AI providers. */
+  const connectMore = useCanConnectProviders() && !effortsOnly;
 
   const effortText = running
     ? effortLabel(running)
@@ -590,11 +598,39 @@ function Picker({
               ? // Out of the popup's flow, so it takes no row: as `sr-only` it still held one, a
                 // blank band under the last effort.
                 "pointer-events-none absolute! m-0! h-0! w-0! overflow-hidden border-0! opacity-0"
-              : cn(modelsColumn, "row-start-1")
+              : cn(modelsColumn, "row-start-1", connectMore && "mr-11!")
           }
           placeholder="Search models"
           showTrigger={false}
         />
+        {connectMore ? (
+          /*
+           * In the search's own cell, at its right end: not an option, so the arrows never land on
+           * it, and pressing it doesn't take the focus from the search first. A page of its own,
+           * so it leaves the conversation as a link does.
+           */
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                // A link that looks like the row's icon buttons: it opens a page, not an action.
+                <a
+                  aria-label={CONNECT_MORE}
+                  className={cn(
+                    buttonVariants({ variant: "ghost", size: "icon" }),
+                    modelsColumn,
+                    "row-start-1 mt-2 mr-2 justify-self-end text-muted-foreground",
+                  )}
+                  href={PROVIDERS_ADDRESS}
+                  onMouseDown={(event) => event.preventDefault()}
+                  tabIndex={-1}
+                />
+              }
+            >
+              <IconPlus aria-hidden />
+            </TooltipTrigger>
+            <TooltipContent side="right">{CONNECT_MORE}</TooltipContent>
+          </Tooltip>
+        ) : null}
         {noModels && !effortsOnly ? (
           <p
             className={cn(
