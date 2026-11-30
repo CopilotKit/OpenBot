@@ -1232,6 +1232,19 @@ components:
               type: integer
               minimum: 1
               description: The number of its current version.
+            contentUrl:
+              $ref: '#/components/schemas/ArtifactContentUrl'
+    ArtifactContentUrl:
+      type: [string, 'null']
+      format: uri
+      maxLength: 4096
+      description: >-
+        Where a page artifact's page runs, sandboxed, on the artifacts host: the
+        address to frame, with a signed ticket of a few minutes naming the
+        caller (the app's own session never reaches the artifacts host). Read
+        it again for a fresh ticket rather than keeping it. Null for a typed
+        kind, which OpenBot draws with its own components, and where this
+        OpenBot has no artifacts host.
     ArtifactResponse:
       type: object
       required: [artifact]
@@ -1328,6 +1341,8 @@ components:
           $ref: '#/components/schemas/ArtifactVersion'
         content:
           $ref: '#/components/schemas/ArtifactContent'
+        contentUrl:
+          $ref: '#/components/schemas/ArtifactContentUrl'
     ArtifactWriteResult:
       type: object
       description: An artifact after a write, and the version the write made.
@@ -1663,8 +1678,9 @@ components:
   responses:
     ArtifactContentInvalid:
       description: >-
-        The content doesn't fit the artifact's kind. Nothing was saved. The
-        problem lists every issue by its path.
+        The content doesn't fit the artifact's kind, or a page's files don't
+        compile into its page. Nothing was saved. The problem lists every issue
+        by its path (a compile error by the file and line it is in).
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'

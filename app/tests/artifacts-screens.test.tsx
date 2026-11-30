@@ -147,6 +147,11 @@ async function open(options: {
   theme: Theme;
   window: Window;
   host?: boolean;
+  /**
+   * The artifacts host's mark without the organization, as the server serves it to somebody who
+   * may not see the artifact yet.
+   */
+  unnamed?: boolean;
   ready: (page: Page) => Promise<unknown>;
 }): Promise<Opened> {
   const page = await browser.newPage({
@@ -200,7 +205,11 @@ async function open(options: {
   await page.route(`${ORIGIN}/**`, serve(""));
   await page.route(
     `${ARTIFACTS_HOST}/**`,
-    serve('<meta name="openbot-artifacts-host" content="default">'),
+    serve(
+      options.unnamed
+        ? '<meta name="openbot:surface" content="artifact-viewer">'
+        : '<meta name="openbot:surface" content="artifact-viewer" data-organization="default">',
+    ),
   );
   const sockets = new Map<string, WebSocketRoute>();
   await page.routeWebSocket(/.*/, (socket) => {
@@ -700,6 +709,8 @@ describe.skipIf(!asked)("the artifacts host", () => {
       entry: "app",
       path: `/${PLAN_ID}?outside=1`,
       host: true,
+      // Not open to them yet, so the host names no organization: the code's answer does.
+      unnamed: true,
       theme: "light",
       window: WIDE,
       ready: (one) => one.getByLabel("Were you sent a code?").waitFor(),

@@ -24,7 +24,8 @@ export function ArtifactPreview({
   artifactId,
   kind,
   content,
-  link,
+  contentUrl,
+  conversationId,
   version,
   title,
   files,
@@ -35,8 +36,10 @@ export function ArtifactPreview({
   artifactId?: string;
   kind: string;
   content: unknown;
-  /** The artifact's own address, for a page, when the caller has it. */
-  link?: string;
+  /** A page's address on the artifacts host, from the version read (its `contentUrl`). */
+  contentUrl?: string | null;
+  /** The conversation the artifact was made in, for a page's Try fixing. */
+  conversationId?: string | null;
   version: number;
   title: string;
   /** The version's source, for a kind with no renderer. */
@@ -70,7 +73,8 @@ export function ArtifactPreview({
       return artifactId ? (
         <PageFrame
           artifactId={artifactId}
-          link={link}
+          contentUrl={contentUrl}
+          conversationId={conversationId}
           title={title}
           version={version}
         />

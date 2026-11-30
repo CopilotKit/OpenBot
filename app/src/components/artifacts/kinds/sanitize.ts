@@ -52,6 +52,27 @@ function instance() {
   return purifier;
 }
 
+/**
+ * Parse through the page's `default` Trusted Types policy (lib/trusted-types.ts), never a policy of
+ * this instance's own. Left to itself DOMPurify makes one named `dompurify`, and the diagram
+ * library's copy of DOMPurify makes the same one, so whichever came second was a refused duplicate
+ * (a Trusted Types violation on every page with a diagram and an html block or SVG). `default`
+ * cleans the markup with the app's own rules first; the rules here then apply on top.
+ */
+function parsing(): Pick<
+  Config,
+  "TRUSTED_TYPES_POLICY" | "RETURN_TRUSTED_TYPE"
+> {
+  const policy = (
+    window as unknown as {
+      trustedTypes?: { defaultPolicy: Config["TRUSTED_TYPES_POLICY"] | null };
+    }
+  ).trustedTypes?.defaultPolicy;
+  return policy
+    ? { TRUSTED_TYPES_POLICY: policy, RETURN_TRUSTED_TYPE: false }
+    : {};
+}
+
 const FORBID_TAGS = [
   "script",
   "iframe",
@@ -75,6 +96,7 @@ export function sanitizeHtml(html: string): string {
     USE_PROFILES: { html: true, svg: true, svgFilters: true },
     FORBID_TAGS: [...FORBID_TAGS, "style"],
     FORBID_ATTR: ["style", "class", "id"],
+    ...parsing(),
   };
   return instance().sanitize(html, config) as string;
 }
@@ -89,6 +111,7 @@ export function sanitizeSvg(svg: string): string {
     ADD_TAGS: ["style"],
     FORBID_TAGS,
     FORBID_ATTR: ["style"],
+    ...parsing(),
   };
   return instance().sanitize(svg, config) as string;
 }
@@ -99,6 +122,7 @@ export function sanitizeMermaidSvg(svg: string): string {
     USE_PROFILES: { svg: true, svgFilters: true },
     ADD_TAGS: ["style"],
     FORBID_TAGS,
+    ...parsing(),
   };
   return instance().sanitize(svg, config) as string;
 }

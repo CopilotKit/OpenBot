@@ -20,24 +20,31 @@ import { ArtifactsHostPage } from "./host-page";
 
 /**
  * THE ARTIFACTS HOST'S PAGE. The server answers `artifacts.open.bot/<id>` (or a self-hosted
- * install's own artifacts host) with the app's page and this meta tag in its head, naming the
- * organization the artifact belongs to:
+ * install's own artifacts host) with the app's page and this meta tag in its head:
  *
- *   <meta name="openbot-artifacts-host" content="<organizationId>">
+ *   <meta name="openbot:surface" content="artifact-viewer" data-organization="<organizationId>">
  *
  * `main.tsx` finds it and boots this instead of the app: one page, the artifact at `/<id>`, read
- * through the same API as the app, under that organization. The artifact's untrusted content is
- * never in this page; a page artifact runs from `/<id>/content` in its sandboxed frame.
+ * through the same API as the app, under that organization. The organization is named only to
+ * somebody who may already see the artifact; anybody else gets the mark without it, and is offered
+ * the box for an invitation's code, whose answer names the organization. The artifact's untrusted
+ * content is never in this page; a page artifact runs from `/<id>/content` in its sandboxed frame.
  */
-export const ARTIFACTS_HOST_META = "openbot-artifacts-host";
+export const ARTIFACTS_HOST_META = "openbot:surface";
+export const ARTIFACTS_HOST_SURFACE = "artifact-viewer";
 
-/** The organization the artifacts host names, or null when this page is the app. */
-export function artifactsHostOrganization(doc: Document): string | null {
-  const content = doc
-    .querySelector(`meta[name="${ARTIFACTS_HOST_META}"]`)
-    ?.getAttribute("content")
-    ?.trim();
-  return content ? content : null;
+/**
+ * Whether this page is the artifacts host's, and the organization it names: undefined when this
+ * page is the app, null when it is the artifacts host's but names no organization (yet).
+ */
+export function artifactsHostOrganization(
+  doc: Document,
+): string | null | undefined {
+  const meta = doc.querySelector(`meta[name="${ARTIFACTS_HOST_META}"]`);
+  if (meta?.getAttribute("content")?.trim() !== ARTIFACTS_HOST_SURFACE)
+    return undefined;
+  const organization = meta.getAttribute("data-organization")?.trim();
+  return organization ? organization : null;
 }
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
@@ -71,8 +78,11 @@ export function createArtifactsHostRouter() {
   });
 }
 
-export function bootArtifactsHost(root: HTMLElement, organizationId: string) {
-  setCurrentOrganization(organizationId);
+export function bootArtifactsHost(
+  root: HTMLElement,
+  organizationId: string | null,
+) {
+  if (organizationId) setCurrentOrganization(organizationId);
   const router = createArtifactsHostRouter();
   createRoot(root).render(
     <StrictMode>

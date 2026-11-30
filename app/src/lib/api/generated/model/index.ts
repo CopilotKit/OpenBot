@@ -193,6 +193,7 @@ export * from "./artifactContent";
 export * from "./artifactContentInvalidResponse";
 export * from "./artifactContentIssue";
 export * from "./artifactContentProblem";
+export * from "./artifactContentUrl";
 export * from "./artifactDiff";
 export * from "./artifactDiffFormat";
 export * from "./artifactEdit";

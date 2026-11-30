@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import {
   ArtifactViewer,
+  NOT_THERE,
   viewerFailure,
 } from "@/components/artifacts/viewer/artifact-viewer";
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
@@ -14,6 +15,10 @@ import { redeemArtifactInviteMutationOptions } from "@/lib/artifacts/sharing/mut
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { ClientError } from "@/lib/client";
 import { failureSaid } from "@/lib/load-failure";
+import {
+  setCurrentOrganization,
+  useCurrentOrganizationId,
+} from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
 /**
@@ -35,17 +40,26 @@ export function ArtifactsHostPage({
   onVersionChange: (version: number | undefined) => void;
 }) {
   const me = useQuery(currentUserQueryOptions());
-  const artifact = useQuery(artifactQueryOptions(artifactId));
-  if (me.isPending || artifact.isPending) return null;
+  // The host names the artifact's organization only to somebody who may already see it; for anybody
+  // else the artifact is not readable yet, and an invitation's code names it (CodeForm).
+  const organization = useCurrentOrganizationId();
+  const artifact = useQuery({
+    ...artifactQueryOptions(artifactId),
+    enabled: organization !== undefined,
+  });
+  if (me.isPending || (organization !== undefined && artifact.isPending))
+    return null;
   const outside = !me.data;
+  const unnamed = organization === undefined;
   const refused =
-    artifact.error instanceof ClientError &&
-    (artifact.error.status === 404 ||
-      artifact.error.status === 403 ||
-      artifact.error.status === 401);
+    unnamed ||
+    (artifact.error instanceof ClientError &&
+      (artifact.error.status === 404 ||
+        artifact.error.status === 403 ||
+        artifact.error.status === 401));
   return (
     <HostFrame outside={outside}>
-      {artifact.error ? (
+      {unnamed || artifact.error ? (
         // A narrow column of its own: one sentence and, for somebody outside, one box.
         <div className="mx-auto w-full max-w-sm px-4 py-16">
           <Card className="flex flex-col gap-4 p-5">
@@ -54,7 +68,7 @@ export function ArtifactsHostPage({
                 <IconLock aria-hidden className="size-4" />
               </span>
               <p className="text-sm" role="alert">
-                {viewerFailure(artifact.error)}
+                {artifact.error ? viewerFailure(artifact.error) : NOT_THERE}
               </p>
             </div>
             {outside && refused ? <CodeForm artifactId={artifactId} /> : null}
@@ -65,7 +79,6 @@ export function ArtifactsHostPage({
           artifactId={artifactId}
           inApp={false}
           key={artifactId}
-          link={`${window.location.origin}/${encodeURIComponent(artifactId)}`}
           onVersionChange={onVersionChange}
           outside={outside}
           place="page"
@@ -83,7 +96,14 @@ function CodeForm({ artifactId }: { artifactId: string }) {
   const redeem = useMutation(redeemArtifactInviteMutationOptions(queryClient));
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (code.trim()) redeem.mutate({ artifactId, code: code.trim() });
+    if (code.trim())
+      redeem.mutate(
+        { artifactId, code: code.trim() },
+        // The answer names the artifact's organization, which the page reads it under from now on.
+        {
+          onSuccess: (opened) => setCurrentOrganization(opened.organizationId),
+        },
+      );
   };
   return (
     <form className="flex flex-col gap-2" onSubmit={submit}>

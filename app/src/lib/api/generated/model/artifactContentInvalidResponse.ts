@@ -4,6 +4,6 @@
 import type { ArtifactContentProblem } from "./artifactContentProblem";
 
 /**
- * The content doesn't fit the artifact's kind. Nothing was saved. The problem lists every issue by its path.
+ * The content doesn't fit the artifact's kind, or a page's files don't compile into its page. Nothing was saved. The problem lists every issue by its path (a compile error by the file and line it is in).
  */
 export type ArtifactContentInvalidResponse = ArtifactContentProblem;

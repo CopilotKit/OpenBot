@@ -17,7 +17,7 @@ import { router } from "@/router";
  */
 const root = document.getElementById("root");
 const host = artifactsHostOrganization(document);
-if (root && host) bootArtifactsHost(root, host);
+if (root && host !== undefined) bootArtifactsHost(root, host);
 else if (root)
   createRoot(root).render(
     <QueryClientProvider client={queryClient}>

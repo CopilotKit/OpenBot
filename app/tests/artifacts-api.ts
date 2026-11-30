@@ -233,15 +233,22 @@ export function createArtifactsServer(options: {
     createdAt: artifact.createdAt,
     updatedAt: artifact.updatedAt,
   });
+  /** A page's address on the artifacts host, with a ticket, as the server gives it. */
+  const contentUrl = (artifact: Stored, number?: number) =>
+    artifact.kind === "page"
+      ? `${ARTIFACTS_HOST}/${artifact.id}${number === undefined ? "" : `/v/${number}`}/content?ticket=test-ticket`
+      : null;
   const record = (artifact: Stored): Artifact => ({
     ...summary(artifact),
     currentVersion: artifact.versions.length,
+    contentUrl: contentUrl(artifact),
   });
   const content = (artifact: Stored, number: number) => ({
     artifactId: artifact.id,
     kind: artifact.kind,
     version: versionOf(artifact, number),
     content: (artifact.versions[number - 1] as SeedVersion).content,
+    contentUrl: contentUrl(artifact, number),
   });
   const sharing = (artifact: Stored): ArtifactSharing => {
     const owner = artifact.owner.id === options.me.id;

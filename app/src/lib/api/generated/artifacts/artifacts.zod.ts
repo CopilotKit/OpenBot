@@ -247,6 +247,8 @@ export const CreateArtifactBody = zod.object({
     .optional(),
 });
 
+export const createArtifactResponseArtifactTwoContentUrlMax = 4096;
+
 export const createArtifactResponseVersionBytesMin = 0;
 
 export const CreateArtifactResponse = zod
@@ -326,6 +328,13 @@ export const CreateArtifactResponse = zod
             .int()
             .min(1)
             .describe("The number of its current version."),
+          contentUrl: zod
+            .url()
+            .max(createArtifactResponseArtifactTwoContentUrlMax)
+            .nullish()
+            .describe(
+              "Where a page artifact's page runs, sandboxed, on the artifacts host: the address to frame, with a signed ticket of a few minutes naming the caller (the app's own session never reaches the artifacts host). Read it again for a fresh ticket rather than keeping it. Null for a typed kind, which OpenBot draws with its own components, and where this OpenBot has no artifacts host.",
+            ),
         }),
       )
       .describe("One artifact, with its current version's number."),
@@ -426,6 +435,8 @@ export const GetArtifactParams = zod.object({
     ),
 });
 
+export const getArtifactResponseArtifactTwoContentUrlMax = 4096;
+
 export const GetArtifactResponse = zod.object({
   artifact: zod
     .object({
@@ -498,6 +509,13 @@ export const GetArtifactResponse = zod.object({
           .int()
           .min(1)
           .describe("The number of its current version."),
+        contentUrl: zod
+          .url()
+          .max(getArtifactResponseArtifactTwoContentUrlMax)
+          .nullish()
+          .describe(
+            "Where a page artifact's page runs, sandboxed, on the artifacts host: the address to frame, with a signed ticket of a few minutes naming the caller (the app's own session never reaches the artifacts host). Read it again for a fresh ticket rather than keeping it. Null for a typed kind, which OpenBot draws with its own components, and where this OpenBot has no artifacts host.",
+          ),
       }),
     )
     .describe("One artifact, with its current version's number."),
@@ -563,6 +581,8 @@ export const UpdateArtifactBody = zod.object({
     .optional()
     .describe("Pin it for the caller, or unpin it."),
 });
+
+export const updateArtifactResponseArtifactTwoContentUrlMax = 4096;
 
 export const UpdateArtifactResponse = zod.object({
   artifact: zod
@@ -636,6 +656,13 @@ export const UpdateArtifactResponse = zod.object({
           .int()
           .min(1)
           .describe("The number of its current version."),
+        contentUrl: zod
+          .url()
+          .max(updateArtifactResponseArtifactTwoContentUrlMax)
+          .nullish()
+          .describe(
+            "Where a page artifact's page runs, sandboxed, on the artifacts host: the address to frame, with a signed ticket of a few minutes naming the caller (the app's own session never reaches the artifacts host). Read it again for a fresh ticket rather than keeping it. Null for a typed kind, which OpenBot draws with its own components, and where this OpenBot has no artifacts host.",
+          ),
       }),
     )
     .describe("One artifact, with its current version's number."),
@@ -714,6 +741,8 @@ export const GetArtifactContentParams = zod.object({
 });
 
 export const getArtifactContentResponseVersionBytesMin = 0;
+
+export const getArtifactContentResponseContentUrlMax = 4096;
 
 export const GetArtifactContentResponse = zod
   .object({
@@ -795,6 +824,13 @@ export const GetArtifactContentResponse = zod
       .describe(
         "An artifact's content: the kind's own document. document is { markdown }. slides is { theme?, slides: [{ layout, blocks, notes? }] }. dashboard is { theme?, datasets, widgets }. sheet is { sheets: [{ name, columns, rows }] }. diagram is { format: mermaid | svg, source }. page is { files, entry, packages? }: its source files by path, the file that starts it, and the npm packages it uses at exact versions. theme is { colors?, fontFamily?, radius? } over OpenBot's own design. The server checks content against its kind before it saves it. Images and other files are uploaded with uploadArtifactAsset and named in content by their ref (asset:<sha256>), never inlined and never by an address. At most 8 MiB written as JSON.",
       ),
+    contentUrl: zod
+      .url()
+      .max(getArtifactContentResponseContentUrlMax)
+      .nullish()
+      .describe(
+        "Where a page artifact's page runs, sandboxed, on the artifacts host: the address to frame, with a signed ticket of a few minutes naming the caller (the app's own session never reaches the artifacts host). Read it again for a fresh ticket rather than keeping it. Null for a typed kind, which OpenBot draws with its own components, and where this OpenBot has no artifacts host.",
+      ),
   })
   .describe("One version of an artifact and its content.");
 
@@ -869,6 +905,8 @@ export const SaveArtifactContentBody = zod.object({
     .optional()
     .describe("What changed in this version, in a few words."),
 });
+
+export const saveArtifactContentResponseArtifactTwoContentUrlMax = 4096;
 
 export const saveArtifactContentResponseVersionBytesMin = 0;
 
@@ -949,6 +987,13 @@ export const SaveArtifactContentResponse = zod
             .int()
             .min(1)
             .describe("The number of its current version."),
+          contentUrl: zod
+            .url()
+            .max(saveArtifactContentResponseArtifactTwoContentUrlMax)
+            .nullish()
+            .describe(
+              "Where a page artifact's page runs, sandboxed, on the artifacts host: the address to frame, with a signed ticket of a few minutes naming the caller (the app's own session never reaches the artifacts host). Read it again for a fresh ticket rather than keeping it. Null for a typed kind, which OpenBot draws with its own components, and where this OpenBot has no artifacts host.",
+            ),
         }),
       )
       .describe("One artifact, with its current version's number."),
@@ -1124,6 +1169,8 @@ export const ApplyArtifactEditsBody = zod.object({
     .describe("What changed in this version, in a few words."),
 });
 
+export const applyArtifactEditsResponseArtifactTwoContentUrlMax = 4096;
+
 export const applyArtifactEditsResponseVersionBytesMin = 0;
 
 export const ApplyArtifactEditsResponse = zod
@@ -1203,6 +1250,13 @@ export const ApplyArtifactEditsResponse = zod
             .int()
             .min(1)
             .describe("The number of its current version."),
+          contentUrl: zod
+            .url()
+            .max(applyArtifactEditsResponseArtifactTwoContentUrlMax)
+            .nullish()
+            .describe(
+              "Where a page artifact's page runs, sandboxed, on the artifacts host: the address to frame, with a signed ticket of a few minutes naming the caller (the app's own session never reaches the artifacts host). Read it again for a fresh ticket rather than keeping it. Null for a typed kind, which OpenBot draws with its own components, and where this OpenBot has no artifacts host.",
+            ),
         }),
       )
       .describe("One artifact, with its current version's number."),
@@ -1373,6 +1427,8 @@ export const ApplyArtifactPatchBody = zod.object({
     .describe("What changed in this version, in a few words."),
 });
 
+export const applyArtifactPatchResponseArtifactTwoContentUrlMax = 4096;
+
 export const applyArtifactPatchResponseVersionBytesMin = 0;
 
 export const ApplyArtifactPatchResponse = zod
@@ -1452,6 +1508,13 @@ export const ApplyArtifactPatchResponse = zod
             .int()
             .min(1)
             .describe("The number of its current version."),
+          contentUrl: zod
+            .url()
+            .max(applyArtifactPatchResponseArtifactTwoContentUrlMax)
+            .nullish()
+            .describe(
+              "Where a page artifact's page runs, sandboxed, on the artifacts host: the address to frame, with a signed ticket of a few minutes naming the caller (the app's own session never reaches the artifacts host). Read it again for a fresh ticket rather than keeping it. Null for a typed kind, which OpenBot draws with its own components, and where this OpenBot has no artifacts host.",
+            ),
         }),
       )
       .describe("One artifact, with its current version's number."),
@@ -1708,6 +1771,8 @@ export const GetArtifactVersionParams = zod.object({
 
 export const getArtifactVersionResponseVersionBytesMin = 0;
 
+export const getArtifactVersionResponseContentUrlMax = 4096;
+
 export const GetArtifactVersionResponse = zod
   .object({
     artifactId: zod.string(),
@@ -1788,6 +1853,13 @@ export const GetArtifactVersionResponse = zod
       .describe(
         "An artifact's content: the kind's own document. document is { markdown }. slides is { theme?, slides: [{ layout, blocks, notes? }] }. dashboard is { theme?, datasets, widgets }. sheet is { sheets: [{ name, columns, rows }] }. diagram is { format: mermaid | svg, source }. page is { files, entry, packages? }: its source files by path, the file that starts it, and the npm packages it uses at exact versions. theme is { colors?, fontFamily?, radius? } over OpenBot's own design. The server checks content against its kind before it saves it. Images and other files are uploaded with uploadArtifactAsset and named in content by their ref (asset:<sha256>), never inlined and never by an address. At most 8 MiB written as JSON.",
       ),
+    contentUrl: zod
+      .url()
+      .max(getArtifactVersionResponseContentUrlMax)
+      .nullish()
+      .describe(
+        "Where a page artifact's page runs, sandboxed, on the artifacts host: the address to frame, with a signed ticket of a few minutes naming the caller (the app's own session never reaches the artifacts host). Read it again for a fresh ticket rather than keeping it. Null for a typed kind, which OpenBot draws with its own components, and where this OpenBot has no artifacts host.",
+      ),
   })
   .describe("One version of an artifact and its content.");
 
@@ -1863,6 +1935,8 @@ export const RestoreArtifactVersionBody = zod.object({
     .optional()
     .describe("What changed in this version, in a few words."),
 });
+
+export const restoreArtifactVersionResponseArtifactTwoContentUrlMax = 4096;
 
 export const restoreArtifactVersionResponseVersionBytesMin = 0;
 
@@ -1943,6 +2017,13 @@ export const RestoreArtifactVersionResponse = zod
             .int()
             .min(1)
             .describe("The number of its current version."),
+          contentUrl: zod
+            .url()
+            .max(restoreArtifactVersionResponseArtifactTwoContentUrlMax)
+            .nullish()
+            .describe(
+              "Where a page artifact's page runs, sandboxed, on the artifacts host: the address to frame, with a signed ticket of a few minutes naming the caller (the app's own session never reaches the artifacts host). Read it again for a fresh ticket rather than keeping it. Null for a typed kind, which OpenBot draws with its own components, and where this OpenBot has no artifacts host.",
+            ),
         }),
       )
       .describe("One artifact, with its current version's number."),
@@ -2191,6 +2272,8 @@ export const DuplicateArtifactBody = zod.object({
     .describe("The version to copy. The current one when absent."),
 });
 
+export const duplicateArtifactResponseArtifactTwoContentUrlMax = 4096;
+
 export const duplicateArtifactResponseVersionBytesMin = 0;
 
 export const DuplicateArtifactResponse = zod
@@ -2270,6 +2353,13 @@ export const DuplicateArtifactResponse = zod
             .int()
             .min(1)
             .describe("The number of its current version."),
+          contentUrl: zod
+            .url()
+            .max(duplicateArtifactResponseArtifactTwoContentUrlMax)
+            .nullish()
+            .describe(
+              "Where a page artifact's page runs, sandboxed, on the artifacts host: the address to frame, with a signed ticket of a few minutes naming the caller (the app's own session never reaches the artifacts host). Read it again for a fresh ticket rather than keeping it. Null for a typed kind, which OpenBot draws with its own components, and where this OpenBot has no artifacts host.",
+            ),
         }),
       )
       .describe("One artifact, with its current version's number."),

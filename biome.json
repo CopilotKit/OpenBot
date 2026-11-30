@@ -4,6 +4,7 @@
     "includes": [
       "**",
       "!**/dist",
+      "!app/dist-artifacts-kit",
       "!.",
       "!.superpowers",
       "!**/.venv*",

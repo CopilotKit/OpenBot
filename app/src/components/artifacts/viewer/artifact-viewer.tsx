@@ -75,11 +75,6 @@ export type ArtifactViewerProps = {
    * (the conversation, a duplicate).
    */
   inApp?: boolean;
-  /**
-   * The artifact's own address, when the page already knows it (the artifacts host, where the page
-   * is that address). Otherwise it is read from its sharing.
-   */
-  link?: string;
   /** Where a duplicate opens once it is made. */
   onOpenArtifact?: (artifactId: string) => void;
 };
@@ -144,7 +139,6 @@ function Opened({
   outside,
   fullScreen,
   inApp = true,
-  link,
   onOpenArtifact,
 }: ArtifactViewerProps & { artifact: Artifact; outside: boolean }) {
   const me = useQuery({ ...currentUserQueryOptions(), enabled: !outside }).data
@@ -361,9 +355,10 @@ function Opened({
     <ArtifactPreview
       artifactId={artifact.id}
       content={content.data.content}
+      contentUrl={content.data.contentUrl}
+      conversationId={artifact.source?.conversationId ?? null}
       files={files}
       kind={artifact.kind}
-      link={link}
       title={artifact.title}
       version={shown}
     />
