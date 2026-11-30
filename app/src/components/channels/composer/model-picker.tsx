@@ -291,8 +291,9 @@ function SearchRow({
       {plus ? (
         /*
          * In the search's own cell, at its right end: not an option, so the arrows never land on
-         * it, and pressing it doesn't take the focus from the search first. A page of its own, so
-         * it leaves the conversation as a link does.
+         * it, and pressing it doesn't take the focus from the search first. Tab from the search
+         * reaches it, and the popup stays open. A page of its own, so it leaves the conversation as
+         * a link does.
          */
         <Tooltip>
           <TooltipTrigger
@@ -307,7 +308,6 @@ function SearchRow({
                 )}
                 href={PROVIDERS_ADDRESS}
                 onMouseDown={(event) => event.preventDefault()}
-                tabIndex={-1}
               />
             }
           >
