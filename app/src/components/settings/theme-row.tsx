@@ -52,8 +52,12 @@ export function ThemeRow() {
           <SelectTrigger aria-label="Theme">
             <SelectValue>{THEME_NAMES[theme]}</SelectValue>
           </SelectTrigger>
-          {/* Under the trigger and inside the row's right edge, as the Skin menu is. */}
-          <SelectContent align="end" alignItemWithTrigger={false}>
+          {/*
+           * Under the trigger, or over it when there is more room there, as the Skin menu is. Where
+           * neither side has room for all three choices (a short or zoomed-in window), `sticky`
+           * slides the menu over the trigger to keep them in view instead of cutting Dark off.
+           */}
+          <SelectContent align="end" alignItemWithTrigger={false} sticky>
             {THEME_PREFERENCES.map((choice) => (
               <SelectItem key={choice} value={choice}>
                 {THEME_NAMES[choice]}

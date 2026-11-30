@@ -8,6 +8,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **The Theme menu shows Light, Dark and System in a short window.** With little room above and
+  below the Theme setting, as in a small or zoomed-in window, the menu cut off Dark. It now moves
+  up or down to show all three, and scrolls when the window is too short for them.
 - **Text in Figtree, in every app.** The web app, OpenBot Desktop and the browser extension set
   their text in Figtree instead of Inter, at the same sizes. Figtree has Latin letters only:
   Cyrillic, Greek and other scripts are drawn in the computer's own face.
