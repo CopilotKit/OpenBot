@@ -51,12 +51,22 @@ OpenBot server.
 
 ## Capture a view
 
-Copy a link, then capture its route and configuration:
+Save screenshot, in the right column, saves the window as it is now: after your clicks, with what
+you typed. The browser asks to share this tab (pick this tab). The dev server writes a PNG and a
+JSON report to `desktop/workbench-shots/`, named by the view and the time, and copies the PNG's
+path. The newest is always also `latest.png` and `latest.json`, so you can tell an agent "look at
+the latest workbench shot". The PNG is the window at the stage's zoom; the report says which.
+
+To capture a view from the command line, copy a link, or name a preset:
 
 ```sh
 bun run desktop-workbench:shot --url 'http://localhost:3021/workbench/?scene=app-home&route=%2Fconnections'
 bun run desktop-workbench:shot app-home --route /settings --theme light --size 1000x800
+bun run desktop-workbench:shot setup-update --fake '#local-app-too-old'
 ```
+
+`--fake` opens a setup preset in any state of `src/fakeNative/states.ts`, its hash, its search or
+both (`'?stopped#status'`). A link carries it too, as `fake=`.
 
 The command writes a PNG and JSON report to `workbench-shots/` (`--out` changes the directory).
 It opens one view on normal browser time. It does not replay actions or crawl the preset list.
