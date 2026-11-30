@@ -6,7 +6,7 @@ import {
   useCopilotKit,
 } from "@copilotkit/react-core/v2";
 import { LRUCache } from "lru-cache";
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { followLastRun } from "@/lib/copilot/stopped-turn";
 import {
   onOrganizationChange,
@@ -48,8 +48,59 @@ type Kept = {
   agentId: string;
   agent: AbstractAgent;
   story: RunStory;
+  /** Stops `startsOverOnFullReplay`. */
+  stopGuard: () => void;
   unregister: () => void;
 };
+
+/** Where an event sits in its run, as the gateway numbers it: as the SDK reads it for its cursor. */
+function positionOf(event: unknown): { runId: string; seq: number } | null {
+  if (typeof event !== "object" || event === null) return null;
+  const fields = event as {
+    run_id?: unknown;
+    runId?: unknown;
+    metadata?: { cpki_event_seq?: unknown } | null;
+  };
+  const runId = fields.run_id ?? fields.runId;
+  const seq = fields.metadata?.cpki_event_seq;
+  if (typeof runId !== "string" || runId === "") return null;
+  if (typeof seq !== "number" || !Number.isFinite(seq)) return null;
+  return { runId, seq };
+}
+
+/**
+ * A JOIN THAT REPLAYS FROM THE START IS DRAWN FROM THE START. A kept agent's join names where it left
+ * off, and the gateway sends what came after. A gateway that does not know that place (one that
+ * has forgotten it, or one older than resuming) replays the whole thread instead, and replayed onto
+ * the messages the agent already holds, every reply it had came out twice. So when a join or run
+ * opens with an event from before the last the agent heard of that run (numbered below it, the
+ * numbering the SDK uses for its cursor), the agent's messages and state are emptied there, and the
+ * replay builds the conversation again, as it did for a new agent. Not for the very event the join
+ * resumed from, which a gateway may send again: that is where it left off, not the start.
+ */
+function startsOverOnFullReplay(agent: AbstractAgent): () => void {
+  const heard = new Map<string, number>();
+  let opening = false;
+  const subscription = agent.subscribe({
+    onRunInitialized: () => {
+      opening = true;
+    },
+    onEvent: ({ event }) => {
+      const first = opening;
+      opening = false;
+      const at = positionOf(event);
+      if (at === null) return;
+      const before = heard.get(at.runId);
+      if (first && before !== undefined && at.seq < before) {
+        heard.clear();
+        heard.set(at.runId, at.seq);
+        return { messages: [], state: {} };
+      }
+      heard.set(at.runId, Math.max(before ?? at.seq, at.seq));
+    },
+  });
+  return () => subscription.unsubscribe();
+}
 
 export type KeptAgentKey = {
   person: string | undefined;
@@ -76,12 +127,26 @@ const kept = new LRUCache<string, Kept>({
   max: KEPT_AGENTS,
   dispose: (entry) => {
     entry.story.stop();
+    entry.stopGuard();
     entry.unregister();
   },
 });
 const stories = new WeakMap<AbstractAgent, RunStory>();
 /** The person the kept agents are for: another person's are never handed out. */
 let keptFor: string | undefined;
+/**
+ * Which sign-in and organization the kept agents are for: a new one each time they are all let go.
+ * A conversation still on screen when that happens (signing out empties this, then goes to the
+ * sign-in screen, which is what closes the conversation) is drawn again before it closes, and must
+ * not keep a new agent for a person who has left or an organization no longer worked in. So a
+ * conversation keeps only into the era it opened in (as `kept-transcripts.ts` does).
+ */
+let era = 0;
+
+/** The current era, read by a conversation as it opens. */
+export function agentEra(): number {
+  return era;
+}
 
 /**
  * The agent for this conversation: the one kept from the last time it was open, or a new one,
@@ -128,7 +193,8 @@ export function keptAgent(
   // Heard from before its first run or join, so it knows every run the agent ever heard.
   const story = followLastRun(agent);
   stories.set(agent, story);
-  kept.set(id, { core, agentId, agent, story, unregister });
+  const stopGuard = startsOverOnFullReplay(agent);
+  kept.set(id, { core, agentId, agent, story, stopGuard, unregister });
   return agent;
 }
 
@@ -180,11 +246,16 @@ export function useKeptAgent({
   const organization = useCurrentOrganizationId();
   const key: KeptAgentKey = { person, organization, runtimeAgentId, threadId };
   const id = keyOf(key);
-  // What this screen's agent is held by, but the person: one only now known keeps the agent it has.
+  const [openedIn] = useState(agentEra);
+  /*
+   * What this screen's agent is held by, but the person: one only now known keeps the agent it has.
+   * `release` is set for an agent that is not kept (see `era`), which this screen lets go itself.
+   */
   const held = useRef<{
     without: string;
     core: Core;
     agent: AbstractAgent;
+    release: (() => void) | null;
   } | null>(null);
   const without = keyOf({ ...key, person: undefined });
   const now = held.current;
@@ -192,27 +263,42 @@ export function useKeptAgent({
     now === null ||
     now.without !== without ||
     now.core !== copilotkit ||
-    !isKeptAgent(now.agent) ||
+    (now.release === null && !isKeptAgent(now.agent)) ||
     copilotkit.agents[agentId] !== now.agent
   ) {
-    // Only as the conversation opens: an agent this screen is running is never swapped for another.
-    const waiting = now === null ? kept.peek(id)?.agent : undefined;
-    const fresh =
-      waiting !== undefined && (waiting.isRunning || busyElsewhere());
-    held.current = {
-      without,
-      core: copilotkit,
-      agent: keptAgent(copilotkit, key, agentId, { fresh }),
-    };
+    now?.release?.();
+    if (openedIn !== era) {
+      // Everything kept was let go while this was open: an agent of its own, kept by nobody.
+      const { agent, unregister } = copilotkit.registerProxiedAgent({
+        agentId,
+        runtimeAgentId,
+      });
+      agent.threadId = threadId;
+      held.current = { without, core: copilotkit, agent, release: unregister };
+    } else {
+      // Only as the conversation opens: an agent this screen is running is never swapped for another.
+      const waiting = now === null ? kept.peek(id)?.agent : undefined;
+      const fresh =
+        waiting !== undefined && (waiting.isRunning || busyElsewhere());
+      held.current = {
+        without,
+        core: copilotkit,
+        agent: keptAgent(copilotkit, key, agentId, { fresh }),
+        release: null,
+      };
+    }
   }
+  // An agent not kept goes when the screen does, as every conversation's agent once did.
+  useEffect(() => () => held.current?.release?.(), []);
   // Registered above, so this binds to it as it would to any registered agent, and is ready at once.
   return useAgent({ agentId, updates });
 }
 
-/** Let every kept agent go: on signing out. */
+/** Let every kept agent go, and any conversation still open with them: on signing out. */
 export function forgetAgents(): void {
   kept.clear();
   keptFor = undefined;
+  era += 1;
 }
 
 // Conversations belong to an organization; no agent is kept across a change of the one worked in.

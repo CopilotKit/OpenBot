@@ -6,15 +6,22 @@ import {
   expect,
   test,
 } from "bun:test";
-import { CopilotKitCore } from "@copilotkit/react-core/v2";
+import {
+  CopilotKitCore,
+  CopilotKitProvider,
+  useCopilotKit,
+} from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient } from "@tanstack/react-query";
+import { act, renderHook } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
 import {
   forgetAgents,
   KEPT_AGENTS,
   type KeptAgentKey,
   keptAgent,
+  useKeptAgent,
 } from "@/lib/copilot/kept-agents";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 
@@ -137,5 +144,52 @@ describe("letting the kept agents go", () => {
 
     expect(registered(copilotkit, "channel:a")).toBe(false);
     expect(keptAgent(copilotkit, key("thread-a"), "channel:a")).not.toBe(a);
+  });
+
+  test("a conversation still open when they all go keeps nothing, and its agent goes when it closes", () => {
+    setCurrentOrganization("org-1");
+    let copilotkit: CopilotKitCore | undefined;
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(CopilotKitProvider, null, children);
+    const screen = renderHook(
+      ({ person }: { person: string | undefined }) => {
+        copilotkit = useCopilotKit().copilotkit;
+        return useKeptAgent({
+          agentId: "channel:a",
+          runtimeAgentId: "design-bot",
+          threadId: "thread-a",
+          person,
+          busyElsewhere: () => false,
+          updates: [],
+        }).agent;
+      },
+      { wrapper, initialProps: { person: "dana" as string | undefined } },
+    );
+    const opened = screen.result.current;
+    if (!copilotkit) throw new Error("no core");
+    expect(keptAgent(copilotkit, key("thread-a"), "channel:a")).toBe(opened);
+
+    // Signed out with the conversation on screen, which draws once more before it closes.
+    signOutMutationOptions(new QueryClient()).onSuccess?.(
+      { leaving: false },
+      undefined,
+      undefined,
+      undefined as never,
+    );
+    act(() => screen.rerender({ person: undefined }));
+    const meanwhile = screen.result.current;
+    expect(meanwhile).not.toBe(opened);
+    expect(registered(copilotkit, "channel:a")).toBe(true);
+
+    screen.unmount();
+    // Nothing of it was kept, and its agent left the registry with it.
+    expect(registered(copilotkit, "channel:a")).toBe(false);
+    expect(
+      keptAgent(
+        copilotkit,
+        key("thread-a", { person: undefined }),
+        "channel:a",
+      ),
+    ).not.toBe(meanwhile);
   });
 });

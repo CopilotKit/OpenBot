@@ -117,6 +117,12 @@ let joins: Record<string, Join[]> = {};
 let connectCursors: Record<string, (string | null)[]> = {};
 
 /**
+ * Whether the gateway knows the cursors it is handed. One that has forgotten them (or predates
+ * resuming) replays every event whatever the join names.
+ */
+let knowsCursors = true;
+
+/**
  * What the gateway sends a join: the thread's events after the cursor the join names, every one
  * when it names none or one the gateway does not have, then that the replay is complete and the
  * thread idle, at its latest event.
@@ -128,7 +134,9 @@ function replay(
 ) {
   const events = THREADS[threadId] ?? [];
   const at =
-    cursor === null ? -1 : events.findIndex((e) => eventId(e) === cursor);
+    cursor === null || !knowsCursors
+      ? -1
+      : events.findIndex((e) => eventId(e) === cursor);
   const after = events.slice(at + 1);
   for (const one of after) send("ag_ui_event", one);
   joins[threadId] = [
@@ -440,15 +448,23 @@ afterAll(async () => {
 const sleep = (milliseconds: number) =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-async function shoot(page: Page, step: string, name: string) {
-  if (!shots) return;
-  mkdirSync(shots, { recursive: true });
+/**
+ * The app's stylesheet for everything now on the page. Always, not only for a screenshot: how many
+ * rows the transcript draws depends on how tall they are (`transcript-pages.ts`), and the app is
+ * never drawn unstyled.
+ */
+async function style(page: Page) {
   const classes = await page.evaluate(() =>
     [...document.querySelectorAll("[class]")].flatMap((element) => [
       ...element.classList,
     ]),
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+}
+
+async function shoot(page: Page, step: string, name: string) {
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
   await page.screenshot({
     path: join(shots, `conversation-resume-${step}-${name}.png`),
   });
@@ -479,74 +495,95 @@ async function switchTo(page: Page, summary: string) {
     .click();
 }
 
+/*
+ * And against a gateway that does not know where the conversation left off, and replays all of it
+ * anyway: the conversation the agent already holds is drawn again from that replay, not doubled by
+ * it, as it was for a new agent.
+ */
+const GATEWAYS = [
+  { knows: true, title: "replays only what is new, not every run of it again" },
+  {
+    knows: false,
+    title:
+      "draws each answer once, from a gateway that has forgotten the place and replays it all",
+  },
+] as const;
+
 describe.skipIf(!asked)("going back to a conversation", () => {
-  for (const engine of engines)
-    for (const theme of ["light", "dark"] as const)
-      test(`replays only what is new, not every run of it again, in ${engine}, ${theme}`, async () => {
-        joins = {};
-        connectCursors = {};
-        const browser = browsers.get(engine);
-        if (!browser) throw new Error(`no ${engine}`);
-        const page = await browser.newPage({
-          viewport: { width: 1280, height: 800 },
-          colorScheme: theme,
-          reducedMotion: "reduce",
-        });
-        page.on("pageerror", (error) => console.error(error));
-        const name = `${engine}-${theme}`;
-        try {
-          // Opened: the whole thread, every run of it, as there is nothing on this page yet.
-          await page.goto(
-            `${origin()}/channel/design-conversation?theme=${theme}`,
-          );
-          await page.getByText(answerOf(RUNS - 1)).waitFor({ timeout: 15_000 });
-          await until(() => (joins[DESIGN_THREAD]?.length ?? 0) >= 1);
-          expect(joins[DESIGN_THREAD]).toEqual([
-            { cursor: null, replayed: RUNS * 5 },
-          ]);
-          await sleep(1_500);
-          await shoot(page, "opened", name);
-
-          // To another conversation, and back.
-          await switchTo(page, "Meeting notes");
-          await page.getByText("Here are the notes.").waitFor();
-          await switchTo(page, "Three landing page directions");
-          await until(() => (joins[DESIGN_THREAD]?.length ?? 0) >= 2);
-          await page.getByText(answerOf(RUNS - 1)).waitFor();
-          // Past any read of the history or join the return may still make.
-          await sleep(1_500);
-          await shoot(page, "back", name);
-
-          // The return named where the conversation left off, and was sent none of its runs again.
-          console.log(
-            `[${name}] joins of the conversation:`,
-            JSON.stringify(joins[DESIGN_THREAD]),
-            "connect cursors:",
-            JSON.stringify(connectCursors[DESIGN_THREAD]),
-          );
-          expect(joins[DESIGN_THREAD]).toHaveLength(2);
-          expect(joins[DESIGN_THREAD]?.[1]).toEqual({
-            cursor: LAST_DESIGN_EVENT,
-            replayed: 0,
+  for (const gateway of GATEWAYS)
+    for (const engine of engines)
+      for (const theme of ["light", "dark"] as const)
+        test(`${gateway.title}, in ${engine}, ${theme}`, async () => {
+          joins = {};
+          connectCursors = {};
+          knowsCursors = gateway.knows;
+          const browser = browsers.get(engine);
+          if (!browser) throw new Error(`no ${engine}`);
+          const page = await browser.newPage({
+            viewport: { width: 1280, height: 800 },
+            colorScheme: theme,
+            reducedMotion: "reduce",
           });
-          expect(connectCursors[DESIGN_THREAD]?.[1]).toBe(LAST_DESIGN_EVENT);
-          // And it reads as a conversation opened again always has: its newest page, each answer once.
-          expect(await answersDrawn(page)).toEqual(
-            Array.from({ length: RUNS }, (_, run) =>
-              run >= RUNS - PAGE_ROWS / 2 ? 1 : 0,
-            ),
-          );
+          page.on("pageerror", (error) => console.error(error));
+          const name = `${gateway.knows ? "resumes" : "replays-all"}-${engine}-${theme}`;
+          try {
+            // Opened: the whole thread, every run of it, as there is nothing on this page yet.
+            await page.goto(
+              `${origin()}/channel/design-conversation?theme=${theme}`,
+            );
+            await page
+              .getByText(answerOf(RUNS - 1))
+              .waitFor({ timeout: 15_000 });
+            await until(() => (joins[DESIGN_THREAD]?.length ?? 0) >= 1);
+            expect(joins[DESIGN_THREAD]).toEqual([
+              { cursor: null, replayed: RUNS * 5 },
+            ]);
+            await sleep(1_500);
+            await style(page);
+            await shoot(page, "opened", name);
 
-          // A reload has nothing kept: the thread is replayed whole, as on any first opening.
-          await page.reload();
-          await until(() => (joins[DESIGN_THREAD]?.length ?? 0) >= 3);
-          expect(joins[DESIGN_THREAD]?.[2]).toEqual({
-            cursor: null,
-            replayed: RUNS * 5,
-          });
-          await page.getByText(answerOf(RUNS - 1)).waitFor();
-        } finally {
-          await page.close();
-        }
-      }, 90_000);
+            // To another conversation, and back.
+            await switchTo(page, "Meeting notes");
+            await page.getByText("Here are the notes.").waitFor();
+            await switchTo(page, "Three landing page directions");
+            await until(() => (joins[DESIGN_THREAD]?.length ?? 0) >= 2);
+            await page.getByText(answerOf(RUNS - 1)).waitFor();
+            // Past any read of the history or join the return may still make.
+            await sleep(1_500);
+            await style(page);
+            await shoot(page, "back", name);
+
+            // The return named where the conversation left off; a gateway that knows it sent none of
+            // the runs again.
+            console.log(
+              `[${name}] joins of the conversation:`,
+              JSON.stringify(joins[DESIGN_THREAD]),
+              "connect cursors:",
+              JSON.stringify(connectCursors[DESIGN_THREAD]),
+            );
+            expect(joins[DESIGN_THREAD]).toHaveLength(2);
+            expect(joins[DESIGN_THREAD]?.[1]).toEqual({
+              cursor: LAST_DESIGN_EVENT,
+              replayed: gateway.knows ? 0 : RUNS * 5,
+            });
+            expect(connectCursors[DESIGN_THREAD]?.[1]).toBe(LAST_DESIGN_EVENT);
+            // And it reads as a conversation opened again always has: its newest page, each answer once.
+            expect(await answersDrawn(page)).toEqual(
+              Array.from({ length: RUNS }, (_, run) =>
+                run >= RUNS - PAGE_ROWS / 2 ? 1 : 0,
+              ),
+            );
+
+            // A reload has nothing kept: the thread is replayed whole, as on any first opening.
+            await page.reload();
+            await until(() => (joins[DESIGN_THREAD]?.length ?? 0) >= 3);
+            expect(joins[DESIGN_THREAD]?.[2]).toEqual({
+              cursor: null,
+              replayed: RUNS * 5,
+            });
+            await page.getByText(answerOf(RUNS - 1)).waitFor();
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
 });
