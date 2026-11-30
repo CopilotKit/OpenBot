@@ -62,6 +62,10 @@ function isSafeAddition(change: Change): boolean {
   if (/^\/channels\/[^/]+\/messages\/[^/]+$/.test(change.path)) return true;
   if (/^\/operations\/[^/]+\/messages\/[^/]+$/.test(change.path)) return true;
   if (/^\/components\/[^/]+\/[^/]+$/.test(change.path)) return true;
+  // A new value of an open enum (`x-extensible-enum`): a client reads a value it doesn't know as
+  // "other", so it takes nothing from one. A closed `enum` gaining a value still fails.
+  if (/^\/components\/schemas\/.+\/x-extensible-enum\/\d+$/.test(change.path))
+    return true;
   // A new member of a payload. If it is also made required, that is its own change, under
   // `required`, and is not let through here.
   return /^\/components\/schemas\/.+\/properties\/[^/]+$/.test(change.path);

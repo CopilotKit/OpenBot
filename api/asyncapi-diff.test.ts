@@ -133,6 +133,34 @@ test.skipIf(!installed)(
 );
 
 test.skipIf(!installed)(
+  "a new value of an open enum passes",
+  () => {
+    expect(
+      failuresAfter(
+        "              - routines\n              - computers\n",
+        "              - routines\n              - computers\n              - teams\n",
+      ),
+    ).toEqual([]);
+  },
+  slow,
+);
+
+test.skipIf(!installed)(
+  "a new value of a closed enum fails",
+  () => {
+    expect(
+      failuresAfter(
+        "            - handoff\n            - routine\n",
+        "            - handoff\n            - routine\n            - recording\n",
+      ),
+    ).toContain(
+      "add /components/schemas/ConversationWork/properties/kind/enum/2",
+    );
+  },
+  slow,
+);
+
+test.skipIf(!installed)(
   "rewording a description passes",
   () => {
     expect(
