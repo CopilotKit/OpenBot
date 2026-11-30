@@ -1,5 +1,5 @@
 import { Button } from "heroui-native/button";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Pressable, View } from "react-native";
 import { IconChevronDown, IconChevronRight, IconTool } from "../icons";
 import { Icon } from "./icon";
@@ -9,8 +9,16 @@ import { Text } from "./text";
  * What a Bot did between two things it said, folded into one quiet line, as the web app's transcript
  * folds a run of steps: "Took 3 steps", which opens to each one. A single step is its own line. The
  * transcript keeps the Bot's words and the person's in front, and the working out behind a tap.
+ * Drawn again only when the steps say something else.
  */
-export function StepsLine({ steps }: { steps: string[] }) {
+export const StepsLine = memo(
+  Steps,
+  (before, after) =>
+    before.steps.length === after.steps.length &&
+    before.steps.every((step, at) => step === after.steps[at]),
+);
+
+function Steps({ steps }: { steps: string[] }) {
   const [open, setOpen] = useState(false);
   if (steps.length === 1)
     return (

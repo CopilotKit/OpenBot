@@ -17,6 +17,12 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   are read again as a screen opens, when the app comes back to the front and on a pull. A Bot's
   page asks only for that Bot's conversations, so a Bot whose chats weren't among the newest 100
   shows them again.
+- **A conversation on the phone keeps up with a Bot's answer smoothly, and goes back as far as it
+  goes.** While a Bot writes, the phone draws the conversation at most once a frame and redraws only
+  what changed, so a long answer or a chart no longer makes it stutter. Scrolling up past the newest
+  50 messages reads the ones before them, page by page; before, a conversation stopped at its newest
+  200. A Bot's computer on the phone keeps showing its screen where it used to stop after the first
+  picture.
 - **OpenBot Mobile draws the cards a Bot answers with.** Charts, tables, records, metrics,
   checklists, notices, quotations and activity reports appear in the conversation on the phone as
   they do in the web app, as the Bot writes them. The questions a Bot asks with a card (approval,

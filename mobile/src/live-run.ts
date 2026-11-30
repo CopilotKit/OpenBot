@@ -204,13 +204,41 @@ export function reduce(runs: LiveRuns, event: LiveEvent): LiveRuns {
   }
 }
 
-/** A live component as a message carries it, once what has arrived of its arguments reads as an object. */
+/** Most streaming cards whose last read is kept: more than a conversation draws at once. */
+const READS_KEPT = 64;
+/** Each streaming card's last read, by tool call: its arguments are read again only once more of them arrives. */
+const reads = new Map<
+  string,
+  { args: string; done: boolean; component: DrawnComponent | undefined }
+>();
+
+/** Keeps `value` as the newest under `key`, letting the oldest go past `most`. */
+function keep<T>(kept: Map<string, T>, key: string, value: T, most: number) {
+  kept.delete(key);
+  kept.set(key, value);
+  if (kept.size > most) kept.delete(kept.keys().next().value as string);
+}
+
+/**
+ * A live component as a message carries it, once what has arrived of its arguments reads as an object. The same
+ * arguments read again answer the same component, so its card isn't drawn again.
+ */
 function drawnNow(tool: LiveTool): DrawnComponent | undefined {
+  const read = reads.get(tool.id);
+  if (read && read.args === tool.args && read.done === tool.done)
+    return read.component;
   const args =
     tool.done && !tool.args.trim() ? {} : partialArguments(tool.args);
-  return args
+  const component = args
     ? { toolCallId: tool.id, name: tool.name, arguments: args }
     : undefined;
+  keep(
+    reads,
+    tool.id,
+    { args: tool.args, done: tool.done, component },
+    READS_KEPT,
+  );
+  return component;
 }
 
 /** The tool calls whose arguments may still be arriving: a card drawn from them holds what is half written. */
@@ -252,20 +280,126 @@ export function stopOffer(
   return { runs: left, stopping: left.length === 0 };
 }
 
-/** What the thread replayed when the socket joined, down to the runs still in progress: an ended one is in the messages. */
-export function caughtUp(runs: LiveRuns): LiveRuns {
-  return runs.filter((run) => !run.ended);
+/**
+ * What the thread replayed when the socket joined, down to the runs still in progress: an ended one is in the messages.
+ * A run the screen was drawing before the socket went (`watched`) and that ended while it was away stays, and goes as
+ * any ended run does ({@link settle}): the person was reading it.
+ */
+export function caughtUp(
+  runs: LiveRuns,
+  watched: ReadonlySet<string> = new Set(),
+): LiveRuns {
+  return runs.filter((run) => !run.ended || watched.has(run.id));
 }
 
-/** The runs after the messages were read again: an ended run is in them now, and goes. */
-export function settle(runs: LiveRuns): LiveRuns {
+/** What the messages read hold of the runs, and whether they were read after the runs ended. */
+export type Held = {
+  read: readonly ConversationMessage[];
+  /** The read began after the last run's end was heard. */
+  afterEnd: boolean;
+};
+
+/**
+ * Whether the messages hold what an ended run wrote: every reply, by its id or, read after the end, by its words. A read
+ * made after the end that holds any of its replies holds the run: what else it wrote is the read's to show, as a group
+ * keeps only a Bot's last reply.
+ */
+function holds({ read, afterEnd }: Held, run: LiveRun): boolean {
+  const { ids, said } = indexOf(read);
+  const written = run.messages.filter((item) => item.text);
+  const kept = written.filter(
+    (item) => ids.has(item.id) || (afterEnd && said.has(item.text.trim())),
+  ).length;
+  return kept === written.length || (afterEnd && kept > 0);
+}
+
+/**
+ * The runs after the messages were read again: an ended run is in them now, and goes. Handed what was read (`held`), it
+ * goes only once the messages hold what it wrote. The server keeps a reply a moment after its run ends, so a read made
+ * at once may not hold it yet: the run stays drawn until one does, and its words never blink out.
+ */
+export function settle(runs: LiveRuns, held?: Held): LiveRuns {
   // A run that failed stays, as its failure: the messages may not hold one (asMessages leaves it out if they do).
-  return runs.filter((run) => !run.ended || run.error);
+  return runs.filter(
+    (run) => !run.ended || run.error || (held ? !holds(held, run) : false),
+  );
 }
 
 /** The runs once the person sends again: a failure they have seen goes, so it isn't drawn after what they sent. */
 export function sentAgain(runs: LiveRuns): LiveRuns {
   return runs.filter((run) => !run.ended);
+}
+
+/** What asMessages needs of the messages read, made once for each list it is handed. */
+type ReadIndex = {
+  ids: Set<string>;
+  /** What the Bots' finished replies say. */
+  said: Set<string>;
+  /** The tool calls the messages already draw. */
+  drawn: Set<string>;
+  /** The Bot replies that failed. */
+  failed: Set<string>;
+};
+const indexes = new WeakMap<readonly ConversationMessage[], ReadIndex>();
+
+function indexOf(read: readonly ConversationMessage[]): ReadIndex {
+  const kept = indexes.get(read);
+  if (kept) return kept;
+  const index: ReadIndex = {
+    ids: new Set(),
+    said: new Set(),
+    drawn: new Set(),
+    failed: new Set(),
+  };
+  for (const message of read) {
+    index.ids.add(message.id);
+    if (message.role === "bot" && message.text)
+      index.said.add(message.text.trim());
+    if (message.role === "bot" && message.status === "failed")
+      index.failed.add(message.id);
+    for (const component of drawable(message))
+      index.drawn.add(component.toolCallId);
+  }
+  indexes.set(read, index);
+  return index;
+}
+
+/** Most live messages kept to be handed out again: more than a conversation draws at once. */
+const MESSAGES_KEPT = 200;
+/** The last message made for each live id. */
+const made = new Map<string, ConversationMessage>();
+
+/**
+ * A Bot's reply as the screen draws it. One that says what the last one made for its id said is that same object, so
+ * its row isn't drawn again while the run writes elsewhere.
+ */
+function reply(
+  id: string,
+  text: string,
+  status: "running" | "completed" | "failed",
+  components: DrawnComponent[],
+): ConversationMessage {
+  const last = made.get(id);
+  if (
+    last &&
+    last.text === text &&
+    last.status === status &&
+    (last.components?.length ?? 0) === components.length &&
+    components.every((component, at) => last.components?.[at] === component)
+  )
+    return last;
+  const message: ConversationMessage = {
+    id,
+    role: "bot",
+    personId: null,
+    botId: null,
+    text,
+    status,
+    createdAt: null,
+    ...(components.length ? { components } : {}),
+  };
+  keep(made, id, message, MESSAGES_KEPT);
+  return message;
 }
 
 /**
@@ -274,72 +408,45 @@ export function sentAgain(runs: LiveRuns): LiveRuns {
  * (the same id, or a finished reply saying the same) are left out, so a reply is never drawn twice. A message carries
  * the components the Bot is drawing in it (`components`), less any a read message already has by its tool call: those
  * are drawn there. Still held there are the ones the read message lacks, on a message of their own.
+ *
+ * It is made again for each frame a run is drawn in, so it costs what the runs hold: what it needs of the messages read
+ * is made once for each list, and a message that hasn't changed is the object it was.
  */
 export function asMessages(
   runs: LiveRuns,
   read: readonly ConversationMessage[],
 ): ConversationMessage[] {
-  const ids = new Set(read.map((message) => message.id));
-  const said = new Set(
-    read
-      .filter((message) => message.role === "bot" && message.text)
-      .map((message) => message.text.trim()),
-  );
-  const drawn = new Set(
-    read.flatMap((message) =>
-      drawable(message).map((component) => component.toolCallId),
-    ),
-  );
-  const failedHere = new Set(
-    read
-      .filter(
-        (message) => message.role === "bot" && message.status === "failed",
-      )
-      .map((message) => message.id),
-  );
+  const { ids, said, drawn, failed } = indexOf(read);
   const out: ConversationMessage[] = [];
   for (const run of runs) {
-    const reply = (
-      id: string,
-      text: string,
-      components: DrawnComponent[],
-    ): ConversationMessage => ({
-      id,
-      role: "bot",
-      personId: null,
-      botId: null,
-      text,
-      status: run.ended ? "completed" : "running",
-      createdAt: null,
-      ...(components.length ? { components } : {}),
-    });
+    const status = run.ended ? "completed" : "running";
     const shown: ConversationMessage[] = [];
     for (const item of run.messages) {
-      const components = run.tools
-        .filter((tool) => tool.messageId === item.id && !drawn.has(tool.id))
-        .flatMap((tool) => drawnNow(tool) ?? []);
+      const components: DrawnComponent[] = [];
+      for (const tool of run.tools) {
+        if (tool.messageId !== item.id || drawn.has(tool.id)) continue;
+        const component = drawnNow(tool);
+        if (component) components.push(component);
+      }
       // A reply still being written is never taken for an older one that says the same so far.
       const held =
         ids.has(item.id) ||
         (run.ended && Boolean(item.text) && said.has(item.text.trim()));
       if (!held && (item.text || !run.ended || components.length))
-        shown.push(reply(item.id, item.text, components));
+        shown.push(reply(item.id, item.text, status, components));
       else if (held && components.length)
-        shown.push(reply(`${item.id}:components`, "", components));
+        shown.push(reply(`${item.id}:components`, "", status, components));
     }
     // A run that failed says why, as a failed reply, unless the messages read back already do.
     if (
       run.error &&
       !said.has(run.error) &&
-      !run.messages.some((item) => failedHere.has(item.id))
+      !run.messages.some((item) => failed.has(item.id))
     )
-      shown.push({
-        ...reply(`error:${run.id}`, run.error, []),
-        status: "failed",
-      });
+      shown.push(reply(`error:${run.id}`, run.error, "failed", []));
     if (shown.length === 0) {
       if (!run.ended && run.messages.length === 0)
-        out.push(reply(`run:${run.id}`, "", []));
+        out.push(reply(`run:${run.id}`, "", "running", []));
       continue;
     }
     out.push(...shown);

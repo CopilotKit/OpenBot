@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Linking } from "react-native";
 import {
   EnrichedMarkdownText,
@@ -82,11 +83,24 @@ function resolveImage({ url }: MarkdownImageOccurrence) {
   return { uri: webLink(url)?.href ?? "" };
 }
 
-export function BotMarkdown({ text }: { text: string }) {
+/**
+ * A Bot's Markdown, as the web app draws it. While the reply is still being written (`streaming`),
+ * the library's streaming mode draws it: what arrives fades in, a table shows as its rows are whole,
+ * and a code block shows as it comes, highlighted once its fence closes. The text it is handed
+ * changes at most once a frame (../live-store.ts). Drawn again only when the text does.
+ */
+export const BotMarkdown = memo(function BotMarkdown({
+  text,
+  streaming = false,
+}: {
+  text: string;
+  streaming?: boolean;
+}) {
   const { theme } = useUniwind();
   return (
     <EnrichedMarkdownText
       markdown={text}
+      streamingAnimation={streaming}
       flavor="github"
       md4cFlags={markdownFlags}
       markdownStyle={styles[theme === "dark" ? "dark" : "light"]}
@@ -98,4 +112,4 @@ export function BotMarkdown({ text }: { text: string }) {
       resolveImageSource={resolveImage}
     />
   );
-}
+});

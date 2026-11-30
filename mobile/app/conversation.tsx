@@ -1,3 +1,4 @@
+import { useInfiniteQuery } from "@tanstack/react-query";
 import * as Crypto from "expo-crypto";
 import * as Notifications from "expo-notifications";
 import {
@@ -9,6 +10,8 @@ import {
 } from "expo-router";
 import { Button } from "heroui-native/button";
 import {
+  memo,
+  type ReactElement,
   type RefObject,
   useCallback,
   useEffect,
@@ -16,7 +19,14 @@ import {
   useRef,
   useState,
 } from "react";
-import { AppState, FlatList, Pressable, View } from "react-native";
+import {
+  ActivityIndicator,
+  AppState,
+  FlatList,
+  type ListRenderItem,
+  Pressable,
+  View,
+} from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, {
   FadeOut,
@@ -24,6 +34,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { useCSSVariable } from "uniwind";
 import {
   ApiError,
   type ConversationMessage,
@@ -66,6 +77,7 @@ import {
   Text,
 } from "../src/components";
 import {
+  type Answer,
   answersIn,
   DrawnCards,
   DrawnContext,
@@ -82,6 +94,7 @@ import {
   arriving,
   asMessages,
   caughtUp,
+  type Held,
   type LiveRuns,
   liveAnswers,
   reduce,
@@ -89,9 +102,12 @@ import {
   settle,
   stopOffer,
 } from "../src/live-run";
+import { type LiveStore, liveStore, useLive } from "../src/live-store";
+import { joined, moved, type Seam } from "../src/message-pages";
 import { conversationOf, showConversation } from "../src/on-screen";
 import { measure, useOrbFlight, type ViewHandle } from "../src/orb-flight";
-import { queries } from "../src/queries";
+import { KINDS, queries } from "../src/queries";
+import { readAgain } from "../src/query-client";
 import { connectAiRouteFor } from "../src/setup";
 import { useLoad } from "../src/use-load";
 import { watchConversationLive } from "../src/watch-conversation";
@@ -99,12 +115,58 @@ import { dayAndTime } from "../src/when";
 
 /** Messages this far apart get the day and time over the later one. */
 const PAUSE_MS = 30 * 60 * 1000;
+/** The newest messages, read when the conversation opens and again each time it moves: several screens of a chat. */
+const NEWEST_PAGE = 50;
+/** The older messages read each time the person scrolls up to the oldest one drawn. */
+const OLDER_PAGE = 50;
+/**
+ * How long after a run's end the messages are read by this screen, when nothing has read them since: the conversation
+ * events socket reads them as soon as the server keeps the reply, and this is only for when it couldn't.
+ */
+const UNHEARD_END_MS = 3_000;
+
+/**
+ * Reads of the newest page and the ends of runs, numbered in the order they happen: a read numbered after a run's end
+ * began after it, so a reply it holds with the same words is that run's, not an older one that said the same.
+ */
+let order = 0;
+const nextInOrder = () => {
+  order += 1;
+  return order;
+};
 
 type Item =
   | { kind: "day"; key: string; label: string }
-  | { kind: "message"; key: string; message: ConversationMessage }
+  | {
+      kind: "message";
+      key: string;
+      message: ConversationMessage;
+      /** Drawn from the live run, not yet read back. */
+      live: boolean;
+    }
   | { kind: "steps"; key: string; steps: string[] }
   | { kind: "approval"; key: string; request: Approval };
+
+type MessageItem = Extract<Item, { kind: "message" }>;
+
+const NO_ITEMS: Item[] = [];
+const NO_MESSAGES: readonly ConversationMessage[] = [];
+const NO_PAGES: readonly { messages: readonly ConversationMessage[] }[] = [];
+
+/** Each message's row in the list, kept while the message is, so a row drawn once isn't drawn again for nothing. */
+const readRows = new WeakMap<ConversationMessage, MessageItem>();
+const liveRows = new WeakMap<ConversationMessage, MessageItem>();
+function messageItem(message: ConversationMessage, live: boolean): MessageItem {
+  const rows = live ? liveRows : readRows;
+  let item = rows.get(message);
+  if (!item) {
+    item = { kind: "message", key: message.id, message, live };
+    rows.set(message, item);
+  }
+  return item;
+}
+const liveItem = (message: ConversationMessage) => messageItem(message, true);
+const keyOf = (item: Item) => item.key;
 
 /**
  * A step a Bot took rather than something it said: a tool's own line, or a finished reply that only
@@ -127,6 +189,63 @@ function stepWords(message: ConversationMessage): string[] | null {
       : ["Used a tool."];
   return null;
 }
+
+/**
+ * The rows for what was read, newest first, as an inverted list draws from the bottom up: the day and time after a
+ * pause, a run of steps folded into one line, and each message. What a live run writes and the person's own message on
+ * its way go in front of these: they have no time and are never steps, so they change nothing here.
+ */
+function rowsOf(read: readonly ConversationMessage[]): Item[] {
+  const out: Item[] = [];
+  let previous = 0;
+  for (let index = read.length - 1; index >= 0; index -= 1) {
+    const message = read[index] as ConversationMessage;
+    const at = message.createdAt ? Date.parse(message.createdAt) : Number.NaN;
+    if (!Number.isNaN(at) && (out.length === 0 || at - previous > PAUSE_MS))
+      out.push({
+        kind: "day",
+        key: `day:${message.id}`,
+        label: dayAndTime(message.createdAt),
+      });
+    if (!Number.isNaN(at)) previous = at;
+    const steps = stepWords(message);
+    const last = out[out.length - 1];
+    if (steps && last?.kind === "steps") last.steps.push(...steps);
+    else if (steps)
+      out.push({ kind: "steps", key: `steps:${message.id}`, steps });
+    else out.push(messageItem(message, false));
+  }
+  return out.reverse();
+}
+
+/** What the screen's parts read of the live runs (../src/live-store.ts). */
+const everyRun = (runs: LiveRuns) => runs;
+const anyRun = (runs: LiveRuns) => runs.length > 0;
+const anyWriting = (runs: LiveRuns) => runs.some((run) => !run.ended);
+
+const sameSet = (one: ReadonlySet<string>, other: ReadonlySet<string>) =>
+  one.size === other.size && [...one].every((id) => other.has(id));
+const sameAnswers = (
+  one: ReadonlyMap<string, Answer>,
+  other: ReadonlyMap<string, Answer>,
+) =>
+  one.size === other.size &&
+  [...one].every(
+    ([id, answer]) => JSON.stringify(other.get(id)) === JSON.stringify(answer),
+  );
+type Offer = ReturnType<typeof stopOffer>;
+const sameOffer = (one: Offer, other: Offer) =>
+  one === other ||
+  (one !== null &&
+    other !== null &&
+    one.stopping === other.stopping &&
+    one.runs.length === other.runs.length &&
+    one.runs.every((id, at) => id === other.runs[at]));
+
+/** The newest page of a conversation's messages, and when the read of it began (`nextInOrder`). */
+type NewestPage = Awaited<ReturnType<typeof listConversationMessages>> & {
+  readAt: number;
+};
 
 /**
  * A conversation: the Bot at the top, what was said, and the message box. The person's messages
@@ -189,8 +308,9 @@ export default function ConversationScreen() {
   }, [conversation, agentId, requestedAgentId]);
   // Two or more Bots is a group: one transcript for all of them, read and written without naming one Bot.
   const isGroup = (conversation?.botIds.length ?? 0) > 1;
-  // Read again when a run ends, and as the socket says the conversation moved: never on a timer.
-  const history = useLoad(
+  const person = session?.user.id;
+  // The newest page: read again as the socket says the conversation moved, a run's end among it, never on a timer.
+  const history = useLoad<NewestPage>(
     {
       queryKey: [
         "conversations",
@@ -198,69 +318,185 @@ export default function ConversationScreen() {
         "messages",
         isGroup ? null : agentId,
       ],
-      queryFn: () =>
-        listConversationMessages(ORGANIZATION_ID, channelId ?? "", {
-          ...(isGroup ? {} : { botId: agentId }),
-          limit: 200,
-        }),
+      queryFn: async () => {
+        const readAt = nextInOrder();
+        const page = await listConversationMessages(
+          ORGANIZATION_ID,
+          channelId ?? "",
+          { ...(isGroup ? {} : { botId: agentId }), limit: NEWEST_PAGE },
+        );
+        return { ...page, readAt };
+      },
     },
     Boolean(session && conversation && (isGroup || agentId)),
   );
+  const newest = history.data?.messages;
+  /*
+   * The older pages, read as the person scrolls up to them and never again: kept apart from the conversation's own keys,
+   * so its activity reads only the newest page, and let go once the conversation closes. Another conversation, Bot or
+   * person starts again from the newest page.
+   */
+  const pagesFor = `${channelId ?? ""}|${isGroup ? "" : agentId}|${person ?? ""}`;
+  const older = useInfiniteQuery({
+    queryKey: [
+      "olderMessages",
+      channelId ?? "",
+      isGroup ? null : agentId,
+      person ?? null,
+    ],
+    queryFn: ({ pageParam }) =>
+      listConversationMessages(ORGANIZATION_ID, channelId ?? "", {
+        ...(isGroup ? {} : { botId: agentId }),
+        limit: OLDER_PAGE,
+        cursor: pageParam,
+      }),
+    initialPageParam: history.data?.nextCursor ?? "",
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    enabled: false,
+    gcTime: 0,
+  });
+  // Where the older pages meet the newest: what new messages push out of the newest page stays drawn there.
+  const [seam, setSeam] = useState<Seam | null>(null);
+  const here = seam?.key === pagesFor ? seam : null;
+  if (here && newest && here.newest !== newest) setSeam(moved(here, newest));
+  const olderPages = here ? older.data?.pages : undefined;
+  const carried = here?.carried;
+  const read = useMemo(
+    () =>
+      newest
+        ? joined(newest, carried ?? NO_MESSAGES, olderPages ?? NO_PAGES)
+        : NO_MESSAGES,
+    [newest, carried, olderPages],
+  );
+  const paging = useRef({ older, newestPage: history.data, pagesFor, here });
+  paging.current = { older, newestPage: history.data, pagesFor, here };
+  // The person reached the oldest message drawn: read the page before it, once.
+  const loadOlder = useCallback(() => {
+    const now = paging.current;
+    if (now.older.isFetching) return;
+    const pages = now.older.data?.pages;
+    if (pages ? !now.older.hasNextPage : !now.newestPage?.nextCursor) return;
+    // The first older page carries on from the newest page as it is now.
+    if (!pages && !now.here && now.newestPage)
+      setSeam({
+        key: now.pagesFor,
+        newest: now.newestPage.messages,
+        carried: NO_MESSAGES,
+      });
+    void now.older.fetchNextPage({ cancelRefetch: false });
+  }, []);
   /*
    * The Bot's runs as they happen (../src/watch-conversation.ts): "Working…" the moment one starts, and its words as they
-   * come, where the reloads above would show them all at once some seconds after. When a run ends its messages are read
-   * again at once, and the live copy goes. A server or a connection that can't do this leaves the reloads as they were.
+   * come, where the reloads above would show them all at once some seconds after. Each event is folded in as it comes,
+   * and the conversation is drawn again at most once a frame (../src/live-store.ts). A run that ended stays drawn until
+   * the messages read back hold what it wrote, and then goes. A server or a connection that can't do this leaves the
+   * reloads as they were.
    */
-  const [live, setLive] = useState<LiveRuns>([]);
-  const liveNow = useRef(live);
-  liveNow.current = live;
+  const [store] = useState(liveStore);
   const watcher = useRef<{ reconnect(): void } | null>(null);
+  // When the last run's end was heard (nextInOrder): a read numbered after it was made after the run ended.
+  const runEnded = useRef(0);
+  // The newest page as last read, and when that read began (nextInOrder).
+  const lastRead = useRef<{ read: readonly ConversationMessage[]; at: number }>(
+    {
+      read: NO_MESSAGES,
+      at: 0,
+    },
+  );
+  lastRead.current = {
+    read: newest ?? NO_MESSAGES,
+    at: history.data?.readAt ?? 0,
+  };
   // The runs Stop was pressed for: they are ending on the server, and the button waits for them.
   const [stopAsked, setStopAsked] = useState<ReadonlySet<string>>(new Set());
-  // Read through a ref, so the socket isn't opened again each time the reloads change who they read for.
-  const reload = useRef({
-    history: history.refresh,
-    conversation: channels.refresh,
-  });
-  reload.current = { history: history.refresh, conversation: channels.refresh };
-  const person = session?.user.id;
+  // Read through a ref, so the socket isn't opened again each time the read changes who it reads for.
+  const reloadConversation = useRef(channels.refresh);
+  reloadConversation.current = channels.refresh;
   useEffect(() => {
     if (!channelId || !person) return;
-    setLive([]);
+    store.changeNow(() => []);
     setDelivered(null);
     setStopAsked(new Set());
-    const refreshHistory = () => reload.current.history();
-    const refreshConversation = () => reload.current.conversation();
-    // What the thread replays when the socket joins is gathered and drawn once, not event by event.
-    let replay: LiveRuns | null = null;
-    const ended = () =>
-      void Promise.all([refreshHistory(), refreshConversation()]).then(() =>
-        setLive(settle),
-      );
+    const held = (): Held => ({
+      read: lastRead.current.read,
+      afterEnd: lastRead.current.at > runEnded.current,
+    });
+    // What the thread replays when the socket joins is gathered and drawn once, not event by event, onto the runs
+    // being drawn when it began: one of those that ended while the socket was away stays drawn.
+    let replay: { before: LiveRuns; runs: LiveRuns } | null = null;
+    // The one read after a run's end that nothing else read for (UNHEARD_END_MS).
+    let settleLater: ReturnType<typeof setTimeout> | undefined;
     const watch = watchConversationLive(channelId, {
       onEvent(event, replayed) {
+        const ends =
+          event.type === "RUN_FINISHED" || event.type === "RUN_ERROR";
         if (replayed) {
-          replay = reduce(replay ?? liveNow.current, event);
+          const before = replay?.before ?? store.heard();
+          replay = { before, runs: reduce(replay?.runs ?? before, event) };
           return;
         }
-        setLive((runs) => reduce(runs, event));
-        if (event.type === "RUN_STARTED") void refreshConversation();
-        if (event.type === "RUN_FINISHED" || event.type === "RUN_ERROR")
-          ended();
+        /*
+         * The end of a run reads nothing by itself: the server says the conversation moved once it keeps the reply (the
+         * conversation events socket, ../src/live-updates.ts), and that one read replaces the live copy. Until the
+         * messages hold what the run wrote, it stays drawn. Should nothing have been read since the end a little later
+         * (the events socket was away, or is still opening again), the messages are read once then.
+         */
+        if (ends) {
+          const endedAt = nextInOrder();
+          runEnded.current = endedAt;
+          if (settleLater) clearTimeout(settleLater);
+          settleLater = setTimeout(() => {
+            settleLater = undefined;
+            if (lastRead.current.at < endedAt)
+              readAgain([...KINDS.conversations, channelId]);
+          }, UNHEARD_END_MS);
+        }
+        store.change((runs) =>
+          ends ? settle(reduce(runs, event), held()) : reduce(runs, event),
+        );
+        if (event.type === "RUN_STARTED") void reloadConversation.current();
       },
       onCaughtUp() {
-        setLive(caughtUp(replay ?? liveNow.current));
+        const before = replay?.before ?? store.heard();
+        const replayed = replay?.runs ?? before;
         replay = null;
-        // Whatever ended while the socket was away is in the messages now.
-        void refreshHistory();
+        const drawn = new Set(before.map((run) => run.id));
+        if (
+          replayed.some(
+            (run) =>
+              run.ended &&
+              before.some((was) => was.id === run.id && !was.ended),
+          )
+        )
+          runEnded.current = nextInOrder();
+        // A run that ended while the socket was away, which the messages don't hold yet: read them again.
+        if (
+          settle(
+            replayed.filter((run) => run.ended && !run.error),
+            { read: lastRead.current.read, afterEnd: true },
+          ).length > 0
+        )
+          readAgain([...KINDS.conversations, channelId]);
+        store.changeNow(() => settle(caughtUp(replayed, drawn), held()));
       },
     });
     watcher.current = watch;
     return () => {
       watcher.current = null;
+      if (settleLater) clearTimeout(settleLater);
       watch.stop();
     };
-  }, [channelId, person]);
+  }, [channelId, person, store]);
+  // Each read of the newest page: a run that ended goes once the messages hold what it wrote.
+  useEffect(() => {
+    if (newest)
+      store.changeNow((runs) =>
+        settle(runs, {
+          read: newest,
+          afterEnd: (history.data?.readAt ?? 0) > runEnded.current,
+        }),
+      );
+  }, [newest, history.data?.readAt, store]);
   /*
    * In front of the person: a notification about this conversation shows nothing and brings what it
    * says in at once, and what the Bot said is marked read, as the web app marks the conversation it
@@ -293,38 +529,51 @@ export default function ConversationScreen() {
   // Whether this OpenBot lets a person stop a Bot's run (runStop): Stop is offered only then.
   const runStop =
     useLoad(queries.deployment(), Boolean(person)).data?.runStop === true;
-  const newest = history.data?.messages[0]?.id;
+  const newestId = newest?.[0]?.id;
   useEffect(() => {
-    if (inFront && channelId && newest)
+    if (inFront && channelId && newestId)
       void markConversationRead(ORGANIZATION_ID, channelId).catch(() => {});
-  }, [inFront, channelId, newest]);
-  const botsHere = (conversation?.botIds ?? []).map((id) => {
-    const bot = bots.data?.find((item) => item.id === id);
-    return {
-      id,
-      name: bot?.name ?? "Bot",
-      seed: bot?.avatarSeed || id,
-      // What the Bot does, as the web app's introduction says it.
-      about:
-        [bot?.title, bot?.roleDescription]
-          .filter((part) => part?.trim())
-          .join(" · ") || undefined,
-    };
-  });
+  }, [inFront, channelId, newestId]);
+  const botIds = conversation?.botIds;
+  const botList = bots.data;
+  const botsHere = useMemo(
+    () =>
+      (botIds ?? []).map((id) => {
+        const bot = botList?.find((item) => item.id === id);
+        return {
+          id,
+          name: bot?.name ?? "Bot",
+          seed: bot?.avatarSeed || id,
+          // What the Bot does, as the web app's introduction says it.
+          about:
+            [bot?.title, bot?.roleDescription]
+              .filter((part) => part?.trim())
+              .join(" · ") || undefined,
+        };
+      }),
+    [botIds, botList],
+  );
   const current = botsHere.find((bot) => bot.id === agentId);
-  // Who said a line: in a group, the Bot the message names; elsewhere, the one Bot.
-  const speakerOf = (message: ConversationMessage): Speaker => {
-    const bot =
-      (isGroup && botsHere.find((item) => item.id === message.botId)) ||
-      current;
-    return { seed: bot?.seed ?? "", name: bot?.name ?? "Bot" };
-  };
+  // Who said a line: in a group, the Bot the message names; elsewhere, the one Bot. One object for each, kept.
+  const speakers = useMemo(
+    () =>
+      new Map<string, Speaker>(
+        botsHere.map((bot) => [bot.id, { seed: bot.seed, name: bot.name }]),
+      ),
+    [botsHere],
+  );
+  const currentSpeaker = speakers.get(agentId) ?? NO_SPEAKER;
   const working = Boolean(conversation?.work?.length);
-  const replyUnderway =
-    live.some((run) => !run.ended) ||
-    (history.data?.messages ?? []).some(
-      (message) => message.status === "queued" || message.status === "running",
-    );
+  const runsWriting = useLive(store, anyWriting);
+  const readWriting = useMemo(
+    () =>
+      (newest ?? []).some(
+        (message) =>
+          message.status === "queued" || message.status === "running",
+      ),
+    [newest],
+  );
+  const replyUnderway = runsWriting || readWriting;
   // What a Bot asked the person to approve in this chat, decided right here as on the web app.
   const inbox = useLoad(queries.approvalInbox(), Boolean(session));
   const threadId = conversation?.threadId;
@@ -339,28 +588,32 @@ export default function ConversationScreen() {
     [inbox.data, threadId],
   );
   const [deciding, setDeciding] = useState(false);
-  async function decide(id: string, decision: PhoneDecision) {
-    setDeciding(true);
-    setError("");
-    try {
-      await decideApproval(ORGANIZATION_ID, ME, id, { decision });
-      await Promise.all([inbox.refresh(), history.refresh()]);
-    } catch (failure) {
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Couldn't save your decision. Try again.",
-      );
-    } finally {
-      setDeciding(false);
-    }
-  }
+  const refreshInbox = inbox.refresh;
+  const refreshHistory = history.refresh;
+  const decide = useCallback(
+    async (id: string, decision: PhoneDecision) => {
+      setDeciding(true);
+      setError("");
+      try {
+        await decideApproval(ORGANIZATION_ID, ME, id, { decision });
+        await Promise.all([refreshInbox(), refreshHistory()]);
+      } catch (failure) {
+        setError(
+          failure instanceof Error
+            ? failure.message
+            : "Couldn't save your decision. Try again.",
+        );
+      } finally {
+        setDeciding(false);
+      }
+    },
+    [refreshInbox, refreshHistory],
+  );
   /*
    * What the Bot's cards share: which ones are still streaming their arguments, what the person answered the
    * questions among them (a live run's results, else what the read messages say), how a report reads its figures, and
    * the Bots' names.
    */
-  const botList = bots.data;
   const readReport = useCallback<NonNullable<DrawnSetting["readReport"]>>(
     async (botId, name, args) => {
       try {
@@ -385,75 +638,57 @@ export default function ConversationScreen() {
     },
     [agentId],
   );
-  const drawnSetting = useMemo<DrawnSetting>(() => {
-    const answers = answersIn((history.data?.messages ?? []).slice().reverse());
-    for (const [id, answer] of liveAnswers(live)) answers.set(id, answer);
-    return {
-      arriving: arriving(live),
-      answers,
-      readReport,
-      botName: (id) => botList?.find((bot) => bot.id === id)?.name,
-    };
-  }, [history.data, live, readReport, botList]);
+  const botName = useCallback(
+    (id: string) => botList?.find((bot) => bot.id === id)?.name,
+    [botList],
+  );
+  const readAnswers = useMemo(() => answersIn(read.slice().reverse()), [read]);
   // Newest first, as the API answers and as an inverted list draws from the bottom up.
-  const items = useMemo<Item[]>(() => {
-    const read = history.data?.messages ?? [];
-    // While the person's own message is still on its way it is drawn last; the Bot's reply joins after it.
-    const writing = sending ? [] : asMessages(live, read);
-    const mine: ConversationMessage[] =
-      delivered && !read.some((message) => message.id === delivered.id)
-        ? [
-            {
-              id: delivered.id,
-              role: "person",
-              personId: null,
-              botId: null,
-              text: delivered.text,
-              status: "completed",
-              createdAt: null,
-            },
-          ]
-        : [];
-    const oldestFirst = [...writing, ...mine, ...read].slice().reverse();
-    const out: Item[] = [];
-    let previous = 0;
-    for (const message of oldestFirst) {
-      const at = message.createdAt ? Date.parse(message.createdAt) : Number.NaN;
-      if (!Number.isNaN(at) && (out.length === 0 || at - previous > PAUSE_MS))
-        out.push({
-          kind: "day",
-          key: `day:${message.id}`,
-          label: dayAndTime(message.createdAt),
-        });
-      if (!Number.isNaN(at)) previous = at;
-      const steps = stepWords(message);
-      const last = out[out.length - 1];
-      if (steps && last?.kind === "steps") last.steps.push(...steps);
-      else if (steps)
-        out.push({ kind: "steps", key: `steps:${message.id}`, steps });
-      else out.push({ kind: "message", key: message.id, message });
-    }
-    // What a Bot here is waiting on the person to decide sits at the end, where they are reading.
-    for (const request of waitingHere)
-      out.push({ kind: "approval", key: `approval:${request.id}`, request });
-    return out.reverse();
-  }, [history.data, waitingHere, live, sending, delivered]);
-  // A live reply doesn't say which Bot in a group is writing it: it is named once it is read back.
-  const liveIds = useMemo(
+  const readRowsNow = useMemo(() => rowsOf(read), [read]);
+  // While the person's own message is still on its way it is drawn last; the Bot's reply joins after it.
+  const deliveredMessage = useMemo<ConversationMessage | null>(
     () =>
-      new Set(
-        asMessages(live, history.data?.messages ?? []).map(
-          (message) => message.id,
-        ),
-      ),
-    [live, history.data],
+      delivered && {
+        id: delivered.id,
+        role: "person",
+        personId: null,
+        botId: null,
+        text: delivered.text,
+        status: "completed",
+        createdAt: null,
+      },
+    [delivered],
+  );
+  const mineItems = useMemo(
+    () =>
+      deliveredMessage &&
+      !(newest ?? []).some((message) => message.id === deliveredMessage.id)
+        ? [messageItem(deliveredMessage, false)]
+        : NO_ITEMS,
+    [deliveredMessage, newest],
+  );
+  // What a Bot here is waiting on the person to decide sits at the end, where they are reading.
+  const approvalItems = useMemo<Item[]>(
+    () =>
+      waitingHere
+        .map((request) => ({
+          kind: "approval" as const,
+          key: `approval:${request.id}`,
+          request,
+        }))
+        .reverse(),
+    [waitingHere],
   );
   /*
    * Stop, while a Bot's run here is live and this OpenBot offers it, in a conversation with one Bot: the server keeps
    * no run record for a group, so it could stop nothing there. Every live run is stopped with one press. The runs then
    * end over the socket as usual, and the conversation is read again.
    */
-  const offer = stopOffer(live, { runStop, group: isGroup }, stopAsked);
+  const offerNow = useCallback(
+    (runs: LiveRuns) => stopOffer(runs, { runStop, group: isGroup }, stopAsked),
+    [runStop, isGroup, stopAsked],
+  );
+  const offer = useLive(store, offerNow, sameOffer);
   async function stop() {
     const runs = offer?.runs ?? [];
     if (!channelId || runs.length === 0) return;
@@ -484,12 +719,149 @@ export default function ConversationScreen() {
         : "Couldn't stop the Bot. Try again.",
     );
   }
+  // Something is drawn: what was read, the person's message, a decision, or a live run while nothing is being sent.
+  const anyLive = useLive(store, anyRun);
+  const drawnAnything =
+    readRowsNow.length > 0 ||
+    mineItems.length > 0 ||
+    approvalItems.length > 0 ||
+    (!sending && anyLive);
   // A conversation with something in it shows who it is with in the header from the start.
   useEffect(() => {
-    if (items.length > 0 && !flying) setRevealed(true);
-  }, [items.length, flying]);
-  const empty =
-    Boolean(history.data && current) && items.length === 0 && !sending;
+    if (drawnAnything && !flying) setRevealed(true);
+  }, [drawnAnything, flying]);
+  const empty = Boolean(history.data && current) && !drawnAnything && !sending;
+  const onReview = useCallback(
+    () =>
+      router.push({
+        pathname: "/approvals",
+        params: { channelId },
+      }),
+    [channelId],
+  );
+  const decidingHere = waitingHere.length > 0;
+  // Each row of the list. It stays the same function while what the rows show of the conversation does.
+  const renderItem = useCallback<ListRenderItem<Item>>(
+    ({ item }) =>
+      item.kind === "day" ? (
+        <MessageDay label={item.label} />
+      ) : item.kind === "steps" ? (
+        <StepsLine steps={item.steps} />
+      ) : item.kind === "approval" ? (
+        <ApprovalHere
+          request={item.request}
+          botName={
+            botsHere.find((bot) => bot.id === item.request.action.botId)?.name
+          }
+          busy={deciding}
+          onDecide={decide}
+        />
+      ) : (
+        <MessageLine
+          message={item.message}
+          bot={
+            (isGroup &&
+              item.message.botId &&
+              speakers.get(item.message.botId)) ||
+            currentSpeaker
+          }
+          // A live reply doesn't say which Bot in a group is writing it: it is named once it is read back.
+          named={isGroup && !item.live}
+          decidingHere={decidingHere}
+          onReview={onReview}
+        />
+      ),
+    [
+      botsHere,
+      deciding,
+      decide,
+      isGroup,
+      speakers,
+      currentSpeaker,
+      decidingHere,
+      onReview,
+    ],
+  );
+  const header = useMemo(
+    () =>
+      sending ? (
+        <Message from="person" text={sending} pending />
+      ) : working && current && !replyUnderway ? (
+        // The Bot is at work in this conversation with no reply of its own on screen yet.
+        <MessageWorking
+          seed={current.seed}
+          name={current.name}
+          label="Working…"
+        />
+      ) : undefined,
+    [sending, working, current, replyUnderway],
+  );
+  const muted = useCSSVariable("--color-muted") as string | undefined;
+  // Over the oldest message drawn: the older ones on their way, or why they didn't come.
+  const footer = useMemo(
+    () =>
+      here && older.isFetching ? (
+        <ActivityIndicator
+          color={muted}
+          accessibilityLabel="Loading earlier messages"
+          className="self-center"
+        />
+      ) : here && older.isError ? (
+        <Notice
+          message="Couldn't load earlier messages."
+          action={
+            <Button
+              size="sm"
+              variant="outline"
+              className="self-start"
+              onPress={loadOlder}
+            >
+              Try again
+            </Button>
+          }
+        />
+      ) : undefined,
+    [here, older.isFetching, older.isError, muted, loadOlder],
+  );
+  const headerOptions = useMemo(
+    () => ({
+      // Who the conversation is with, as iMessage heads one: their orbs, and their names under them.
+      title: conversation?.name ?? current?.name ?? "",
+      headerTitleAlign: "center" as const,
+      headerTitle: () =>
+        botsHere.length ? (
+          <ConversationHeading
+            onPress={() =>
+              isGroup
+                ? router.push({
+                    pathname: "/conversation-info",
+                    params: { channelId },
+                  })
+                : router.push({
+                    pathname: "/bot",
+                    params: { botId: agentId },
+                  })
+            }
+            bots={botsHere}
+            current={agentId}
+            working={working}
+            conversationName={conversation?.name}
+            revealed={revealed}
+            orbRef={headerOrb}
+          />
+        ) : null,
+    }),
+    [
+      conversation?.name,
+      current?.name,
+      botsHere,
+      isGroup,
+      channelId,
+      agentId,
+      working,
+      revealed,
+    ],
+  );
   if (!session && !isPending) return <Redirect href="/" />;
 
   async function send() {
@@ -526,7 +898,7 @@ export default function ConversationScreen() {
       });
       setDelivered({ id, text: pendingText });
       // A failure already seen goes once something new is sent, so it isn't drawn after it.
-      setLive(sentAgain);
+      store.changeNow(sentAgain);
       chatFiles.sent();
       // A conversation's first message gives its socket something to join.
       watcher.current?.reconnect();
@@ -535,7 +907,7 @@ export default function ConversationScreen() {
       // What they wrote goes back in the box, so nothing is lost; a first message that didn't go leaves the
       // conversation as it was, its Bot in the middle of the page.
       setText(pendingText);
-      if (items.length === 0) setRevealed(false);
+      if (!drawnAnything) setRevealed(false);
       setError(
         failure instanceof Error
           ? failure.message
@@ -548,35 +920,7 @@ export default function ConversationScreen() {
 
   return (
     <Screen>
-      <Stack.Screen
-        options={{
-          // Who the conversation is with, as iMessage heads one: their orbs, and their names under them.
-          title: conversation?.name ?? current?.name ?? "",
-          headerTitleAlign: "center",
-          headerTitle: () =>
-            botsHere.length ? (
-              <ConversationHeading
-                onPress={() =>
-                  isGroup
-                    ? router.push({
-                        pathname: "/conversation-info",
-                        params: { channelId },
-                      })
-                    : router.push({
-                        pathname: "/bot",
-                        params: { botId: agentId },
-                      })
-                }
-                bots={botsHere}
-                current={agentId}
-                working={working}
-                conversationName={conversation?.name}
-                revealed={revealed}
-                orbRef={headerOrb}
-              />
-            ) : null,
-        }}
-      />
+      <Stack.Screen options={headerOptions} />
       {/*
        * The page makes room for the keyboard by its own height: the conversation reaches the bottom of the window
        * on both platforms, so the message box rides exactly on the keyboard. (A KeyboardAvoidingView measured itself
@@ -584,65 +928,22 @@ export default function ConversationScreen() {
        */}
       <Animated.View style={aboveKeyboard} className="flex-1">
         <View className="flex-1">
-          <DrawnContext.Provider value={drawnSetting}>
-            <FlatList
-              ref={list}
-              className="flex-1"
-              inverted
-              data={items}
-              keyExtractor={(item) => item.key}
-              keyboardDismissMode="interactive"
-              keyboardShouldPersistTaps="handled"
-              // Drawn bottom up, so a long conversation opens at its newest message; a short one is pushed to the top
-              // rather than hanging at the bottom over an empty page.
-              contentContainerClassName="grow justify-end gap-5 px-4 py-5"
-              ListHeaderComponent={
-                sending ? (
-                  <Message from="person" text={sending} pending />
-                ) : working && current && !replyUnderway ? (
-                  // The Bot is at work in this conversation with no reply of its own on screen yet.
-                  <MessageWorking
-                    seed={current.seed}
-                    name={current.name}
-                    label="Working…"
-                  />
-                ) : undefined
-              }
-              renderItem={({ item }) =>
-                item.kind === "day" ? (
-                  <MessageDay label={item.label} />
-                ) : item.kind === "steps" ? (
-                  <StepsLine steps={item.steps} />
-                ) : item.kind === "approval" ? (
-                  <ApprovalHere
-                    request={item.request}
-                    botName={
-                      botsHere.find(
-                        (bot) => bot.id === item.request.action.botId,
-                      )?.name
-                    }
-                    busy={deciding}
-                    onDecide={(decision) =>
-                      void decide(item.request.id, decision)
-                    }
-                  />
-                ) : (
-                  <MessageLine
-                    message={item.message}
-                    bot={speakerOf(item.message)}
-                    named={isGroup && !liveIds.has(item.message.id)}
-                    decidingHere={waitingHere.length > 0}
-                    onReview={() =>
-                      router.push({
-                        pathname: "/approvals",
-                        params: { channelId },
-                      })
-                    }
-                  />
-                )
-              }
-            />
-          </DrawnContext.Provider>
+          <Transcript
+            store={store}
+            list={list}
+            newest={newest ?? NO_MESSAGES}
+            readRows={readRowsNow}
+            mineItems={mineItems}
+            approvalItems={approvalItems}
+            readAnswers={readAnswers}
+            readReport={readReport}
+            botName={botName}
+            renderItem={renderItem}
+            header={header}
+            footer={footer}
+            onLoadOlder={loadOlder}
+            sending={Boolean(sending)}
+          />
           {/* An empty conversation opens on the Bot: its orb, its name and what it does, in the middle of the page. */}
           {empty && current ? (
             <Animated.View
@@ -740,15 +1041,104 @@ export default function ConversationScreen() {
   );
 }
 
+/**
+ * The conversation's list: what was read, and in front of it what a live run is writing, the person's message on its
+ * way and the decisions waiting on them. It alone follows the live runs (../src/live-store.ts), at most once a frame;
+ * the rest of the screen is drawn again only when what it shows changes. Each row is drawn again only when its own
+ * message is.
+ */
+const Transcript = memo(function Transcript({
+  store,
+  list,
+  newest,
+  readRows,
+  mineItems,
+  approvalItems,
+  readAnswers,
+  readReport,
+  botName,
+  renderItem,
+  header,
+  footer,
+  onLoadOlder,
+  sending,
+}: {
+  store: LiveStore;
+  list: RefObject<FlatList<Item> | null>;
+  /** The newest page as read: what a live run wrote that it already holds is drawn from it, not again. */
+  newest: readonly ConversationMessage[];
+  readRows: Item[];
+  mineItems: Item[];
+  approvalItems: Item[];
+  readAnswers: ReadonlyMap<string, Answer>;
+  readReport: DrawnSetting["readReport"];
+  botName: (id: string) => string | undefined;
+  renderItem: ListRenderItem<Item>;
+  header: ReactElement | undefined;
+  footer: ReactElement | undefined;
+  onLoadOlder: () => void;
+  /** The person's message is on its way: the Bot's reply joins after it. */
+  sending: boolean;
+}) {
+  const runs = useLive(store, everyRun);
+  const liveItems = useMemo(
+    () => (sending ? NO_ITEMS : asMessages(runs, newest).map(liveItem)),
+    [runs, newest, sending],
+  );
+  const items = useMemo(
+    () =>
+      approvalItems.length + liveItems.length + mineItems.length === 0
+        ? readRows
+        : [...approvalItems, ...liveItems, ...mineItems, ...readRows],
+    [approvalItems, liveItems, mineItems, readRows],
+  );
+  // The cards' setting changes only when what it says does, so a card is drawn again only when it changes.
+  const arrivingNow = useLive(store, arriving, sameSet);
+  const answeredLive = useLive(store, liveAnswers, sameAnswers);
+  const answers = useMemo(() => {
+    if (answeredLive.size === 0) return readAnswers;
+    const all = new Map(readAnswers);
+    for (const [id, answer] of answeredLive) all.set(id, answer);
+    return all;
+  }, [readAnswers, answeredLive]);
+  const setting = useMemo<DrawnSetting>(
+    () => ({ arriving: arrivingNow, answers, readReport, botName }),
+    [arrivingNow, answers, readReport, botName],
+  );
+  return (
+    <DrawnContext.Provider value={setting}>
+      <FlatList
+        ref={list}
+        className="flex-1"
+        inverted
+        data={items}
+        keyExtractor={keyOf}
+        keyboardDismissMode="interactive"
+        keyboardShouldPersistTaps="handled"
+        // Drawn bottom up, so a long conversation opens at its newest message; a short one is pushed to the top
+        // rather than hanging at the bottom over an empty page.
+        contentContainerClassName="grow justify-end gap-5 px-4 py-5"
+        ListHeaderComponent={header}
+        // The top of an inverted list: the older messages are read once the person scrolls near it.
+        ListFooterComponent={footer}
+        onEndReached={onLoadOlder}
+        onEndReachedThreshold={0.5}
+        renderItem={renderItem}
+      />
+    </DrawnContext.Provider>
+  );
+});
+
 /** The Bot a line of the conversation is from, for its orb while it works. */
 type Speaker = { seed: string; name: string };
+const NO_SPEAKER: Speaker = { seed: "", name: "Bot" };
 
 /**
  * One line of the conversation, by who said it. A role this app doesn't know reads as an event. A
  * Bot's reply says where it stands: still being written, waiting on the person, or stopped; a status
  * this app doesn't know reads as finished.
  */
-function MessageLine({
+const MessageLine = memo(function MessageLine({
   message,
   bot,
   named,
@@ -782,7 +1172,13 @@ function MessageLine({
     const content =
       message.text || drew ? (
         <View className="gap-3">
-          {message.text ? <Message from="bot" text={message.text} /> : null}
+          {message.text ? (
+            <Message
+              from="bot"
+              text={message.text}
+              streaming={message.status === "running"}
+            />
+          ) : null}
           {drew ? <DrawnCards message={message} /> : null}
         </View>
       ) : null;
@@ -859,13 +1255,13 @@ function MessageLine({
       <ToolLine count={0} />
     );
   return message.text ? <MessageEvent text={message.text} /> : null;
-}
+});
 
 /**
  * A Bot's request to act, waiting in this chat, on the web app's decision card: what it wants to do,
  * why it asks, what it would send, and the answers the server takes.
  */
-function ApprovalHere({
+const ApprovalHere = memo(function ApprovalHere({
   request,
   botName,
   busy,
@@ -874,7 +1270,8 @@ function ApprovalHere({
   request: Approval;
   botName?: string;
   busy: boolean;
-  onDecide: (decision: PhoneDecision) => void;
+  /** Decides the request with the given id. */
+  onDecide: (id: string, decision: PhoneDecision) => Promise<void>;
 }) {
   const change = approvalChange(request.action.target);
   const choices = approvalChoices(request.action);
@@ -890,19 +1287,19 @@ function ApprovalHere({
         .map((choice) => ({
           label: DECISION_LABELS[choice],
           primary: choice !== "deny",
-          onPress: () => onDecide(choice),
+          onPress: () => void onDecide(request.id, choice),
         }))}
       standing={
         standing
           ? {
               label: DECISION_LABELS[standing],
-              onPress: () => onDecide(standing),
+              onPress: () => void onDecide(request.id, standing),
             }
           : undefined
       }
     />
   );
-}
+});
 
 /**
  * "Connect your AI", under a reply that failed because no AI is connected (the server's own sentence, ../src/setup.ts),
