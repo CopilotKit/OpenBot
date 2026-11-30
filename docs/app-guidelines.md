@@ -237,8 +237,8 @@ Native's, and builds its own only when neither fits. The development build shows
 - **More is a menu.** The bar's last button opens a small menu above the bar, over the tab the
   person is on, and what is picked opens in the app's stack. A tab that only held a list of five
   links cost a screen and a second tap. On Android it is Material's own menu
-  (`mobile/src/more-menu.android.tsx`), as one list on one surface: two groups are two surfaces,
-  and one casts its shadow onto the other. On iOS it is drawn by the app with the phone's own glass
+  (`mobile/src/more-menu.android.tsx`), as one surface with a line between its two parts:
+  Material's grouped menu draws two surfaces, and one casts its shadow onto the other. On iOS it is drawn by the app with the phone's own glass
   and SF Symbols (`mobile/src/more-menu.tsx`), because iOS's own menu (`@expo/ui`'s `Menu`) always
   opens over the button that opens it, so it covered the tab bar, and can't be hung from anything
   else. Both read `mobile/src/more-items.ts`, and so does More as a screen, which opens where a

@@ -72,8 +72,9 @@ export default function TabsLayout() {
         } as const)
       : ({
           position: "absolute",
-          right: 0,
-          width: width / TABS,
+          // Clear of the screen's edge, which the menu lines up with.
+          right: MENU_GAP,
+          width: width / TABS - MENU_GAP,
           // A little taller than the bar, so the menu stands clear of it and its shadow has room.
           height: ANDROID_BAR_HEIGHT + MENU_GAP,
           bottom: 0,

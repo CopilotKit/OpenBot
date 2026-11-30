@@ -90,14 +90,15 @@ test("the More tab opens a menu and not its own screen, on both platforms", () =
   expect(tabs).toMatch(/name="\(more\)"[\s\S]{0,400}?\n\s+disabled\n/);
   expect(tabs).toContain('event.target?.startsWith("(more)")');
   expect(tabs).toContain("<MoreMenu");
-  // Android's menu is Material's own, on one surface: two groups cast a shadow one onto the other.
+  // Android's menu is Material's own, on one surface: its grouped menu's parts cast shadows onto each other.
   const android = readFileSync(
     join(import.meta.dir, "..", "src", "more-menu.android.tsx"),
     "utf8",
   );
-  expect(android).toContain('from "@expo/ui/community/menu"');
-  expect(android).toContain("actions={MORE_ITEMS.map(action)}");
-  expect(android).not.toContain("displayInline");
+  expect(android).toContain('from "@expo/ui/jetpack-compose"');
+  expect(android).toContain("<DropdownMenu");
+  expect(android).toContain("MORE_ITEMS.map(");
+  expect(android).not.toContain("DropdownMenuGroup");
 });
 
 test("the menus and the screen draw the one list", () => {

@@ -2,20 +2,32 @@
  * The More menu on Android: what has no tab of its own (./more-items.ts), in Material's own menu, opened by the
  * navigation bar's last button. What is picked opens in the app's stack.
  *
- * The menu is the platform's (`@expo/ui`'s menu, drawn by Jetpack Compose): it opens above the button, as
- * Material's menus do near the bottom of a screen, in the app's light or dark. Nothing of it is drawn here but
- * what it opens from: a clear button the size of the bar's own, laid over it (`anchor`, from
+ * The menu is the platform's (Material 3's `DropdownMenu`, drawn by Jetpack Compose): it opens above the button,
+ * as Material's menus do near the bottom of a screen. It is one surface in the scheme's own colors, with a line
+ * between its two parts and Material's one shadow under it. (Material's newer grouped menu draws each part as a
+ * surface of its own, and two of them cast shadows onto each other, cut off at each one's edge.) Nothing of it
+ * is drawn here but what it opens from: a clear button the size of the bar's own, laid over it (`anchor`, from
  * app/(tabs)/_layout.tsx), since a tab can't be told to open a menu. iOS's is ./more-menu.tsx.
  */
-import MenuView, {
-  type MenuAction,
-  type MenuComponentRef,
-} from "@expo/ui/community/menu";
+import {
+  DropdownMenu,
+  DropdownMenuItem,
+  HorizontalDivider,
+  Host,
+  Text as MenuText,
+  RNHostView,
+} from "@expo/ui/jetpack-compose";
 import { router } from "expo-router";
-import { useEffect, useRef } from "react";
-import { type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
-import { useUniwind } from "uniwind";
-import { MORE_ITEMS, type MoreItem, waitingLabel } from "./more-items";
+import { Fragment, useEffect, useState } from "react";
+import {
+  Pressable,
+  type StyleProp,
+  StyleSheet,
+  View,
+  type ViewStyle,
+} from "react-native";
+import { useCSSVariable, useUniwind } from "uniwind";
+import { MORE_ITEMS, waitingLabel } from "./more-items";
 
 export function MoreMenu({
   open,
@@ -32,37 +44,74 @@ export function MoreMenu({
   anchor: StyleProp<ViewStyle>;
 }) {
   const { theme } = useUniwind();
-  const menu = useRef<MenuComponentRef>(null);
+  const [surface, foreground, muted, border] = useCSSVariable([
+    "--color-overlay",
+    "--color-foreground",
+    "--color-muted",
+    "--color-border",
+  ]) as (string | undefined)[];
+  const [expanded, setExpanded] = useState(false);
   useEffect(() => {
-    if (open) menu.current?.show();
+    if (open) setExpanded(true);
   }, [open]);
+  const close = () => {
+    setExpanded(false);
+    onClose();
+  };
   const waiting = waitingLabel(count);
-  const action = (item: MoreItem): MenuAction => ({
-    id: item.route,
-    title:
-      item.key === "notifications" && waiting
-        ? `${item.title} (${waiting})`
-        : item.title,
-  });
   const { width, height } = StyleSheet.flatten(anchor) ?? {};
   return (
-    <MenuView
-      ref={menu}
-      style={anchor}
-      colorScheme={theme === "dark" ? "dark" : "light"}
-      // One list on one surface. Material draws each group of a menu as a surface of its own, with its own
-      // shadow, and two of them stacked cast one onto the other.
-      actions={MORE_ITEMS.map(action)}
-      onCloseMenu={onClose}
-      onPressAction={({ nativeEvent }) => {
-        const picked = MORE_ITEMS.find(
-          (item) => item.route === nativeEvent.event,
-        );
-        if (picked) router.push(picked.route);
-      }}
-    >
-      {/* Said by the tab under it, which a screen reader presses. */}
-      <View style={{ width, height }} />
-    </MenuView>
+    <View style={anchor}>
+      <Host colorScheme={theme === "dark" ? "dark" : "light"} matchContents>
+        <DropdownMenu
+          expanded={expanded}
+          onDismissRequest={close}
+          color={surface}
+          cornerRadius={16}
+          // Not clipped to the window's safe part: the menu hangs from the bar, which is drawn under the gesture bar.
+          properties={{ clippingEnabled: false }}
+        >
+          <DropdownMenu.Trigger>
+            <RNHostView matchContents>
+              {/* Said by the tab under it, which a screen reader presses. */}
+              <Pressable
+                accessible={false}
+                focusable={false}
+                android_disableSound
+                onPress={() => setExpanded(true)}
+              >
+                <View style={{ width, height }} />
+              </Pressable>
+            </RNHostView>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Items>
+            {MORE_ITEMS.map((item, index) => (
+              <Fragment key={item.key}>
+                {/* A line before what every Bot shares. */}
+                {item.yourBots && !MORE_ITEMS[index - 1]?.yourBots ? (
+                  <HorizontalDivider color={border} />
+                ) : null}
+                <DropdownMenuItem
+                  elementColors={{ textColor: foreground }}
+                  onClick={() => {
+                    close();
+                    router.push(item.route);
+                  }}
+                >
+                  <DropdownMenuItem.Text>
+                    <MenuText>{item.title}</MenuText>
+                  </DropdownMenuItem.Text>
+                  {item.key === "notifications" && waiting ? (
+                    <DropdownMenuItem.TrailingIcon>
+                      <MenuText color={muted}>{waiting}</MenuText>
+                    </DropdownMenuItem.TrailingIcon>
+                  ) : null}
+                </DropdownMenuItem>
+              </Fragment>
+            ))}
+          </DropdownMenu.Items>
+        </DropdownMenu>
+      </Host>
+    </View>
   );
 }
