@@ -1360,13 +1360,97 @@ test("puts the server beside the database and the Bots, and nothing a Bot can re
   const besideTheDatabase = Object.entries(services)
     .filter(([, service]) => service.networks?.includes("data"))
     .map(([name]) => name);
-  // `migrate` and `worker` for this one release, on `data` alone, as they always were.
+  // `migrate` and `worker` for this one release, on `data` alone, as they always were. The
+  // artifacts store and its bucket's set-up, on `data` alone: a Bot's computer cannot reach them.
   expect(besideTheDatabase.sort()).toEqual([
     "migrate",
+    "object-storage",
+    "object-storage-init",
     "postgres",
     "server",
     "worker",
   ]);
+  for (const name of ["object-storage", "object-storage-init"])
+    expect(services[name]?.networks).toEqual(["data"]);
+});
+
+/**
+ * Artifacts are kept in a versioned S3-compatible store, never in Postgres. The store runs beside
+ * the database with no published port; a one-shot service makes the bucket and switches versioning
+ * on, on every start, and the server waits for it; the server is pointed at it with exactly the
+ * settings it reads. One set of credentials reaches all three, so the server signs in with the key
+ * the store was started with.
+ */
+test("keeps artifacts in a versioned bucket the server waits for, on a store nothing else reaches", () => {
+  const services = composeServices();
+  const store = services["object-storage"];
+  const init = services["object-storage-init"];
+  expect(store?.image).toStartWith(
+    "ghcr.io/copilotkit/intelligence/local-object-storage@sha256:",
+  );
+  expect(init?.image).toStartWith(
+    "ghcr.io/copilotkit/intelligence/local-object-storage-init@sha256:",
+  );
+  expect(store?.volumes).toEqual(["artifacts-data:/data"]);
+  expect(
+    Object.keys(
+      (parse(composeFile()) as { volumes: Record<string, unknown> }).volumes,
+    ),
+  ).toContain("artifacts-data");
+  expect(composeFile()).not.toMatch(/^\s*- "[^"]*:9000"/m);
+  const script = init?.command?.join(" ") ?? "";
+  expect(script).toContain("mc mb --ignore-existing local/openbot-artifacts");
+  expect(script).toContain("mc version enable local/openbot-artifacts");
+  expect(init?.depends_on).toEqual({
+    "object-storage": { condition: "service_healthy" },
+  });
+  expect(services.server.depends_on?.["object-storage-init"]).toEqual({
+    condition: "service_completed_successfully",
+  });
+
+  const config = runComposeConfig({
+    OBJECT_STORAGE_ACCESS_KEY: "0123456789abcdef0123",
+    OBJECT_STORAGE_SECRET_KEY: "0123456789abcdef0123456789abcdef01234567",
+  });
+  const rendered = config.services as Record<
+    string,
+    { environment: Record<string, string>; ports?: unknown[] }
+  >;
+  expect(rendered["object-storage"]?.ports).toBeUndefined();
+  expect(rendered["object-storage-init"]?.ports).toBeUndefined();
+  expect(rendered["object-storage"]?.environment).toMatchObject({
+    MINIO_ROOT_USER: "0123456789abcdef0123",
+    MINIO_ROOT_PASSWORD: "0123456789abcdef0123456789abcdef01234567",
+  });
+  expect(rendered["object-storage-init"]?.environment).toMatchObject({
+    OBJECT_STORAGE_ACCESS_KEY: "0123456789abcdef0123",
+    OBJECT_STORAGE_SECRET_KEY: "0123456789abcdef0123456789abcdef01234567",
+  });
+  const server = rendered.server?.environment ?? {};
+  expect(
+    Object.fromEntries(
+      Object.entries(server).filter(([name]) => name.startsWith("ARTIFACTS_")),
+    ),
+  ).toEqual({
+    ARTIFACTS_STORE: "s3",
+    ARTIFACTS_BUCKET: "openbot-artifacts",
+    ARTIFACTS_PREFIX: "openbot/",
+    ARTIFACTS_S3_ENDPOINT: "http://object-storage:9000",
+    ARTIFACTS_S3_REGION: "us-east-1",
+    ARTIFACTS_S3_FORCE_PATH_STYLE: "true",
+    ARTIFACTS_S3_ACCESS_KEY_ID: "0123456789abcdef0123",
+    ARTIFACTS_S3_SECRET_ACCESS_KEY: "0123456789abcdef0123456789abcdef01234567",
+  });
+  // The store's credentials reach the store, its set-up and the server, and no Bot.
+  const holders = Object.entries(rendered)
+    .filter(([, service]) =>
+      Object.values(service.environment ?? {}).includes(
+        "0123456789abcdef0123456789abcdef01234567",
+      ),
+    )
+    .map(([name]) => name)
+    .sort();
+  expect(holders).toEqual(["object-storage", "object-storage-init", "server"]);
 });
 
 test("hands the desktop's host-access token to the server and nothing else", () => {
