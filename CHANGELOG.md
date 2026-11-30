@@ -15,6 +15,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   abandoned. Setup on this computer says once what it measured of the engine it
   runs on (CPUs, memory and free disk against what setup needs), not only when the engine is too
   small ([desktop/TELEMETRY.md](desktop/TELEMETRY.md)).
+- **New Bot lets you choose its default model.** A Bot that runs here can start on the model you
+  pick when you make it, such as a design Bot on Claude Opus. Leave it alone and the Bot uses your
+  default, as before. You can still change it later in the Bot's Setup.
+- **Connect more providers from the model picker.** The plus beside the model search opens
+  Settings → AI providers. It shows only to people who can connect one there.
 - **The Theme menu shows Light, Dark and System in a short window.** With little room above and
   below the Theme setting, as in a small or zoomed-in window, the menu cut off Dark. It now moves
   up or down to show all three, and scrolls when the window is too short for them.
