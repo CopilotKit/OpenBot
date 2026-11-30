@@ -1,12 +1,11 @@
+# Same-repository calls use GitHub's dedicated $/ syntax (supported since July 2026).
 name: Preview candidates
 
 # OFF until maintainers configure preview signing, entitlement, and feed delivery.
 # These are candidate artifacts, not signed application updates or a Stable release.
 on:
-  workflow_run:
-    workflows: [CI]
+  push:
     branches: [main]
-    types: [completed]
   schedule:
     - cron: "37 7 * * *"
   workflow_dispatch:
@@ -24,14 +23,9 @@ concurrency:
 jobs:
   prepare:
     if: >-
-      vars.PREVIEW_CHANNEL_BUILDS_ENABLED == 'true' &&
-      (github.event_name != 'workflow_run' ||
-       (github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.event == 'push' &&
-        github.event.workflow_run.head_branch == 'main' &&
-        github.event.workflow_run.head_repository.full_name == github.repository))
+      vars.PREVIEW_CHANNEL_BUILDS_ENABLED == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 75
     permissions:
       contents: read
       actions: read
@@ -42,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: main
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
@@ -53,17 +47,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
-          EVENT_SHA: ${{ github.event.workflow_run.head_sha }}
+          SOURCE_SHA: ${{ github.sha }}
           REQUESTED_CHANNEL: ${{ inputs.channel }}
         run: |
           set -euo pipefail
           channel="${REQUESTED_CHANNEL:-dev}"
           if [ "$EVENT" = schedule ]; then channel=nightly; fi
-          gh api "repos/$REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=100" --jq '.workflow_runs' > "$RUNNER_TEMP/main-ci.json"
-          selected="$(bun -e 'import { selectPreviewCandidate } from "./scripts/preview-release.ts"; const runs=await Bun.file(process.argv[1]).json(); console.log(selectPreviewCandidate(runs));' "$RUNNER_TEMP/main-ci.json")"
-          if [ "$EVENT" = workflow_run ]; then
-            # The triggering run itself is successful main CI, even if a newer one completed first.
-            selected="$EVENT_SHA"
+          if [ "$channel" = nightly ]; then
+            gh api "repos/$REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=100" --jq '.workflow_runs' > "$RUNNER_TEMP/main-ci.json"
+            selected="$(bun -e 'import { selectPreviewCandidate } from "./scripts/preview-release.ts"; const runs=await Bun.file(process.argv[1]).json(); console.log(selectPreviewCandidate(runs));' "$RUNNER_TEMP/main-ci.json")"
+          else
+            # A main push can arrive before its CI run. Wait for this exact SHA; never use old green CI.
+            selected="$(bun scripts/wait-preview-ci.ts --repository "$REPOSITORY" --sha "$SOURCE_SHA")"
           fi
           if ! [[ "$selected" =~ ^[0-9a-f]{40}$ ]]; then exit 1; fi
           git merge-base --is-ancestor "$selected" origin/main
@@ -83,7 +78,7 @@ jobs:
           retention-days: 30
   images:
     needs: prepare
-    uses: ./.github/workflows/images.yml
+    uses: $/.github/workflows/images.yml
     with:
       ref: ${{ needs.prepare.outputs.commit }}
       tags: ""
@@ -97,7 +92,7 @@ jobs:
       attestations: write
   desktop:
     needs: [prepare, images]
-    uses: ./.github/workflows/desktop-build.yml
+    uses: $/.github/workflows/desktop-build.yml
     with:
       ref: ${{ needs.prepare.outputs.commit }}
       channel: internal

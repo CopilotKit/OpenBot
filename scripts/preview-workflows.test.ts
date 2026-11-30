@@ -9,10 +9,9 @@ test("candidate scheduling is inactive until explicitly configured and reuses im
     "PREVIEW_CHANNEL_BUILDS_ENABLED == 'true'",
   );
   expect(w.on.schedule).toHaveLength(1);
-  expect(w.on.workflow_run.workflows).toEqual(["CI"]);
-  expect(w.jobs.prepare.if).toContain(
-    "head_repository.full_name == github.repository",
-  );
+  expect(w.on.push.branches).toEqual(["main"]);
+  expect(w.on.workflow_run).toBeUndefined();
+  expect(w.jobs.prepare.if).toContain("github.ref == 'refs/heads/main'");
   expect(w.jobs.images.with.latest).toBe(false);
   expect(w.jobs.images.with.ref).toContain("needs.prepare.outputs.commit");
   expect(w.jobs.desktop.with.channel).toBe("internal");
@@ -34,10 +33,10 @@ test("channel promotion is explicit, protected, serialized and not a Stable rele
   expect(publish).not.toContain("release-make-latest");
 });
 
-test("reusable builders use GitHub local workflow references", () => {
+test("reusable builders use GitHub dedicated self-repository references", () => {
   const w = parse(build);
-  expect(w.jobs.images.uses).toBe("./.github/workflows/images.yml");
-  expect(w.jobs.desktop.uses).toBe("./.github/workflows/desktop-build.yml");
+  expect(w.jobs.images.uses).toBe("$/.github/workflows/images.yml");
+  expect(w.jobs.desktop.uses).toBe("$/.github/workflows/desktop-build.yml");
 });
 
 test("preview candidates and reusable installers prepare the same channel-distinct version", () => {
@@ -57,4 +56,25 @@ test("preview candidates and reusable installers prepare the same channel-distin
   expect(prepare.run).toContain(
     'bun scripts/preview-version.ts "$PREVIEW_CHANNEL"',
   );
+});
+
+test("Dev uses an exact-SHA CI wait on a trusted main push, without privileged triggers", () => {
+  const w = parse(build);
+  expect(w.on.workflow_run).toBeUndefined();
+  expect(w.on.pull_request_target).toBeUndefined();
+  expect(w.on.issue_comment).toBeUndefined();
+  expect(w.jobs.prepare["timeout-minutes"]).toBeGreaterThan(60);
+  const select = w.jobs.prepare.steps.find(
+    (s: { name?: string }) => s.name === "Select successful main CI source",
+  );
+  expect(select.env.SOURCE_SHA).toBe(`\${{ github.sha }}`);
+  expect(select.run).toContain(
+    'bun scripts/wait-preview-ci.ts --repository "$REPOSITORY" --sha "$SOURCE_SHA"',
+  );
+  expect(select.run).toContain('if [ "$channel" = nightly ]');
+  const checkout = w.jobs.prepare.steps.find((s: { uses?: string }) =>
+    s.uses?.startsWith("actions/checkout@"),
+  );
+  expect(checkout.with.ref).toBe(`\${{ github.sha }}`);
+  expect(checkout.with["persist-credentials"]).toBe(false);
 });

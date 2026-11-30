@@ -6,13 +6,13 @@ This is the publication foundation for the proposed desktop update channels. It 
 | --- | --- | --- |
 | Stable | Reviewed releases | Existing release process |
 | Nightly | A successful CI push to main | One candidate each night |
-| Dev | A successful CI push to main | Each eligible CI completion |
+| Dev | A successful CI push to main | Each main push after its exact CI passes |
 
 Nightly and Dev both follow main. Both can be extremely unstable. Their features and behavior can disappear or never reach Stable. The Settings flow explains this, and enabling either channel requires a second, blocking confirmation. Publication does not grant a client permission to use a preview channel.
 
 ## What this change implements
 
-`preview-build.yml` creates candidate images and internal installers from one exact source commit. Nightly selects a successful main CI run. Dev uses the successful main CI run that triggered it. A pull request's workflow run is never an eligible source. The workflow records `preview-candidate.json`, reuses the existing image and desktop builders, and leaves Stable Latest alone.
+`preview-build.yml` creates candidate images and internal installers from one exact source commit. Nightly selects a successful main CI run. Dev starts on a trusted main push and waits up to one hour for CI to pass for that exact pushed SHA. If CI fails, is canceled, or never completes within the bound, no candidate is selected. A prior successful SHA cannot substitute for the current fix. A pull request's workflow run is never an eligible source. The workflow records `preview-candidate.json`, reuses the existing image and desktop builders, and leaves Stable Latest alone.
 
 These candidate installers are ordinary internal build artifacts. They are not signed updates, and their creation never changes a channel feed.
 
@@ -112,10 +112,16 @@ The following work still separates this foundation from automatic delivery:
 
 A failed Nightly run leaves the previous successful Nightly available. Returning to Stable changes which future releases the client follows. It must not downgrade a database that a preview already migrated.
 
+## Workflow security and validation
+
+The candidate workflow uses ordinary pushes to main, the nightly schedule, or an explicit main dispatch. It does not use `workflow_run` or another privileged cross-workflow trigger. Checked-out workflow source is pinned to the triggering main SHA. All candidate and publication activation settings remain off by default.
+
+Same-repository calls use GitHub's dedicated `$/.github/workflows/...` syntax, which GitHub introduced in July 2026. Current GitHub documentation and zizmor's `self-repository` audit require this form. Older actionlint releases can reject it despite current platform support. A syntax compatibility check can normalize only these references to `./` in memory for the legacy linter; actual shipped source must pass current zizmor without suppressing the audit. References: [GitHub workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax) and [zizmor self-repository audit](https://docs.zizmor.sh/audits/#self-repository).
+
 ## Checks
 
 ```sh
-bun test scripts/preview-release.test.ts scripts/preview-workflows.test.ts desktop/scripts/preview-signed-build.test.ts desktop/scripts/preview-version.test.ts
+bun test scripts/preview-release.test.ts scripts/preview-workflows.test.ts desktop/scripts/preview-signed-build.test.ts desktop/scripts/preview-version.test.ts scripts/publish-preview.test.ts scripts/wait-preview-ci.test.ts
 ```
 
 These tests cover identity, platform completeness, feed isolation, stale publication refusal, signature-verifier refusal, and packaging configuration. Actual signatures and a live signed replacement require protected credentials and disposable installed apps. No real preview release was signed, published, or installed while implementing this foundation.
