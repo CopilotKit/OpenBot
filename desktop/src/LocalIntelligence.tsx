@@ -1371,9 +1371,12 @@ export function LocalIntelligence({
           now={handOff}
           releaseDue={releaseDue}
           description={
-            presentation === "rail"
-              ? "OpenBot opens by itself when it's ready."
-              : undefined
+            presentation !== "rail"
+              ? undefined
+              : releaseDue || releasing
+                ? "OpenBot opens by itself when it's ready."
+                : // A start, with the Starting screen's words: the wait has a reason, said plainly.
+                  "Everything OpenBot needs runs on your computer. OpenBot opens by itself when it's ready."
           }
         />
       )}
