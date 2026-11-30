@@ -1,0 +1,200 @@
+import { formatChange } from "@openbot/shared/artifacts/format";
+import {
+  DIRECTIVE_SCHEMAS,
+  type DocumentContent,
+  type DocumentDirective,
+  splitDocument,
+} from "@openbot/shared/artifacts/kinds";
+import { IconAlertTriangle } from "@tabler/icons-react";
+import type { ReactNode } from "react";
+import { MetricsCard, NoticeCard } from "@/components/gallery/cards";
+import { QuoteCard } from "@/components/gallery/quote";
+import {
+  BotMarkdown,
+  markdownComponents,
+  markdownPlugins,
+  replyRemarkPlugins,
+} from "@/lib/markdown";
+import { cn } from "@/lib/utils";
+import { ArtifactChart } from "./chart";
+import { MermaidDiagram } from "./diagram";
+import { changeTone, metricText } from "./metric";
+import { ArtifactTable } from "./table";
+import { ArtifactThemeScope, mergeThemes } from "./theme";
+import { ScaledThumbnail } from "./thumbnail";
+import type { KindViewProps } from "./types";
+
+/**
+ * A document: Markdown drawn by the same renderer as a Bot's reply (so links, code, tables and
+ * maths look and behave the same, and raw HTML is dropped by the same sanitising), with the
+ * gallery's cards in place of the fences that ask for them: ```chart, ```table, ```metrics,
+ * ```callout, ```quote and ```mermaid.
+ */
+
+function Prose({ children }: { children: string }) {
+  return (
+    <BotMarkdown
+      className="break-words"
+      components={markdownComponents}
+      mode="static"
+      plugins={markdownPlugins}
+      remarkPlugins={replyRemarkPlugins}
+    >
+      {children}
+    </BotMarkdown>
+  );
+}
+
+function Unreadable({ name, line }: { name: string; line: number }) {
+  return (
+    <p
+      className="my-2 flex items-center gap-2 rounded-md bg-warning/10 px-3 py-2 text-sm"
+      role="note"
+    >
+      <IconAlertTriangle
+        aria-hidden="true"
+        className="size-4 shrink-0 text-warning"
+      />
+      The {name} on line {line} couldn't be drawn.
+    </p>
+  );
+}
+
+/** A component fence drawn as its card, or a note saying it couldn't be. */
+export function DirectiveView({
+  name,
+  body,
+  line,
+}: {
+  name: DocumentDirective;
+  body: string;
+  line: number;
+}): ReactNode {
+  if (name === "mermaid") {
+    return (
+      <div className="my-4 rounded-lg border border-border p-4">
+        <MermaidDiagram source={body} />
+      </div>
+    );
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(body);
+  } catch {
+    return <Unreadable line={line} name={name} />;
+  }
+  switch (name) {
+    case "chart": {
+      const parsed = DIRECTIVE_SCHEMAS.chart.safeParse(json);
+      if (!parsed.success) return <Unreadable line={line} name="chart" />;
+      return <ArtifactChart className="max-w-none" spec={parsed.data} />;
+    }
+    case "table": {
+      const parsed = DIRECTIVE_SCHEMAS.table.safeParse(json);
+      if (!parsed.success) return <Unreadable line={line} name="table" />;
+      const table = parsed.data;
+      return (
+        <ArtifactTable
+          caption={table.caption}
+          className="max-w-none"
+          columns={table.columns}
+          rows={table.rows}
+        />
+      );
+    }
+    case "metrics": {
+      const parsed = DIRECTIVE_SCHEMAS.metrics.safeParse(json);
+      if (!parsed.success) return <Unreadable line={line} name="figures" />;
+      const metrics = parsed.data;
+      return (
+        <MetricsCard
+          metrics={metrics.map((metric) => ({
+            label: metric.label,
+            value: metricText(metric),
+            ...(typeof metric.change === "number"
+              ? {
+                  change: `${formatChange(metric.change)}${metric.changeLabel ? ` ${metric.changeLabel}` : ""}`,
+                  changeTone: changeTone(metric.change, metric.higherIsBetter),
+                }
+              : {}),
+          }))}
+        />
+      );
+    }
+    case "callout": {
+      const parsed = DIRECTIVE_SCHEMAS.callout.safeParse(json);
+      if (!parsed.success) return <Unreadable line={line} name="callout" />;
+      const callout = parsed.data;
+      return (
+        <NoticeCard
+          body={callout.text}
+          title={callout.title}
+          tone={callout.tone}
+        />
+      );
+    }
+    case "quote": {
+      const parsed = DIRECTIVE_SCHEMAS.quote.safeParse(json);
+      if (!parsed.success) return <Unreadable line={line} name="quote" />;
+      const quote = parsed.data;
+      return <QuoteCard attribution={quote.attribution} quote={quote.text} />;
+    }
+    default:
+      return null;
+  }
+}
+
+function DocumentBody({ content }: { content: DocumentContent }) {
+  const parts = splitDocument(content.markdown);
+  return (
+    <>
+      {parts.map((part, index) =>
+        part.kind === "markdown" ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: parts are the document in order, redrawn whole.
+          <Prose key={index}>{part.text}</Prose>
+        ) : (
+          <DirectiveView
+            body={part.body}
+            // biome-ignore lint/suspicious/noArrayIndexKey: parts are the document in order, redrawn whole.
+            key={index}
+            line={part.line}
+            name={part.name}
+          />
+        ),
+      )}
+    </>
+  );
+}
+
+export function DocumentView({
+  content,
+  theme,
+  mode,
+}: KindViewProps<DocumentContent>) {
+  const merged = mergeThemes(content.theme, theme);
+  if (mode === "thumbnail") {
+    return (
+      <ArtifactThemeScope theme={merged}>
+        <ScaledThumbnail kind="document" width={720}>
+          <article className="text-sm">
+            <DocumentBody content={content} />
+          </article>
+        </ScaledThumbnail>
+      </ArtifactThemeScope>
+    );
+  }
+  return (
+    <ArtifactThemeScope theme={merged}>
+      <article
+        className={cn(
+          "mx-auto w-full max-w-3xl text-sm leading-relaxed",
+          "[&_[data-slot=gallery-frame]]:max-w-none",
+        )}
+        data-kind="document"
+        data-mode="view"
+      >
+        <DocumentBody content={content} />
+      </article>
+    </ArtifactThemeScope>
+  );
+}
