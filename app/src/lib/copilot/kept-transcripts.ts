@@ -46,6 +46,19 @@ const kept = new Map<
 >();
 let keptCharacters = 0;
 
+/**
+ * Which sign-in and organization the store is for: a new one each time it is all let go. A
+ * conversation keeps on closing, and closing comes after the let-go that caused it (signing out
+ * goes to the sign-in screen once the store is empty; a new organization's frame replaces the old
+ * one after the change), so a conversation keeps only into the store it was opened in.
+ */
+let era = 0;
+
+/** The store's current era, read by a conversation as it opens and handed back as it closes. */
+export function transcriptEra(): number {
+  return era;
+}
+
 function letGo(threadId: string): void {
   const entry = kept.get(threadId);
   if (entry === undefined) return;
@@ -55,12 +68,15 @@ function letGo(threadId: string): void {
 
 /**
  * Keep what the conversation in `threadId` shows now. An empty transcript, or one too large, is not
- * kept, and forgets what was kept before, so an old picture never outlives a newer one.
+ * kept, and forgets what was kept before, so an old picture never outlives a newer one. Nothing is
+ * kept when everything has been let go since `openedIn` (see `era`).
  */
 export function keepTranscript(
   threadId: string,
   messages: readonly Message[],
+  openedIn: number = era,
 ): void {
+  if (openedIn !== era) return;
   letGo(threadId);
   if (messages.length === 0) return;
   const characters = JSON.stringify(messages).length;
@@ -86,10 +102,11 @@ export function keptTranscript(threadId: string): readonly Message[] | null {
   return entry.messages;
 }
 
-/** Let every kept conversation go: on signing out. */
+/** Let every kept conversation go, and any still open with them: on signing out. */
 export function forgetTranscripts(): void {
   kept.clear();
   keptCharacters = 0;
+  era += 1;
 }
 
 // Conversations belong to an organization; none is kept across a change of the one worked in.

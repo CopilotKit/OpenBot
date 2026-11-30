@@ -109,7 +109,11 @@ import {
 } from "@/lib/copilot/carried-turn";
 import { ConversationProvider } from "@/lib/copilot/conversation";
 import { afterMs, joinWithin } from "@/lib/copilot/join-thread";
-import { keepTranscript, keptTranscript } from "@/lib/copilot/kept-transcripts";
+import {
+  keepTranscript,
+  keptTranscript,
+  transcriptEra,
+} from "@/lib/copilot/kept-transcripts";
 import {
   askRunEnding,
   askRunGoing,
@@ -1593,11 +1597,24 @@ export function ChannelChat({
   const historyInRef = useRef(false);
   historyInRef.current =
     !historyLoading && earlyHistory === null && historyAvailability === "ready";
+  /*
+   * NOT WHILE ITS BOT IS WORKING. What is on screen of a turn still going is part way, and drawn
+   * again from memory nothing would be running on that screen yet: a command still running on the
+   * computer read "Run a command, interrupted" until the join caught up with the turn. Such a
+   * conversation loads as one never kept, and what was kept before it is let go.
+   */
+  const workingRef = useRef(false);
   useEffect(() => {
     const threadId = channel.threadId;
+    // Into the store it opened in: signing out empties it before this conversation closes.
+    const openedIn = transcriptEra();
     return () => {
-      if (historyInRef.current)
-        keepTranscript(threadId, agentRef.current.messages);
+      if (!historyInRef.current) return;
+      keepTranscript(
+        threadId,
+        workingRef.current ? [] : agentRef.current.messages,
+        openedIn,
+      );
     };
   }, [channel.threadId]);
   // While the connection line shows, it says why the history is missing; this does not repeat it.
@@ -2797,6 +2814,13 @@ export function ChannelChat({
    * was kept from last time. Either is drawn as described above, with nothing in it that adds a turn.
    */
   const copyShown = earlyShown || shown.fromKept;
+  // A turn going, as `pending` below counts one: what is on screen is not kept on leaving.
+  workingRef.current =
+    agent.isRunning ||
+    turnsInFlight > 0 ||
+    turnsAway > 0 ||
+    carryingOn ||
+    carriedByServer;
   const refused = withRefusedTurns(
     transcriptMessages(shown.messages, seed),
     storedRefusals ?? [],

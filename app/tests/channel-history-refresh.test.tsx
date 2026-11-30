@@ -17,6 +17,7 @@ import {
 } from "@/lib/channels/queries";
 import { applyChannelEvent } from "@/lib/channels/use-channel-events";
 import { generativeUiProviderOptions, OPENBOT_UI } from "@/lib/copilot/a2ui";
+import { forgetTranscripts } from "@/lib/copilot/kept-transcripts";
 import { queryClient } from "@/query-client";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
@@ -1529,4 +1530,32 @@ test("a conversation never opened shows nothing of its history before the histor
   const opened = await view.findByText("Stored opening");
   // Opened afresh, its history slides in (the contrast to the test above).
   expect(opened.closest(".history-arrive")).not.toBeNull();
+});
+
+/*
+ * THE CONVERSATION OPEN AT SIGN-OUT IS NOT KEPT EITHER. Signing out lets every kept conversation go
+ * (`signOutMutationOptions`), and only then goes to the sign-in screen, which is what closes the
+ * conversation on screen. It was kept as it closed, after the store had been emptied, so the next
+ * person in this page found it drawn on opening it. Switching organization goes the same way: the
+ * store is emptied as the organization changes, and the conversation closes after.
+ */
+test("a conversation open while everything kept is let go is not kept as it closes", async () => {
+  const first = await mounted();
+  // As signing out, or a change of organization, does while the conversation is still on screen.
+  forgetTranscripts();
+  first.unmount();
+
+  let answer: (response: Response) => void = () => {};
+  const view = mounting(
+    () =>
+      new Promise<Response>((resolve) => {
+        answer = resolve;
+      }),
+  );
+  await waitFor(() => expect(historyReads).toEqual([channel.threadId]));
+
+  expect(view.queryByText("Stored opening")).toBeNull();
+
+  await act(async () => answer(stored([initial])));
+  expect(await view.findByText("Stored opening")).toBeTruthy();
 });

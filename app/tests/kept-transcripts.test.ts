@@ -7,6 +7,7 @@ import {
   KEPT_TRANSCRIPTS_MAX_CHARACTERS,
   keepTranscript,
   keptTranscript,
+  transcriptEra,
 } from "@/lib/copilot/kept-transcripts";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 
@@ -100,6 +101,15 @@ describe("keptTranscript", () => {
   test("forgetTranscripts lets every conversation go", () => {
     keepTranscript("thread-a", [turn("1")]);
     forgetTranscripts();
+
+    expect(keptTranscript("thread-a")).toBeNull();
+  });
+
+  test("a conversation opened before another organization is not kept as it closes after the change", () => {
+    setCurrentOrganization("org-1");
+    const openedIn = transcriptEra();
+    setCurrentOrganization("org-2");
+    keepTranscript("thread-a", [turn("1")], openedIn);
 
     expect(keptTranscript("thread-a")).toBeNull();
   });
