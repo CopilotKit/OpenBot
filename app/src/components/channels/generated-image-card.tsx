@@ -165,7 +165,7 @@ function PaintedText({
         <span
           aria-hidden
           className={cn(
-            "absolute inset-y-[0.2em] left-0 w-3/4 rounded-sm",
+            "absolute inset-y-[0.2em] left-0 w-3/4 rounded-md",
             phase === "outline"
               ? "border border-border border-dashed"
               : "bg-muted",
