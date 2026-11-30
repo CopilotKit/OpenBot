@@ -184,10 +184,10 @@ function Widget({ widget, dataset }: { widget: Json; dataset: Json }) {
       const at = columnAt(dataset, widget.value);
       const rows = list(dataset.rows).map(list);
       const total = rows.reduce((sum, row) => sum + number(row[at]), 0);
-      const label =
-        title ?? text(record(list(dataset.columns)[at]).label) ?? "";
+      const label = text(record(list(dataset.columns)[at]).label);
       return (
         <MetricsCard
+          caption={caption}
           metrics={[{ label, value: total.toLocaleString() }]}
           title={title}
         />

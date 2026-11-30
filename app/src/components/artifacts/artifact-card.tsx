@@ -90,20 +90,20 @@ export function ArtifactCard({
       className="my-2 w-full max-w-md overflow-hidden rounded-xl transition-colors hover:border-ring"
       data-slot="artifact-card"
     >
-      <button
-        aria-label={`Open ${title}, version ${artifact.version}`}
-        className="block w-full cursor-pointer text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-        onClick={open}
-        tabIndex={-1}
-        type="button"
-      >
+      {/*
+       * The glimpse opens it too, for the pointer. The keyboard and a screen reader have Open, so
+       * the glimpse is not a second control to them.
+       */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: Open below is the same action for the keyboard. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: a pointer convenience beside the Open button. */}
+      <div aria-hidden className="cursor-pointer" onClick={open}>
         <ArtifactGlimpse
           artifactId={artifact.id}
           kind={artifact.kind}
           title={title}
           version={artifact.version}
         />
-      </button>
+      </div>
       <div className="flex items-center gap-3 border-border border-t p-3">
         <span className="grid size-9 shrink-0 place-items-center rounded-md bg-background text-muted-foreground ring-1 ring-border">
           <KindIcon className="size-4" kind={artifact.kind} />

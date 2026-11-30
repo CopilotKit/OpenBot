@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/select";
 import {
   changeArtifactSharingMutationOptions,
+  inviteToArtifactMutationOptions,
   type SharingChange,
 } from "@/lib/artifacts/sharing/mutations";
 import {
@@ -144,11 +145,7 @@ function ShareBody({ artifactId }: { artifactId: string }) {
           <Audience apply={apply} sharing={sharing.data} />
           <Requests apply={apply} sharing={sharing.data} />
           <PeopleAndTeams apply={apply} sharing={sharing.data} />
-          <Outside
-            apply={apply}
-            pending={change.isPending}
-            sharing={sharing.data}
-          />
+          <Outside apply={apply} sharing={sharing.data} />
         </>
       )}
       {change.error ? (
@@ -415,7 +412,8 @@ function PeopleAndTeams({
         People and teams
       </h3>
       {canShare ? (
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+        // Stacked: the box for people, then the teams to add, each the dialog's width.
+        <div className="flex flex-col gap-2">
           <div className="min-w-0 flex-1">
             <PeopleTypeahead
               autoFocus={false}
@@ -444,7 +442,7 @@ function PeopleAndTeams({
               }}
               value={null}
             >
-              <SelectTrigger aria-label="Add a team" className="w-full sm:w-36">
+              <SelectTrigger aria-label="Add a team" className="w-full">
                 <SelectValue placeholder="Add a team" />
               </SelectTrigger>
               <SelectContent>
@@ -553,15 +551,14 @@ function inviteState(status: string, expiresAt: string, now = Date.now()) {
 function Outside({
   sharing,
   apply,
-  pending,
 }: {
   sharing: ArtifactSharing;
   apply: Apply;
-  pending: boolean;
 }) {
   const id = useId();
   const [address, setAddress] = useState("");
   const [wrong, setWrong] = useState(false);
+  const invite = useMutation(inviteToArtifactMutationOptions(queryClient));
   const allowed = policyAllows(sharing.policy.outsideInvites);
   if (!sharing.access.canShare) return null;
   if (!allowed && sharing.invites.length === 0) return null;
@@ -572,10 +569,13 @@ function Outside({
       setWrong(true);
       return;
     }
-    apply({ invite: email });
-    setAddress("");
+    invite.mutate(
+      { artifactId: sharing.artifactId, email },
+      { onSuccess: () => setAddress("") },
+    );
     setWrong(false);
   };
+  const made = invite.data;
   return (
     <section aria-labelledby={`${id}-label`} className="flex flex-col gap-2">
       <div>
@@ -615,13 +615,31 @@ function Outside({
             ) : null}
           </div>
           <Button
-            disabled={pending || address.trim() === ""}
+            disabled={invite.isPending || address.trim() === ""}
             type="submit"
             variant="outline"
           >
-            Invite
+            {invite.isPending ? "Inviting…" : "Invite"}
           </Button>
         </form>
+      ) : null}
+      {invite.error ? (
+        <p className="text-destructive text-xs" role="alert">
+          {failureSaid(invite.error)}
+        </p>
+      ) : null}
+      {made && !made.emailed ? (
+        // Shown this once: the code is kept only as a hash.
+        <div
+          className="flex flex-col gap-1.5 rounded-md bg-muted p-3"
+          role="status"
+        >
+          <p className="text-xs">
+            OpenBot couldn't email {made.invite.email}. Send them this link
+            yourself. It works once.
+          </p>
+          <LinkRow link={made.link} />
+        </div>
       ) : null}
       {sharing.invites.length > 0 ? (
         <ul aria-label="Invited by email" className="flex flex-col">

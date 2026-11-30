@@ -15,6 +15,7 @@ import type {
   ArtifactGrantRole,
   ArtifactSharing,
   ArtifactVisibilityChoice,
+  CreatedArtifactInvite,
   RedeemedArtifactInvite,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
@@ -34,7 +35,6 @@ export type SharingChange =
   | { artifactId: string; removePerson: string }
   | { artifactId: string; team: { teamId: string; role: ArtifactGrantRole } }
   | { artifactId: string; removeTeam: string }
-  | { artifactId: string; invite: string }
   | { artifactId: string; removeInvite: string }
   | { artifactId: string; dismissRequest: string };
 
@@ -82,12 +82,6 @@ async function apply(change: SharingChange): Promise<ArtifactSharing> {
     );
   if ("removeTeam" in change)
     return unshareArtifactWithTeam(org, id, change.removeTeam, key, options);
-  if ("invite" in change) {
-    await createArtifactInvite(org, id, { email: change.invite }, key, {
-      fallback: "Couldn't send that invite. Check the address and try again.",
-    });
-    return getArtifactSharing(org, id, options);
-  }
   if ("removeInvite" in change)
     return revokeArtifactInvite(org, id, change.removeInvite, key, options);
   return dismissArtifactAccessRequest(
@@ -123,15 +117,44 @@ export function redeemArtifactInviteMutationOptions(queryClient: QueryClient) {
   });
 }
 
+function invalidateSharing(queryClient: QueryClient, artifactId: string) {
+  void queryClient.invalidateQueries({
+    queryKey: artifactSharingKeys.detail(artifactId),
+  });
+  // The record carries its audience, which the lists and the viewer show.
+  void queryClient.invalidateQueries({ queryKey: artifactKeys.all });
+}
+
 export function changeArtifactSharingMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: apply,
-    onSettled: (_data, _error, change) => {
-      void queryClient.invalidateQueries({
-        queryKey: artifactSharingKeys.detail(change.artifactId),
-      });
-      // The record carries its audience, which the lists and the viewer show.
-      void queryClient.invalidateQueries({ queryKey: artifactKeys.all });
-    },
+    onSettled: (_data, _error, change) =>
+      invalidateSharing(queryClient, change.artifactId),
+  });
+}
+
+/**
+ * Invites somebody outside the organization by email. The answer carries the invitation's link and
+ * code once, and whether the email went: where OpenBot sends no mail, the person passes the link on
+ * themselves.
+ */
+export function inviteToArtifactMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (variables: {
+      artifactId: string;
+      email: string;
+    }): Promise<CreatedArtifactInvite> =>
+      createArtifactInvite(
+        organizationId(),
+        variables.artifactId,
+        { email: variables.email },
+        { "Idempotency-Key": idempotencyKey() },
+        {
+          fallback:
+            "Couldn't send that invite. Check the address and try again.",
+        },
+      ),
+    onSettled: (_data, _error, variables) =>
+      invalidateSharing(queryClient, variables.artifactId),
   });
 }
