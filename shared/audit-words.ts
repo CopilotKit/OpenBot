@@ -269,6 +269,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "learning.skill_closed": "Close a skill review",
   "learning.sharing_requested": "Ask to share a learned skill",
   "learning.sharing_decided": "Answer a request to share a learned skill",
+<<<<<<< HEAD
   "artifact.shared": "Share an artifact",
   "artifact.unshared": "Stop sharing an artifact",
   "artifact.visibility_changed": "Change who an artifact is open to",
@@ -278,6 +279,13 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "artifact.access_requested": "Ask for access to an artifact",
   "artifact.access_request_dismissed": "Turn down a request for access",
   "artifact.policy_changed": "Change the artifact policy",
+  "artifact.comment_created": "Comment on an artifact",
+  "artifact.comment_deleted": "Delete a comment on an artifact",
+  "artifact.comment_resolved": "Resolve a comment on an artifact",
+  "artifact.comment_reopened": "Reopen a comment on an artifact",
+  "artifact.comment_sent_to_bot": "Send a comment to a Bot",
+  "artifact.page_permission_set": "Allow or refuse a page",
+  "artifact.page_model_asked": "Ask the model from a page",
 };
 
 /**
