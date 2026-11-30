@@ -6,6 +6,8 @@
  * `pending` is true while it reads, including a read an event started: give a pull's spinner `usePull` (./use-pull.ts),
  * which spins only for the person's own pull. `error` is the last read's failure in the server's words, until a read
  * succeeds; what was read before stays meanwhile. `refresh` reads again now, and never throws.
+ * `updatedAt` changes with each answer, read or kept by the screen, even one that says what the
+ * last did.
  */
 import { type QueryKey, useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
@@ -32,6 +34,7 @@ export function useLoad<T>(load: Load<T>, enabled = true) {
           : "Could not load this screen."
         : undefined,
     pending: query.isFetching,
+    updatedAt: query.dataUpdatedAt,
     refresh,
   };
 }

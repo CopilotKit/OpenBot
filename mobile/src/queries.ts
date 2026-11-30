@@ -36,6 +36,7 @@ export const KINDS = {
   approvals: ["approvals"],
   needsYou: ["needsYou"],
   routines: ["routines"],
+  computers: ["computers"],
   conversations: ["conversations"],
 } as const;
 
