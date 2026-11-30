@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
@@ -35,17 +36,19 @@ export function SendToBotButton({
 
   const menu = (
     <DropdownMenuContent align="end" className="w-56">
-      <DropdownMenuLabel>Send to</DropdownMenuLabel>
-      {mine.length === 0 ? (
-        <DropdownMenuItem disabled>You have no Bots yet</DropdownMenuItem>
-      ) : (
-        (usable ? [usable, ...others] : others).map((bot) => (
-          <DropdownMenuItem key={bot.id} onClick={() => onSend(bot.id)}>
-            <BotOrb name={bot.name} seed={bot.avatarSeed} size={16} />
-            <span className="truncate">{bot.name}</span>
-          </DropdownMenuItem>
-        ))
-      )}
+      <DropdownMenuGroup>
+        <DropdownMenuLabel>Send to</DropdownMenuLabel>
+        {mine.length === 0 ? (
+          <DropdownMenuItem disabled>You have no Bots yet</DropdownMenuItem>
+        ) : (
+          (usable ? [usable, ...others] : others).map((bot) => (
+            <DropdownMenuItem key={bot.id} onClick={() => onSend(bot.id)}>
+              <BotOrb name={bot.name} seed={bot.avatarSeed} size={16} />
+              <span className="truncate">{bot.name}</span>
+            </DropdownMenuItem>
+          ))
+        )}
+      </DropdownMenuGroup>
     </DropdownMenuContent>
   );
 
