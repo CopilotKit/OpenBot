@@ -132,6 +132,40 @@
 }
 
 /*
+ * Where a picture a Bot is making will be (`GeneratedImageCard`): a wide, soft band of light crosses
+ * the muted placeholder on a slow diagonal, so the card reads as being painted, not stuck. The band
+ * is the foreground at a low strength, so it shows on the muted fill in either theme. Reduced motion
+ * leaves the placeholder still.
+ */
+.image-painting {
+  background-image: linear-gradient(
+    115deg,
+    transparent 30%,
+    color-mix(in oklch, var(--foreground) 7%, transparent) 50%,
+    transparent 70%
+  );
+  background-size: 250% 100%;
+  background-repeat: no-repeat;
+  animation: image-painting 2.4s linear infinite;
+}
+
+@keyframes image-painting {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .image-painting {
+    animation: none;
+    background-image: none;
+  }
+}
+
+/*
  * A progress bar with no value (`<Progress value={null}>`): something is under way and nothing knows
  * how far it has got, such as a Bot's computer starting. A short segment travels the track and goes
  * round again. Unlayered, like the shimmer above, so it outranks the indicator's own width.
