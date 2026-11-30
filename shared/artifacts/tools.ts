@@ -111,9 +111,10 @@ export type ArtifactExportFormat = (typeof ARTIFACT_EXPORT_FORMATS)[number];
 const CONTENT_SHAPES = [
   "The artifact's content, as its kind's own JSON document:",
   'document: {"markdown": "..."}, Markdown with headings.',
-  'slides: {"slides": [{"layout": "title" | "title-body" | "two-column" | "section" | "image" | "chart" | "table" | "quote" | "blank", "blocks": [...], "notes"?: "..."}], "theme"?: {...}}, where each block is {"type": "title" | "text" | "bullets" | "image" | "chart" | "table" | "quote" | "html", ...}.',
-  'dashboard: {"datasets": {"<name>": {"columns": [{"key": "...", "label": "...", "type"?: "number" | "text" | "date" | "currency" | "percent"}], "rows": [[...], ...]}}, "widgets": [{"id": "...", "type": "metric" | "bar" | "line" | "area" | "pie" | "table" | "text" | "progress", "dataset"?: "<name>", "fields"?: [...], "title"?: "...", "span"?: 1-4}], "theme"?: {...}}.',
-  'sheet: {"sheets": [{"name": "...", "columns": [{"key": "...", "label": "...", "type"?: ...}], "rows": [[...], ...]}]}.',
+  'slides: {"slides": [{"layout": "title" | "section" | "title-body" | "two-column" | "image" | "chart" | "table" | "quote" | "big-number" | "blank", "blocks": [...], "notes"?: "..."}], "theme"?: {...}}, where each block is {"type": "title" | "text" | "bullets" | "image" | "chart" | "table" | "quote" | "metric" | "callout" | "html", ...}.',
+  'dashboard: {"datasets": {"<name>": {"columns": [{"key": "...", "label": "...", "type"?: "text" | "number" | "currency" | "percent" | "date" | "datetime" | "boolean" | "link"}], "rows": [[...], ...]}}, "widgets": [{"id": "...", "type": "metric" | "bar" | "line" | "area" | "pie" | "table" | "text" | "progress", "dataset": "<name>", "title"?: "...", "span"?: 1-12, ...}], "theme"?: {...}}. A chart widget names its columns as "x" and "y": [...]; a metric as "value"; progress as "x", "value" and "target".',
+  'sheet: {"sheets": [{"name": "...", "columns": [{"key": "...", "label": "...", "type"?: ...}], "rows": [[...], ...]}]}; a cell may be {"value": ..., "formula": "=..."}.',
+  'An image is "asset:<sha256>" for a file stored with the artifact, an https:// address, or a small data:image/... address.',
   'diagram: {"format": "mermaid" | "svg", "source": "..."}.',
   'page: {"files": {"<path>": "<source>"}, "entry": "<path>", "packages"?: {"<npm name>": "<exact version>"}}, an HTML or React page compiled into one file.',
   'theme, where a kind takes one, is {"colors"?: {...}, "fontFamily"?: "...", "radius"?: "..."} over OpenBot\'s own design.',

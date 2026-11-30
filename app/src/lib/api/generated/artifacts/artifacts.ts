@@ -57,6 +57,7 @@ import type {
   SaveArtifactContentHeaders,
   SaveArtifactContentRequest,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UpdateArtifactHeaders,
@@ -150,6 +151,7 @@ export const getListArtifactsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -192,6 +194,7 @@ export type ListArtifactsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -203,6 +206,7 @@ export function useListArtifacts<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -234,6 +238,7 @@ export function useListArtifacts<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -265,6 +270,7 @@ export function useListArtifacts<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -292,6 +298,7 @@ export function useListArtifacts<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -379,6 +386,7 @@ export const getCreateArtifactMutationOptions = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -429,6 +437,7 @@ export type CreateArtifactMutationError =
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
   | PayloadTooLargeResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -449,6 +458,7 @@ export const useCreateArtifact = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -513,6 +523,7 @@ export const getGetArtifactQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -560,6 +571,7 @@ export type GetArtifactQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ArtifactNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -571,6 +583,7 @@ export function useGetArtifact<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -602,6 +615,7 @@ export function useGetArtifact<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -633,6 +647,7 @@ export function useGetArtifact<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -660,6 +675,7 @@ export function useGetArtifact<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -753,6 +769,7 @@ export const getUpdateArtifactMutationOptions = <
     | ArtifactForbiddenResponse
     | ArtifactNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -808,6 +825,7 @@ export type UpdateArtifactMutationError =
   | ArtifactForbiddenResponse
   | ArtifactNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -828,6 +846,7 @@ export const useUpdateArtifact = <
     | ArtifactForbiddenResponse
     | ArtifactNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -905,6 +924,7 @@ export const getDeleteArtifactMutationOptions = <
     | ArtifactForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -954,6 +974,7 @@ export type DeleteArtifactMutationError =
   | ArtifactForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -973,6 +994,7 @@ export const useDeleteArtifact = <
     | ArtifactForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1037,6 +1059,7 @@ export const getGetArtifactContentQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1092,6 +1115,7 @@ export type GetArtifactContentQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ArtifactNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1103,6 +1127,7 @@ export function useGetArtifactContent<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1138,6 +1163,7 @@ export function useGetArtifactContent<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1173,6 +1199,7 @@ export function useGetArtifactContent<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1204,6 +1231,7 @@ export function useGetArtifactContent<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1304,6 +1332,7 @@ export const getSaveArtifactContentMutationOptions = <
     | IdempotencyConflictResponse
     | ArtifactVersionConflictResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1361,6 +1390,7 @@ export type SaveArtifactContentMutationError =
   | IdempotencyConflictResponse
   | ArtifactVersionConflictResponse
   | PayloadTooLargeResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1383,6 +1413,7 @@ export const useSaveArtifactContent = <
     | IdempotencyConflictResponse
     | ArtifactVersionConflictResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1476,6 +1507,7 @@ export const getApplyArtifactEditsMutationOptions = <
     | ArtifactVersionConflictResponse
     | PayloadTooLargeResponse
     | ArtifactEditFailedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1534,6 +1566,7 @@ export type ApplyArtifactEditsMutationError =
   | ArtifactVersionConflictResponse
   | PayloadTooLargeResponse
   | ArtifactEditFailedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1557,6 +1590,7 @@ export const useApplyArtifactEdits = <
     | ArtifactVersionConflictResponse
     | PayloadTooLargeResponse
     | ArtifactEditFailedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1650,6 +1684,7 @@ export const getApplyArtifactPatchMutationOptions = <
     | ArtifactVersionConflictResponse
     | PayloadTooLargeResponse
     | ArtifactPatchFailedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1708,6 +1743,7 @@ export type ApplyArtifactPatchMutationError =
   | ArtifactVersionConflictResponse
   | PayloadTooLargeResponse
   | ArtifactPatchFailedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1731,6 +1767,7 @@ export const useApplyArtifactPatch = <
     | ArtifactVersionConflictResponse
     | PayloadTooLargeResponse
     | ArtifactPatchFailedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1814,6 +1851,7 @@ export const getListArtifactVersionsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1870,6 +1908,7 @@ export type ListArtifactVersionsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ArtifactNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1881,6 +1920,7 @@ export function useListArtifactVersions<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1917,6 +1957,7 @@ export function useListArtifactVersions<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1953,6 +1994,7 @@ export function useListArtifactVersions<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1985,6 +2027,7 @@ export function useListArtifactVersions<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2065,6 +2108,7 @@ export const getGetArtifactVersionQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactVersionNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2123,6 +2167,7 @@ export type GetArtifactVersionQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ArtifactVersionNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -2134,6 +2179,7 @@ export function useGetArtifactVersion<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactVersionNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2170,6 +2216,7 @@ export function useGetArtifactVersion<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactVersionNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2206,6 +2253,7 @@ export function useGetArtifactVersion<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactVersionNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2238,6 +2286,7 @@ export function useGetArtifactVersion<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactVersionNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2341,6 +2390,7 @@ export const getRestoreArtifactVersionMutationOptions = <
     | ArtifactVersionNotFoundResponse
     | IdempotencyConflictResponse
     | ArtifactVersionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2401,6 +2451,7 @@ export type RestoreArtifactVersionMutationError =
   | ArtifactVersionNotFoundResponse
   | IdempotencyConflictResponse
   | ArtifactVersionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -2423,6 +2474,7 @@ export const useRestoreArtifactVersion = <
     | ArtifactVersionNotFoundResponse
     | IdempotencyConflictResponse
     | ArtifactVersionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2506,6 +2558,7 @@ export const getDiffArtifactVersionsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactVersionNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2562,6 +2615,7 @@ export type DiffArtifactVersionsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ArtifactVersionNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -2573,6 +2627,7 @@ export function useDiffArtifactVersions<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactVersionNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2609,6 +2664,7 @@ export function useDiffArtifactVersions<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactVersionNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2645,6 +2701,7 @@ export function useDiffArtifactVersions<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactVersionNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2677,6 +2734,7 @@ export function useDiffArtifactVersions<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactVersionNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2777,6 +2835,7 @@ export const getDuplicateArtifactMutationOptions = <
     | ForbiddenResponse
     | ArtifactVersionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2834,6 +2893,7 @@ export type DuplicateArtifactMutationError =
   | ForbiddenResponse
   | ArtifactVersionNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -2854,6 +2914,7 @@ export const useDuplicateArtifact = <
     | ForbiddenResponse
     | ArtifactVersionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2941,6 +3002,7 @@ export const getUploadArtifactAssetMutationOptions = <
     | ArtifactNotFoundResponse
     | IdempotencyConflictResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2997,6 +3059,7 @@ export type UploadArtifactAssetMutationError =
   | ArtifactNotFoundResponse
   | IdempotencyConflictResponse
   | PayloadTooLargeResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -3018,6 +3081,7 @@ export const useUploadArtifactAsset = <
     | ArtifactNotFoundResponse
     | IdempotencyConflictResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3088,6 +3152,7 @@ export const getDownloadArtifactAssetQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactAssetNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3146,6 +3211,7 @@ export type DownloadArtifactAssetQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ArtifactAssetNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ArtifactsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -3157,6 +3223,7 @@ export function useDownloadArtifactAsset<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactAssetNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3193,6 +3260,7 @@ export function useDownloadArtifactAsset<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactAssetNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3229,6 +3297,7 @@ export function useDownloadArtifactAsset<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactAssetNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3261,6 +3330,7 @@ export function useDownloadArtifactAsset<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ArtifactAssetNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
     | UnexpectedErrorResponse,

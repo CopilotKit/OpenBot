@@ -49,6 +49,7 @@ import type {
   ShareArtifactWithPersonHeaders,
   ShareArtifactWithTeamHeaders,
   SharedArtifactNotFoundResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UnshareArtifactWithPersonHeaders,
@@ -124,6 +125,7 @@ export const getGetArtifactSharingQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SharedArtifactNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -178,6 +180,7 @@ export type GetArtifactSharingQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | SharedArtifactNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -188,6 +191,7 @@ export function useGetArtifactSharing<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SharedArtifactNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -222,6 +226,7 @@ export function useGetArtifactSharing<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SharedArtifactNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -256,6 +261,7 @@ export function useGetArtifactSharing<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SharedArtifactNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -286,6 +292,7 @@ export function useGetArtifactSharing<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SharedArtifactNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -383,6 +390,7 @@ export const getSetArtifactVisibilityMutationOptions = <
     | ArtifactShareForbiddenResponse
     | SharedArtifactNotFoundResponse
     | ArtifactSharingConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -437,6 +445,7 @@ export type SetArtifactVisibilityMutationError =
   | ArtifactShareForbiddenResponse
   | SharedArtifactNotFoundResponse
   | ArtifactSharingConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type SetArtifactVisibilityMutationVariables = {
@@ -456,6 +465,7 @@ export const useSetArtifactVisibility = <
     | ArtifactShareForbiddenResponse
     | SharedArtifactNotFoundResponse
     | ArtifactSharingConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -547,6 +557,7 @@ export const getShareArtifactWithPersonMutationOptions = <
     | ArtifactShareForbiddenResponse
     | ArtifactGranteeNotFoundResponse
     | ArtifactSharingConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -602,6 +613,7 @@ export type ShareArtifactWithPersonMutationError =
   | ArtifactShareForbiddenResponse
   | ArtifactGranteeNotFoundResponse
   | ArtifactSharingConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ShareArtifactWithPersonMutationVariables = {
@@ -622,6 +634,7 @@ export const useShareArtifactWithPerson = <
     | ArtifactShareForbiddenResponse
     | ArtifactGranteeNotFoundResponse
     | ArtifactSharingConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -707,6 +720,7 @@ export const getUnshareArtifactWithPersonMutationOptions = <
     | ArtifactShareForbiddenResponse
     | SharedArtifactNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -761,6 +775,7 @@ export type UnshareArtifactWithPersonMutationError =
   | ArtifactShareForbiddenResponse
   | SharedArtifactNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UnshareArtifactWithPersonMutationVariables = {
@@ -780,6 +795,7 @@ export const useUnshareArtifactWithPerson = <
     | ArtifactShareForbiddenResponse
     | SharedArtifactNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -871,6 +887,7 @@ export const getShareArtifactWithTeamMutationOptions = <
     | ArtifactShareForbiddenResponse
     | ArtifactGranteeNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -926,6 +943,7 @@ export type ShareArtifactWithTeamMutationError =
   | ArtifactShareForbiddenResponse
   | ArtifactGranteeNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ShareArtifactWithTeamMutationVariables = {
@@ -946,6 +964,7 @@ export const useShareArtifactWithTeam = <
     | ArtifactShareForbiddenResponse
     | ArtifactGranteeNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1031,6 +1050,7 @@ export const getUnshareArtifactWithTeamMutationOptions = <
     | ArtifactShareForbiddenResponse
     | SharedArtifactNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1085,6 +1105,7 @@ export type UnshareArtifactWithTeamMutationError =
   | ArtifactShareForbiddenResponse
   | SharedArtifactNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UnshareArtifactWithTeamMutationVariables = {
@@ -1104,6 +1125,7 @@ export const useUnshareArtifactWithTeam = <
     | ArtifactShareForbiddenResponse
     | SharedArtifactNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1193,6 +1215,7 @@ export const getCreateArtifactInviteMutationOptions = <
     | ArtifactShareForbiddenResponse
     | SharedArtifactNotFoundResponse
     | ArtifactSharingConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1247,6 +1270,7 @@ export type CreateArtifactInviteMutationError =
   | ArtifactShareForbiddenResponse
   | SharedArtifactNotFoundResponse
   | ArtifactSharingConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateArtifactInviteMutationVariables = {
@@ -1266,6 +1290,7 @@ export const useCreateArtifactInvite = <
     | ArtifactShareForbiddenResponse
     | SharedArtifactNotFoundResponse
     | ArtifactSharingConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1351,6 +1376,7 @@ export const getRevokeArtifactInviteMutationOptions = <
     | ArtifactShareForbiddenResponse
     | ArtifactInviteNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1405,6 +1431,7 @@ export type RevokeArtifactInviteMutationError =
   | ArtifactShareForbiddenResponse
   | ArtifactInviteNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RevokeArtifactInviteMutationVariables = {
@@ -1424,6 +1451,7 @@ export const useRevokeArtifactInvite = <
     | ArtifactShareForbiddenResponse
     | ArtifactInviteNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1509,6 +1537,7 @@ export const getDismissArtifactAccessRequestMutationOptions = <
     | ArtifactShareForbiddenResponse
     | SharedArtifactNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1563,6 +1592,7 @@ export type DismissArtifactAccessRequestMutationError =
   | ArtifactShareForbiddenResponse
   | SharedArtifactNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DismissArtifactAccessRequestMutationVariables = {
@@ -1582,6 +1612,7 @@ export const useDismissArtifactAccessRequest = <
     | ArtifactShareForbiddenResponse
     | SharedArtifactNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1671,6 +1702,7 @@ export const getRequestArtifactAccessMutationOptions = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1725,6 +1757,7 @@ export type RequestArtifactAccessMutationError =
   | ForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RequestArtifactAccessMutationVariables = {
@@ -1744,6 +1777,7 @@ export const useRequestArtifactAccess = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1799,6 +1833,7 @@ export const getGetArtifactPolicyQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1843,6 +1878,7 @@ export type GetArtifactPolicyQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1852,6 +1888,7 @@ export function useGetArtifactPolicy<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1884,6 +1921,7 @@ export function useGetArtifactPolicy<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1916,6 +1954,7 @@ export function useGetArtifactPolicy<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1944,6 +1983,7 @@ export function useGetArtifactPolicy<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2035,6 +2075,7 @@ export const getUpdateArtifactPolicyMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2083,6 +2124,7 @@ export type UpdateArtifactPolicyMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateArtifactPolicyMutationVariables = {
@@ -2101,6 +2143,7 @@ export const useUpdateArtifactPolicy = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
