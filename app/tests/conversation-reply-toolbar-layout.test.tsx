@@ -194,8 +194,13 @@ async function style(page: Page) {
 /** Where the Copy button sits against the reply's words, and how it is drawn. */
 function measured(page: Page) {
   return page.evaluate(() => {
-    const copy = document.querySelector(
-      "[data-testid=copilot-copy-button]",
+    // The reply's Copy, not the one beside the person's own message.
+    const copy = [
+      ...document.querySelectorAll<HTMLElement>(
+        "[data-testid=copilot-copy-button]",
+      ),
+    ].find(
+      (button) => !button.closest('[data-slot="own-message-copy"]'),
     ) as HTMLElement;
     const icon = copy.querySelector("svg") as SVGElement;
     const words = [...document.querySelectorAll("p, li")].filter((element) =>

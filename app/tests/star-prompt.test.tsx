@@ -240,7 +240,12 @@ async function copyTheAnswer(chat: ReturnType<typeof directChat>) {
     value: { writeText: async () => {} },
   });
   await act(async () => {
-    fireEvent.click(chat.getByTestId("copilot-copy-button"));
+    // The answer's Copy, not the one beside the person's own message.
+    const [answer] = chat
+      .getAllByTestId("copilot-copy-button")
+      .filter((button) => !button.closest('[data-slot="own-message-copy"]'));
+    if (!answer) throw new Error("No Copy under the answer");
+    fireEvent.click(answer);
   });
 }
 

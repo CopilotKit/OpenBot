@@ -11,6 +11,16 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Text in Figtree, in every app.** The web app, OpenBot Desktop and the browser extension set
   their text in Figtree instead of Inter, at the same sizes. Figtree has Latin letters only:
   Cyrillic, Greek and other scripts are drawn in the computer's own face.
+- **The Computer no longer opens by itself while a Bot browses.** It opened beside the
+  conversation, or over it on a narrow window, as soon as a Bot used its browser, during the first
+  task too, and took the conversation away from whoever was reading it. Now the Computer button
+  shows a green dot while the Bot is using it; open it to watch. It still opens when a Bot needs
+  you there, to take over or type a password.
+- **The scroll-to-latest arrow no longer sits on text.** While you're scrolled up, the conversation
+  fades out under it.
+- **Copy, where you need it.** The latest reply's Copy is always shown, an earlier reply's shows
+  when you point at it, and your own messages have a Copy beside them on hover. On a touch screen
+  they're all shown.
 - **A new Bot answers on OpenBot Desktop's Claude plan.** Since 1.2.1, a Bot made from New Bot on a
   Claude plan failed its first message with "... can't run because OpenBot's LangGraph engine isn't
   answering." On a Claude plan Desktop runs the plan's own engine, the Claude Agent SDK, and no
