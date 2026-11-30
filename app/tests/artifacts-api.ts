@@ -88,9 +88,19 @@ export type SeedArtifact = {
   canShare?: boolean;
   versions: SeedVersion[];
   people?: { person: Person; role: "viewer" | "editor" }[];
-  teams?: { id: string; name: string; memberCount: number; role: "viewer" | "editor" }[];
+  teams?: {
+    id: string;
+    name: string;
+    memberCount: number;
+    role: "viewer" | "editor";
+  }[];
   invites?: { id: string; email: string; status: string; expiresAt: string }[];
-  requests?: { id: string; person: Person; role: "viewer" | "editor"; message: string | null }[];
+  requests?: {
+    id: string;
+    person: Person;
+    role: "viewer" | "editor";
+    message: string | null;
+  }[];
 };
 
 export type Policy = { publicLinks: string; outsideInvites: string };
@@ -109,12 +119,27 @@ type Stored = SeedArtifact & {
   createdAt: string;
   updatedAt: string;
   people: { person: Person; role: "viewer" | "editor" }[];
-  teams: { id: string; name: string; memberCount: number; role: "viewer" | "editor" }[];
+  teams: {
+    id: string;
+    name: string;
+    memberCount: number;
+    role: "viewer" | "editor";
+  }[];
   invites: { id: string; email: string; status: string; expiresAt: string }[];
-  requests: { id: string; person: Person; role: "viewer" | "editor"; message: string | null }[];
+  requests: {
+    id: string;
+    person: Person;
+    role: "viewer" | "editor";
+    message: string | null;
+  }[];
 };
 
-type Answer = { status: number; json?: unknown; text?: string; headers?: Record<string, string> };
+type Answer = {
+  status: number;
+  json?: unknown;
+  text?: string;
+  headers?: Record<string, string>;
+};
 
 const problem = (status: number, code: string, detail: string): Answer => ({
   status,
@@ -129,7 +154,11 @@ const problem = (status: number, code: string, detail: string): Answer => ({
 });
 
 /** An answer the spec allows: parsed by the operation's own response schema, or the test fails. */
-function spec(schema: { parse: (value: unknown) => unknown }, body: unknown, status = 200): Answer {
+function spec(
+  schema: { parse: (value: unknown) => unknown },
+  body: unknown,
+  status = 200,
+): Answer {
   schema.parse(body);
   return { status, json: body };
 }
@@ -286,7 +315,9 @@ export function createArtifactsServer(options: {
   const keyed = (headers: Record<string, string>) => {
     const key = headers["idempotency-key"];
     if (!key || key.length > 128)
-      throw new Error("A write without an Idempotency-Key, which the spec requires.");
+      throw new Error(
+        "A write without an Idempotency-Key, which the spec requires.",
+      );
   };
 
   function answer(
@@ -296,7 +327,10 @@ export function createArtifactsServer(options: {
     body: unknown,
   ): Answer | undefined {
     const path = url.pathname;
-    if (!path.startsWith(ORGANIZATION_PATH) && path !== "/api/v2/artifact-invites/redeem")
+    if (
+      !path.startsWith(ORGANIZATION_PATH) &&
+      path !== "/api/v2/artifact-invites/redeem"
+    )
       return undefined;
     asked.push({ method, path, headers, body });
 
@@ -308,7 +342,11 @@ export function createArtifactsServer(options: {
         ([given]) => given.replaceAll("-", "").toUpperCase() === normal,
       );
       if (!opens || opens[1] !== artifactId)
-        return problem(404, "INVITE_CODE_INVALID", "That code didn't work. Ask for a new invitation.");
+        return problem(
+          404,
+          "INVITE_CODE_INVALID",
+          "That code didn't work. Ask for a new invitation.",
+        );
       redeemed.add(artifactId);
       return spec(RedeemArtifactInviteResponse, {
         artifactId,
@@ -321,7 +359,9 @@ export function createArtifactsServer(options: {
     if (path === ARTIFACTS_PATH && method === "GET") {
       const view = url.searchParams.get("view") ?? "all";
       const kinds = url.searchParams.getAll("kind");
-      const search = (url.searchParams.get("search") ?? "").trim().toLowerCase();
+      const search = (url.searchParams.get("search") ?? "")
+        .trim()
+        .toLowerCase();
       const found = [...store.values()]
         .filter(visible)
         .filter((artifact) =>
@@ -333,8 +373,13 @@ export function createArtifactsServer(options: {
                 ? artifact.pinned
                 : true,
         )
-        .filter((artifact) => kinds.length === 0 || kinds.includes(artifact.kind))
-        .filter((artifact) => !search || artifact.title.toLowerCase().includes(search))
+        .filter(
+          (artifact) => kinds.length === 0 || kinds.includes(artifact.kind),
+        )
+        .filter(
+          (artifact) =>
+            !search || artifact.title.toLowerCase().includes(search),
+        )
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       return spec(ListArtifactsResponse, {
         artifacts: found.map(summary),
@@ -343,7 +388,9 @@ export function createArtifactsServer(options: {
     }
 
     const match =
-      /^\/api\/v2\/organizations\/default\/artifacts\/([^/]+)(\/.*)?$/.exec(path);
+      /^\/api\/v2\/organizations\/default\/artifacts\/([^/]+)(\/.*)?$/.exec(
+        path,
+      );
     if (!match) return undefined;
     const artifact = store.get(decodeURIComponent(match[1] as string));
     const rest = match[2] ?? "";
@@ -360,7 +407,10 @@ export function createArtifactsServer(options: {
       return spec(UpdateArtifactResponse, { artifact: record(artifact) });
     }
     if (rest === "/content" && method === "GET")
-      return spec(GetArtifactContentResponse, content(artifact, artifact.versions.length));
+      return spec(
+        GetArtifactContentResponse,
+        content(artifact, artifact.versions.length),
+      );
     if (rest === "/versions" && method === "GET")
       return spec(ListArtifactVersionsResponse, {
         versions: artifact.versions
@@ -372,14 +422,22 @@ export function createArtifactsServer(options: {
     if (version) {
       const number = Number(version[1]);
       if (number < 1 || number > artifact.versions.length)
-        return problem(404, "ARTIFACT_VERSION_NOT_FOUND", `This artifact has no version ${number}.`);
+        return problem(
+          404,
+          "ARTIFACT_VERSION_NOT_FOUND",
+          `This artifact has no version ${number}.`,
+        );
       if (!version[2] && method === "GET")
         return spec(GetArtifactVersionResponse, content(artifact, number));
       if (version[2] && method === "POST") {
         keyed(headers);
         const current = artifact.versions.length;
         if (headers["if-match"] !== `"${current}"`)
-          return problem(412, "ARTIFACT_VERSION_CONFLICT", `Version ${current} is the current one now.`);
+          return problem(
+            412,
+            "ARTIFACT_VERSION_CONFLICT",
+            `Version ${current} is the current one now.`,
+          );
         const from = artifact.versions[number - 1] as SeedVersion;
         artifact.versions.push({
           author: { kind: "person", id: options.me.id, name: options.me.name },
@@ -391,7 +449,10 @@ export function createArtifactsServer(options: {
         artifact.updatedAt = NOW;
         return spec(
           RestoreArtifactVersionResponse,
-          { artifact: record(artifact), version: versionOf(artifact, artifact.versions.length) },
+          {
+            artifact: record(artifact),
+            version: versionOf(artifact, artifact.versions.length),
+          },
           201,
         );
       }
@@ -399,7 +460,9 @@ export function createArtifactsServer(options: {
     if (rest === "/duplicate" && method === "POST") {
       keyed(headers);
       const asked = DuplicateArtifactBody.parse(body ?? {});
-      const from = artifact.versions[(asked.version ?? artifact.versions.length) - 1] as SeedVersion;
+      const from = artifact.versions[
+        (asked.version ?? artifact.versions.length) - 1
+      ] as SeedVersion;
       const id = `copy${String(nextId++).padStart(18, "0")}`;
       const copy: Stored = {
         ...artifact,
@@ -411,7 +474,11 @@ export function createArtifactsServer(options: {
         conversationId: null,
         versions: [
           {
-            author: { kind: "person", id: options.me.id, name: options.me.name },
+            author: {
+              kind: "person",
+              id: options.me.id,
+              name: options.me.name,
+            },
             note: null,
             createdAt: NOW,
             content: from.content,
@@ -425,7 +492,11 @@ export function createArtifactsServer(options: {
         requests: [],
       };
       store.set(id, copy);
-      return spec(DuplicateArtifactResponse, { artifact: record(copy), version: versionOf(copy, 1) }, 201);
+      return spec(
+        DuplicateArtifactResponse,
+        { artifact: record(copy), version: versionOf(copy, 1) },
+        201,
+      );
     }
 
     if (rest === "/sharing" && method === "GET")
@@ -434,7 +505,11 @@ export function createArtifactsServer(options: {
       keyed(headers);
       const { visibility } = SetArtifactVisibilityBody.parse(body);
       if (visibility === "public" && policy.publicLinks !== "allowed")
-        return problem(409, "PUBLIC_LINKS_OFF", "An admin turned off links anyone can open.");
+        return problem(
+          409,
+          "PUBLIC_LINKS_OFF",
+          "An admin turned off links anyone can open.",
+        );
       artifact.visibility = visibility;
       return spec(SetArtifactVisibilityResponse, sharing(artifact));
     }
@@ -444,13 +519,21 @@ export function createArtifactsServer(options: {
       const id = decodeURIComponent(person[1] as string);
       if (method === "PUT") {
         const { role } = ShareArtifactWithPersonBody.parse(body);
-        const known = PEOPLE.find((one) => one.id === id) ??
+        const known =
+          PEOPLE.find((one) => one.id === id) ??
           artifact.requests.find((request) => request.person.id === id)?.person;
-        if (!known) return problem(404, "GRANTEE_NOT_FOUND", "Couldn't find that person.");
+        if (!known)
+          return problem(
+            404,
+            "GRANTEE_NOT_FOUND",
+            "Couldn't find that person.",
+          );
         const grant = artifact.people.find((one) => one.person.id === id);
         if (grant) grant.role = role;
         else artifact.people.push({ person: known, role });
-        artifact.requests = artifact.requests.filter((request) => request.person.id !== id);
+        artifact.requests = artifact.requests.filter(
+          (request) => request.person.id !== id,
+        );
         return spec(ShareArtifactWithPersonResponse, sharing(artifact));
       }
       if (method === "DELETE") {
@@ -465,7 +548,8 @@ export function createArtifactsServer(options: {
       if (method === "PUT") {
         const { role } = ShareArtifactWithTeamBody.parse(body);
         const known = TEAMS.find((one) => one.id === id);
-        if (!known) return problem(404, "GRANTEE_NOT_FOUND", "Couldn't find that team.");
+        if (!known)
+          return problem(404, "GRANTEE_NOT_FOUND", "Couldn't find that team.");
         const grant = artifact.teams.find((one) => one.id === id);
         if (grant) grant.role = role;
         else artifact.teams.push({ ...known, role });
@@ -517,7 +601,9 @@ export function createArtifactsServer(options: {
     const request = /^\/sharing\/access-requests\/([^/]+)$/.exec(rest);
     if (request && method === "DELETE") {
       keyed(headers);
-      artifact.requests = artifact.requests.filter((one) => one.id !== request[1]);
+      artifact.requests = artifact.requests.filter(
+        (one) => one.id !== request[1],
+      );
       return spec(DismissArtifactAccessRequestResponse, sharing(artifact));
     }
 
@@ -529,7 +615,14 @@ export function createArtifactsServer(options: {
       exports.set(`${artifact.id}/${id}`, { polls: 0 });
       return spec(
         CreateArtifactExportResponse,
-        { id, artifactId: artifact.id, version: number, format: made.format, status: "preparing", createdAt: NOW },
+        {
+          id,
+          artifactId: artifact.id,
+          version: number,
+          format: made.format,
+          status: "preparing",
+          createdAt: NOW,
+        },
         202,
       );
     }
@@ -537,8 +630,10 @@ export function createArtifactsServer(options: {
     if (exported && method === "GET") {
       const id = exported[1] as string;
       const state = exports.get(`${artifact.id}/${id}`);
-      if (!state) return problem(404, "ARTIFACT_EXPORT_NOT_FOUND", "Export it first.");
-      const extension = exported[3] === "markdown" ? "md" : (exported[3] as string);
+      if (!state)
+        return problem(404, "ARTIFACT_EXPORT_NOT_FOUND", "Export it first.");
+      const extension =
+        exported[3] === "markdown" ? "md" : (exported[3] as string);
       const fileName = `${artifact.title}.${extension}`;
       if (exported[4])
         return {
@@ -560,7 +655,12 @@ export function createArtifactsServer(options: {
         status: ready ? "ready" : "preparing",
         createdAt: NOW,
         ...(ready
-          ? { finishedAt: NOW, fileName, mediaType: "application/pdf", bytes: 13 }
+          ? {
+              finishedAt: NOW,
+              fileName,
+              mediaType: "application/pdf",
+              bytes: 13,
+            }
           : {}),
       });
     }
@@ -581,9 +681,17 @@ const person = (id: string, name: string, email: string): Person => ({
   image: null,
 });
 
-export const DANA = person("dana", "Dana Whitfield", "dana.whitfield@northwind.example");
+export const DANA = person(
+  "dana",
+  "Dana Whitfield",
+  "dana.whitfield@northwind.example",
+);
 export const SAM = person("sam", "Sam Ortiz", "sam.ortiz@northwind.example");
-export const PRIYA = person("priya", "Priya Nair", "priya.nair@northwind.example");
+export const PRIYA = person(
+  "priya",
+  "Priya Nair",
+  "priya.nair@northwind.example",
+);
 export const TOM = person("tom", "Tom Becker", "tom.becker@northwind.example");
 export const PEOPLE = [DANA, SAM, PRIYA, TOM];
 export const TEAMS = [
@@ -639,14 +747,43 @@ export function seedArtifacts(): SeedArtifact[] {
       pinned: true,
       conversationId: "launch",
       versions: [
-        { author: botFor(DANA), note: "First draft", createdAt: "2026-11-30T09:00:00.000Z", content: { markdown: PLAN_V1 } },
-        { author: botFor(DANA), note: "Added the risks", createdAt: "2026-11-30T11:30:00.000Z", content: { markdown: PLAN_V2 } },
-        { author: { kind: "person", id: DANA.id, name: DANA.name }, note: "Raised the growth goal", createdAt: "2026-11-30T14:10:00.000Z", content: { markdown: PLAN_V3 } },
+        {
+          author: botFor(DANA),
+          note: "First draft",
+          createdAt: "2026-11-30T09:00:00.000Z",
+          content: { markdown: PLAN_V1 },
+        },
+        {
+          author: botFor(DANA),
+          note: "Added the risks",
+          createdAt: "2026-11-30T11:30:00.000Z",
+          content: { markdown: PLAN_V2 },
+        },
+        {
+          author: { kind: "person", id: DANA.id, name: DANA.name },
+          note: "Raised the growth goal",
+          createdAt: "2026-11-30T14:10:00.000Z",
+          content: { markdown: PLAN_V3 },
+        },
       ],
       people: [{ person: SAM, role: "editor" }],
       teams: [{ ...TEAMS[0], role: "viewer" } as Stored["teams"][number]],
-      invites: [{ id: "invite_ext", email: "alex@partner.example", status: "pending", expiresAt: "2026-12-05T15:00:00.000Z" }],
-      requests: [{ id: "req_1", person: PRIYA, role: "viewer", message: "Can I see the timeline?" }],
+      invites: [
+        {
+          id: "invite_ext",
+          email: "alex@partner.example",
+          status: "pending",
+          expiresAt: "2026-12-05T15:00:00.000Z",
+        },
+      ],
+      requests: [
+        {
+          id: "req_1",
+          person: PRIYA,
+          role: "viewer",
+          message: "Can I see the timeline?",
+        },
+      ],
     },
     {
       id: DASHBOARD_ID,
@@ -657,7 +794,12 @@ export function seedArtifacts(): SeedArtifact[] {
       conversationId: "launch",
       versions: [
         {
-          author: { kind: "connected-bot", id: "forecaster", name: "Forecaster", onBehalfOf: { id: DANA.id, name: DANA.name } },
+          author: {
+            kind: "connected-bot",
+            id: "forecaster",
+            name: "Forecaster",
+            onBehalfOf: { id: DANA.id, name: DANA.name },
+          },
           note: null,
           createdAt: "2026-11-30T12:00:00.000Z",
           content: {
@@ -677,10 +819,34 @@ export function seedArtifacts(): SeedArtifact[] {
               },
             },
             widgets: [
-              { id: "deals", type: "metric", dataset: "pipeline", value: "deals", title: "Open deals" },
-              { id: "value", type: "metric", dataset: "pipeline", value: "value", title: "Pipeline value" },
-              { id: "byStage", type: "bar", dataset: "pipeline", x: "stage", y: ["deals"], title: "Deals by stage" },
-              { id: "table", type: "table", dataset: "pipeline", title: "Every stage" },
+              {
+                id: "deals",
+                type: "metric",
+                dataset: "pipeline",
+                value: "deals",
+                title: "Open deals",
+              },
+              {
+                id: "value",
+                type: "metric",
+                dataset: "pipeline",
+                value: "value",
+                title: "Pipeline value",
+              },
+              {
+                id: "byStage",
+                type: "bar",
+                dataset: "pipeline",
+                x: "stage",
+                y: ["deals"],
+                title: "Deals by stage",
+              },
+              {
+                id: "table",
+                type: "table",
+                dataset: "pipeline",
+                title: "Every stage",
+              },
             ],
           },
         },
@@ -698,8 +864,27 @@ export function seedArtifacts(): SeedArtifact[] {
           createdAt: "2026-11-29T10:00:00.000Z",
           content: {
             slides: [
-              { layout: "title", blocks: [{ type: "title", text: "Board update" }, { type: "text", text: "November 2026" }] },
-              { layout: "title-body", blocks: [{ type: "title", text: "Highlights" }, { type: "bullets", items: ["Revenue up 18%", "Two enterprise wins", "Hiring on plan"] }] },
+              {
+                layout: "title",
+                blocks: [
+                  { type: "title", text: "Board update" },
+                  { type: "text", text: "November 2026" },
+                ],
+              },
+              {
+                layout: "title-body",
+                blocks: [
+                  { type: "title", text: "Highlights" },
+                  {
+                    type: "bullets",
+                    items: [
+                      "Revenue up 18%",
+                      "Two enterprise wins",
+                      "Hiring on plan",
+                    ],
+                  },
+                ],
+              },
             ],
           },
         },
@@ -719,8 +904,15 @@ export function seedArtifacts(): SeedArtifact[] {
             sheets: [
               {
                 name: "Open roles",
-                columns: [{ key: "role", label: "Role" }, { key: "team", label: "Team" }, { key: "stage", label: "Stage" }],
-                rows: [["Account executive", "Sales", "Onsite"], ["Data engineer", "Platform", "Offer"]],
+                columns: [
+                  { key: "role", label: "Role" },
+                  { key: "team", label: "Team" },
+                  { key: "stage", label: "Stage" },
+                ],
+                rows: [
+                  ["Account executive", "Sales", "Onsite"],
+                  ["Data engineer", "Platform", "Offer"],
+                ],
               },
             ],
           },
@@ -738,7 +930,10 @@ export function seedArtifacts(): SeedArtifact[] {
           note: null,
           createdAt: "2026-11-27T10:00:00.000Z",
           content: {
-            files: { "App.tsx": "export default function App() {\n  return <h1>Pricing</h1>;\n}\n" },
+            files: {
+              "App.tsx":
+                "export default function App() {\n  return <h1>Pricing</h1>;\n}\n",
+            },
             entry: "App.tsx",
           },
         },
@@ -754,10 +949,18 @@ export function seedArtifacts(): SeedArtifact[] {
       canShare: false,
       versions: [
         {
-          author: { kind: "bot", id: "analyst", name: "Analyst", onBehalfOf: { id: SAM.id, name: SAM.name } },
+          author: {
+            kind: "bot",
+            id: "analyst",
+            name: "Analyst",
+            onBehalfOf: { id: SAM.id, name: SAM.name },
+          },
           note: null,
           createdAt: "2026-11-26T10:00:00.000Z",
-          content: { markdown: "# EMEA renewals\n\nNine renewals are due this quarter. Two are at risk.\n" },
+          content: {
+            markdown:
+              "# EMEA renewals\n\nNine renewals are due this quarter. Two are at risk.\n",
+          },
         },
       ],
     },

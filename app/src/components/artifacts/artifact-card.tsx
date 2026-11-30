@@ -94,8 +94,6 @@ export function ArtifactCard({
        * The glimpse opens it too, for the pointer. The keyboard and a screen reader have Open, so
        * the glimpse is not a second control to them.
        */}
-      {/* biome-ignore lint/a11y/useKeyWithClickEvents: Open below is the same action for the keyboard. */}
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: a pointer convenience beside the Open button. */}
       <div aria-hidden className="cursor-pointer" onClick={open}>
         <ArtifactGlimpse
           artifactId={artifact.id}

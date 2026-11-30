@@ -30,7 +30,12 @@ import { artifactSnapshotOf } from "@/lib/artifacts/card";
 import { BotMarkdown } from "@/lib/markdown";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
-import { ARTIFACTS_HOST, DASHBOARD_ID, PAGE_ID, PLAN_ID } from "./artifacts-api";
+import {
+  ARTIFACTS_HOST,
+  DASHBOARD_ID,
+  PAGE_ID,
+  PLAN_ID,
+} from "./artifacts-api";
 
 /**
  * A conversation in the app's frame where a Bot made and changed artifacts, for
@@ -56,11 +61,17 @@ const ref = (id: string, title: string, kind: string, version: number) => ({
 const ANSWERS: { args: unknown; result: string }[] = [
   {
     args: { kind: "document", title: "Q3 launch plan" },
-    result: JSON.stringify({ ok: true, artifact: ref(PLAN_ID, "Q3 launch plan", "document", 1) }),
+    result: JSON.stringify({
+      ok: true,
+      artifact: ref(PLAN_ID, "Q3 launch plan", "document", 1),
+    }),
   },
   {
     args: { id: PLAN_ID, if_version: 1, note: "Added the risks" },
-    result: JSON.stringify({ ok: true, artifact: ref(PLAN_ID, "Q3 launch plan", "document", 2) }),
+    result: JSON.stringify({
+      ok: true,
+      artifact: ref(PLAN_ID, "Q3 launch plan", "document", 2),
+    }),
   },
   {
     args: { kind: "dashboard", title: "Pipeline dashboard" },
@@ -71,13 +82,18 @@ const ANSWERS: { args: unknown; result: string }[] = [
   },
   {
     args: { kind: "page", title: "Pricing calculator" },
-    result: JSON.stringify({ ok: true, artifact: ref(PAGE_ID, "Pricing calculator", "page", 1) }),
+    result: JSON.stringify({
+      ok: true,
+      artifact: ref(PAGE_ID, "Pricing calculator", "page", 1),
+    }),
   },
 ];
 
 function Card({ index }: { index: number }) {
   const answer = ANSWERS[index];
-  const snapshot = answer ? artifactSnapshotOf(answer.result, answer.args) : null;
+  const snapshot = answer
+    ? artifactSnapshotOf(answer.result, answer.args)
+    : null;
   return snapshot ? <ArtifactCard artifact={snapshot} /> : null;
 }
 
@@ -158,7 +174,9 @@ function Conversation() {
         })
       }
       open={artifact !== undefined}
-      title={artifact ? <ArtifactPanelTitle artifactId={artifact} /> : undefined}
+      title={
+        artifact ? <ArtifactPanelTitle artifactId={artifact} /> : undefined
+      }
     >
       <div className="flex h-full min-h-0 flex-col">
         <div
@@ -166,7 +184,9 @@ function Conversation() {
           data-slot="conversation-header"
         >
           <SidebarToggle />
-          <span className="min-w-0 truncate text-sm tracking-tight">Q3 launch</span>
+          <span className="min-w-0 truncate text-sm tracking-tight">
+            Q3 launch
+          </span>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6">
@@ -176,7 +196,9 @@ function Conversation() {
             <YouSay>Add the risks.</YouSay>
             <BotSays>I added a risks section.</BotSays>
             <Card index={1} />
-            <YouSay>Make a dashboard of the pipeline, and a pricing calculator.</YouSay>
+            <YouSay>
+              Make a dashboard of the pipeline, and a pricing calculator.
+            </YouSay>
             <BotSays>Both are ready.</BotSays>
             <Card index={2} />
             <Card index={3} />

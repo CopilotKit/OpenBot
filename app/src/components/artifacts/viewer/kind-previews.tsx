@@ -116,7 +116,11 @@ function Block({ block }: { block: Json }) {
 export function SlidesPreview({ content }: { content: unknown }) {
   const slides = list(record(content).slides).map(record);
   return (
-    <ol aria-label="Slides" className="flex flex-col gap-4 p-4">
+    <ol
+      aria-label="Slides"
+      className="flex flex-col gap-4 p-4"
+      data-slot="artifact-slides"
+    >
       {slides.map((slide, index) => (
         <li
           aria-label={`Slide ${index + 1}`}

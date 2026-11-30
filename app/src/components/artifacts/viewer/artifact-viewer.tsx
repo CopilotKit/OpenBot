@@ -249,7 +249,8 @@ function Opened({
     <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
       {outside ? (
         <p className="py-1.5 text-muted-foreground text-xs">
-          {kindName(artifact.kind)} · Version {shown}
+          {place === "page" ? null : `${kindName(artifact.kind)} · `}
+          Version {shown}
         </p>
       ) : (
         <VersionBar

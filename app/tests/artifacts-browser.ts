@@ -50,14 +50,21 @@ window.unanswered = [];
 const ORG_PATH = `/api/v2/organizations/${ORGANIZATION}`;
 
 function problem(status: number, code: string): Response {
-  return new Response(JSON.stringify({ status, code, title: code, detail: code }), {
-    status,
-    headers: { "content-type": "application/problem+json" },
-  });
+  return new Response(
+    JSON.stringify({ status, code, title: code, detail: code }),
+    {
+      status,
+      headers: { "content-type": "application/problem+json" },
+    },
+  );
 }
 
 /** What the app's frame reads, answered for Dana in one organization. */
-function frame(method: string, path: string, query: URLSearchParams): Response | null {
+function frame(
+  method: string,
+  path: string,
+  query: URLSearchParams,
+): Response | null {
   if (method !== "GET") return null;
   if (path === `${ORG_PATH}/deployment`)
     return Response.json({
@@ -74,7 +81,13 @@ function frame(method: string, path: string, query: URLSearchParams): Response |
       ? problem(401, "UNAUTHENTICATED")
       : Response.json({
           organizations: [
-            { id: ORGANIZATION, slug: "northwind", name: "Northwind", role: "owner", active: true },
+            {
+              id: ORGANIZATION,
+              slug: "northwind",
+              name: "Northwind",
+              role: "owner",
+              active: true,
+            },
           ],
           canCreate: true,
           nextCursor: null,
@@ -97,8 +110,10 @@ function frame(method: string, path: string, query: URLSearchParams): Response |
           },
           openbotVersion: "main-20261130-1",
         });
-  if (path === `${ORG_PATH}/bots`) return Response.json({ bots: [], nextCursor: null });
-  if (path === `${ORG_PATH}/tasks`) return Response.json({ tasks: [], nextCursor: null });
+  if (path === `${ORG_PATH}/bots`)
+    return Response.json({ bots: [], nextCursor: null });
+  if (path === `${ORG_PATH}/tasks`)
+    return Response.json({ tasks: [], nextCursor: null });
   if (path === `${ORG_PATH}/conversations`)
     return Response.json({
       conversations: [
@@ -167,18 +182,23 @@ function frame(method: string, path: string, query: URLSearchParams): Response |
 
 const realFetch = globalThis.fetch;
 
-async function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+async function answer(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
   const url = new URL(
     input instanceof Request ? input.url : String(input),
     location.origin,
   );
-  const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+  const method = (
+    init?.method ?? (input instanceof Request ? input.method : "GET")
+  ).toUpperCase();
   const headers: Record<string, string> = {};
-  new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)).forEach(
-    (value, key) => {
-      headers[key] = value;
-    },
-  );
+  new Headers(
+    init?.headers ?? (input instanceof Request ? input.headers : undefined),
+  ).forEach((value, key) => {
+    headers[key] = value;
+  });
   const text = typeof init?.body === "string" ? init.body : undefined;
   const body = text ? JSON.parse(text) : undefined;
   // A little later than at once, as a server is: the screens wait for what they read.

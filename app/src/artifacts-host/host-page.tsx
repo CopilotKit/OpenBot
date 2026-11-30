@@ -1,4 +1,4 @@
-import { IconSparkles } from "@tabler/icons-react";
+import { IconLock, IconSparkles } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import {
@@ -7,6 +7,7 @@ import {
 } from "@/components/artifacts/viewer/artifact-viewer";
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { artifactQueryOptions } from "@/lib/artifacts/queries";
 import { redeemArtifactInviteMutationOptions } from "@/lib/artifacts/sharing/mutations";
@@ -45,11 +46,19 @@ export function ArtifactsHostPage({
   return (
     <HostFrame outside={outside}>
       {artifact.error ? (
-        <div className="mx-auto flex w-full max-w-sm flex-col gap-4 px-4 py-16">
-          <p className="text-sm" role="alert">
-            {viewerFailure(artifact.error)}
-          </p>
-          {outside && refused ? <CodeForm artifactId={artifactId} /> : null}
+        // A narrow column of its own: one sentence and, for somebody outside, one box.
+        <div className="mx-auto w-full max-w-sm px-4 py-16">
+          <Card className="flex flex-col gap-4 p-5">
+            <div className="flex items-start gap-3">
+              <span className="grid size-9 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
+                <IconLock aria-hidden className="size-4" />
+              </span>
+              <p className="text-sm" role="alert">
+                {viewerFailure(artifact.error)}
+              </p>
+            </div>
+            {outside && refused ? <CodeForm artifactId={artifactId} /> : null}
+          </Card>
         </div>
       ) : (
         <ArtifactViewer
@@ -91,7 +100,7 @@ function CodeForm({ artifactId }: { artifactId: string }) {
           className="font-mono uppercase"
           id={id}
           onChange={(event) => setCode(event.target.value)}
-          placeholder="K7QXM-2RTPB-9WNCD-4HJLF"
+          placeholder="Code"
           spellCheck={false}
           value={code}
         />
