@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import {
   type ReactNode,
   useEffect,
@@ -44,6 +45,7 @@ export function PendingDeletionPage({
   deletion?: PendingDeletion;
 }) {
   const signOut = useSignOut();
+  const navigate = useNavigate();
   const [deleting, setDeleting] = useState(false);
   // Back from signing in again to delete now: the dialog opens where they left it, once.
   useEffect(() => {
@@ -62,7 +64,7 @@ export function PendingDeletionPage({
     onError: (error) => {
       // This sign-in ended with the request: signing in again comes back here, where cancelling works.
       if (error instanceof ClientError && error.status === 401)
-        pendingPageDeps.openSignIn();
+        pendingPageDeps.openSignIn(navigate);
     },
   });
   return (

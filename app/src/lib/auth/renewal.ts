@@ -13,9 +13,13 @@
  * account signed out there): the person is offered "Sign in again" to that address instead of
  * being sent round in a loop.
  *
- * Imports nothing of the app but the hosted sign-in's address, so the transport (`lib/client.ts`)
+ * Embedded, the window is the host page's and is never sent anywhere: the host's assertion renews
+ * the session (`lib/embed/session.ts`), so nothing here navigates.
+ *
+ * Imports nothing of the app but the hosted sign-in's address and the embed settings, so the transport (`lib/client.ts`)
  * can call it.
  */
+import { embedConfig } from "@/lib/embed/config";
 import { HOSTED_SIGN_IN_PATH } from "./hosted";
 
 /** The API's code for a proof that has run out. */
@@ -128,7 +132,8 @@ export function pendingWrite(
 export function renewHostedSignIn(
   signIn: string | null,
   write: PendingWrite | null = null,
-): "sent" | "offered" {
+): "sent" | "offered" | "skipped" {
+  if (embedConfig()) return "skipped";
   const address = renewalAddress(signIn, window.location.href);
   const storage = renewalDeps.storage();
   if (write)
