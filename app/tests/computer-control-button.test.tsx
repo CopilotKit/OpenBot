@@ -1,6 +1,7 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, jest, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -335,4 +336,69 @@ test("both controls stay disabled while the current browser action drains", asyn
   ).toBe(true);
   fireEvent.click(view.chat.getByRole("button", { name: "Take control" }));
   expect(backend.calls.filter((call) => call.body)).toHaveLength(0);
+});
+
+/**
+ * A Bot using its computer marks the button and never opens the Computer: opening it by itself
+ * took the conversation away from the person reading it, during the very first task too. The mark
+ * ends when the Bot has been quiet for a while, or when its last call is taken back (refused, so
+ * nothing happened).
+ */
+test("a Bot using its computer marks the button and never opens the Computer", async () => {
+  server();
+  const { reportComputerActivity, withdrawComputerActivity, QUIET_GAP_MS } =
+    await import("@/lib/copilot/computer-activity");
+  function Chat() {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <ComputerChatControls
+          computerId="in-use"
+          open={open}
+          onOpenChange={setOpen}
+        />
+        {open ? <p>Live computer sidebar</p> : null}
+      </>
+    );
+  }
+  const view = render(<Chat />);
+  await view.findByRole("button", { name: "Open Computer" });
+  expect(view.queryByRole("img", { name: "In use" })).toBeNull();
+
+  // Another Bot's computer is not this one.
+  act(() => {
+    reportComputerActivity("someone-else");
+  });
+  expect(view.queryByRole("img", { name: "In use" })).toBeNull();
+
+  let call = 0;
+  act(() => {
+    call = reportComputerActivity("in-use");
+  });
+  expect(view.getByRole("img", { name: "In use" })).toBeTruthy();
+  expect(view.queryByText("Live computer sidebar")).toBeNull();
+
+  // Open, the Computer shows the work itself, so the button doesn't mark it as well.
+  fireEvent.click(view.getByRole("button", { name: "Open Computer" }));
+  expect(view.getByText("Live computer sidebar")).toBeTruthy();
+  expect(view.queryByRole("img", { name: "In use" })).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Close Computer" }));
+  expect(view.getByRole("img", { name: "In use" })).toBeTruthy();
+
+  // The call is taken back: nothing happened, so nothing is in use.
+  act(() => withdrawComputerActivity("in-use", call));
+  expect(view.queryByRole("img", { name: "In use" })).toBeNull();
+
+  // Used again, then quiet for the gap: the mark goes by itself.
+  jest.useFakeTimers();
+  try {
+    act(() => {
+      reportComputerActivity("in-use");
+    });
+    expect(view.getByRole("img", { name: "In use" })).toBeTruthy();
+    act(() => jest.advanceTimersByTime(QUIET_GAP_MS + 1));
+    expect(view.queryByRole("img", { name: "In use" })).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
 });

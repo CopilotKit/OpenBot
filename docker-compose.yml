@@ -129,9 +129,10 @@ services:
       # PICKED_HARNESS_URL; then the line below.
       LANGGRAPH_TS_AG_UI_URL: ${LANGGRAPH_TS_AG_UI_URL:+http://agent-langgraph-ts:4215/}
       # The engine's service in this file, always named, because this file always defines it. Last
-      # in that order, so OpenBot Desktop, which runs the engine as `agent-harness` and never starts
-      # this service, keeps dialling the one it started. No `depends_on` for the same reason: Desktop
-      # starts its services by name from images it pulled, and one would start an image it never did.
+      # in that order, and never read where a harness was picked in setup: OpenBot Desktop never
+      # starts this service, runs the engine only as `agent-harness`, and on a plan or with an agent
+      # somebody brought runs none. No `depends_on` for the same reason: Desktop starts its services
+      # by name from images it pulled, and one would start an image it never did.
       LANGGRAPH_TS_COMPOSE_AG_UI_URL: http://agent-langgraph-ts:4215/
       # Where a ChatGPT plan's model calls go: the LangGraph harness that holds the plan's token
       # store, by name. Empty on every other sign-in. The token falls back to MANAGED_AGENT_TOKEN.

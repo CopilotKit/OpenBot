@@ -3104,7 +3104,7 @@ describe.skipIf(!asked)("approved layout: shutdown Progress rail", () => {
           expect(seen.buttons).toBe(0);
           expect(seen.activeDetailVisible).toBe(false);
           expect(seen.explanation).toBe(
-            "OpenBot is stopping what it started on this computer, then it closes.",
+            "OpenBot is stopping everything it runs on this computer. Then it closes.",
           );
         };
         try {
@@ -3183,7 +3183,7 @@ describe.skipIf(!asked)("approved layout: shutdown Progress rail", () => {
           expect(
             await page
               .getByText(
-                "Part of it could not be stopped. OpenBot says what happened the next time it opens.",
+                "Part of it couldn't be stopped. OpenBot will tell you what happened the next time it opens.",
                 { exact: true },
               )
               .count(),
