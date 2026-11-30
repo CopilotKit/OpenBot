@@ -2,12 +2,14 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import AgentOrb from "@/components/agents/orb/agent-orb";
 import { Button } from "@/components/ui/button";
-import { renewEmbedSession } from "@/lib/embed/session";
+import { authKeys } from "@/lib/auth/queries";
+import {
+  EMBED_REFUSED_DEFAULT_MESSAGE,
+  renewEmbedSession,
+} from "@/lib/embed/session";
+import { organizationKeys } from "@/lib/organizations/queries";
+import { queryClient } from "@/query-client";
 import { searchTextEntry } from "@/lib/search-text";
-
-/** What the page says when the address carries no reason. */
-export const EMBED_REFUSED_DEFAULT_MESSAGE =
-  "Couldn't confirm who you are. Sign in again, then try again.";
 
 /** The session renewal the button runs. Replaced in tests. */
 export const embedRefusedDeps = { renew: renewEmbedSession };
@@ -39,8 +41,14 @@ export const Route = createFileRoute("/embed-refused")({
       setTrying(true);
       try {
         const result = await embedRefusedDeps.renew();
-        if (result === "ok") void navigate({ to: "/" });
-        else setShown(result.message);
+        if (result === "ok") {
+          // The answers read as nobody are dropped here, so the guard does not renew a second time.
+          await Promise.all([
+            queryClient.resetQueries({ queryKey: organizationKeys.mine() }),
+            queryClient.resetQueries({ queryKey: authKeys.currentUser() }),
+          ]);
+          void navigate({ to: "/" });
+        } else setShown(result.message);
       } finally {
         setTrying(false);
       }

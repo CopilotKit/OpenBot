@@ -152,6 +152,18 @@ test("a renewal that is accepted, with a person afterwards, lets the visit throu
   expect(renewals).toBe(1);
 });
 
+test("an accepted renewal leaves unrelated cached answers alone", async () => {
+  // Seeded under the organization the renewal settles on, so the entry is the one an unfiltered reset would drop.
+  setCurrentOrganization("org_acme");
+  queryClient.setQueryData(["unrelated"], "kept");
+  authedGuardDeps.renew = async () => {
+    signedIn = true;
+    return "ok";
+  };
+  expect(await runGuard()).toBeUndefined();
+  expect(queryClient.getQueryData<string>(["unrelated"])).toBe("kept");
+});
+
 test("a refusal goes to the refusal page with its code and message", async () => {
   authedGuardDeps.renew = async () => {
     renewals++;

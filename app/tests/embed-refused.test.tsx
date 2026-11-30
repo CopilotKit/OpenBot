@@ -9,6 +9,9 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { authKeys } from "@/lib/auth/queries";
+import { organizationKeys } from "@/lib/organizations/queries";
+import { queryClient } from "@/query-client";
 import {
   Route as EmbedRefusedRoute,
   embedRefusedDeps,
@@ -78,6 +81,19 @@ test("Try again, when OpenBot accepts the sign-in, goes home", async () => {
   const view = openPage("/embed-refused?message=Nope");
   await userEvent.click(await view.findByRole("button", { name: "Try again" }));
   await view.findByText("The app");
+});
+
+test("Try again, when accepted, drops only the signed-in person's answers before going home", async () => {
+  queryClient.setQueryData(organizationKeys.mine(), null);
+  queryClient.setQueryData(authKeys.currentUser(), null);
+  queryClient.setQueryData(["unrelated"], "kept");
+  embedRefusedDeps.renew = async () => "ok";
+  const view = openPage("/embed-refused?message=Nope");
+  await userEvent.click(await view.findByRole("button", { name: "Try again" }));
+  await view.findByText("The app");
+  expect(queryClient.getQueryData(organizationKeys.mine())).toBeUndefined();
+  expect(queryClient.getQueryData(authKeys.currentUser())).toBeUndefined();
+  expect(queryClient.getQueryData<string>(["unrelated"])).toBe("kept");
 });
 
 test("Try again, when OpenBot refuses again, shows the new message", async () => {

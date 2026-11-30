@@ -10,6 +10,10 @@ import { apiUrl, embedConfig } from "./config";
 /** Where the host's assertion is traded for an OpenBot session. */
 export const EMBED_SESSION_PATH = "/api/auth/embed/session";
 
+/** What a refusal says when it has no reason of its own to give. */
+export const EMBED_REFUSED_DEFAULT_MESSAGE =
+  "Couldn't confirm who you are. Sign in again, then try again.";
+
 /** Why a session could not be started: the API's code and a sentence for the person. */
 export type EmbedRefusal = { code: string; message: string };
 
@@ -23,7 +27,7 @@ let inFlight: Promise<"ok" | EmbedRefusal> | undefined;
 async function renew(): Promise<"ok" | EmbedRefusal> {
   const noAssertion: EmbedRefusal = {
     code: "EMBED_HOST_NO_ASSERTION",
-    message: "Couldn't confirm who you are. Sign in again, then try again.",
+    message: EMBED_REFUSED_DEFAULT_MESSAGE,
   };
   const config = embedConfig();
   if (!config) return noAssertion;

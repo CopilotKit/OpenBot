@@ -20,19 +20,24 @@ import {
   signOutThroughDesktop,
 } from "../lib/auth/mutations";
 import {
+  authKeys,
   needsOnboarding,
   refusedForNotBeingItsApp,
   signedInUser,
 } from "../lib/auth/queries";
 import { forgetSignedIn, rememberSignedIn } from "../lib/auth/was-signed-in";
 import { embedConfig } from "../lib/embed/config";
-import { renewEmbedSession } from "../lib/embed/session";
+import {
+  EMBED_REFUSED_DEFAULT_MESSAGE,
+  renewEmbedSession,
+} from "../lib/embed/session";
 import { CopilotProvider } from "../lib/copilot/provider";
 import { ReportedErrorComponent } from "../lib/error-reporting";
 import { AppHotkeys } from "../lib/hotkeys/app-hotkeys";
 import { standingInWhileLoadingAgain } from "../lib/load-again";
 import { onboardingDestination } from "../lib/onboarding/destination";
 import { rememberInvitationLink } from "../lib/organizations/invitation-link";
+import { organizationKeys } from "../lib/organizations/queries";
 import { learnShortenedToolNames } from "../lib/plugins/tool-names";
 import { serviceTermsRequired } from "../lib/service-terms/queries";
 import { SkinAccountSync } from "../skins/account-sync";
@@ -44,7 +49,7 @@ export const authedGuardDeps = { renew: renewEmbedSession };
 /** What a hover on a link says when it finds no session: it never renews, so there is no API refusal to repeat. */
 const EMBED_NO_SESSION = {
   code: "EMBED_NO_SESSION",
-  message: "Couldn't confirm who you are. Sign in again, then try again.",
+  message: EMBED_REFUSED_DEFAULT_MESSAGE,
 };
 
 export const Route = createFileRoute("/_authed")({
@@ -66,8 +71,11 @@ export const Route = createFileRoute("/_authed")({
       const renewed = await authedGuardDeps.renew();
       if (renewed !== "ok")
         throw redirect({ to: "/embed-refused", search: renewed });
-      // The answers read as nobody are dropped, so the person is asked for again under the new session.
-      await context.queryClient.resetQueries();
+      // Only the answers read as nobody are dropped, so the person is asked for again under the new session.
+      await Promise.all([
+        context.queryClient.resetQueries({ queryKey: organizationKeys.mine() }),
+        context.queryClient.resetQueries({ queryKey: authKeys.currentUser() }),
+      ]);
       user = await signedInUser(context.queryClient);
       if (!user)
         throw redirect({ to: "/embed-refused", search: EMBED_NO_SESSION });
