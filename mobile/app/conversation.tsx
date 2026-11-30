@@ -31,16 +31,12 @@ import { withUniwind } from "uniwind";
 import {
   ApiError,
   type ConversationMessage,
-  everyBot,
-  loadApprovalInbox,
   ME,
   ORGANIZATION_ID,
-  readDeployment,
 } from "../src/api";
 import { decideApproval } from "../src/api/generated/approvals/approvals";
 import { callComponentFunction } from "../src/api/generated/components/components";
 import {
-  getConversation,
   listConversationMessages,
   markConversationRead,
   sendConversationMessage,
@@ -107,6 +103,7 @@ import {
 } from "../src/live-run";
 import { conversationOf, showConversation } from "../src/on-screen";
 import { measure, useOrbFlight, type ViewHandle } from "../src/orb-flight";
+import { queries } from "../src/queries";
 import {
   type KnownCalls,
   knownCalls,
@@ -238,15 +235,12 @@ export function Conversation({
   }));
   const [flying, setFlying] = useState(false);
   const [revealed, setRevealed] = useState(false);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reload for whoever is signed in now, not the previous person
-  const loadChannels = useCallback(
-    () => getConversation(ORGANIZATION_ID, channelId ?? ""),
-    [channelId, session?.user.id],
+  const channels = useLoad(
+    queries.conversation(channelId ?? ""),
+    Boolean(session && channelId),
   );
-  const channels = useLoad(loadChannels, Boolean(session));
   const conversation = channels.data?.conversation;
-  const loadBots = useCallback(() => everyBot(), []);
-  const bots = useLoad(loadBots, Boolean(session));
+  const bots = useLoad(queries.bots(), Boolean(session));
   // The Bot the next message goes to is always one in this conversation: opening another conversation on this screen
   // (a link, a notification) picks again rather than keep the last one's Bot.
   useEffect(() => {
@@ -259,16 +253,21 @@ export function Conversation({
   }, [conversation, agentId, requestedAgentId]);
   // Two or more Bots is a group: one transcript for all of them, read and written without naming one Bot.
   const isGroup = (conversation?.botIds.length ?? 0) > 1;
-  const loadHistory = useCallback(
-    () =>
-      listConversationMessages(ORGANIZATION_ID, channelId ?? "", {
-        ...(isGroup ? {} : { botId: agentId }),
-        limit: 200,
-      }),
-    [channelId, agentId, isGroup],
-  );
+  // Read again when a run ends, and as the socket says the conversation moved: never on a timer.
   const history = useLoad(
-    loadHistory,
+    {
+      queryKey: [
+        "conversations",
+        channelId ?? "",
+        "messages",
+        isGroup ? null : agentId,
+      ],
+      queryFn: () =>
+        listConversationMessages(ORGANIZATION_ID, channelId ?? "", {
+          ...(isGroup ? {} : { botId: agentId }),
+          limit: 200,
+        }),
+    },
     Boolean(session && conversation && (isGroup || agentId)),
   );
   /*
@@ -405,21 +404,9 @@ export function Conversation({
       };
     }, [channelId, history.refresh]),
   );
-  // Whether this OpenBot lets a person stop a Bot's run (runStop): Stop is offered only then. Read once per person.
-  const [runStop, setRunStop] = useState(false);
-  useEffect(() => {
-    setRunStop(false);
-    if (!person) return;
-    let current = true;
-    readDeployment(true)
-      .then((deployment) => {
-        if (current) setRunStop(deployment.runStop === true);
-      })
-      .catch(() => {});
-    return () => {
-      current = false;
-    };
-  }, [person]);
+  // Whether this OpenBot lets a person stop a Bot's run (runStop): Stop is offered only then.
+  const runStop =
+    useLoad(queries.deployment(), Boolean(person)).data?.runStop === true;
   const newest = history.data?.messages[0]?.id;
   useEffect(() => {
     if (inFront && channelId && newest)
@@ -499,8 +486,7 @@ export function Conversation({
     return () => clearInterval(timer);
   }, [expecting, carried]);
   // What a Bot asked the person to approve in this chat, decided right here as on the web app.
-  const loadInbox = useCallback(() => loadApprovalInbox(), []);
-  const inbox = useLoad(loadInbox, Boolean(session));
+  const inbox = useLoad(queries.approvalInbox(), Boolean(session));
   const threadId = conversation?.threadId;
   const waitingHere = useMemo(
     () =>

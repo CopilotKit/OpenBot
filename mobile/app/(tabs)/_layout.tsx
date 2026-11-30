@@ -1,4 +1,3 @@
-import { usePathname } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
 import { useCSSVariable } from "uniwind";
 import { useWaitingCount } from "../../src/waiting-count";
@@ -21,8 +20,8 @@ const ORB_FILLED = require("../../assets/tab-orb-filled.png");
  * sets (routines, memory, skills, connections, approvals, AI providers, organizations) is listed on Account.
  */
 export default function TabsLayout() {
-  // Read again on each move between screens, so answering or hiding something in Notifications shows here.
-  const waiting = useWaitingCount(true, usePathname());
+  // Notifications' own reads, so the badge always says what the list shows.
+  const waiting = useWaitingCount(true);
   const [foreground, muted, background, highlight, danger] = useCSSVariable([
     "--color-foreground",
     "--color-muted",

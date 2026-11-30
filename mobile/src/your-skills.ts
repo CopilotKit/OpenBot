@@ -17,8 +17,8 @@ export type SkillChanger = {
 export async function whoChangesSkills(
   sessionId: string | undefined,
 ): Promise<SkillChanger> {
-  // Kept for the same session, since the lists that ask read again every few seconds. One that couldn't be read whole
-  // isn't kept.
+  // Kept for the same session, since every screen that lists skills asks again as it comes into view. One that couldn't
+  // be read whole isn't kept.
   if (kept && kept.sessionId === sessionId) return kept.who;
   const [person, deployment] = await Promise.all([
     getPerson(ORGANIZATION_ID, ME).catch(() => undefined),

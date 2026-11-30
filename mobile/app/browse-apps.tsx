@@ -43,7 +43,10 @@ export default function BrowseApps() {
   const muted = useCSSVariable("--color-muted") as string | undefined;
   const action = useAction();
   const loadAbout = useCallback(() => loadYourConnections(), []);
-  const about = useLoad(loadAbout, Boolean(session));
+  const about = useLoad(
+    { queryKey: ["connections"], queryFn: loadAbout },
+    Boolean(session),
+  );
   const [search, setSearch] = useState("");
   const [term, setTerm] = useState("");
   const [listing, setListing] = useState<Listing>();

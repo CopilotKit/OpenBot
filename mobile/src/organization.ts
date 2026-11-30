@@ -88,15 +88,33 @@ export type OrganizationChoices = {
  * and is asked once for each sign-in (`signedInAs` is whatever tells one sign-in from another) and each person
  * (`person`, who the sign-in client says is signed in, unknown until it has said). A read that fails is asked again.
  * `store` keeps each person's pick on the phone; with nobody known yet, there is no pick to read or keep.
+ *
+ * `moved` is told when the same person comes to work in another organization: they picked it, or the one they worked in
+ * went and another of theirs took its place. What the phone holds from the last one is then not theirs to show here.
+ * The first organization a sign-in works in is not a move, nor is another person's.
  */
 export function createOrganizationChoice(
   list: () => Promise<ListedOrganization[]>,
   store: OrganizationStore = NOTHING_KEPT,
   person: () => string | undefined = () => undefined,
+  moved: (organizationId: string) => void = () => {},
 ) {
   let known:
     | { signedInAs: string; choices: Promise<OrganizationChoices> }
     | undefined;
+  /** Where the last answer had this person working. */
+  let workedIn: { person: string; organizationId: string } | undefined;
+  const working = (organizationId: string) => {
+    const who = person() ?? "";
+    const before = workedIn;
+    workedIn = { person: who, organizationId };
+    if (
+      before &&
+      before.person === who &&
+      before.organizationId !== organizationId
+    )
+      moved(organizationId);
+  };
   /** One sign-in, of one person. */
   const keyOf = (signedInAs: string) => `${person() ?? ""}\u0000${signedInAs}`;
   const picked = async (): Promise<string | null> => {
@@ -107,12 +125,15 @@ export function createOrganizationChoice(
   function choices(signedInAs: string): Promise<OrganizationChoices> {
     const key = keyOf(signedInAs);
     if (known?.signedInAs !== key) {
-      const read = Promise.all([list(), picked()]).then(
-        ([organizations, picked]) => ({
-          organizations,
-          currentId: workingIn(organizations, picked),
-        }),
-      );
+      const read: Promise<OrganizationChoices> = Promise.all([
+        list(),
+        picked(),
+      ]).then(([organizations, picked]) => {
+        const currentId = workingIn(organizations, picked);
+        // Only the answer the phone goes by: one overtaken by a pick on the way says nothing.
+        if (known?.choices === read) working(currentId);
+        return { organizations, currentId };
+      });
       known = { signedInAs: key, choices: read };
       read.catch(() => {
         if (known?.choices === read) known = undefined;
@@ -135,7 +156,7 @@ export function createOrganizationChoice(
      */
     async choose(id: string, signedInAs: string): Promise<OrganizationChoices> {
       known = undefined;
-      const { organizations } = await choices(signedInAs);
+      const organizations = await list();
       if (!organizations.some((one) => one.id === id))
         throw new Error(NOT_IN_ORGANIZATION);
       const who = person();
@@ -145,6 +166,7 @@ export function createOrganizationChoice(
         signedInAs: keyOf(signedInAs),
         choices: Promise.resolve(chosen),
       };
+      working(id);
       return chosen;
     },
 

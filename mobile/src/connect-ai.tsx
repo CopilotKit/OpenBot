@@ -67,7 +67,10 @@ export function ConnectAi({
   /** Told when a provider's page opens or closes: the screen's own button waits while one is open. */
   onChoosingChange?: (choosing: boolean) => void;
 }) {
-  const { data, error, pending, refresh } = useLoad(readAiState);
+  const { data, error, pending, refresh } = useLoad({
+    queryKey: ["aiConnection"],
+    queryFn: readAiState,
+  });
   const [chosen, setChosen] = useState<PhoneProvider | null>(null);
   const [form, setForm] = useState<KeyForm>(EMPTY);
   const choosing = useRef(onChoosingChange);

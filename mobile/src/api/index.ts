@@ -42,6 +42,7 @@ export {
   DEPLOYMENT_ORGANIZATION_ID,
   ME,
   ORGANIZATION_ID,
+  onOrganizationMoved,
   organizationAddress,
   organizationChoices,
   organizationsHeld,

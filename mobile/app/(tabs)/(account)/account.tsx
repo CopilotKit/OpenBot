@@ -1,7 +1,6 @@
-import { type Href, router, useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { type Href, router } from "expo-router";
+import { useState } from "react";
 import { View } from "react-native";
-import { organizationChoices } from "../../../src/api";
 import { getAccountDeletion } from "../../../src/api/generated/people/people";
 import { authClient, serverUrl } from "../../../src/auth";
 import {
@@ -27,6 +26,8 @@ import {
   type TablerIcon,
 } from "../../../src/icons";
 import { unregisterPush } from "../../../src/notifications";
+import { queries } from "../../../src/queries";
+import { useFocusRefresh } from "../../../src/use-focus-refresh";
 import { useLoad } from "../../../src/use-load";
 
 /** A part of Account's list: its glyph, its name, and the screen it opens over the tabs. */
@@ -62,21 +63,15 @@ export default function Account() {
   const { data: session } = authClient.useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const loadOrganizations = useCallback(() => organizationChoices(), []);
-  // The organization worked in, said on its row; it stays on screen while it is read again.
-  const organizations = useLoad(loadOrganizations, Boolean(session), {
-    keep: true,
-  });
+  // The organization worked in, said on its row.
+  const organizations = useLoad(queries.organizations(), Boolean(session));
   // Deleting the account is offered where this OpenBot has it: one that answers where the deletion stands.
-  const loadDeletion = useCallback(() => getAccountDeletion(), []);
-  const deletion = useLoad(loadDeletion, Boolean(session), { keep: true });
-  // Read again each time the tab comes back: the organization may have changed on the screen over it.
-  const rereadList = organizations.refresh;
-  useFocusEffect(
-    useCallback(() => {
-      void rereadList();
-    }, [rereadList]),
+  const deletion = useLoad(
+    { queryKey: ["accountDeletion"], queryFn: () => getAccountDeletion() },
+    Boolean(session),
   );
+  // Read again each time the tab comes back: the organization may have changed on the screen over it.
+  useFocusRefresh(organizations.refresh);
   async function signOut() {
     setBusy(true);
     setError("");

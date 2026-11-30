@@ -24,6 +24,7 @@
     "@lodev09/react-native-true-sheet": "^4.1.2",
     "@noble/curves": "2.4.0",
     "@tabler/icons-react-native": "^3.53.0",
+    "@tanstack/react-query": "^5.102.2",
     "better-auth": "1.7.1",
     "expo": "~58.0.0",
     "expo-blur": "~58.0.6",

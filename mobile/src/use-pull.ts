@@ -1,8 +1,9 @@
 import { useCallback, useRef, useState } from "react";
 
 /**
- * Pull to refresh that spins only while the person's own pull is loading. `useLoad` reads again
- * every ten seconds by itself, and a spinner on each of those would flicker for nothing.
+ * Pull to refresh that spins only while the person's own pull is loading. `useLoad` also reads
+ * again by itself, when the socket says something changed, and a spinner on each of those would
+ * flicker for nothing.
  */
 export function usePull(...refreshes: (() => Promise<unknown>)[]) {
   const [refreshing, setRefreshing] = useState(false);

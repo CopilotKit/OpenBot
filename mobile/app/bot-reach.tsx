@@ -3,7 +3,7 @@ import { Button } from "heroui-native/button";
 import { Input } from "heroui-native/input";
 import { Label } from "heroui-native/label";
 import { TextField } from "heroui-native/text-field";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { AppState, Share, View } from "react-native";
 import { ApiError, everyPage, ME, ORGANIZATION_ID } from "../src/api";
 import { listConversations } from "../src/api/generated/conversations/conversations";
@@ -16,7 +16,6 @@ import {
 import type { ChatLinkCode } from "../src/api/generated/model";
 import { listNotificationTransports } from "../src/api/generated/notification-settings/notification-settings";
 import { authClient } from "../src/auth";
-import { loadDestinations } from "../src/bot-context";
 import { isPhoneNumber, isVerificationCode } from "../src/bot-settings";
 import {
   ChoiceList,
@@ -33,6 +32,7 @@ import {
   IconDeviceMobileMessage,
   type TablerIcon,
 } from "../src/icons";
+import { queries } from "../src/queries";
 import { useAction } from "../src/use-action";
 import { useLoad } from "../src/use-load";
 import { usePull } from "../src/use-pull";
@@ -94,26 +94,30 @@ export default function BotReachScreen() {
   const { data: session, isPending } = authClient.useSession();
   const signedIn = Boolean(session && botId);
   const action = useAction();
-  const loadConnected = useCallback(() => loadDestinations(botId), [botId]);
-  const connected = useLoad(loadConnected, signedIn);
-  const loadTransports = useCallback(
-    () =>
-      everyPage(
-        (page) => listNotificationTransports(ORGANIZATION_ID, page),
-        (page) => page.notificationTransports,
-      ),
-    [],
+  const connected = useLoad(queries.botDestinations(botId), signedIn);
+  const transports = useLoad(
+    {
+      queryKey: ["notificationTransports"],
+      queryFn: () =>
+        everyPage(
+          (page) => listNotificationTransports(ORGANIZATION_ID, page),
+          (page) => page.notificationTransports,
+        ),
+    },
+    signedIn,
   );
-  const transports = useLoad(loadTransports, signedIn);
-  const loadConversations = useCallback(
-    () =>
-      everyPage(
-        (page) => listConversations(ORGANIZATION_ID, { ...page, botId }),
-        (page) => page.conversations,
-      ),
-    [botId],
+  // Every one of this Bot's conversations, read again as their activity comes in.
+  const conversations = useLoad(
+    {
+      queryKey: ["conversations", "all", botId],
+      queryFn: () =>
+        everyPage(
+          (page) => listConversations(ORGANIZATION_ID, { ...page, botId }),
+          (page) => page.conversations,
+        ),
+    },
+    signedIn,
   );
-  const conversations = useLoad(loadConversations, signedIn);
   const pull = usePull(
     connected.refresh,
     transports.refresh,

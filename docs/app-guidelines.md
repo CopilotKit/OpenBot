@@ -113,6 +113,7 @@ What `mobile/` has today, which stays:
 | App | Expo with React Native and React 19, in TypeScript's strict mode. One app for iOS and Android. |
 | Screens | Expo Router: a file under `mobile/app/` is a screen. |
 | The API | A client generated from `api/openapi.yaml` by Orval, in `src/api/generated`. Never edited by hand: see [mobile/AGENTS.md](../mobile/AGENTS.md). |
+| Data | TanStack Query (`mobile/src/query-client.ts`): one copy of each answer, shared by every screen that shows it, under keys that start with the kind of data (`mobile/src/queries.ts`). Nothing is read on a timer. What changed is read again when the conversation events socket says so (`mobile/src/live-updates.ts`), when the app comes back to the front, on a pull, and after the person's own change. |
 | Sign-in | OAuth 2.1 with PKCE, as the server's `openbot-mobile` client (`mobile/src/oauth.ts`), in the system browser's sign-in session. The refresh token is kept in `expo-secure-store`. It works on every OpenBot, OpenBot Cloud included, where the server has `EXPO_PROJECT_ID`. |
 | Notifications | `expo-notifications`. |
 | Builds | EAS. In development it runs as a development client (`expo-dev-client`), not in Expo Go. |

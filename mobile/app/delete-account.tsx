@@ -84,7 +84,10 @@ function Outcome({
 export default function DeleteAccount() {
   const { data: session } = authClient.useSession();
   const loadStanding = useCallback(() => getAccountDeletion(), []);
-  const standing = useLoad(loadStanding, Boolean(session));
+  const standing = useLoad(
+    { queryKey: ["accountDeletion"], queryFn: loadStanding },
+    Boolean(session),
+  );
   const [typedEmail, setTypedEmail] = useState("");
   const [typedPhrase, setTypedPhrase] = useState("");
   const [busy, setBusy] = useState<"" | "delete" | "sign-in" | "leave">("");
