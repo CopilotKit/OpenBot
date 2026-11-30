@@ -4,6 +4,6 @@
 import type { AccountDeletionProblem } from "./accountDeletionProblem";
 
 /**
- * An organization stops the account being deleted (ACCOUNT_DELETION_BLOCKED): blockers lists each. Or the Idempotency-Key was already used for a different request.
+ * An organization stops the account being deleted (ACCOUNT_DELETION_BLOCKED): blockers lists each. Or another request is deleting the account right now (ACCOUNT_DELETION_UNDER_WAY): send it again in a moment. Or the Idempotency-Key was already used for a different request.
  */
 export type AccountDeletionConflictResponse = AccountDeletionProblem;
