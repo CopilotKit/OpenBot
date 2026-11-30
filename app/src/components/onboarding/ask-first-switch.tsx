@@ -40,7 +40,7 @@ export function AskFirstSwitch() {
     : (inbox.data?.enabled ?? false);
   return (
     <div className="flex w-full flex-col gap-2 text-left">
-      <Item size="sm" variant="outline">
+      <Item className="bg-card" size="sm" variant="default">
         <ItemMedia variant="icon">
           <IconHandStop />
         </ItemMedia>

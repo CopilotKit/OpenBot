@@ -97,13 +97,25 @@ export function OnboardingFrame({
   demoFirst?: boolean;
 }) {
   const total = titles.length;
+  // Pills, as the design draws onboarding's buttons on a phone and a desktop alike.
   const shape =
-    "h-[52px] w-full rounded-full px-5 text-sm font-semibold lg:h-10 lg:w-auto lg:min-w-32 lg:rounded-lg";
+    "h-[52px] w-full rounded-full px-5 text-sm font-semibold lg:h-10 lg:w-auto lg:min-w-32";
   return (
     <div
-      className="grid min-h-svh w-full min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_auto_1fr_auto] bg-background text-foreground lg:h-svh lg:grid-cols-[minmax(28rem,40rem)_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr_auto]"
+      className="grid min-h-svh w-full min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_auto_1fr_auto] bg-background text-foreground lg:h-svh lg:grid-cols-[minmax(28rem,35rem)_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr_auto] lg:bg-[light-dark(var(--foreground),var(--primary-foreground))] lg:p-3"
       data-onboarding-frame=""
     >
+      {/*
+       * FROM `lg` UP, A WINDOW ON A DARK FIELD, as the design draws it: the words on the sidebar's
+       * colour on the left, the picture on the page's on the right, two rounded panes 12px inside a
+       * near-black edge, their corners meeting in a notch at the top and bottom. The edge is the
+       * scheme's darkest ink in either mode (`light-dark`): the foreground in light, the primary's
+       * foreground in dark. This pane is drawn behind the left column's three rows.
+       */}
+      <div
+        aria-hidden
+        className="hidden lg:col-start-1 lg:row-span-4 lg:row-start-1 lg:block lg:rounded-xl lg:bg-sidebar"
+      />
       {/*
        * In OpenBot Desktop on macOS the window's buttons sit over the page's top-left corner, where
        * the one-column layout puts Back (a 1000px window is one column). The desktop marks the page
@@ -165,12 +177,14 @@ export function OnboardingFrame({
       {demo ? (
         <div
           className={cn(
-            "col-start-1 flex min-w-0 flex-col px-4 lg:sticky lg:top-0 lg:col-start-2 lg:row-span-4 lg:row-start-1 lg:my-0 lg:max-h-svh lg:overflow-y-auto lg:border-l lg:border-border lg:bg-muted/40 lg:px-10 lg:py-10",
+            "col-start-1 flex min-w-0 flex-col px-4 lg:sticky lg:top-3 lg:col-start-2 lg:row-span-4 lg:row-start-1 lg:my-0 lg:max-h-svh lg:overflow-y-auto lg:rounded-xl lg:border-l lg:border-border lg:bg-background lg:bg-[image:radial-gradient(45%_40%_at_12%_88%,color-mix(in_oklab,var(--sidebar-accent)_45%,transparent),transparent),radial-gradient(40%_35%_at_88%_8%,var(--muted),transparent)] lg:p-20",
             demoFirst ? "row-start-2 mb-6" : "row-start-3 mt-8",
           )}
           data-onboarding-demo=""
         >
-          <div className="mx-auto w-full max-w-xl lg:my-auto">{demo}</div>
+          <div className="mx-auto w-full max-w-xl lg:flex lg:h-full lg:max-w-none lg:flex-col lg:items-center lg:justify-center">
+            {demo}
+          </div>
         </div>
       ) : null}
 

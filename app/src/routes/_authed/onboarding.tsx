@@ -13,7 +13,7 @@ import { useAiStep } from "@/components/onboarding/ai-step";
 import { AskFirstSwitch } from "@/components/onboarding/ask-first-switch";
 import { BookingCalendar } from "@/components/onboarding/booking-calendar";
 import { IntroReel } from "@/components/onboarding/demos/intro-reel";
-import { SelfHostDemo } from "@/components/onboarding/demos/self-host-demo";
+import { BusinessVideo } from "@/components/onboarding/demos/step-videos";
 import { FINISH_MS, useNameStep } from "@/components/onboarding/name-step";
 import { StepIntro } from "@/components/onboarding/onboarding-frame";
 import {
@@ -208,7 +208,7 @@ function useBookDemoStep(): OnboardingStep {
         </p>
       </StepIntro>
     ),
-    demo: () => <SelfHostDemo />,
+    demo: () => <BusinessVideo />,
     primaryLabel: "Book a demo",
     onPrimary: () => setCalendar(true),
     secondary: { label: "Not now" },

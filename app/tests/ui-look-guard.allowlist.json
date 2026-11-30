@@ -159,26 +159,8 @@
     "cornerStep": 1,
     "card": 1
   },
-  "components/onboarding/demos/self-host-demo.tsx": {
-    "shadowStep": 1
-  },
-  "components/onboarding/demos/team-demo.tsx": {
-    "shadowStep": 1,
-    "darkColor": 1
-  },
-  "components/onboarding/demos/welcome-demo.tsx": {
-    "cornerStep": 1,
-    "shadow": 1,
-    "darkColor": 1
-  },
   "components/onboarding/illustration-frame.tsx": {
     "cornerStep": 1
-  },
-  "components/onboarding/laptop-illustration.tsx": {
-    "cornerStep": 4,
-    "shadow": 4,
-    "shadowStep": 1,
-    "darkColor": 9
   },
   "components/onboarding/onboarding-frame.tsx": {
     "shadow": 1,

@@ -1,99 +1,57 @@
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useEffect, useState } from "react";
-import { DEMO_BEAT_MS } from "../demo-stage";
-import { ComputerDemo } from "./computer-demo";
-import { TeamDemo } from "./team-demo";
-import { WelcomeDemo } from "./welcome-demo";
+import welcomeVideo from "@/assets/onboarding/welcome.mp4";
+import welcomePoster from "@/assets/onboarding/welcome-poster.webp";
+import { type OnboardingScene, OnboardingSlides } from "../onboarding-slides";
 
-/** How long one scene holds: the welcome demo's three beats, so it plays through once. */
-export const SCENE_MS = DEMO_BEAT_MS * 3;
-
-type Scene = { id: string; caption: string; draw: () => ReactNode };
-
-const ASK: Scene = {
+const ASK = {
   id: "welcome",
   caption:
     "Ask in plain words. A Bot does the work and tells you when it's done.",
-  draw: () => <WelcomeDemo />,
+  label:
+    "A message box where somebody asks a Bot to find somewhere near the office for a team dinner on Friday, for eight.",
 };
+
 /*
- * Said so it holds however OpenBot runs its computers: one shared by every Bot on Desktop, one per
- * person, or one per Bot. Each of those is apart from the person's own machine, and none is promised
- * to a single Bot.
+ * Where each scene starts in the designers' video, read off its frames: the first scene has gone by
+ * 7.5s, the second by 12.6s, and the first comes back in at 18.8s and waits for the loop to join up.
  */
-const COMPUTER: Scene = {
-  id: "computer",
-  caption: "Bots use a browser and files of their own, apart from yours.",
-  draw: () => <ComputerDemo />,
-};
-const TEAM: Scene = {
-  id: "team",
-  caption: "Pick a Bot for the job, or make your own.",
-  draw: () => <TeamDemo />,
-};
+const WELCOME_SCENES: OnboardingScene[] = [
+  { ...ASK, from: 0 },
+  {
+    id: "computer",
+    /*
+     * Said so it holds however OpenBot runs its computers: one shared by every Bot on Desktop, one
+     * per person, or one per Bot. Each of those is apart from the person's own machine, and none is
+     * promised to a single Bot.
+     */
+    caption: "Bots use a browser and files of their own, apart from yours.",
+    label:
+      "A Bot's own browser reading a page, and its own files, where it saves what it found.",
+    from: 7.5,
+  },
+  {
+    id: "team",
+    caption: "Pick a Bot for the job, or make your own.",
+    label: "A list of Bots, each working on its own job, and New Bot.",
+    from: 12.6,
+  },
+  { ...ASK, from: 18.8 },
+];
 
 /**
- * The welcome step's one animation: what OpenBot does, as three scenes that play in turn.
- *
- * A PICTURE, LIKE EVERY DEMO. Each scene is a `DemoStage`, which is inert and labelled, and the
- * caption under it says the same thing in words. The dots only say which scene is showing; there
- * is nothing here to press.
+ * The welcome step's picture: what OpenBot does, in the designers' video (OnboardingSlides).
  *
  * `computer` false leaves the Bot computer scene out, for an OpenBot that has none yet, so the
- * picture never promises one. With reduced motion the reel holds its first scene, and it waits
- * while the tab is hidden.
+ * picture never promises one: the video jumps over it and it has no dot.
  */
 export function IntroReel({ computer = true }: { computer?: boolean }) {
-  const scenes = computer ? [ASK, COMPUTER, TEAM] : [ASK, TEAM];
-  const reduced = useReducedMotion() === true;
-  const [at, setAt] = useState(0);
-  const [hidden, setHidden] = useState(false);
-  useEffect(() => {
-    const update = () => setHidden(document.hidden);
-    document.addEventListener("visibilitychange", update);
-    return () => document.removeEventListener("visibilitychange", update);
-  }, []);
-  const count = scenes.length;
-  useEffect(() => {
-    if (reduced || hidden) return;
-    const timer = setInterval(
-      () => setAt((value) => (value + 1) % count),
-      SCENE_MS,
-    );
-    return () => clearInterval(timer);
-  }, [reduced, hidden, count]);
-  const scene = scenes[at % count] ?? ASK;
-
   return (
-    <div className="flex w-full flex-col items-center gap-5" data-intro-reel="">
-      <AnimatePresence initial={false} mode="wait">
-        <motion.div
-          animate={{ opacity: 1 }}
-          className="flex w-full flex-col items-center gap-5"
-          data-scene={scene.id}
-          exit={{ opacity: 0 }}
-          initial={{ opacity: 0 }}
-          key={scene.id}
-          transition={{ duration: reduced ? 0 : 0.4 }}
-        >
-          {scene.draw()}
-          <p className="text-sm max-w-sm text-center text-pretty text-muted-foreground">
-            {scene.caption}
-          </p>
-        </motion.div>
-      </AnimatePresence>
-      <div aria-hidden="true" className="flex gap-1.5">
-        {scenes.map((candidate) => (
-          <span
-            className={`h-1.5 rounded-full transition-all motion-reduce:transition-none ${
-              candidate.id === scene.id
-                ? "w-5 bg-foreground"
-                : "w-1.5 bg-foreground/20"
-            }`}
-            key={candidate.id}
-          />
-        ))}
-      </div>
-    </div>
+    <OnboardingSlides
+      intro
+      kind="intro"
+      poster={welcomePoster}
+      scenes={WELCOME_SCENES}
+      skip={computer ? [] : ["computer"]}
+      video={welcomeVideo}
+    />
   );
 }
