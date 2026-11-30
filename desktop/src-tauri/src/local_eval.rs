@@ -2599,7 +2599,7 @@ impl PinnedCli {
 
 /// A regular file, not a link to one, whose bytes hash to the pin. Hashed in chunks: a pinned
 /// runtime can be a hundred megabytes.
-fn verified(pin: &Pin) -> Result<PathBuf, Failure> {
+pub(crate) fn verified(pin: &Pin) -> Result<PathBuf, Failure> {
     let metadata = std::fs::symlink_metadata(&pin.path).map_err(|_| Failure::Unverified)?;
     if !metadata.file_type().is_file() {
         return Err(Failure::Unverified);

@@ -22,6 +22,7 @@ export * from "./appAccessRequest";
 export * from "./appAccessRequestKind";
 export * from "./appDirectoryUnavailableResponse";
 export * from "./appOrTeamNotFoundResponse";
+export * from "./appRestriction";
 export * from "./approval";
 export * from "./approvalAction";
 export * from "./approvalActionKind";

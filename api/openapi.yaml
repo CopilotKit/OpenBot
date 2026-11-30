@@ -16,6 +16,8 @@ info:
 
     An organization can require its members to sign in through their company's identity provider. A member who hasn't is held out of it: every operation under its address answers 403 with the code SSO_REQUIRED (category permission, not retryable), whose detail tells them to sign in with their work email. getCompanySignIn alone still answers, and says which providers they can use.
 
+    Every signed-in operation can answer 429 with the code RATE_LIMITED (category rate_limit, retryable) when the caller, a person, an API key or an organization, asks faster than this OpenBot answers for it. Wait the whole seconds its Retry-After header gives, then try again.
+
     OpenBot's own apps name themselves on every request in the header `OpenBot-Client`: `<kind>/<version>`, where kind is web, desktop, mobile or recorder, such as `OpenBot-Client: desktop/1.1.0`. A header may name more than one, separated by spaces: OpenBot Desktop adds its own to the one its window's page sent. getDeployment says which API versions this OpenBot serves and the oldest release of each app it serves (minimumClients). Every other operation under /api/v2 refuses an app older than that with 400 and the code CLIENT_UPDATE_REQUIRED, whose problem names the app (client) and its minimum (minimumVersion) and whose detail tells the person to update OpenBot. When that minimum was raised because of a security problem in older releases, the problem also says security: true, and getDeployment lists it under securityMinimumClients. A program of your own need not send the header; without it nothing is refused for a version.
 
     An app says which newer answers it understands in the header `OpenBot-Capabilities`: lowercase tokens separated by spaces, such as `OpenBot-Capabilities: computer-step-taken`. The server sends a newer shape of an answer only to a request naming its token, and the shape before it to every other request, so an app never gets an answer it can't read, whatever its version. A token the server doesn't know is ignored. The conversation events socket takes the same list in its `capabilities` query parameter, since a browser can't set a header on a WebSocket. The tokens: `computer-step-taken`, a computer step the server already ran or is running is answered as such, `taken` from runComputerStep and the problems COMPUTER_STEP_RUNNING and COMPUTER_STEP_OUTCOME_UNKNOWN from a direct computer call that names its step by threadId and toolCallId; `conversation-work-turn`, a conversation's work can name the person's own turn that the server is carrying on (kind turn); and, on the conversation events socket only, `data-changed`, the socket is sent dataChanged (api/asyncapi.yaml). A request without a token is answered as before its shape existed. A program of your own need not send the header.
@@ -182,6 +184,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -241,6 +245,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -314,6 +320,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -356,6 +364,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -413,6 +423,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -446,6 +458,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -505,6 +519,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -574,6 +590,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -614,6 +632,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -672,6 +692,8 @@ paths:
           $ref: '#/components/responses/IdempotencyConflict'
         '422':
           $ref: '#/components/responses/AuditQuestionNotUnderstood'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -724,6 +746,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -775,6 +799,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -817,6 +843,8 @@ paths:
           $ref: '#/components/responses/PersonForbidden'
         '404':
           $ref: '#/components/responses/PersonNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -872,6 +900,8 @@ paths:
           $ref: '#/components/responses/PersonNotFound'
         '409':
           $ref: '#/components/responses/PersonConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -918,6 +948,8 @@ paths:
           $ref: '#/components/responses/PersonNotFound'
         '409':
           $ref: '#/components/responses/PersonConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -964,6 +996,8 @@ paths:
           $ref: '#/components/responses/PersonNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -1023,6 +1057,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -1072,6 +1108,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -1121,6 +1159,8 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/PersonNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -1177,6 +1217,8 @@ paths:
           $ref: '#/components/responses/PersonNotFound'
         '409':
           $ref: '#/components/responses/ServiceTermsConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -1220,6 +1262,8 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -1271,6 +1315,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -1314,6 +1360,8 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -1366,6 +1414,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -1408,6 +1458,8 @@ paths:
           $ref: '#/components/responses/SignedInOwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -1464,6 +1516,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -1501,6 +1555,8 @@ paths:
           $ref: '#/components/responses/ApiKeyNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -1545,6 +1601,8 @@ paths:
           $ref: '#/components/responses/SignedInOwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -1582,6 +1640,8 @@ paths:
           $ref: '#/components/responses/SessionNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -1629,6 +1689,8 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -1689,6 +1751,8 @@ paths:
           $ref: '#/components/responses/LinkProviderUnavailable'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -1729,6 +1793,8 @@ paths:
           $ref: '#/components/responses/LinkedAccountNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -1775,6 +1841,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -1821,6 +1889,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -1879,6 +1949,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdentityProviderConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -1918,6 +1990,8 @@ paths:
           $ref: '#/components/responses/IdentityProviderNotFound'
         '409':
           $ref: '#/components/responses/IdentityProviderRemovalConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -1961,6 +2035,8 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -2021,6 +2097,8 @@ paths:
           $ref: '#/components/responses/CompanySignInProviderNotFound'
         '409':
           $ref: '#/components/responses/CompanySignInTicketConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -2096,6 +2174,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -2148,6 +2228,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/SettingsConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -2198,6 +2280,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -2237,6 +2321,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -2294,6 +2380,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -2337,6 +2425,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -2395,6 +2485,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -2439,6 +2531,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -2496,6 +2590,8 @@ paths:
           $ref: '#/components/responses/CapabilityNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -2550,6 +2646,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -2605,6 +2703,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -2663,6 +2763,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -2706,6 +2808,8 @@ paths:
           $ref: '#/components/responses/PersonForbidden'
         '404':
           $ref: '#/components/responses/PersonNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -2752,6 +2856,8 @@ paths:
           $ref: '#/components/responses/PersonNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -2796,6 +2902,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -2856,6 +2964,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -2889,6 +2999,8 @@ paths:
           $ref: '#/components/responses/NetworkPolicyNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -2944,6 +3056,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -2999,6 +3113,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -3052,6 +3168,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -3096,6 +3214,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -3136,6 +3256,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -3181,6 +3303,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -3227,6 +3351,8 @@ paths:
           $ref: '#/components/responses/ConversationNotFound'
         '409':
           $ref: '#/components/responses/ConversationNotJoinable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -3287,6 +3413,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -3340,6 +3468,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -3391,6 +3521,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/NoBotToAnswer'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -3433,6 +3565,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ConversationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -3481,6 +3615,8 @@ paths:
           $ref: '#/components/responses/ConversationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -3520,6 +3656,8 @@ paths:
           $ref: '#/components/responses/ConversationNotFound'
         '409':
           $ref: '#/components/responses/ConversationConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -3557,6 +3695,8 @@ paths:
           $ref: '#/components/responses/ConversationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -3600,6 +3740,8 @@ paths:
           $ref: '#/components/responses/ConversationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -3643,6 +3785,8 @@ paths:
           $ref: '#/components/responses/ConversationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -3688,6 +3832,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ConversationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -3736,6 +3882,8 @@ paths:
           $ref: '#/components/responses/ConversationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -3774,6 +3922,8 @@ paths:
           $ref: '#/components/responses/ConversationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -3826,6 +3976,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ConversationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -3882,6 +4034,8 @@ paths:
           $ref: '#/components/responses/ConversationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -3934,6 +4088,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ConversationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -3990,6 +4146,8 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/UnsupportedFile'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -4099,6 +4257,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ConversationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -4195,6 +4355,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -4242,6 +4404,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/AttachmentNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -4277,6 +4441,8 @@ paths:
           $ref: '#/components/responses/AttachmentNotFound'
         '409':
           $ref: '#/components/responses/AttachmentConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -4324,6 +4490,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -4366,6 +4534,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -4412,6 +4582,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -4456,6 +4628,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/TaskNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -4503,6 +4677,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/TaskNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -4551,6 +4727,8 @@ paths:
           $ref: '#/components/responses/TaskNotFound'
         '409':
           $ref: '#/components/responses/TaskConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -4599,6 +4777,8 @@ paths:
           $ref: '#/components/responses/TaskNotFound'
         '409':
           $ref: '#/components/responses/TaskConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -4649,6 +4829,8 @@ paths:
           $ref: '#/components/responses/TaskNotFound'
         '409':
           $ref: '#/components/responses/TaskConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -4697,6 +4879,8 @@ paths:
           $ref: '#/components/responses/TaskNotFound'
         '409':
           $ref: '#/components/responses/TaskConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -4806,6 +4990,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -4870,6 +5056,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -4918,6 +5106,8 @@ paths:
           $ref: '#/components/responses/CredentialNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -4962,6 +5152,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/ModelKeyNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -5010,6 +5202,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -5057,6 +5251,8 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/ConversationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -5119,6 +5315,8 @@ paths:
           $ref: '#/components/responses/ConversationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -5167,6 +5365,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -5248,6 +5448,8 @@ paths:
           $ref: '#/components/responses/AiConnectionFixed'
         '422':
           $ref: '#/components/responses/AiConnectionRefused'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -5292,6 +5494,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/AiConnectionFixed'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -5339,6 +5543,8 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/PersonNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -5404,6 +5610,8 @@ paths:
           $ref: '#/components/responses/PersonalAiConnectionUnavailable'
         '422':
           $ref: '#/components/responses/AiConnectionRefused'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -5446,6 +5654,8 @@ paths:
           $ref: '#/components/responses/PersonNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -5524,6 +5734,8 @@ paths:
           $ref: '#/components/responses/PersonalAiConnectionUnavailable'
         '422':
           $ref: '#/components/responses/AiConnectionRefused'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -5569,6 +5781,8 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/AiSignInNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -5626,6 +5840,8 @@ paths:
           $ref: '#/components/responses/AiSignInNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -5672,6 +5888,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -5732,6 +5950,8 @@ paths:
           $ref: '#/components/responses/AiConnectionFixed'
         '422':
           $ref: '#/components/responses/AiConnectionRefused'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -5771,6 +5991,8 @@ paths:
           $ref: '#/components/responses/AiConnectionNotFound'
         '409':
           $ref: '#/components/responses/AiConnectionFixed'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -5817,6 +6039,8 @@ paths:
           $ref: '#/components/responses/AiConnectionNotFound'
         '409':
           $ref: '#/components/responses/AiConnectionNotReady'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -5878,6 +6102,8 @@ paths:
           $ref: '#/components/responses/AiConnectionFixed'
         '422':
           $ref: '#/components/responses/AiConnectionRefused'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -5922,6 +6148,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/AiSignInNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -5978,6 +6206,8 @@ paths:
           $ref: '#/components/responses/AiSignInNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -6025,6 +6255,8 @@ paths:
           $ref: '#/components/responses/PersonNotFound'
         '409':
           $ref: '#/components/responses/PersonalAiConnectionUnavailable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -6080,6 +6312,8 @@ paths:
           $ref: '#/components/responses/PersonalAiConnectionUnavailable'
         '422':
           $ref: '#/components/responses/AiConnectionRefused'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -6118,6 +6352,8 @@ paths:
           $ref: '#/components/responses/AiConnectionNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -6165,6 +6401,8 @@ paths:
           $ref: '#/components/responses/AiConnectionNotFound'
         '409':
           $ref: '#/components/responses/AiConnectionNotReady'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -6209,6 +6447,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -6286,6 +6526,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/AppAddConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -6332,6 +6574,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/AppNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -6393,6 +6637,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/AppConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -6451,6 +6697,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -6484,6 +6732,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/AppConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -6534,6 +6784,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/AppConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -6603,6 +6855,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -6655,6 +6909,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/AppConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -6713,6 +6969,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/AppStateConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -6757,6 +7015,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -6797,6 +7057,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -6842,6 +7104,8 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -6885,6 +7149,8 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/ConnectionNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -6954,6 +7220,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -7005,6 +7273,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -7056,6 +7326,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -7107,6 +7379,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -7157,6 +7431,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -7209,6 +7485,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -7269,6 +7547,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -7321,6 +7601,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -7364,6 +7646,8 @@ paths:
           $ref: '#/components/responses/ConnectedAccountNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -7414,6 +7698,8 @@ paths:
           $ref: '#/components/responses/ConnectedAccountNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -7461,6 +7747,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/SharedConnectionNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -7519,6 +7807,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/SharedConnectionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -7569,6 +7859,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/SharedConnectionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -7619,6 +7911,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/SharedConnectionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -7669,6 +7963,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/SharedConnectionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -7718,6 +8014,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/SharedConnectionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -7777,6 +8075,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/SharedConnectionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -7829,6 +8129,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -7893,6 +8195,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -7950,6 +8254,8 @@ paths:
           $ref: '#/components/responses/BotOrAppNotFound'
         '409':
           $ref: '#/components/responses/BotGrantConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -8013,6 +8319,8 @@ paths:
           $ref: '#/components/responses/BotOrAppNotFound'
         '409':
           $ref: '#/components/responses/BotGrantConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -8078,6 +8386,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -8111,6 +8421,8 @@ paths:
           $ref: '#/components/responses/BotGrantNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -8154,6 +8466,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -8210,6 +8524,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/BotOrAppNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -8270,6 +8586,8 @@ paths:
           $ref: '#/components/responses/BotOrAppNotFound'
         '409':
           $ref: '#/components/responses/BotAppConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -8317,6 +8635,8 @@ paths:
           $ref: '#/components/responses/BotOrAppNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -8377,6 +8697,8 @@ paths:
           $ref: '#/components/responses/BotOrAppNotFound'
         '409':
           $ref: '#/components/responses/BotAppConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -8424,6 +8746,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/AppOrTeamNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -8477,6 +8801,8 @@ paths:
           $ref: '#/components/responses/AppOrTeamNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -8522,6 +8848,8 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -8572,6 +8900,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -8581,7 +8911,7 @@ paths:
         - App access requests
       operationId: createAppAccessRequest
       summary: Ask an administrator for an app
-      description: 'Ask an administrator to make an app usable on a Bot. OpenBot decides what is asked for from the app''s state: turning it on, giving it to the Bot, or connecting its shared account. Leave botId out to ask for an app nobody has added yet, for everyone in the organization: the request is to turn it on, and its botId is null. With actions, the request is to give the Bot those actions of the app, including a Bot that already has some of the app, and its kind is grant. Asking again answers the same request while it is waiting, with any new actions added to it. A person may have 20 requests waiting at once. Recorded on the audit trail. Anybody who can use the Bot may ask, and anybody signed in may ask for an app alone. Asking is how a person gets an app while the organization''s apps are locked down (getAppsSetting); while they''re open a person adds and connects an app themselves (createApp, approveBotApp), so there is nothing to ask for.'
+      description: 'Ask an administrator to make an app usable on a Bot. OpenBot decides what is asked for from the app''s state: turning it on, giving it to the Bot, or connecting its shared account. Leave botId out to ask for an app nobody has added yet, for everyone in the organization: the request is to turn it on, and its botId is null. With actions, the request is to give the Bot those actions of the app, including a Bot that already has some of the app, and its kind is grant. Asking again answers the same request while it is waiting, with any new actions added to it, and its note and urgent set again. note and urgent are for the administrator who answers. A person may have 20 requests waiting at once. Recorded on the audit trail. Anybody who can use the Bot may ask, and anybody signed in may ask for an app alone. Asking is how a person gets an app while the organization''s apps are locked down (getAppsSetting); while they''re open a person adds and connects an app themselves (createApp, approveBotApp), and asks only for what stays an administrator''s, such as giving an app to a Bot nobody owns (the app''s restrictedBy says why). A waiting request is closed as superseded once nothing is left for an administrator to do.'
       security:
         - webSession: []
         - appOAuth:
@@ -8609,6 +8939,12 @@ paths:
                   appId: composio-googlecalendar
                   actions:
                     - composio-googlecalendar/GOOGLECALENDAR_PATCH_EVENT
+              withNote:
+                value:
+                  botId: team-assistant
+                  appId: composio-youtube
+                  note: To pull this week's video stats for the launch report.
+                  urgent: true
       responses:
         '200':
           description: The request, filed now or already waiting.
@@ -8678,6 +9014,8 @@ paths:
           $ref: '#/components/responses/AppAccessRequestNotFound'
         '409':
           $ref: '#/components/responses/AppAccessRequestConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -8742,6 +9080,8 @@ paths:
           $ref: '#/components/responses/AppAccessRequestNotFound'
         '409':
           $ref: '#/components/responses/AppAccessRequestConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -8801,6 +9141,8 @@ paths:
           $ref: '#/components/responses/AppAccessRequestNotFound'
         '409':
           $ref: '#/components/responses/AppAccessRequestConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -8846,6 +9188,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -8909,6 +9253,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -8953,6 +9299,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ComponentNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -8986,6 +9334,8 @@ paths:
           $ref: '#/components/responses/ComponentNotFound'
         '409':
           $ref: '#/components/responses/ComponentConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -9063,6 +9413,8 @@ paths:
           $ref: '#/components/responses/ComponentNotFound'
         '409':
           $ref: '#/components/responses/ComponentConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -9109,6 +9461,8 @@ paths:
           $ref: '#/components/responses/ComponentNotFound'
         '409':
           $ref: '#/components/responses/ComponentConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -9155,6 +9509,8 @@ paths:
           $ref: '#/components/responses/ComponentNotFound'
         '409':
           $ref: '#/components/responses/ComponentConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -9200,6 +9556,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ComponentNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -9247,6 +9605,8 @@ paths:
           $ref: '#/components/responses/ComponentNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -9280,6 +9640,8 @@ paths:
           $ref: '#/components/responses/ComponentNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -9325,6 +9687,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -9363,6 +9727,8 @@ paths:
           $ref: '#/components/responses/BotComponentNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -9396,6 +9762,8 @@ paths:
           $ref: '#/components/responses/BotComponentNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -9458,6 +9826,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -9519,6 +9889,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -9565,6 +9937,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -9607,6 +9981,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/SkillNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -9663,6 +10039,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -9696,6 +10074,8 @@ paths:
           $ref: '#/components/responses/SkillNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -9739,6 +10119,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/SkillOrTeamNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -9792,6 +10174,8 @@ paths:
           $ref: '#/components/responses/SkillOrTeamNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -9837,6 +10221,8 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -9896,6 +10282,8 @@ paths:
           $ref: '#/components/responses/TransportUnavailable'
         '409':
           $ref: '#/components/responses/DeviceConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -9929,6 +10317,8 @@ paths:
           $ref: '#/components/responses/DeviceNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -9974,6 +10364,8 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -10032,6 +10424,8 @@ paths:
           $ref: '#/components/responses/TransportUnavailable'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -10090,6 +10484,8 @@ paths:
           $ref: '#/components/responses/TransportUnavailable'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -10149,6 +10545,8 @@ paths:
           $ref: '#/components/responses/TransportUnavailable'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -10189,6 +10587,8 @@ paths:
           $ref: '#/components/responses/DestinationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -10234,6 +10634,8 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -10277,6 +10679,8 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -10332,6 +10736,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -10376,6 +10782,8 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -10428,6 +10836,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -10472,6 +10882,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -10516,6 +10928,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -10573,6 +10987,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -10663,6 +11079,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -10724,6 +11142,8 @@ paths:
           $ref: '#/components/responses/RoutineNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -10757,6 +11177,8 @@ paths:
           $ref: '#/components/responses/RoutineNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -10803,6 +11225,8 @@ paths:
           $ref: '#/components/responses/RoutineNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -10849,6 +11273,8 @@ paths:
           $ref: '#/components/responses/RoutineNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -10897,6 +11323,8 @@ paths:
           $ref: '#/components/responses/RoutineNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -10942,6 +11370,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/RoutineNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -10986,6 +11416,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -11048,6 +11480,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/CheckInConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -11104,6 +11538,8 @@ paths:
           $ref: '#/components/responses/CheckInNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -11137,6 +11573,8 @@ paths:
           $ref: '#/components/responses/CheckInNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -11185,6 +11623,8 @@ paths:
           $ref: '#/components/responses/CheckInNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -11229,6 +11669,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -11277,6 +11719,8 @@ paths:
           $ref: '#/components/responses/CheckInItemNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -11327,6 +11771,8 @@ paths:
           $ref: '#/components/responses/CheckInItemNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -11373,6 +11819,8 @@ paths:
           $ref: '#/components/responses/CheckInItemNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -11425,6 +11873,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -11469,6 +11919,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -11527,6 +11979,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -11583,6 +12037,8 @@ paths:
           $ref: '#/components/responses/GoalNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -11616,6 +12072,8 @@ paths:
           $ref: '#/components/responses/GoalNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -11662,6 +12120,8 @@ paths:
           $ref: '#/components/responses/GoalNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -11708,6 +12168,8 @@ paths:
           $ref: '#/components/responses/GoalNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -11754,6 +12216,8 @@ paths:
           $ref: '#/components/responses/GoalNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -11802,6 +12266,8 @@ paths:
           $ref: '#/components/responses/GoalNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -11847,6 +12313,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/GoalNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -11892,6 +12360,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/GoalNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -11947,6 +12417,8 @@ paths:
           $ref: '#/components/responses/GoalNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -12008,6 +12480,8 @@ paths:
           $ref: '#/components/responses/GoalTriggerNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -12041,6 +12515,8 @@ paths:
           $ref: '#/components/responses/GoalTriggerNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -12088,6 +12564,8 @@ paths:
           $ref: '#/components/responses/GoalTriggerNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -12135,6 +12613,8 @@ paths:
           $ref: '#/components/responses/GoalTriggerNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -12179,6 +12659,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/GoalTriggerNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -12235,6 +12717,8 @@ paths:
           $ref: '#/components/responses/GoalTriggerNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -12279,6 +12763,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -12332,6 +12818,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -12369,6 +12857,8 @@ paths:
           $ref: '#/components/responses/GithubEventSourceNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -12416,6 +12906,8 @@ paths:
           $ref: '#/components/responses/FollowUpNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -12466,6 +12958,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -12517,6 +13011,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotAllowed'
         '409':
           $ref: '#/components/responses/OrganizationConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -12570,6 +13066,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -12625,6 +13123,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -12660,6 +13160,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/OrganizationStays'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -12718,6 +13220,8 @@ paths:
           $ref: '#/components/responses/PersonNotFound'
         '409':
           $ref: '#/components/responses/OwnerStays'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -12753,6 +13257,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/OwnerStays'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -12804,6 +13310,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -12864,6 +13372,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/OrganizationInvitationConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -12901,6 +13411,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationOrInvitationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -12953,6 +13465,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -12993,6 +13507,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -13032,6 +13548,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/InvitationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -13077,6 +13595,8 @@ paths:
           $ref: '#/components/responses/InvitationNotFound'
         '409':
           $ref: '#/components/responses/InvitationNotWaiting'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -13115,6 +13635,8 @@ paths:
           $ref: '#/components/responses/InvitationNotFound'
         '409':
           $ref: '#/components/responses/InvitationNotWaiting'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -13154,6 +13676,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/AccountDeletionSignInOnly'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -13211,6 +13735,8 @@ paths:
           $ref: '#/components/responses/AccountDeletionConflict'
         '422':
           $ref: '#/components/responses/AccountDeletionNotConfirmed'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -13252,6 +13778,8 @@ paths:
           $ref: '#/components/responses/AccountDeletionSignInOnly'
         '409':
           $ref: '#/components/responses/AccountDeletionUnderWay'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -13303,6 +13831,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -13361,6 +13891,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/TeamConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -13403,6 +13935,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/TeamNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -13455,6 +13989,8 @@ paths:
           $ref: '#/components/responses/TeamNotFound'
         '409':
           $ref: '#/components/responses/TeamConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -13488,6 +14024,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -13540,6 +14078,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/TeamNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -13597,6 +14137,8 @@ paths:
           $ref: '#/components/responses/TeamOrPersonNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -13630,6 +14172,8 @@ paths:
           $ref: '#/components/responses/TeamNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -13675,6 +14219,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/TeamNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -13729,6 +14275,8 @@ paths:
           $ref: '#/components/responses/TeamNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -13762,6 +14310,8 @@ paths:
           $ref: '#/components/responses/TeamNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -13807,6 +14357,8 @@ paths:
           $ref: '#/components/responses/ApprovalsOwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -13864,6 +14416,8 @@ paths:
           $ref: '#/components/responses/ApprovalNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -13909,6 +14463,8 @@ paths:
           $ref: '#/components/responses/ApprovalsOwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -13966,6 +14522,8 @@ paths:
           $ref: '#/components/responses/QuestionNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -14004,6 +14562,8 @@ paths:
           $ref: '#/components/responses/QuestionNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -14047,6 +14607,8 @@ paths:
           $ref: '#/components/responses/ApprovalsOwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -14099,6 +14661,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -14144,6 +14708,8 @@ paths:
           $ref: '#/components/responses/ApprovalsOwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -14202,6 +14768,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -14259,6 +14827,8 @@ paths:
           $ref: '#/components/responses/ApprovalRuleNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -14292,6 +14862,8 @@ paths:
           $ref: '#/components/responses/ApprovalRuleNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -14337,6 +14909,8 @@ paths:
           $ref: '#/components/responses/ApprovalsOwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -14375,6 +14949,8 @@ paths:
           $ref: '#/components/responses/ConversationGrantNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -14418,6 +14994,8 @@ paths:
           $ref: '#/components/responses/ApprovalsOwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -14502,6 +15080,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -14544,6 +15124,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -14597,6 +15179,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -14641,6 +15225,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -14699,6 +15285,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -14755,6 +15343,8 @@ paths:
           $ref: '#/components/responses/ApprovalRuleNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -14788,6 +15378,8 @@ paths:
           $ref: '#/components/responses/ApprovalRuleNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -14843,6 +15435,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -14907,6 +15501,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -14972,6 +15568,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -15012,6 +15610,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -15064,6 +15664,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -15101,6 +15703,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -15156,6 +15760,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -15206,6 +15812,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -15260,6 +15868,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -15302,6 +15912,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -15362,6 +15974,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -15419,6 +16033,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -15483,6 +16099,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -15525,6 +16143,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -15582,6 +16202,8 @@ paths:
           $ref: '#/components/responses/IdempotencyConflict'
         '422':
           $ref: '#/components/responses/WhatIfActionNotUnderstood'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -15654,6 +16276,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -15697,6 +16321,8 @@ paths:
           $ref: '#/components/responses/AuditEventNotFound'
         '422':
           $ref: '#/components/responses/AuditEventNotExplainable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -15741,6 +16367,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -15795,6 +16423,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -15841,6 +16471,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/SharedUseRequestDecided'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -15887,6 +16519,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/SharedUseRequestDecided'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -15930,6 +16564,8 @@ paths:
           $ref: '#/components/responses/SharedUseOwnerOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -15973,6 +16609,8 @@ paths:
           $ref: '#/components/responses/HostAccessOwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -16029,6 +16667,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/HostAccessConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -16067,6 +16707,8 @@ paths:
           $ref: '#/components/responses/HostAccessGrantNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -16104,6 +16746,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -16163,6 +16807,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -16214,6 +16860,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -16260,6 +16908,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/BotAssigned'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -16306,6 +16956,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -16352,6 +17004,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -16398,6 +17052,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -16444,6 +17100,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -16490,6 +17148,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -16538,6 +17198,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -16581,6 +17243,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -16624,6 +17288,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -16670,6 +17336,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -16716,6 +17384,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -16777,6 +17447,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -16820,6 +17492,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -16867,6 +17541,8 @@ paths:
           $ref: '#/components/responses/HandoffNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -16912,6 +17588,8 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -16956,6 +17634,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -16998,6 +17678,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/TeamBotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -17059,6 +17741,8 @@ paths:
           $ref: '#/components/responses/TeamBotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -17092,6 +17776,8 @@ paths:
           $ref: '#/components/responses/TeamBotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -17139,6 +17825,8 @@ paths:
           $ref: '#/components/responses/TeamBotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -17172,6 +17860,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -17220,6 +17910,8 @@ paths:
           $ref: '#/components/responses/TeamBotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -17257,6 +17949,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -17301,6 +17995,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -17358,6 +18054,8 @@ paths:
           $ref: '#/components/responses/OrganizationComputerNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -17415,6 +18113,8 @@ paths:
           $ref: '#/components/responses/OrganizationComputerNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -17472,6 +18172,8 @@ paths:
           $ref: '#/components/responses/OrganizationComputerNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -17516,6 +18218,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ComputerBotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -17564,6 +18268,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -17619,6 +18325,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ComputerBotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -17677,6 +18385,8 @@ paths:
           $ref: '#/components/responses/WorkspaceSnapshotNotFound'
         '409':
           $ref: '#/components/responses/ComputerRestoreConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -17722,6 +18432,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ComputerBotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -17767,6 +18479,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ComputerBotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -17815,6 +18529,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerActionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -17864,6 +18580,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerControlConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -17922,6 +18640,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerControlConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -17980,6 +18700,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerControlConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -18038,6 +18760,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerControlConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -18096,6 +18820,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerControlConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -18156,6 +18882,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerActionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -18210,6 +18938,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerActionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -18270,6 +19000,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerActionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -18329,6 +19061,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerAnswerNotKept'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -18387,6 +19121,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerActionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -18446,6 +19182,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerActionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -18506,6 +19244,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerActionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -18564,6 +19304,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerActionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -18622,6 +19364,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerActionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -18680,6 +19424,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerAnswerNotKept'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -18738,6 +19484,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerAnswerNotKept'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -18796,6 +19544,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerAnswerNotKept'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -18855,6 +19605,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerActionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -18900,6 +19652,8 @@ paths:
           $ref: '#/components/responses/BrowserForbidden'
         '404':
           $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '504':
@@ -18967,6 +19721,8 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/BrowserRequestNotJson'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '502':
@@ -19036,6 +19792,8 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/BrowserRequestNotJson'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '502':
@@ -19183,6 +19941,8 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/BrowserRequestNotJson'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '502':
@@ -19235,6 +19995,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/BrowserConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '502':
@@ -19284,6 +20046,8 @@ paths:
           $ref: '#/components/responses/BrowserForbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         default:
@@ -19403,6 +20167,8 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/BrowserRequestNotJson'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '502':
@@ -19472,6 +20238,8 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/BrowserRequestNotJson'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '502':
@@ -19619,6 +20387,8 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/BrowserRequestNotJson'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '502':
@@ -19721,6 +20491,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/WindowsComputerNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -19766,6 +20538,8 @@ paths:
           $ref: '#/components/responses/WindowsComputerNotFound'
         '409':
           $ref: '#/components/responses/WindowsComputerConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -19813,6 +20587,8 @@ paths:
           $ref: '#/components/responses/WindowsComputerNotFound'
         '409':
           $ref: '#/components/responses/WindowsComputerConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -19873,6 +20649,8 @@ paths:
           $ref: '#/components/responses/WindowsComputerNotFound'
         '409':
           $ref: '#/components/responses/WindowsComputerConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -19934,6 +20712,8 @@ paths:
           $ref: '#/components/responses/WindowsComputerNotFound'
         '409':
           $ref: '#/components/responses/WindowsComputerConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -20076,6 +20856,8 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -20130,6 +20912,8 @@ paths:
           $ref: '#/components/responses/SignInBotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -20175,6 +20959,8 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/SignInRequestNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -20234,6 +21020,8 @@ paths:
           $ref: '#/components/responses/SignInRequestNotFound'
         '409':
           $ref: '#/components/responses/SignInRequestConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -20291,6 +21079,8 @@ paths:
           $ref: '#/components/responses/SignInRequestNotFound'
         '409':
           $ref: '#/components/responses/SignInRequestConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -20348,6 +21138,8 @@ paths:
           $ref: '#/components/responses/SignInRequestNotFound'
         '409':
           $ref: '#/components/responses/SignInRequestConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -20395,6 +21187,8 @@ paths:
           $ref: '#/components/responses/SignInRequestNotFound'
         '409':
           $ref: '#/components/responses/SignInRequestConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -20442,6 +21236,8 @@ paths:
           $ref: '#/components/responses/SignInRequestNotFound'
         '409':
           $ref: '#/components/responses/SignInRequestConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -20489,6 +21285,8 @@ paths:
           $ref: '#/components/responses/SignInRequestNotFound'
         '409':
           $ref: '#/components/responses/SignInRequestConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -20534,6 +21332,8 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -20572,6 +21372,8 @@ paths:
           $ref: '#/components/responses/SavedLoginNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -20617,6 +21419,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -20657,6 +21461,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -20764,6 +21570,8 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -20802,6 +21610,8 @@ paths:
           $ref: '#/components/responses/RecorderConnectionNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -20847,6 +21657,8 @@ paths:
           $ref: '#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -20935,6 +21747,8 @@ paths:
           $ref: '#/components/responses/RecorderConnectionNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -20974,6 +21788,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -21013,6 +21829,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -21066,6 +21884,8 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/RecorderJsonOnly'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -21115,6 +21935,8 @@ paths:
           $ref: '#/components/responses/IdempotencyConflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -21162,6 +21984,8 @@ paths:
           $ref: '#/components/responses/IdempotencyConflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -21209,6 +22033,8 @@ paths:
           $ref: '#/components/responses/IdempotencyConflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -21251,6 +22077,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -21308,6 +22136,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -21356,6 +22186,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/AutomaticLearningOff'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -21451,6 +22283,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -21497,6 +22331,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/LearnedSkillNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -21543,6 +22379,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -21594,6 +22432,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -21647,6 +22487,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -21707,6 +22549,8 @@ paths:
           $ref: '#/components/responses/SharingRequestChanged'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -21767,6 +22611,8 @@ paths:
           $ref: '#/components/responses/SharingRequestChanged'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -21810,6 +22656,8 @@ paths:
           $ref: '#/components/responses/LearningOwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -21864,6 +22712,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -21907,6 +22757,8 @@ paths:
           $ref: '#/components/responses/LearningOwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -21972,6 +22824,8 @@ paths:
           $ref: '#/components/responses/LearningOwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -22036,6 +22890,8 @@ paths:
           $ref: '#/components/responses/PersonForbidden'
         '404':
           $ref: '#/components/responses/PersonNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -22079,6 +22935,8 @@ paths:
           $ref: '#/components/responses/PersonForbidden'
         '404':
           $ref: '#/components/responses/LearnedSkillNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -22135,6 +22993,8 @@ paths:
           $ref: '#/components/responses/LearnedSkillNotFound'
         '409':
           $ref: '#/components/responses/LearningOffForPerson'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -22186,6 +23046,8 @@ paths:
           $ref: '#/components/responses/LearnedSkillNotFound'
         '409':
           $ref: '#/components/responses/SharingNotNeeded'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -22845,6 +23707,8 @@ paths:
           $ref: '#/components/responses/MemoryOwnOnly'
         '404':
           $ref: '#/components/responses/MemoryNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -22897,6 +23761,8 @@ paths:
           $ref: '#/components/responses/MemoryNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -22957,6 +23823,8 @@ paths:
           $ref: '#/components/responses/MemoryNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -22992,6 +23860,8 @@ paths:
           $ref: '#/components/responses/MemoryNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -23039,6 +23909,8 @@ paths:
           $ref: '#/components/responses/MemoryOwnOnly'
         '404':
           $ref: '#/components/responses/MemoryNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -23095,6 +23967,8 @@ paths:
           $ref: '#/components/responses/MemoryNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -23152,6 +24026,8 @@ paths:
           $ref: '#/components/responses/MemorySourceNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -23185,6 +24061,8 @@ paths:
           $ref: '#/components/responses/MemorySourceNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -23232,6 +24110,8 @@ paths:
           $ref: '#/components/responses/MemorySourceNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -23277,6 +24157,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/MemoryNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -23330,6 +24212,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -23409,6 +24293,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -23451,6 +24337,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/BotAgentNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -23505,6 +24393,8 @@ paths:
           $ref: '#/components/responses/BotAgentNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -23538,6 +24428,8 @@ paths:
           $ref: '#/components/responses/BotAgentNotFound'
         '409':
           $ref: '#/components/responses/BotAgentInUse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -23584,6 +24476,8 @@ paths:
           $ref: '#/components/responses/BotAgentNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -23630,6 +24524,8 @@ paths:
           $ref: '#/components/responses/BotAgentNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -23675,6 +24571,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -23733,6 +24631,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -23783,6 +24683,8 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/ManagementUnavailable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -23828,6 +24730,8 @@ paths:
           $ref: '#/components/responses/ManagementUnavailable'
         '409':
           $ref: '#/components/responses/ManagementConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -23863,6 +24767,8 @@ paths:
           $ref: '#/components/responses/ManagementUnavailable'
         '409':
           $ref: '#/components/responses/ManagementConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         '502':
@@ -23903,6 +24809,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/MoveUnavailable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -24000,6 +24908,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/ExportNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -24029,6 +24939,8 @@ paths:
           $ref: '#/components/responses/MoveUnavailable'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -24103,6 +25015,8 @@ paths:
           $ref: '#/components/responses/ExportNotReady'
         '416':
           $ref: '#/components/responses/RangeNotSatisfiable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -24202,6 +25116,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/MoveUnavailable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -24242,6 +25158,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/ImportNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -24347,6 +25265,8 @@ paths:
           $ref: '#/components/responses/ImportNotFound'
         '409':
           $ref: '#/components/responses/ImportConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -24388,6 +25308,8 @@ paths:
           $ref: '#/components/responses/ImportNotFound'
         '409':
           $ref: '#/components/responses/ImportConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -24431,6 +25353,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ConversationRunNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -24477,6 +25401,8 @@ paths:
           $ref: '#/components/responses/ApprovalsOwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -24515,6 +25441,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -24575,6 +25503,8 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -24608,6 +25538,8 @@ paths:
           $ref: '#/components/responses/WebPushSubscriptionNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -28216,6 +29148,17 @@ components:
         capability:
           type: string
           description: The switch an administrator can turn on for this person, when the refusal is for want of one (isolatedComputers).
+        restrictedBy:
+          type: string
+          description: On a refusal of a step on an app that only an administrator can take, why it is theirs, as an app's restrictedBy names it (for example bot_ownerless). code stays the refusal's own; this says which rule refused it, so a client can pick its sentence and name the administrators. A later OpenBot may add reasons; read one you don't know as an administrator's step.
+          x-extensible-enum:
+            - bot_ownerless
+            - bot_not_yours
+            - app_admins_only
+            - apps_locked_down
+            - owner_apps_off
+            - needs_admin_setup
+            - shared_account
         problems:
           type: array
           description: 'What is wrong, item by item, when a refusal has more than one reason: each entry names the item and says what is wrong with it.'
@@ -32164,6 +33107,17 @@ components:
         createdAt:
           type: string
           format: date-time
+    AppRestriction:
+      type: string
+      description: 'Why a step on an app is an administrator''s. bot_ownerless: nobody owns the Bot, as with a Bot shared with the whole organization, so only an administrator can give it apps. bot_not_yours: the Bot is somebody else''s, so its owner or an administrator gives it apps. app_admins_only: an administrator kept the app to administrators. apps_locked_down: the organization''s apps are locked down, so adding and giving apps are an administrator''s. owner_apps_off: an administrator''s rule, for the organization, a role or a team, stops this person giving apps to their own Bots. needs_admin_setup: the app needs something only an administrator can add, such as a key or an OAuth client. shared_account: the app uses the organization''s shared account, which only an administrator connects or opens to more people. A later OpenBot may add reasons; read one you don''t know as an administrator''s step.'
+      x-extensible-enum:
+        - bot_ownerless
+        - bot_not_yours
+        - app_admins_only
+        - apps_locked_down
+        - owner_apps_off
+        - needs_admin_setup
+        - shared_account
     BotApp:
       type: object
       description: 'One app as it stands for the person asking, on one Bot. state is OpenBot''s: a client draws it and never works it out from the other fields.'
@@ -32185,6 +33139,7 @@ components:
         - connectedAt
         - requestKind
         - pendingRequest
+        - restrictedBy
       properties:
         id:
           type: string
@@ -32285,6 +33240,11 @@ components:
           oneOf:
             - $ref: '#/components/schemas/BotAppPendingRequest'
             - type: 'null'
+        restrictedBy:
+          description: Why only an administrator can take the next step, or null where the step is the person's own or nothing is needed. A client picks the sentence it shows from this.
+          oneOf:
+            - $ref: '#/components/schemas/AppRestriction'
+            - type: 'null'
     BotAppPage:
       type: object
       required:
@@ -32355,6 +33315,8 @@ components:
         - resolvedAt
         - resolvedBy
         - actions
+        - note
+        - urgent
       properties:
         id:
           type: string
@@ -32368,12 +33330,22 @@ components:
           $ref: '#/components/schemas/AppAccessRequestKind'
         status:
           type: string
-          description: 'Read only: waiting, approved, dismissed, or withdrawn by the person who asked. Answering a request is approveAppAccessRequest or dismissAppAccessRequest.'
+          description: 'Read only: waiting, approved, dismissed, withdrawn by the person who asked, or superseded: closed by OpenBot because nothing is left for an administrator to do, such as an app somebody added since, or one the person can now add or give themselves. Answering a request is approveAppAccessRequest or dismissAppAccessRequest.'
           x-extensible-enum:
             - pending
             - approved
             - dismissed
             - cancelled
+            - superseded
+        note:
+          type:
+            - string
+            - 'null'
+          maxLength: 500
+          description: What the person said they need the app for, or null.
+        urgent:
+          type: boolean
+          description: The person marked the request urgent.
         botId:
           type:
             - string
@@ -32544,6 +33516,13 @@ components:
             minLength: 1
             maxLength: 300
             pattern: \S
+        note:
+          type: string
+          maxLength: 500
+          description: What the person needs the app for, in their words, for the administrator who answers. Left out or blank, the request has no note. Asking again while the request waits replaces its note.
+        urgent:
+          type: boolean
+          description: The person needs it soon. Left out, the request is not urgent. Asking again while the request waits sets it again.
     AppAccessApprovalInput:
       type: object
       additionalProperties: false
@@ -44502,6 +45481,32 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    TooManyRequests:
+      description: The caller (the person, their API key or their organization) is asking faster than this OpenBot answers for any one of them, or already has one of these running. Any signed-in operation can answer this. Normal use doesn't reach the limit. Try again after the seconds Retry-After gives.
+      headers:
+        Retry-After:
+          description: Whole seconds to wait before trying again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            tooFast:
+              value:
+                type: https://open.bot/errors/rate-limited
+                title: Too many requests.
+                status: 429
+                detail: You're sending requests too quickly. Try again in a few seconds.
+                code: RATE_LIMITED
+                category: rate_limit
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
     ServerError:
       description: The server could not complete the request.
       headers:
@@ -45249,32 +46254,6 @@ components:
                 code: UNSUPPORTED_MEDIA_TYPE
                 category: validation
                 retryable: false
-                requestId: req_example
-                traceId: trace_example
-    TooManyRequests:
-      description: The caller already has one of these running, or asked too often. Try again after the time Retry-After gives.
-      headers:
-        Retry-After:
-          description: Seconds to wait before trying again, when the server knows.
-          schema:
-            type: integer
-            minimum: 0
-        X-Request-Id:
-          $ref: '#/components/headers/RequestId'
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/Problem'
-          examples:
-            busy:
-              value:
-                type: https://open.bot/errors/rate-limited
-                title: Too many requests.
-                status: 429
-                detail: Too many call attempts. Try again in a moment.
-                code: RATE_LIMITED
-                category: rate_limit
-                retryable: true
                 requestId: req_example
                 traceId: trace_example
     AttachmentNotFound:
@@ -46423,7 +47402,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     TooManyPendingRequests:
-      description: The person already has as many requests waiting as they may.
+      description: The person already has as many requests waiting as they may. Or the caller is asking too fast for the limit every signed-in operation has (TooManyRequests), answered with RATE_LIMITED and Retry-After.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -49305,7 +50284,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     BrowserTooManyConnections:
-      description: Too many Recorder connections were asked for at once.
+      description: Too many Recorder connections were asked for at once. Or the caller is asking too fast for the limit every signed-in operation has (TooManyRequests), answered with RATE_LIMITED and Retry-After.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -49411,7 +50390,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     TooManyWindowsComputerEnrollmentCodes:
-      description: Too many enrollment codes are live for this person at once.
+      description: Too many enrollment codes are live for this person at once. Or the caller is asking too fast for the limit every signed-in operation has (TooManyRequests), answered with RATE_LIMITED and Retry-After.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -49698,7 +50677,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     TooManyRecorderConnectCodes:
-      description: Too many connect codes are live for this person at once.
+      description: Too many connect codes are live for this person at once. Or the caller is asking too fast for the limit every signed-in operation has (TooManyRequests), answered with RATE_LIMITED and Retry-After.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -49973,7 +50952,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     LearningBusy:
-      description: The backend is busy. Asking again in a minute may work.
+      description: The backend is busy. Asking again in a minute may work. Or the caller is asking too fast for the limit every signed-in operation has (TooManyRequests), answered with Retry-After.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -50700,7 +51679,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     TooManyMoves:
-      description: Too many exports, imports or parts at once for one person.
+      description: Too many exports, imports or parts at once for one person. Or the caller is asking too fast for the limit every signed-in operation has (TooManyRequests).
       headers:
         Retry-After:
           description: Seconds to wait.
@@ -52880,6 +53859,7 @@ components:
             connectedAt: '2026-11-10T08:15:00.000Z'
             requestKind: null
             pendingRequest: null
+            restrictedBy: null
           - id: routines
             title: Routines
             logo: null
@@ -52897,6 +53877,7 @@ components:
             connectedAt: null
             requestKind: null
             pendingRequest: null
+            restrictedBy: null
         nextCursor: null
     BotAppExample:
       summary: Notion, given to the Bot and not yet connected by this person.
@@ -52918,6 +53899,7 @@ components:
         connectedAt: null
         requestKind: null
         pendingRequest: null
+        restrictedBy: null
     BotAppGivenExample:
       summary: Notion's reads, given.
       value:
@@ -52948,6 +53930,8 @@ components:
           resolvedAt: '2026-11-14T10:00:00.000Z'
           resolvedBy: user_9a1d
           actions: []
+          note: null
+          urgent: false
         enabled: false
         granted:
           - notion/notion-fetch
@@ -52988,6 +53972,8 @@ components:
             resolvedAt: null
             resolvedBy: null
             actions: []
+            note: For the weekly launch notes in the team wiki.
+            urgent: true
         nextCursor: null
     AppAccessRequestExample:
       summary: A request to give Notion to a Bot.
@@ -53006,6 +53992,8 @@ components:
         resolvedAt: null
         resolvedBy: null
         actions: []
+        note: For the weekly launch notes in the team wiki.
+        urgent: true
     DismissedAppAccessRequestExample:
       summary: The same request, dismissed.
       value:
@@ -53023,6 +54011,8 @@ components:
         resolvedAt: '2026-11-14T10:00:00.000Z'
         resolvedBy: user_9a1d
         actions: []
+        note: For the weekly launch notes in the team wiki.
+        urgent: true
     ComponentPageExample:
       summary: A chart and a Playground component, as an admin sees them.
       value:
