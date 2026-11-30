@@ -7,6 +7,8 @@
  * and its blur material before that, SF Symbols, and a row to a line. A tap outside puts it away. It grows from
  * the corner it was called from, and only fades where the person asked for less motion.
  *
+ * This is iOS's. Android's is Material's own menu (./more-menu.android.tsx), which opens above its button.
+ *
  * It is drawn here and is not iOS's own menu (`@expo/ui`'s `Menu`) for where it stands: the system's menu opens
  * over the button that opens it, so it covered the tab bar, and it opens only from a press inside that button's
  * own frame, so it can't be hung from anything above the bar. This one stands clear of the bar.
@@ -16,7 +18,13 @@ import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import { router } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import {
+  Pressable,
+  type StyleProp,
+  StyleSheet,
+  View,
+  type ViewStyle,
+} from "react-native";
 import Animated, {
   Easing,
   runOnJS,
@@ -78,6 +86,8 @@ export function MoreMenu({
   onClose: () => void;
   /** How many things wait on the person, said beside Notifications. */
   count: number;
+  /** Where the bar's last button is. Android's menu hangs from it (./more-menu.android.tsx); this one doesn't. */
+  anchor?: StyleProp<ViewStyle>;
 }) {
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();

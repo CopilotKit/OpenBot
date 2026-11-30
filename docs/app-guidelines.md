@@ -234,13 +234,15 @@ Native's, and builds its own only when neither fits. The development build shows
   Notifications lists. Each tab is a stack of its own with the native header, its title at the
   start of the bar. A conversation, a Bot and everything else opened from a tab open in the app's
   stack over the tabs, so the tab bar steps aside and the message box has the bottom to itself.
-- **More is a menu on iOS.** The bar's last button opens a small menu above the bar, over the tab
-  the person is on, drawn as iOS draws one (the phone's own glass, SF Symbols), and what is picked
-  opens in the app's stack (`mobile/src/more-menu.tsx`). A tab that only held a list of five links
-  cost a screen and a second tap. It is drawn by the app because iOS's own menu (`@expo/ui`'s
-  `Menu`) always opens over the button that opens it, so it covered the tab bar, and can't be hung
-  from anything else. Android keeps More as a tab with the same list. Both read
-  `mobile/src/more-items.ts`.
+- **More is a menu.** The bar's last button opens a small menu above the bar, over the tab the
+  person is on, and what is picked opens in the app's stack. A tab that only held a list of five
+  links cost a screen and a second tap. On Android it is Material's own menu
+  (`mobile/src/more-menu.android.tsx`), as one list on one surface: two groups are two surfaces,
+  and one casts its shadow onto the other. On iOS it is drawn by the app with the phone's own glass
+  and SF Symbols (`mobile/src/more-menu.tsx`), because iOS's own menu (`@expo/ui`'s `Menu`) always
+  opens over the button that opens it, so it covered the tab bar, and can't be hung from anything
+  else. Both read `mobile/src/more-items.ts`, and so does More as a screen, which opens where a
+  press reaches the tab itself.
 - **Notifications is one place**, in More: the phone's switch for them, and under it everything
   that waits on the person, by kind: approvals and questions from their Bots, what the Bots'
   check-ins found, and the tasks that wait. It was the approval inbox and the Needs you tab. The

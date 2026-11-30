@@ -8,11 +8,11 @@ import { MoreMenu } from "../../src/more-menu";
 import { useWaitingCount } from "../../src/waiting-count";
 
 /**
- * More is a menu on iOS: the bar's last button opens it over the tab the person is on, and what they pick opens
- * in the app's stack (src/more-menu.tsx). The tab is told not to open, and still says it was pressed. Android
- * keeps More as a tab with its list, where a menu rising from the navigation bar is not the platform's way.
+ * More is a menu: the bar's last button opens it over the tab the person is on, and what they pick opens in the
+ * app's stack. On iOS it is drawn by the app above the bar (src/more-menu.tsx), and on Android it is Material's
+ * own (src/more-menu.android.tsx). The tab is told not to open, and still says it was pressed. Where a press
+ * opens the tab all the same, it is the same list as a screen (app/(tabs)/(more)/more.tsx).
  */
-const MORE_IS_A_MENU = Platform.OS === "ios";
 
 /** How many tabs the bar has. */
 const TABS = 4;
@@ -25,6 +25,10 @@ const TABS = 4;
 const BAR_SIDES = 57;
 const BAR_HEIGHT = 62;
 const BAR_INTO_HOME_ROOM = 12;
+
+/** Material's navigation bar: its buttons share the screen's width, and it is this tall from the screen's foot. */
+const ANDROID_BAR_HEIGHT = 80;
+const MENU_GAP = 8;
 
 /**
  * The Bots tab is OpenBot's orb as a flat glyph, at SF Symbols' line weight: an outline with the orb's
@@ -56,14 +60,31 @@ export default function TabsLayout() {
     "--color-sidebar-accent",
     "--color-danger",
   ]) as (string | undefined)[];
+  // Where the bar's last button is, on each platform.
+  const moreButton =
+    Platform.OS === "ios"
+      ? ({
+          position: "absolute",
+          right: BAR_SIDES / 2,
+          width: (width - BAR_SIDES) / TABS,
+          height: BAR_HEIGHT,
+          bottom: Math.max(insets.bottom - BAR_INTO_HOME_ROOM, 8),
+        } as const)
+      : ({
+          position: "absolute",
+          right: 0,
+          width: width / TABS,
+          // A little taller than the bar, so the menu stands clear of it and its shadow has room.
+          height: ANDROID_BAR_HEIGHT + MENU_GAP,
+          bottom: 0,
+        } as const);
   return (
     <View className="flex-1">
       <NativeTabs
         screenListeners={{
           tabPress: (event) => {
             // The route's key starts with its name: only More's press opens the menu.
-            if (MORE_IS_A_MENU && event.target?.startsWith("(more)"))
-              setMenuOpen(true);
+            if (event.target?.startsWith("(more)")) setMenuOpen(true);
           },
         }}
         // The open tab in the text color, the rest in the quieter one: the scheme has no brand blue.
@@ -108,7 +129,7 @@ export default function TabsLayout() {
           accessibilityLabel={
             waiting > 0 ? `More, ${waiting} waiting for you` : "More"
           }
-          disabled={MORE_IS_A_MENU}
+          disabled
         >
           <NativeTabs.Trigger.Icon sf="ellipsis.circle" md="more_horiz" />
           <NativeTabs.Trigger.Label hidden>More</NativeTabs.Trigger.Label>
@@ -119,31 +140,25 @@ export default function TabsLayout() {
           ) : null}
         </NativeTabs.Trigger>
       </NativeTabs>
-      {MORE_IS_A_MENU ? (
-        <>
-          {/*
-           * The press on More is caught here, over the button, before the bar has it. A tab that is told not to
-           * open still slid the bar's highlight to itself and back on every press. The tab stays told not to
-           * open, for a screen reader, which presses the tab itself, and for a bar laid out another way.
-           */}
-          <Pressable
-            accessible={false}
-            onPress={() => setMenuOpen(true)}
-            style={{
-              position: "absolute",
-              right: BAR_SIDES / 2,
-              width: (width - BAR_SIDES) / TABS,
-              height: BAR_HEIGHT,
-              bottom: Math.max(insets.bottom - BAR_INTO_HOME_ROOM, 8),
-            }}
-          />
-          <MoreMenu
-            open={menuOpen}
-            onClose={() => setMenuOpen(false)}
-            count={waiting}
-          />
-        </>
+      {/*
+       * The press on More is caught over the button, before the bar has it: by the button below on iOS, and by
+       * the menu's own on Android. A tab that is told not to open still slid the bar's highlight to itself and
+       * back on every press. The tab stays told not to open, for a screen reader, which presses the tab itself,
+       * and for a bar laid out another way.
+       */}
+      {Platform.OS === "ios" ? (
+        <Pressable
+          accessible={false}
+          onPress={() => setMenuOpen(true)}
+          style={moreButton}
+        />
       ) : null}
+      <MoreMenu
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        count={waiting}
+        anchor={moreButton}
+      />
     </View>
   );
 }

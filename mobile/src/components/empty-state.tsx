@@ -37,7 +37,12 @@ export function EmptyState({
           {title}
         </Text>
         {description ? (
-          <Text tone="muted" className="text-center text-[15px] leading-[21px]">
+          <Text
+            tone="muted"
+            // Android: lines of about the same length, so no last word is left on a line of its own.
+            textBreakStrategy="balanced"
+            className="text-center text-[15px] leading-[21px]"
+          >
             {description}
           </Text>
         ) : null}

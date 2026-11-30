@@ -84,15 +84,23 @@ test("Needs you is no tab any more, and its address still opens what it listed",
   ).toBe(4);
 });
 
-test("on iOS the More tab opens the menu and never its own screen", () => {
+test("the More tab opens a menu and not its own screen, on both platforms", () => {
   // The tab bar needs a phone, so its source is read: the tab is told not to open, and its press opens the menu.
   const tabs = readFileSync(app("(tabs)", "_layout.tsx"), "utf8");
-  expect(tabs).toContain('const MORE_IS_A_MENU = Platform.OS === "ios";');
-  expect(tabs).toContain("disabled={MORE_IS_A_MENU}");
+  expect(tabs).toMatch(/name="\(more\)"[\s\S]{0,400}?\n\s+disabled\n/);
   expect(tabs).toContain('event.target?.startsWith("(more)")');
+  expect(tabs).toContain("<MoreMenu");
+  // Android's menu is Material's own, on one surface: two groups cast a shadow one onto the other.
+  const android = readFileSync(
+    join(import.meta.dir, "..", "src", "more-menu.android.tsx"),
+    "utf8",
+  );
+  expect(android).toContain('from "@expo/ui/community/menu"');
+  expect(android).toContain("actions={MORE_ITEMS.map(action)}");
+  expect(android).not.toContain("displayInline");
 });
 
-test("both the menu and the screen draw the one list", () => {
+test("the menus and the screen draw the one list", () => {
   const read = (...parts: string[]) =>
     readFileSync(join(import.meta.dir, "..", ...parts), "utf8");
   expect(read("src", "more-menu.tsx")).toContain("MORE_ITEMS.map(");
