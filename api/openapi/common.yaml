@@ -177,6 +177,7 @@ tags:
   - { name: Moving to OpenBot Cloud, description: "Moving what a person has in an OpenBot on their own computer to an organization on OpenBot Cloud: exporting it there as a bundle, importing the bundle on Cloud, and checking that everything arrived before anything is removed. Connections to apps never carry their sign-in, and a model key moves only when the person chooses, sealed to the import." }
   - { name: Artifacts, description: "The documents, decks, dashboards, sheets, diagrams and pages a Bot or a person makes, each kept with every version: v1, v2, v3 and on. A save built on an older version is refused, a restore adds a new version, and nothing is ever lost from the history." }
   - { name: Artifact sharing, description: "Who can see and edit an artifact: its audience (only its owner, everyone in the organization, or anyone with its link), the people and teams it is shared with as viewers or editors, people outside the organization invited by email with a one-time code, requests for access, and the organization's artifact policy. Every route that touches an artifact asks the same rule." }
+  - { name: Artifact exports, description: "Turning one version of an artifact into a real file to open elsewhere: a document as PDF, Word or Markdown, a deck as PowerPoint, PDF or pictures, a dashboard as PDF or a picture, a sheet as Excel or CSV, a diagram as SVG, a picture or PDF, and a page as one HTML file, PDF or a picture." }
 paths:
   /api/v2/organizations/{organizationId}/reactions: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reactions' }
   /api/v2/organizations/{organizationId}/bots: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots' }
@@ -597,6 +598,9 @@ paths:
   /api/v2/organizations/{organizationId}/artifacts/{artifactId}/access-requests: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1access-requests' }
   /api/v2/organizations/{organizationId}/settings/artifacts: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1artifacts' }
   /api/v2/artifact-invites/redeem: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1artifact-invites~1redeem' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/exports: { $ref: './artifact-exports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1exports' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/exports/{exportId}: { $ref: './artifact-exports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1exports~1{exportId}' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/exports/{exportId}/file: { $ref: './artifact-exports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1exports~1{exportId}~1file' }
 components:
   securitySchemes:
     webSession:
