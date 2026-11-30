@@ -25,6 +25,7 @@ import type {
   ArtifactAsset,
   ArtifactAssetNotFoundResponse,
   ArtifactAssetUpload,
+  ArtifactContentInvalidResponse,
   ArtifactDiff,
   ArtifactEditFailedResponse,
   ArtifactForbiddenResponse,
@@ -386,6 +387,7 @@ export const getCreateArtifactMutationOptions = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | PayloadTooLargeResponse
+    | ArtifactContentInvalidResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
@@ -437,6 +439,7 @@ export type CreateArtifactMutationError =
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
   | PayloadTooLargeResponse
+  | ArtifactContentInvalidResponse
   | TooManyRequestsResponse
   | ServerErrorResponse
   | ArtifactsUnavailableResponse
@@ -458,6 +461,7 @@ export const useCreateArtifact = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | PayloadTooLargeResponse
+    | ArtifactContentInvalidResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
@@ -1332,6 +1336,7 @@ export const getSaveArtifactContentMutationOptions = <
     | IdempotencyConflictResponse
     | ArtifactVersionConflictResponse
     | PayloadTooLargeResponse
+    | ArtifactContentInvalidResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse
@@ -1390,6 +1395,7 @@ export type SaveArtifactContentMutationError =
   | IdempotencyConflictResponse
   | ArtifactVersionConflictResponse
   | PayloadTooLargeResponse
+  | ArtifactContentInvalidResponse
   | TooManyRequestsResponse
   | ServerErrorResponse
   | ArtifactsUnavailableResponse
@@ -1413,6 +1419,7 @@ export const useSaveArtifactContent = <
     | IdempotencyConflictResponse
     | ArtifactVersionConflictResponse
     | PayloadTooLargeResponse
+    | ArtifactContentInvalidResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | ArtifactsUnavailableResponse

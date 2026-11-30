@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * A field is missing or malformed, the content doesn't fit the kind, the conversation named as the source isn't one the caller is in, or the Idempotency-Key or If-Match is malformed.
+ * A field is missing or malformed, the conversation named as the source isn't one the caller is in, or the Idempotency-Key or If-Match is malformed.
  */
 export type InvalidArtifactResponse = Problem;

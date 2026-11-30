@@ -159,6 +159,8 @@ paths:
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
         '413':
           $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ArtifactContentInvalid'
         '429':
           $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
@@ -427,6 +429,8 @@ paths:
           $ref: '#/components/responses/ArtifactVersionConflict'
         '413':
           $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ArtifactContentInvalid'
         '429':
           $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
@@ -1603,6 +1607,46 @@ components:
               type: integer
               minimum: 0
               description: How many times its oldText appears where it was looked for.
+            issues:
+              type: array
+              maxItems: 20
+              description: >-
+                When the edits leave content that doesn't fit the kind
+                (ARTIFACT_CONTENT_INVALID), every problem with it.
+              items:
+                $ref: '#/components/schemas/ArtifactContentIssue'
+    ArtifactContentIssue:
+      type: object
+      description: One problem with content, and where it is.
+      required: [path, pointer, message]
+      properties:
+        path:
+          type: string
+          maxLength: 1000
+          description: >-
+            Where, as a JSON path such as slides[3].blocks[0].src. Empty for
+            the content itself.
+        pointer:
+          type: string
+          maxLength: 1000
+          description: The same place as a JSON Pointer (RFC 6901), for a JSON Patch that fixes it.
+        message:
+          type: string
+          maxLength: 2000
+          description: What is wrong there.
+    ArtifactContentProblem:
+      description: Content that doesn't fit the artifact's kind, with every problem by its path.
+      allOf:
+        - $ref: './common.yaml#/components/schemas/Problem'
+        - type: object
+          required: [issues]
+          properties:
+            issues:
+              type: array
+              maxItems: 20
+              description: Each problem with the content, at most 20; fix them and save again.
+              items:
+                $ref: '#/components/schemas/ArtifactContentIssue'
     ArtifactPatchProblem:
       description: A JSON Patch operation that can't apply, with which one.
       allOf:
@@ -1617,11 +1661,38 @@ components:
                 Which operation, counted from 0. Null when every operation
                 applied but the result isn't content of the kind.
   responses:
+    ArtifactContentInvalid:
+      description: >-
+        The content doesn't fit the artifact's kind. Nothing was saved. The
+        problem lists every issue by its path.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ArtifactContentProblem'
+          examples:
+            content:
+              value:
+                type: https://open.bot/errors/artifact-content-invalid
+                title: That content doesn't fit the artifact's kind.
+                status: 422
+                detail: "The slides content isn't valid:\n- slides[0].blocks[0].src: Use asset:<sha256> for an image stored with the artifact, an https:// address, or a base64 PNG, JPEG, GIF or WebP data: address"
+                code: ARTIFACT_CONTENT_INVALID
+                category: validation
+                retryable: false
+                issues:
+                  - path: slides[0].blocks[0].src
+                    pointer: /slides/0/blocks/0/src
+                    message: "Use asset:<sha256> for an image stored with the artifact, an https:// address, or a base64 PNG, JPEG, GIF or WebP data: address"
+                requestId: req_example
+                traceId: trace_example
     InvalidArtifact:
       description: >-
-        A field is missing or malformed, the content doesn't fit the kind,
-        the conversation named as the source isn't one the caller is in, or
-        the Idempotency-Key or If-Match is malformed.
+        A field is missing or malformed, the conversation named as the
+        source isn't one the caller is in, or the Idempotency-Key or
+        If-Match is malformed.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -1637,17 +1708,6 @@ components:
                 status: 400
                 detail: A title of 1 to 200 characters is required.
                 code: VALIDATION_ERROR
-                category: validation
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
-            content:
-              value:
-                type: https://open.bot/errors/artifact-content-invalid
-                title: That content doesn't fit the artifact's kind.
-                status: 400
-                detail: A document needs markdown, as text.
-                code: ARTIFACT_CONTENT_INVALID
                 category: validation
                 retryable: false
                 requestId: req_example
