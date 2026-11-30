@@ -1,7 +1,8 @@
 /**
  * What more than one screen reads, under one key each, so the screens share one copy and one read of it. Every key
  * starts with the kind of data it holds, the kinds the conversation events socket names (`dataChanged` in
- * api/asyncapi.yaml): `bots`, `approvals`, `needsYou`, `routines`, and `conversations` for a conversation's activity.
+ * api/asyncapi.yaml): `bots`, `activity` for what a Bot is doing for the person, `approvals`, `needsYou`, `routines`,
+ * `computers`, and `conversations` for a conversation's activity.
  * That first part is how ./live-updates.ts finds what to read again. A screen's own read keys itself the same way
  * (`["bots", botId, "grants"]`), so it is read again with its kind.
  */
@@ -33,6 +34,7 @@ import { everyTeam, loadDestinations, loadPublished } from "./bot-context";
 /** The kinds of data the socket names, and the first part of every key that holds one. */
 export const KINDS = {
   bots: ["bots"],
+  activity: ["activity"],
   approvals: ["approvals"],
   needsYou: ["needsYou"],
   routines: ["routines"],
@@ -69,7 +71,7 @@ export const queries = {
   }),
   /** What a Bot is doing and has done. The person's tasks with it are {@link queries.tasks}. */
   botActivity: (botId: string) => ({
-    queryKey: [...KINDS.bots, botId, "activity"],
+    queryKey: [...KINDS.activity, botId],
     queryFn: () => getBotActivity(ORGANIZATION_ID, botId),
   }),
   /** Who a Bot is published to, or null while it isn't. */

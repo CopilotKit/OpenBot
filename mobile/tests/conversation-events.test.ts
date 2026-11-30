@@ -178,12 +178,13 @@ function harness(
 }
 
 describe("the socket", () => {
-  test("opens at the organization's address, signed in with the access token on the upgrade", async () => {
+  test("opens at the organization's address, asking for dataChanged, signed in with the access token on the upgrade", async () => {
     const h = harness();
     await settle();
     expect(h.sockets).toHaveLength(1);
+    // Without the capability, the server sends no dataChanged (api/asyncapi.yaml).
     expect(h.sockets[0]?.url).toBe(
-      "wss://api.open.bot/api/v2/organizations/org-a/conversation-events",
+      "wss://api.open.bot/api/v2/organizations/org-a/conversation-events?capabilities=data-changed",
     );
     expect(h.sockets[0]?.headers).toEqual({
       "OpenBot-Client": "mobile/1.2.0",
