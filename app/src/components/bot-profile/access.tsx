@@ -43,6 +43,7 @@ import {
   type GiveableApp,
   giveableAppsQueryOptions,
 } from "@/lib/app-access/queries";
+import { SHARED_BOT_APPS } from "@/lib/app-access/restriction";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -495,11 +496,12 @@ function Granted({
               Connect one under <Link to="/connections">Apps</Link> in the
               sidebar.
             </>
-          ) : ownerless && admin ? (
-            "An admin has to give it some. Until then this Bot can only talk with you."
           ) : ownerless ? (
-            // Nobody owns it, so nobody but an admin can give it one, apps open or not.
-            `${withAdmins("Only an admin can give it apps.", admins)} Until then this Bot can only talk with you.`
+            /*
+             * Nobody owns it, so nobody but an admin can give it one, apps open or not: said as the
+             * card and its rows say it (`SHARED_BOT_APPS`), with the admins named to a member.
+             */
+            `${admin ? SHARED_BOT_APPS : withAdmins(SHARED_BOT_APPS, admins)} Until then this Bot can only talk with you.`
           ) : open && mine ? (
             "Give it one under Your apps. Until then this Bot can only talk with you."
           ) : open ? (
@@ -543,7 +545,8 @@ function Granted({
                           )}
                     </ItemDescription>
                   </ItemContent>
-                  <ItemActions>
+                  {/* A line of their own while a request's note is open under the row. */}
+                  <ItemActions className="has-data-[slot=request-note]:basis-full">
                     {app.state === "ready" ? (
                       <ToolCount count={labels.length} />
                     ) : (
