@@ -8,6 +8,12 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **OpenBot Desktop's restart screens look like the rest of setup.** Starting OpenBot, an update
+  this computer has no room for, OpenBot stopped, and OpenBot needing a newer version of the app
+  were one column, so the window changed shape when an update stopped. Now each has the sidebar:
+  what OpenBot is doing (Updating OpenBot or Starting OpenBot) over its steps, and the page beside
+  it. A running update starts at the top of the page, not partway down, and a screen that stopped
+  leads with what to do.
 - **Moving your Bots into the organization you work in starts one move, however often you press
   it.** The bar that says your Bots are in another of your organizations offered Move them to it
   again after a reload while a move was still running, and a quick second press could start another
