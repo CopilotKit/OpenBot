@@ -267,6 +267,15 @@ Native's, and builds its own only when neither fits. The development build shows
   newest message once it is longer than the screen. Only an empty chat shows the Bot in the middle
   of the page; the first message flies its orb up into the header. Two or more Bots make a group:
   every Bot reads what is sent, and each reply carries its Bot's orb and name.
+- **A Bot's work shows as it happens, as in the web app.** From the moment a message is sent there
+  is one row under it that says what the Bot is doing and only changes its words: "Thinking…",
+  then each step in the web app's own words while it runs ("Search the web…"), then what the steps
+  were once they are over ("Took 2 steps"). The reply is written under it as it comes, as markdown,
+  with what is half written closed or held back so no symbols show. Nothing is added to the page and
+  taken away again, and a reply never steps back to a shorter reading of itself: a run that ended
+  stays drawn from what the socket carried until the messages read back hold it in full
+  (`mobile/src/live-run.ts`). The step words are a written copy of `shared/tool-name.ts`
+  (`bun run mobile:shared`); never edit `mobile/src/shared-copy/`.
 - **Each platform's own chrome.** The chrome around a screen is each platform's, not one look on
   both: a tab's title sits at the start of the bar with its buttons at the end, search among them
   (iOS 26's search button, Android's toolbar search icon). Android's sheets draw their handle and title in the sheet (`SheetTitle`), where iOS's sheet

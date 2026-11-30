@@ -1,18 +1,21 @@
 /**
- * What a Bot is writing, from its run's AG-UI events: "Working…" first, its words as they come, and nothing drawn twice
- * once the messages read back hold the reply.
+ * What a Bot is doing, from its run's AG-UI events: thinking first, each step as it takes it, its words as they come,
+ * and nothing drawn twice once the messages read back hold it.
  */
 import { expect, test } from "bun:test";
 import type { ConversationMessage } from "../src/api/generated/model";
 import {
+  ahead,
   arriving,
   asMessages,
   caughtUp,
   type LiveRuns,
   liveAnswers,
+  liveStep,
   reduce,
   sentAgain,
   settle,
+  stepWords,
   stopOffer,
 } from "../src/live-run";
 import type { LiveEvent } from "../src/live-thread";
@@ -189,16 +192,115 @@ test("a card is drawn once its arguments read, and grows as more arrive", () => 
   expect(arriving(whole).size).toBe(0);
 });
 
-test("a tool call the phone doesn't draw is left to the messages", () => {
-  const runs = play([
+test("a step the Bot takes is said while it is going, and as what it did once it is over", () => {
+  const going = play([
     started("r1"),
     start("r1", "m1"),
-    words("m1", "Searching."),
-    tool("w1", "webSearch", "m2"),
-    args("w1", '{"q":"pizza"}'),
+    words("m1", "Let me look."),
+    tool("s1", "computer_click", "m2"),
+    args("s1", '{"x":1}'),
   ]);
-  expect(runs[0]?.tools).toEqual([]);
-  expect(asMessages(runs, []).map((message) => message.id)).toEqual(["m1"]);
+  // Newest first: the step under way, after what the Bot said before it. No empty reply stands in for m2.
+  expect(
+    asMessages(going, []).map(({ id, role, text, status }) => ({
+      id,
+      role,
+      text,
+      status,
+    })),
+  ).toEqual([
+    {
+      id: "step:s1",
+      role: "tool",
+      text: "Clicking on page",
+      status: "running",
+    },
+    { id: "m1", role: "bot", text: "Let me look.", status: "running" },
+  ]);
+  expect(liveStep(asMessages(going, [])[0] as ConversationMessage)).toBe(
+    "running",
+  );
+  // A step is not a card: nothing of it is half drawn.
+  expect(arriving(going).size).toBe(0);
+
+  const over = play(
+    [{ type: "TOOL_CALL_RESULT", toolCallId: "s1", content: "ok" }],
+    going,
+  );
+  const then = asMessages(over, []);
+  // The step in the past tense, and the Bot thinking about what it got until it writes again: said as one more
+  // step under way, so it takes the steps' own row and adds none.
+  expect(then.map((message) => message.id)).toEqual([
+    "step:thinking:r1",
+    "step:s1",
+    "m1",
+  ]);
+  expect(then[1]?.text).toBe("Clicked on page");
+  expect(liveStep(then[1] as ConversationMessage)).toBe("over");
+  expect(then[0]).toMatchObject({ role: "tool", text: "Thinking" });
+  expect(liveStep(then[0] as ConversationMessage)).toBe("running");
+
+  const writing = play([start("r1", "m3"), words("m3", "Done.")], over);
+  expect(asMessages(writing, []).map((message) => message.id)).toEqual([
+    "m3",
+    "step:s1",
+    "m1",
+  ]);
+});
+
+test("as many steps as the read messages hold since the person last spoke are not said twice", () => {
+  const runs = play([
+    started("r1"),
+    tool("s1", "computer_click", "m1"),
+    { type: "TOOL_CALL_RESULT", toolCallId: "s1", content: "ok" },
+    tool("s2", "computer_click", "m1"),
+  ]);
+  const person: ConversationMessage = {
+    ...bot("p1", "Click it"),
+    role: "person",
+    botId: null,
+  };
+  const step = (id: string): ConversationMessage => ({
+    ...bot(id, "Clicked on page"),
+    role: "tool",
+  });
+  // The read messages hold the first click, in the server's own words for it, and an older step from before the
+  // person spoke, which is not this run's.
+  const read = [
+    { ...step("t2"), text: "Clicked the Sign in button" },
+    person,
+    step("t1"),
+  ];
+  expect(asMessages(runs, read).map((message) => message.id)).toEqual([
+    "step:s2",
+  ]);
+  // Every step it took is read back and the run is still going: it is thinking, and says so.
+  const waiting = play(
+    [{ type: "TOOL_CALL_RESULT", toolCallId: "s2", content: "ok" }],
+    runs,
+  );
+  expect(
+    asMessages(waiting, [step("t3"), ...read]).map((message) => message.id),
+  ).toEqual(["step:thinking:r1"]);
+  // With nothing read, both are said.
+  expect(asMessages(runs, []).map((message) => message.id)).toEqual([
+    "step:s2",
+    "step:s1",
+  ]);
+});
+
+test("a step in a run that ended is over, whether or not its result came", () => {
+  const runs = play([
+    started("r1"),
+    tool("s1", "computer_click", "m1"),
+    finished("r1"),
+  ]);
+  const [only] = asMessages(runs, []);
+  expect(only).toMatchObject({
+    id: "step:s1",
+    text: "Clicked on page",
+    status: "completed",
+  });
 });
 
 test("a card in a message of its own is placed after what came before it, in order", () => {
@@ -359,4 +461,56 @@ test("a failure stays once the messages are read again, unless they hold it, and
     asMessages(runs, [{ ...bot("x", "No AI."), status: "failed" }]),
   ).toEqual([]);
   expect(sentAgain(runs)).toEqual([]);
+});
+
+test("a finished search reads as done, as the web app's line does", () => {
+  expect(stepWords("mcp__exa__web_search_exa", true)).toBe("Search the web");
+  expect(stepWords("mcp__exa__web_search_exa", false)).toBe("Searched the web");
+  expect(stepWords("ask_person", true)).toBe("Asking you");
+  expect(stepWords("ask_person", false)).toBe("Asked you");
+});
+
+test("a reply the run is ahead of is drawn from the run, and the read copy is left out", () => {
+  const runs = play([
+    started("r1"),
+    start("r1", "m1"),
+    words("m1", "Paris today: foggy, with a high of 8"),
+  ]);
+  // The server has only the start of the reply the run is still writing.
+  const partial: ConversationMessage = {
+    ...bot("m1", "Paris today: fog"),
+    status: "running",
+  };
+  expect(
+    asMessages(runs, [partial]).map(({ id, text }) => ({ id, text })),
+  ).toEqual([{ id: "m1", text: "Paris today: foggy, with a high of 8" }]);
+  expect([...ahead(runs, [partial])]).toEqual(["m1"]);
+  // Once what was read has caught up, the read copy is the one drawn.
+  const whole = { ...partial, text: "Paris today: foggy, with a high of 8" };
+  expect(asMessages(runs, [whole])).toEqual([]);
+  expect(ahead(runs, [whole]).size).toBe(0);
+});
+
+test("a run that ended stays drawn until the read messages hold its reply in full", () => {
+  // FOUND LIVE: for a few seconds after a run ended the server answered with the start of its reply, and the
+  // reply on screen stepped back to it.
+  const ended = play([
+    started("r1"),
+    start("r1", "m1"),
+    words("m1", "Tokyo today: mostly sunny, with a high of 16"),
+    finished("r1"),
+  ]);
+  const start_ = { ...bot("m1", "Tokyo today: mostly sun"), status: "running" };
+  expect(settle(ended, [start_])).toHaveLength(1);
+  expect([...ahead(ended, [start_])]).toEqual(["m1"]);
+  expect(asMessages(ended, [start_]).map((message) => message.text)).toEqual([
+    "Tokyo today: mostly sunny, with a high of 16",
+  ]);
+  // In full, by its id or said the same under another: the run goes.
+  const full = bot("m1", "Tokyo today: mostly sunny, with a high of 16");
+  expect(settle(ended, [full])).toEqual([]);
+  expect(settle(ended, [{ ...full, id: "other" }])).toEqual([]);
+  // A run still going is never let go, and without the messages every ended run is.
+  expect(settle(play([started("r2")], ended), [full])).toHaveLength(1);
+  expect(settle(ended)).toEqual([]);
 });
