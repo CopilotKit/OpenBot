@@ -7,6 +7,7 @@ import {
   invokeDesktop,
 } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
+import { embedConfig } from "@/lib/embed/config";
 import { forgetThisBrowser } from "@/lib/web-push/mutations";
 import { clearSkin } from "@/skins/store";
 import { authClient } from "./client";
@@ -24,6 +25,12 @@ const SIGN_OUT_UNFINISHED = "Signing out did not finish. Try again.";
 async function signOut() {
   const answered = await authClient.signOut().catch(() => null);
   if (!answered || answered.error) throw new Error(SIGN_OUT_UNFINISHED);
+  // Embedded, the host app is told. Whatever it does with that is its own business and never undoes a sign-out.
+  try {
+    embedConfig()?.onSignedOut?.();
+  } catch {
+    // ignored
+  }
 }
 
 /**
