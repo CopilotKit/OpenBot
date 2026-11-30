@@ -822,7 +822,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   // Nothing leaves for another site: a vendor's page is an empty one.
   await page.context().route(
     (url) => url.origin !== ORIGIN && url.protocol.startsWith("http"),
@@ -832,7 +832,7 @@ async function open(
     const where = new URL(route.request().url()).pathname;
     if (where === "/app.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, where.split("/").pop() ?? "");
+    const font = join(figtree, where.split("/").pop() ?? "");
     if (where.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (where.startsWith("/api/")) {

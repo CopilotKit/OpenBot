@@ -8,6 +8,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **Text in Figtree, in every app.** The web app, OpenBot Desktop and the browser extension set
+  their text in Figtree instead of Inter, at the same sizes. Figtree has Latin letters only:
+  Cyrillic, Greek and other scripts are drawn in the computer's own face.
 - **OpenBot Desktop's restart screens look like the rest of setup.** Starting OpenBot, an update
   this computer has no room for, OpenBot stopped, and OpenBot needing a newer version of the app
   were one column, so the window changed shape when an update stopped. Now each has the sidebar:
