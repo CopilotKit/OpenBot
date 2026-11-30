@@ -709,6 +709,9 @@ An app that already signs its own people in can open OpenBot for them without a 
 host app vouches for each person with a short-lived signed token, and OpenBot trusts that one
 issuer. It is off while `OPENBOT_EMBED_ISSUER` is unset.
 
+The server and web app side of embedded sign-in comes in a later release. Until then, what's here
+is the token contract a host app builds against and the token checker below.
+
 **The token.** The host signs a JWT and OpenBot checks it against the issuer's published keys.
 
 - Header: `alg` is `ES256`, `RS256` or `EdDSA`, and `kid` is required. Every key in the JWKS has a
