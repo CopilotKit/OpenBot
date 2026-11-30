@@ -35,6 +35,8 @@ import {
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { motion, useReducedMotion } from "motion/react";
 import {
+  type ComponentProps,
+  type CSSProperties,
   createContext,
   Fragment,
   memo,
@@ -97,6 +99,7 @@ import {
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
+  useMessageScrollerScrollable,
 } from "@/components/ui/message-scroller";
 import { Skeleton } from "@/components/ui/skeleton";
 import { agentListQueryOptions } from "@/lib/agents/queries";
@@ -772,6 +775,39 @@ function Queued({
  * alternative is threading a ref out through three components with no other reason to know a
  * scroller exists.
  */
+/**
+ * While the reader is scrolled up, the transcript fades out under the scroll-to-latest button, so
+ * the button never sits on text.
+ *
+ * The scroller's own fade is the height of a few lines, and the button stood on the half of it
+ * that was still readable: card text like "Taken over and handed back" showed through behind it
+ * (long-tasks screenshots, 2026-11-27, at every width). Here the fade is taller, and the bottom half
+ * of it, where the button is, is fully clear. A mask rather than a band of colour, so it is right on
+ * every background, theme and skin.
+ *
+ * Only while there is more below, which is when the button shows. The fade grows in as the reader
+ * scrolls away from the end and is gone at it (`scroll-fade-b`); where a browser can't drive it by
+ * scrolling, it would otherwise stay over the last message.
+ */
+const UNDER_BUTTON_FADE = {
+  "--scroll-fade-b-size": "calc(var(--spacing) * 24)",
+  "--scroll-fade-mask":
+    "linear-gradient(to bottom, #000 0, #000 calc(100% - var(--scroll-fade-b, 0px)), transparent calc(100% - var(--scroll-fade-b, 0px) / 2), transparent 100%)",
+} as CSSProperties;
+
+function TranscriptViewport({
+  style,
+  ...props
+}: ComponentProps<typeof MessageScrollerViewport>) {
+  const more = useMessageScrollerScrollable().end;
+  return (
+    <MessageScrollerViewport
+      {...props}
+      style={more ? { ...style, ...UNDER_BUTTON_FADE } : style}
+    />
+  );
+}
+
 function ScrollNewestQueuedIntoView({
   newest,
   onQueued,
@@ -2934,7 +2970,7 @@ export function ChatTranscript({
               scrollPreviousItemPeek={48}
             >
               <MessageScroller className="@container">
-                <MessageScrollerViewport
+                <TranscriptViewport
                   {...follow.viewportHandlers}
                   data-following={follow.following}
                   onScroll={(event) => {
@@ -3064,7 +3100,7 @@ export function ChatTranscript({
                         renderRow(item, pages.split + offset),
                       )}
                   </MessageScrollerContent>
-                </MessageScrollerViewport>
+                </TranscriptViewport>
                 <MessageScrollerButton
                   onClick={(event) => {
                     // Ours, not the scroller's: it would scroll before it had been told to follow again.
