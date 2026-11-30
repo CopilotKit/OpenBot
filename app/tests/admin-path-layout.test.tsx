@@ -393,9 +393,36 @@ describe.skipIf(!asked)("this app needs an admin", () => {
             })
             .waitFor({ timeout: 15_000 });
           const row = page.locator(`[data-app="composio-tik_hub"]`);
-          await row.getByText(SHARED, { exact: true }).waitFor();
+          await row
+            .getByRole("button", { name: "Request access to TikHub" })
+            .waitFor({ timeout: 15_000 });
+          /*
+           * Said once: the section's description says the Bot is shared and who gives it apps, so
+           * an app it wasn't given says only what is missing, beside its own buttons.
+           */
+          const sectionSaid = await textOnceSettled(
+            page
+              .locator("section", {
+                has: page.getByRole("heading", { name: "Apps it can use" }),
+              })
+              .locator(":scope > p")
+              .first(),
+            SHARED_APPS_TAB,
+          );
           await style(page);
           await shoot(page, "bot-page-shared", name);
+          expect(sectionSaid).toBe(SHARED_APPS_TAB);
+          expect(
+            await row.locator("[data-slot=item-description]").innerText(),
+          ).toBe("TikHub isn't turned on yet.");
+          expect(
+            await row.getByRole("button", { name: "Connect TikHub" }).count(),
+          ).toBe(1);
+          expect(
+            (await page.locator("body").innerText()).split(
+              "This is a shared Bot.",
+            ).length - 1,
+          ).toBe(1);
           expect(await fits(row)).toEqual({ inside: true, sideways: false });
           // The note opens under the row, the whole width of it.
           await row
@@ -443,6 +470,24 @@ describe.skipIf(!asked)("this app needs an admin", () => {
             }
             expect(text).toBe(said);
             if (path === "/bot?bot=everyday") {
+              // Once on the page, and the waiting request keeps its Requested beside Connect.
+              expect(
+                (await page.locator("body").innerText()).split(
+                  "This is a shared Bot.",
+                ).length - 1,
+              ).toBe(1);
+              const row = page.locator(`[data-app="composio-tik_hub"]`);
+              expect(
+                await row.locator("[data-slot=item-description]").innerText(),
+              ).toBe("TikHub isn't turned on yet.");
+              expect(await row.getByText(SENT, { exact: true }).count()).toBe(
+                1,
+              );
+              expect(
+                await row
+                  .getByRole("button", { name: "Connect TikHub" })
+                  .count(),
+              ).toBe(1);
               expect(await fits(section)).toEqual({
                 inside: true,
                 sideways: false,

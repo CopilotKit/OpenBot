@@ -360,6 +360,17 @@ function YourSkills({ agentId }: { agentId: string }) {
 }
 
 /**
+ * What is missing for one app on a shared Bot, where the page already says the Bot is shared and
+ * who gives it apps: switched off, or not given to this Bot. The chat card, with no page around it,
+ * says the whole sentence instead (`appAccessSentence`).
+ */
+function missingOnSharedBot(app: AppAccess): string {
+  return app.state === "disabled"
+    ? `${app.displayName} isn't turned on yet.`
+    : `This Bot hasn't been given ${app.displayName} yet.`;
+}
+
+/**
  * Everything this Bot holds, read from the same snapshot a run is offered, and what each app is for
  * the person looking.
  *
@@ -458,12 +469,14 @@ function Granted({
   const shownStates = kind === "apps" ? states : [];
   const skills = kind === "skills" ? plugins.data.skills : [];
   const count = shownStates.length + rest.length + skills.length;
+  /** The section's description says the Bot is shared and who gives it apps (below). */
+  const saysShared = kind === "apps" && ownerless && !admin && count > 0;
   return (
     <PageSection
       description={
         kind !== "apps"
           ? "These are the skills this Bot can use. It can't use skills outside this list."
-          : ownerless && !admin && count > 0
+          : saysShared
             ? /*
                * A Bot nobody owns, to a member: whose it is and why only an admin gives it apps,
                * said as its card and rows say it, with the admins named. FOUND IN THE END-TO-END
@@ -542,15 +555,21 @@ function Granted({
                         ? [appAccessSentence(app, undefined, edition, admin)]
                             .concat(labels.length > 0 ? [toolList(labels)] : [])
                             .join(" ")
-                        : appAccessSentence(
-                            app,
-                            undefined,
-                            edition,
-                            admin,
-                            admins,
-                            open,
-                            ownerless,
-                          )}
+                        : saysShared && app.restrictedBy === "bot_ownerless"
+                          ? /*
+                             * Said once: the section above says the Bot is shared and who gives
+                             * it apps, so the row says only what is missing for this app.
+                             */
+                            missingOnSharedBot(app)
+                          : appAccessSentence(
+                              app,
+                              undefined,
+                              edition,
+                              admin,
+                              admins,
+                              open,
+                              ownerless,
+                            )}
                     </ItemDescription>
                   </ItemContent>
                   {/* A line of their own while a request's note is open under the row. */}
