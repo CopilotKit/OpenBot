@@ -83,11 +83,13 @@ import {
   IconTool,
 } from "../src/icons";
 import {
+  ahead,
   arriving,
   asMessages,
   caughtUp,
   type LiveRuns,
   liveAnswers,
+  liveStep,
   reduce,
   sentAgain,
   settle,
@@ -106,7 +108,8 @@ const PAUSE_MS = 30 * 60 * 1000;
 type Item =
   | { kind: "day"; key: string; label: string }
   | { kind: "message"; key: string; message: ConversationMessage }
-  | { kind: "steps"; key: string; steps: string[] }
+  // `going` is the step of a live run that is still under way, in the present tense: "Searching the web".
+  | { kind: "steps"; key: string; steps: string[]; going?: string }
   | { kind: "approval"; key: string; request: Approval };
 
 /**
@@ -131,6 +134,13 @@ function stepWords(message: ConversationMessage): string[] | null {
   return null;
 }
 
+/** How long a sent message is taken to be owed a reply with no word of one from the server. */
+const AWAIT_MS = 120_000;
+/** How long a run that ended is still drawn from what the socket carried, where the messages don't come to hold it. */
+const SETTLE_MS = 20_000;
+/** How often a conversation with a reply owed or under way is read again while no socket carries it. */
+const FOLLOW_MS = 1_500;
+
 /**
  * A conversation: the Bot at the top, what was said, and the message box. The person's messages
  * sit on the right in a quiet bubble; a Bot's are plain text, as on the web app. A conversation
@@ -153,6 +163,9 @@ export default function ConversationScreen() {
   const [error, setError] = useState("");
   const [sending, setSending] = useState<string | null>(null);
   // A message the server took, drawn until the messages read back hold it: a Bot can start on it before they do.
+  // The message a reply is owed to, from the moment it is delivered until a Bot has begun to answer it: the
+  // conversation reads as working at once, before the server or the socket has said so.
+  const [awaiting, setAwaiting] = useState<string | null>(null);
   const [delivered, setDelivered] = useState<{
     id: string;
     text: string;
@@ -229,15 +242,24 @@ export default function ConversationScreen() {
     if (!channelId || !person) return;
     setLive([]);
     setDelivered(null);
+    setAwaiting(null);
     setStopAsked(new Set());
     const refreshHistory = () => reload.current.history();
     const refreshConversation = () => reload.current.conversation();
     // What the thread replays when the socket joins is gathered and drawn once, not event by event.
     let replay: LiveRuns | null = null;
-    const ended = () =>
-      void Promise.all([refreshHistory(), refreshConversation()]).then(() =>
-        setLive(settle),
-      );
+    // A run that ended is read back at once. It stays drawn until the messages hold its reply in full (below),
+    // and no longer than SETTLE_MS where they never come to hold it as the run wrote it.
+    const settling = new Set<ReturnType<typeof setTimeout>>();
+    const ended = () => {
+      void refreshHistory();
+      void refreshConversation();
+      const timer = setTimeout(() => {
+        settling.delete(timer);
+        setLive((runs) => settle(runs));
+      }, SETTLE_MS);
+      settling.add(timer);
+    };
     const watch = watchConversationLive(channelId, {
       onEvent(event, replayed) {
         if (replayed) {
@@ -260,8 +282,19 @@ export default function ConversationScreen() {
     return () => {
       watcher.current = null;
       watch.stop();
+      for (const timer of settling) clearTimeout(timer);
     };
   }, [channelId, person]);
+  // Each time the messages are read, a run that ended goes once they hold its reply in full: until then the
+  // reply is drawn from the run, so it never steps back to the start of itself the server may answer with.
+  useEffect(() => {
+    const read = history.data?.messages;
+    if (!read) return;
+    setLive((runs) => {
+      const left = settle(runs, read);
+      return left.length === runs.length ? runs : left;
+    });
+  }, [history.data]);
   /*
    * In front of the person: a notification about this conversation shows nothing and brings what it
    * says in at once, and what the Bot said is marked read, as the web app marks the conversation it
@@ -333,11 +366,44 @@ export default function ConversationScreen() {
     return { seed: bot?.seed ?? "", name: bot?.name ?? "Bot" };
   };
   const working = Boolean(conversation?.work?.length);
+  const streaming = live.some((run) => !run.ended);
   const replyUnderway =
-    live.some((run) => !run.ended) ||
+    streaming ||
     (history.data?.messages ?? []).some(
       (message) => message.status === "queued" || message.status === "running",
     );
+  // Still owed a reply: nothing a Bot said or did is newer than what was sent (the messages are newest first).
+  const owed = useMemo(() => {
+    if (!awaiting) return false;
+    const read = history.data?.messages ?? [];
+    const at = read.findIndex((message) => message.id === awaiting);
+    return !read
+      .slice(0, Math.max(at, 0))
+      .some((message) => message.role !== "person");
+  }, [awaiting, history.data]);
+  // A reply that never comes is not waited for for ever.
+  useEffect(() => {
+    if (!awaiting) return;
+    const timer = setTimeout(() => setAwaiting(null), AWAIT_MS);
+    return () => clearTimeout(timer);
+  }, [awaiting]);
+  /*
+   * While a reply is owed or under way and the socket isn't carrying it (a group has none, and a connection can
+   * drop), the conversation is read again every couple of seconds, not every ten: each step a Bot takes and each
+   * line it says shows as soon as the server has it.
+   */
+  // A run that ended and isn't in the messages in full yet is still being waited for.
+  const unsettled = live.some((run) => run.ended && !run.error);
+  const expecting = owed || working || replyUnderway || unsettled;
+  useEffect(() => {
+    if (!expecting || streaming) return;
+    const timer = setInterval(() => {
+      if (AppState.currentState !== "active") return;
+      void reload.current.history();
+      void reload.current.conversation();
+    }, FOLLOW_MS);
+    return () => clearInterval(timer);
+  }, [expecting, streaming]);
   // What a Bot asked the person to approve in this chat, decided right here as on the web app.
   const loadInbox = useCallback(() => loadApprovalInbox(), []);
   const inbox = useLoad(loadInbox, Boolean(session));
@@ -411,9 +477,14 @@ export default function ConversationScreen() {
   }, [history.data, live, readReport, botList]);
   // Newest first, as the API answers and as an inverted list draws from the bottom up.
   const items = useMemo<Item[]>(() => {
-    const read = history.data?.messages ?? [];
+    const all = history.data?.messages ?? [];
     // While the person's own message is still on its way it is drawn last; the Bot's reply joins after it.
-    const writing = sending ? [] : asMessages(live, read);
+    const writing = sending ? [] : asMessages(live, all);
+    // A reply the run is still writing is drawn from the run, which is ahead of what was read of it.
+    const stale = sending ? new Set<string>() : ahead(live, all);
+    const read = stale.size
+      ? all.filter((message) => !stale.has(message.id))
+      : all;
     const mine: ConversationMessage[] =
       delivered && !read.some((message) => message.id === delivered.id)
         ? [
@@ -441,10 +512,19 @@ export default function ConversationScreen() {
         });
       if (!Number.isNaN(at)) previous = at;
       const steps = stepWords(message);
+      // A step of a live run that is still going is said as what the Bot is doing, under the ones that are over.
+      const going = liveStep(message) === "running" ? message.text : undefined;
       const last = out[out.length - 1];
-      if (steps && last?.kind === "steps") last.steps.push(...steps);
-      else if (steps)
-        out.push({ kind: "steps", key: `steps:${message.id}`, steps });
+      if (steps && last?.kind === "steps") {
+        if (going) last.going = going;
+        else last.steps.push(...steps);
+      } else if (steps)
+        out.push({
+          kind: "steps",
+          key: `steps:${message.id}`,
+          steps: going ? [] : steps,
+          ...(going ? { going } : {}),
+        });
       else out.push({ kind: "message", key: message.id, message });
     }
     // What a Bot here is waiting on the person to decide sits at the end, where they are reading.
@@ -539,6 +619,9 @@ export default function ConversationScreen() {
         ...(isGroup ? {} : { botId: agentId }),
       });
       setDelivered({ id, text: pendingText });
+      setAwaiting(id);
+      // Delivered: it is drawn as sent from here on, and no longer as on its way too.
+      setSending(null);
       // A failure already seen goes once something new is sent, so it isn't drawn after it.
       setLive(sentAgain);
       chatFiles.sent();
@@ -612,13 +695,26 @@ export default function ConversationScreen() {
               contentContainerClassName="grow justify-end gap-5 px-4 py-5"
               ListHeaderComponent={
                 sending ? (
-                  <Message from="person" text={sending} pending />
-                ) : working && current && !replyUnderway ? (
-                  // The Bot is at work in this conversation with no reply of its own on screen yet.
+                  // What was just sent, and the Bot at work on it, from the first moment: the page moves once for
+                  // the two, and not once for the message and again for the Bot.
+                  <View className="gap-5">
+                    <Message from="person" text={sending} pending />
+                    {/* Not over the Bot's introduction while its orb is still flying up from it. */}
+                    {current && !flying ? (
+                      <MessageWorking
+                        seed={current.seed}
+                        name={current.name}
+                        label="Thinking…"
+                      />
+                    ) : null}
+                  </View>
+                ) : (working || owed) && current && !replyUnderway ? (
+                  // The Bot is at work in this conversation with no reply of its own on screen yet: the server
+                  // says so, or the person has just sent it something.
                   <MessageWorking
                     seed={current.seed}
                     name={current.name}
-                    label="Working…"
+                    label="Thinking…"
                   />
                 ) : undefined
               }
@@ -626,7 +722,17 @@ export default function ConversationScreen() {
                 item.kind === "day" ? (
                   <MessageDay label={item.label} />
                 ) : item.kind === "steps" ? (
-                  <StepsLine steps={item.steps} />
+                  // One row from a run's first step to its last, which only changes its words: what the Bot
+                  // is doing while a step is under way, and what it did once the steps are over.
+                  item.going ? (
+                    <MessageWorking
+                      seed={(current ?? botsHere[0])?.seed ?? ""}
+                      name={(current ?? botsHere[0])?.name ?? "Bot"}
+                      label={`${item.going}…`}
+                    />
+                  ) : (
+                    <StepsLine steps={item.steps} />
+                  )
                 ) : item.kind === "approval" ? (
                   <ApprovalHere
                     request={item.request}
@@ -790,13 +896,15 @@ function MessageLine({
         <MessageWorking
           seed={bot.seed}
           name={bot.name}
-          label={message.status === "queued" ? "Starting…" : "Working…"}
+          label={message.status === "queued" ? "Starting…" : "Thinking…"}
         />
       );
     const content =
       message.text || drew ? (
         <View className="gap-3">
-          {message.text ? <Message from="bot" text={message.text} /> : null}
+          {message.text ? (
+            <Message from="bot" text={message.text} streaming={unfinished} />
+          ) : null}
           {drew ? <DrawnCards message={message} /> : null}
         </View>
       ) : null;

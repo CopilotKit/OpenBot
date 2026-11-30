@@ -10,6 +10,7 @@
       "!app/src/lib/generated/application-config.ts",
       "!app/src/routeTree.gen.ts",
       "!mobile/src/uniwind-types.d.ts",
+      "!mobile/src/shared-copy/tool-name.js",
       "!desktop/src-tauri/gen",
       "!**/target",
       "!app/tests/fixtures/arcade-catalogue.json"
