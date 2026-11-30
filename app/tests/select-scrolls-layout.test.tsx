@@ -26,7 +26,9 @@ import { compile } from "tailwindcss";
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/select-scrolls-layout.test.tsx
  *
- * With OPENBOT_APP_SHOTS=<dir> each open select is saved as select-scrolls-<case>-<theme>.png.
+ * Chromium, plus WebKit for the arrow and the keyboard, and Chromium under each skin.
+ *
+ * With OPENBOT_APP_SHOTS=<dir> each open select is saved as select-scrolls-arrow-<case>.png.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 // A browser opens a page per case, and the arrow scrolls only while it is hovered.
@@ -100,6 +102,8 @@ async function stylesheet(classes: string[]): Promise<string> {
 }
 
 let browser: Browser;
+/** WebKit, launched by the first case that asks for it. */
+let webkitBrowser: Browser | undefined;
 let script: string;
 let css: string;
 
@@ -124,13 +128,32 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
+  await webkitBrowser?.close();
 });
 
-type Case = { align?: "trigger"; theme?: "light" | "dark" };
+/** The skins a person can pick (`src/skins/registry.ts`), each laid over the scheme's tokens. */
+const SKINS = ["opendots", "openduet", "openfuse"] as const;
+
+type Case = {
+  align?: "trigger";
+  theme?: "light" | "dark";
+  engine?: "chromium" | "webkit";
+  skin?: (typeof SKINS)[number];
+};
 
 /** The select `TIGHT` pixels above the bottom of a short window at 200% zoom, opened. */
-async function opened({ align, theme = "light" }: Case = {}): Promise<Page> {
-  const page = await browser.newPage({
+async function opened({
+  align,
+  theme = "light",
+  engine = "chromium",
+  skin,
+}: Case = {}): Promise<Page> {
+  if (engine === "webkit" && !webkitBrowser) {
+    const { webkit } = await import("playwright-core");
+    webkitBrowser = await webkit.launch();
+  }
+  const on = engine === "webkit" && webkitBrowser ? webkitBrowser : browser;
+  const page = await on.newPage({
     // A 1280-wide window at 200%, kept short.
     viewport: { width: 640, height: HEIGHT },
     deviceScaleFactor: 2,
@@ -142,7 +165,7 @@ async function opened({ align, theme = "light" }: Case = {}): Promise<Page> {
     if (path === "/")
       return route.fulfill({
         contentType: "text/html",
-        body: `<!doctype html><html lang="en" class="${theme}"><head><meta charset="utf-8"></head><body class="bg-background text-foreground"><div id="root"></div><script type="module" src="/select.js"></script></body></html>`,
+        body: `<!doctype html><html lang="en" class="${theme}"${skin ? ` data-skin="${skin}"` : ""}><head><meta charset="utf-8"></head><body class="bg-background text-foreground"><div id="root"></div><script type="module" src="/select.js"></script></body></html>`,
       });
     if (path === "/select.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
@@ -256,6 +279,65 @@ describe.skipIf(!asked)("a select with less room than its options", () => {
     expect(await showing(page, "Nothing")).toBe(true);
     await page.close();
   });
+
+  test("in WebKit, the arrow and the keyboard each reach the last option", async () => {
+    const byArrow = await opened({ engine: "webkit" });
+    const arrow = byArrow.locator('[data-slot="select-scroll-down-button"]');
+    await arrow.waitFor({ state: "visible", timeout: 3_000 });
+    await arrow.hover();
+    // Base UI scrolls only on a move that moved (`movementX`/`movementY`), as a real pointer's
+    // does. Playwright's WebKit reports every synthetic move as 0, 0, so the move is sent as one.
+    await arrow.evaluate((element) =>
+      element.dispatchEvent(
+        new MouseEvent("mousemove", { bubbles: true, movementY: 2 }),
+      ),
+    );
+    await byArrow.waitForTimeout(1_000);
+    expect(await showing(byArrow, "Nothing")).toBe(true);
+    await shoot(byArrow, "arrow-webkit-light");
+    await byArrow.close();
+
+    const byKeys = await opened({ engine: "webkit" });
+    await byKeys.keyboard.press("ArrowDown");
+    await byKeys.keyboard.press("ArrowDown");
+    await byKeys.waitForTimeout(300);
+    expect(await showing(byKeys, "Nothing")).toBe(true);
+    await byKeys.keyboard.press("Enter");
+    await byKeys.waitForFunction(() => document.body.dataset.chosen);
+    expect(await byKeys.evaluate(() => document.body.dataset.chosen)).toBe(
+      "nothing",
+    );
+    await byKeys.close();
+  });
+
+  for (const skin of SKINS)
+    for (const theme of ["light", "dark"] as const)
+      test(`under the ${skin} skin, ${theme}, the arrow reaches the last option on the popup's own color`, async () => {
+        const page = await opened({ skin, theme });
+        expect(
+          await page.evaluate(() => document.documentElement.dataset.skin),
+        ).toBe(skin);
+        const arrow = page.locator('[data-slot="select-scroll-down-button"]');
+        await arrow.waitFor({ state: "visible", timeout: 3_000 });
+        const colors = await page.evaluate(() => {
+          const popup = document.querySelector(
+            '[data-slot="select-content"]',
+          ) as HTMLElement;
+          const down = popup.querySelector(
+            '[data-slot="select-scroll-down-button"]',
+          ) as HTMLElement;
+          return [
+            getComputedStyle(popup).backgroundColor,
+            getComputedStyle(down).backgroundColor,
+          ];
+        });
+        expect(colors[1]).toBe(colors[0]);
+        await arrow.hover();
+        await page.waitForTimeout(1_000);
+        expect(await showing(page, "Nothing")).toBe(true);
+        await shoot(page, `arrow-${skin}-${theme}`);
+        await page.close();
+      });
 
   test("in dark mode it looks the same, with its arrow on the popup's own color", async () => {
     const page = await opened({ theme: "dark" });
