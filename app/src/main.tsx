@@ -1,3 +1,5 @@
+// First, before anything else runs: Trusted Types' policies (lib/trusted-types.ts).
+import "./lib/trusted-types";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
