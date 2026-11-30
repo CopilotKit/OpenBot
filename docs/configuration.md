@@ -713,9 +713,11 @@ issuer. It is off while `OPENBOT_EMBED_ISSUER` is unset.
 
 - Header: `alg` is `ES256`, `RS256` or `EdDSA`, and `kid` is required. Every key in the JWKS has a
   `kid`. To rotate, publish the new key before signing with it.
-- Claims: `iss`, `aud`, `sub` (stable and never reused for another person), `email`, `name`,
-  `org` (`{ id, name }`), `role` (`"admin"` or `"member"`), `iat`, `exp` (at most `iat` + 300
-  seconds) and `jti` (accepted once, at sign-in).
+- Claims: `iss`, `aud`, `sub` (stable and never reused for another person), `email`, `iat`, `exp`
+  (at most `iat` + 300 seconds) and `jti` (required, and accepted once, at sign-in) are required.
+  `name`, `org` (`{ id, name }`) and `role` are optional. Without `name`, OpenBot uses the email.
+  Without `org`, the person isn't placed in a host organization. A `role` other than `"admin"`
+  means `member`.
 - Clock skew of at most 60 seconds is tolerated.
 
 | Variable                        | Meaning                                                                                                                                |

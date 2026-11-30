@@ -3,8 +3,10 @@
  *
  *   bun scripts/check-embed-token.ts --jwks <url> --issuer <iss> --audience <aud> [--token <jwt>]
  *
- * Without `--token` the token is read from stdin. It uses the same checker the server does, so a
- * token that passes here passes there. Exit code: 0 accepted, 1 refused, 2 usage error.
+ * Without `--token` the token is read from stdin. It uses the same signature and claims checker the
+ * server does, but a pass here is not a promise: at sign-in the server also enforces single-use jti,
+ * allowed email domains, revocation and organization rules. Usage errors and unexpected failures go
+ * to stderr. Exit code: 0 accepted, 1 refused, 2 usage error or the check could not run.
  */
 
 import { parseArgs } from "node:util";
@@ -18,6 +20,9 @@ import { isLoopbackHost } from "../shared/this-machine";
 export type CheckIo = {
   stdin(): Promise<string>;
   out(line: string): void;
+  err(line: string): void;
+  /** True when stdin is an interactive terminal, so reading it would wait on the person. */
+  stdinIsTerminal?: boolean;
 };
 
 const USAGE =
@@ -42,7 +47,7 @@ export async function checkEmbedToken(
   io: CheckIo,
 ): Promise<number> {
   const usage = (reason: string): number => {
-    io.out(`${reason}. ${USAGE}`);
+    io.err(`${reason}. ${USAGE}`);
     return 2;
   };
 
@@ -76,13 +81,15 @@ export async function checkEmbedToken(
     return usage("--jwks must be an https URL, or http on a loopback address");
   }
 
-  const token = (values.token ?? (await io.stdin())).trim();
-  if (!token) {
-    return usage("No token: pass --token or send it on stdin");
-  }
-
   let code: number;
   try {
+    if (values.token === undefined && io.stdinIsTerminal) {
+      io.err("Reading the token from stdin (end with Ctrl-D)…");
+    }
+    const token = (values.token ?? (await io.stdin())).trim();
+    if (!token) {
+      return usage("No token: pass --token or send it on stdin");
+    }
     const claims = await verifyEmbedToken(token, {
       issuer,
       audience,
@@ -103,7 +110,12 @@ export async function checkEmbedToken(
     );
     code = 0;
   } catch (error) {
-    if (!(error instanceof EmbedRefused)) throw error;
+    if (!(error instanceof EmbedRefused)) {
+      io.err(
+        `Couldn't check the token: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return 2;
+    }
     for (const problem of error.problems) io.out(problem.message);
     code = 1;
   }
@@ -115,6 +127,8 @@ if (import.meta.main) {
   const code = await checkEmbedToken(process.argv.slice(2), {
     stdin: () => Bun.stdin.text(),
     out: (line) => process.stdout.write(`${line}\n`),
+    err: (line) => process.stderr.write(`${line}\n`),
+    stdinIsTerminal: Boolean(process.stdin.isTTY),
   });
   process.exit(code);
 }

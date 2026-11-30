@@ -22,13 +22,20 @@ beforeAll(async () => {
 });
 afterAll(() => jwks.stop());
 
-async function run(args: string[], stdin = "") {
+async function run(
+  args: string[],
+  stdin: string | (() => Promise<string>) = "",
+  stdinIsTerminal = false,
+) {
   const lines: string[] = [];
+  const errors: string[] = [];
   const code = await checkEmbedToken(args, {
-    stdin: async () => stdin,
+    stdin: typeof stdin === "string" ? async () => stdin : stdin,
     out: (line) => lines.push(line),
+    err: (line) => errors.push(line),
+    stdinIsTerminal,
   });
-  return { code, lines, text: lines.join("\n") };
+  return { code, lines, errors, text: lines.join("\n") };
 }
 
 const flags = (overrides: Record<string, string | undefined> = {}) => {
@@ -123,23 +130,25 @@ describe("usage errors", () => {
   for (const missing of ["jwks", "issuer", "audience"]) {
     test(`missing --${missing} exits 2 with a one-line usage`, async () => {
       const token = await signEmbedToken(key);
-      const { code, lines } = await run([
+      const { code, lines, errors } = await run([
         ...flags({ [missing]: undefined }),
         "--token",
         token,
       ]);
       expect(code).toBe(2);
-      expect(lines).toHaveLength(1);
-      expect(lines[0]).toContain(`--${missing} is missing`);
-      expect(lines[0]).toContain("Usage:");
+      expect(lines).toHaveLength(0);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain(`--${missing} is missing`);
+      expect(errors[0]).toContain("Usage:");
     });
   }
 
   test("no token on the command line or stdin exits 2", async () => {
-    const { code, lines } = await run(flags(), "  \n");
+    const { code, lines, errors } = await run(flags(), "  \n");
     expect(code).toBe(2);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain("No token");
+    expect(lines).toHaveLength(0);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("No token");
   });
 
   for (const url of [
@@ -149,19 +158,43 @@ describe("usage errors", () => {
   ]) {
     test(`JWKS address ${url} exits 2`, async () => {
       const token = await signEmbedToken(key);
-      const { code, lines } = await run([
+      const { code, lines, errors } = await run([
         ...flags({ jwks: url }),
         "--token",
         token,
       ]);
       expect(code).toBe(2);
-      expect(lines).toHaveLength(1);
-      expect(lines[0]).toContain("https");
+      expect(lines).toHaveLength(0);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain("https");
     });
   }
 
   test("an unknown flag exits 2", async () => {
     const { code } = await run([...flags(), "--bogus", "x"], "tok");
     expect(code).toBe(2);
+  });
+
+  test("an unexpected failure says so on stderr and exits 2", async () => {
+    const { code, lines, errors } = await run(flags(), async () => {
+      throw new Error("stdin closed");
+    });
+    expect(code).toBe(2);
+    expect(lines).toHaveLength(0);
+    expect(errors).toEqual(["Couldn't check the token: stdin closed"]);
+  });
+
+  test("announces the wait on stderr when stdin is a terminal", async () => {
+    const token = await signEmbedToken(key);
+    const { code, lines, errors } = await run(flags(), token, true);
+    expect(code).toBe(0);
+    expect(errors).toEqual(["Reading the token from stdin (end with Ctrl-D)…"]);
+    expect(lines[0]).toBe(ACCEPTED);
+  });
+
+  test("stays quiet about stdin when --token is given", async () => {
+    const token = await signEmbedToken(key);
+    const { errors } = await run([...flags(), "--token", token], "", true);
+    expect(errors).toHaveLength(0);
   });
 });
