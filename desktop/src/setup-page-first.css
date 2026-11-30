@@ -520,7 +520,7 @@ main:has(> .sheet.welcome.page-first) .rail .tile.with-marks > .cloud-marks {
   font-weight: 600;
 }
 
-.business-path p {
+.welcome .business-path p {
   flex: 1 1 auto;
   margin: 0 0 10px;
   font-size: var(--text-sm);
@@ -541,13 +541,13 @@ main:has(> .sheet.welcome.page-first) .rail .tile.with-marks > .cloud-marks {
   color: var(--text-primary);
 }
 
-.cloud-facts li {
+.sheet.welcome .cloud-facts li {
   display: flex;
   align-items: flex-start;
   gap: 12px;
 }
 
-.cloud-facts li svg {
+.sheet.welcome .cloud-facts li svg {
   flex: none;
   width: 20px;
   height: 20px;
