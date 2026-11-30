@@ -529,7 +529,7 @@ export function useBrokeredAccount(input: {
         }
         report({
           message:
-            "This app connects with a key, not a sign-in page, so nothing was connected. Open this app again from Connections and press Connect.",
+            "This app connects with a key, not a sign-in page, so nothing was connected. Open this app again from Apps and press Connect.",
         });
         return;
       }
@@ -700,7 +700,7 @@ export function useBrokeredAccount(input: {
       if (start === null) {
         report({
           message:
-            "This app connects with a key, not a sign-in page, so nothing was connected. Open this app again from Connections and press Connect.",
+            "This app connects with a key, not a sign-in page, so nothing was connected. Open this app again from Apps and press Connect.",
         });
         return;
       }

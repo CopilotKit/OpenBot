@@ -6,6 +6,7 @@ import {
 import { getCheckInUsage } from "@/lib/api/generated/check-ins/check-ins";
 import type {
   AppsSetting,
+  WindowsAllowlist,
   NetworkPolicy as ApiNetworkPolicy,
   BotCheckInUsage,
   Capability,
@@ -22,6 +23,7 @@ import {
 } from "@/lib/api/generated/network-policies/network-policies";
 import {
   getAppsSetting,
+  getWindowsAllowlist,
   getModelUsage,
   getOrganizationSettings,
   listComputerActions,
@@ -174,7 +176,25 @@ export const enterpriseKeys = {
     ["enterprise", "network-replay", candidate] as const,
   computerMode: () => ["enterprise", "computer-mode"] as const,
   appsSetting: () => ["enterprise", "apps-setting"] as const,
+  windowsAllowlist: () => ["enterprise", "windows-allowlist"] as const,
 };
+
+/**
+ * The programs Bots may use on Windows computers, and whether this OpenBot has Windows computers
+ * (`available`). Its own resource, apart from the organization's other settings, whose answer the
+ * apps already released hold closed to new fields. Only an admin reads it.
+ */
+export function windowsAllowlistQueryOptions() {
+  return queryOptions({
+    queryKey: enterpriseKeys.windowsAllowlist(),
+    queryFn: ({ signal }): Promise<WindowsAllowlist> =>
+      getWindowsAllowlist(organizationId(), {
+        signal,
+        fallback:
+          "Couldn't load the programs Bots may use on Windows computers.",
+      }),
+  });
+}
 
 /**
  * Whether the organization's apps are open (the default) or locked down. Its own resource, which

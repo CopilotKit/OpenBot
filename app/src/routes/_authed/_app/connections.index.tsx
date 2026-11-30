@@ -73,6 +73,7 @@ import {
 } from "@/lib/connections/rows";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
+import { appsSettingQueryOptions } from "@/lib/enterprise/queries";
 import {
   identityProvidersQueryOptions,
   linkedAccountsQueryOptions,
@@ -97,6 +98,7 @@ import {
   personalConnections,
 } from "@/lib/plugins/queries";
 import { searchTextEntry } from "@/lib/search-text";
+import { loadFirstScreen } from "@/lib/route-data";
 
 /**
  * The services a Bot reads as you.
@@ -107,6 +109,32 @@ import { searchTextEntry } from "@/lib/search-text";
  * these runs on your own grant, so it sees exactly what you can see and nothing else.
  */
 export const Route = createFileRoute("/_authed/_app/connections/")({
+  loader: async ({ context }) => {
+    // A router built without the app's context, as some tests build, has nothing to warm.
+    if (!context.queryClient) return;
+    /*
+     * Whether apps are open is read only in the team edition (`useAppsOpen`), and `ensureQueryData`
+     * ignores the `enabled` it sets, so the edition is read first. A capabilities read that failed
+     * counts as the team edition, as the hook reads it.
+     */
+    const capabilities = await context.queryClient
+      .ensureQueryData(deploymentCapabilitiesQueryOptions())
+      .catch(() => undefined);
+    await loadFirstScreen(context.queryClient, [
+      appsQueryOptions(),
+      catalogueQueryOptions(),
+      appSetupQueryOptions(),
+      connectionsQueryOptions(),
+      deploymentCapabilitiesQueryOptions(),
+      // The list stays a skeleton until both answer, so the click must not be the first to ask.
+      linkedAccountsQueryOptions(),
+      identityProvidersQueryOptions(),
+      // Without it the team edition draws the locked-down page first and then opens it up.
+      ...(capabilities?.edition !== "personal"
+        ? [appsSettingQueryOptions()]
+        : []),
+    ]);
+  },
   component: RouteComponent,
   /*
    * `?connected=` is how the OAuth callback reports back, carrying a server key on success and
@@ -559,7 +587,9 @@ function RouteComponent() {
     links.isPending ||
     providers.isPending ||
     // Which rows there are depends on the edition, so the team list never flashes before the personal one.
-    capabilities.isPending;
+    capabilities.isPending ||
+    // And on whether apps are open, so a slow read never draws the locked-down page and then opens it.
+    open === undefined;
   /*
    * Whether there is a list to draw: apps here, or the directory to find more in. A new
    * organization with no apps yet still has its search and Browse apps.
@@ -607,7 +637,7 @@ function RouteComponent() {
           ? "Connect your accounts so your Bots can use apps on your behalf."
           : "Connect your accounts so Bots can use apps on your behalf."
       }
-      title="Connections"
+      title="Apps"
     >
       {/*
        * For `?connected=` only the failure is worth saying. A success needs no sentence: the row it
@@ -663,7 +693,7 @@ function RouteComponent() {
       <MovedAppsNotice />
       {/*
        * The first section has no heading of its own: in the team edition it is the page's one list,
-       * and "Your connections" under "Connections" said the same thing twice. It holds the search,
+       * and "Your connections" under the page's own title said the same thing twice. It holds the search,
        * which filters every section under it. In the personal edition Your apps and Connect an app
        * follow as sections of their own.
        */}
@@ -686,10 +716,10 @@ function RouteComponent() {
               {loadFailure(
                 [...appReads.map((read) => read.error), connections.error],
                 edition === "team"
-                  ? "Couldn't load your connections. Try again, or ask an admin if it keeps happening."
+                  ? "Couldn't load your apps. Try again, or ask an admin if it keeps happening."
                   : edition === "personal"
-                    ? "Couldn't load your connections. Try again, or check Setup if it keeps happening."
-                    : "Couldn't load your connections. Try again.",
+                    ? "Couldn't load your apps. Try again, or check Setup if it keeps happening."
+                    : "Couldn't load your apps. Try again.",
               )}
             </p>
             <div className="flex gap-2">
@@ -747,8 +777,8 @@ function RouteComponent() {
                 <IconSearch aria-hidden="true" className="size-4" />
               </InputGroupAddon>
               <InputGroupInput
-                aria-label="Search connections"
-                placeholder="Search connections"
+                aria-label="Search apps"
+                placeholder="Search apps"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
@@ -969,7 +999,7 @@ function SignInNote({
  */
 function ConnectionsLoading() {
   return (
-    <div aria-label="Loading your connections" role="status">
+    <div aria-label="Loading your apps" role="status">
       <div aria-hidden="true">
         <Skeleton className="h-9 w-full rounded-md bg-muted/60 motion-reduce:animate-none" />
         <div className="mt-4 grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">

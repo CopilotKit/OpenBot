@@ -16,6 +16,7 @@ import {
   AiBrain01Icon,
   Alert02Icon,
   AlertDiamondIcon,
+  AppWindowIcon,
   Archive02Icon,
   ArrowDataTransferHorizontalIcon,
   ArrowDown01Icon,
@@ -302,6 +303,7 @@ export const IconAlertTriangleFilled = defineIcon(
   "alert-triangle-filled",
   Alert02Icon,
 );
+export const IconAppWindow = defineIcon("app-window", AppWindowIcon);
 export const IconApps = defineIcon("apps", DashboardSquare01Icon);
 export const IconAppsOff = defineIcon("apps-off", DashboardSquareRemoveIcon);
 export const IconArchive = defineIcon("archive", Archive02Icon);
@@ -413,6 +415,11 @@ export const IconDeviceDesktopDown = defineIcon(
   "device-desktop-down",
   ComputerArrowDownIcon,
 );
+/* The free set has no computer with a warning on it; an unreachable computer takes Off's glyph. */
+export const IconDeviceDesktopExclamation = defineIcon(
+  "device-desktop-exclamation",
+  ComputerRemoveIcon,
+);
 export const IconDeviceDesktopOff = defineIcon(
   "device-desktop-off",
   ComputerRemoveIcon,
@@ -517,6 +524,7 @@ export const IconPinFilled = defineIcon("pin-filled", PinIcon, {
 export const IconPinnedOff = defineIcon("pinned-off", PinOffIcon);
 export const IconPlayerPause = defineIcon("player-pause", PauseIcon);
 export const IconPlayerPlay = defineIcon("player-play", PlayIcon);
+export const IconPlayerRecord = defineIcon("player-record", RecordIcon);
 export const IconPlayerRecordFilled = defineIcon(
   "player-record-filled",
   RecordIcon,

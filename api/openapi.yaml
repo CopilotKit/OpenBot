@@ -10,9 +10,9 @@ info:
 
     An OpenBot install holds one or more organizations, and a person may be a member of several. Where an install allows more than one, people create others and join them by invitation. On a self-hosted install everybody who signs in is a member of `default`, the one organization they share, unless the install gives everybody an organization of their own as they first sign in, as OpenBot Cloud does. Otherwise, and on an install for one person with no sign-in, everybody works in the organization `default`. organizationId is an organization's id or its slug, and the caller must be a member of it: an organization the caller is not in answers exactly as one that does not exist, `default` included.
 
-    A program of your own signs its requests in one of two ways. An API key acts as the person who made it, in the organization it was made in, like a personal access token: the address names the organization each request is for. Keys start `obk_` and are sent as `Authorization: Bearer <key>` or in an `x-api-key` header, on /api/v2 and on the socket a join token is spent on (createConversationJoinToken). To get a first key, sign in to OpenBot's web app, open Settings, then API keys, and create one. The key is shown once. Only a person signed in to the web app can make or delete keys: a key or an app's sign-in cannot. An app that signs people in uses OAuth 2.1 instead, described under the appOAuth security scheme: its client ids, redirect addresses, endpoints, how long tokens last and the four addresses outside /api/v2 a token also works at.
+    A program of your own signs its requests in one of two ways. An API key acts as the person who made it, in the organization it was made in, like a personal access token: the address names the organization each request is for. Keys start `obk_` and are sent as `Authorization: Bearer <key>` or in an `x-api-key` header, on /api/v2 and on the socket a join token is spent on (createConversationJoinToken). To get a first key, open Settings → API keys in OpenBot and create one. The key is shown once. In the team edition, sign in to the web app to manage your keys. API keys and app OAuth tokens can't manage keys. An app that signs people in uses OAuth 2.1 instead, described under the appOAuth security scheme: its client ids, redirect addresses, endpoints, how long tokens last and the four addresses outside /api/v2 a token also works at.
 
-    An install for one person on one computer has no sign-in. It signs nobody in, so it has neither OAuth nor API keys, and the operations that manage keys and sessions answer 503 with the code SIGN_IN_UNAVAILABLE.
+    In the personal edition, including a local OpenBot Desktop install, the one person can create, list and revoke their own keys in Settings → API keys without signing in. A request that carries a valid key needs no install token: the key alone signs it in, on every `/api/v2` operation that takes an API key. The personal edition has no OAuth sign-in, sign-in sessions or single sign-on. `listSessions`, `deleteSession`, `createIdentityProvider` and `createCompanySignInTicket` answer 404 in this edition.
 
     An organization can require its members to sign in through their company's identity provider. A member who hasn't is held out of it: every operation under its address answers 403 with the code SSO_REQUIRED (category permission, not retryable), whose detail tells them to sign in with their work email. getCompanySignIn alone still answers, and says which providers they can use.
 
@@ -42,7 +42,7 @@ tags:
   - name: Identity providers
     description: The companies' own identity providers registered for single sign-on, by email domain. Only an administrator manages them.
   - name: API keys
-    description: The keys a person makes for automation. A key acts as them, in the organization it was made in, on the API, and only a person signed in to OpenBot can make or manage one.
+    description: The keys a person makes for automation. A key acts as them in the organization it was made in. Manage your own keys in Settings → API keys, in the signed-in web app or in your local personal edition.
   - name: Sessions
     description: Where a person is signed in to OpenBot, so they can see each browser and device and sign one out.
   - name: Organization settings
@@ -111,6 +111,8 @@ tags:
     description: 'The computer a Bot works on for a person: its state, its screen, who is driving it, the actions a Bot takes on it through the app, and for an administrator the organization''s computers. The live screen and terminal stream over WebSockets, described in api/asyncapi.yaml.'
   - name: Browsers
     description: 'The browsers people work in: the one on a Bot''s computer, which a person drives and records in while they hold control of it, and the one OpenBot runs for each person, with the OpenBot Recorder in it already connected.'
+  - name: Windows computer
+    description: 'Experimental. A person''s own Windows computer, which they and their Bots take turns on, one in each organization: who is using it, and the recordings the person makes on it for OpenBot to learn from.'
   - name: Sign-in requests
     description: A Bot asking the person it works for to sign it in to a website, and the person's answer on a private form. What they type goes to the Bot's browser and nowhere else; the Bot is told only whether the sign-in worked.
   - name: Saved logins
@@ -1377,7 +1379,7 @@ paths:
         - API keys
       operationId: listApiKeys
       summary: List a person's API keys
-      description: 'Return one page of the API keys a person made, newest first. Never a key itself: start is its first characters, enough to tell keys apart. Only the person themselves may list them, signed in to OpenBot rather than with a key or an app''s sign-in. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the API keys a person made, newest first. Never a key itself: start is its first characters, enough to tell keys apart. Only the person themselves may list them, from the signed-in web app or their local personal edition. API keys and app OAuth tokens can''t list keys. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
       parameters:
@@ -1417,7 +1419,7 @@ paths:
         - API keys
       operationId: createApiKey
       summary: Make an API key
-      description: 'Make an API key that acts as the person on the API, in this organization only: the one it was made in. In any other organization it is refused as if the organization did not exist. The key itself is in this answer and never again: OpenBot keeps only a hash of it. Only the person themselves may make one, signed in to OpenBot: a key can never make another key, and neither can an app''s sign-in. A key ends when it expires, when it is deleted, or when an administrator removes the person.'
+      description: 'Make an API key that acts as the person on the API, in this organization only: the one it was made in. In any other organization it is refused as if the organization did not exist. The key itself is in this answer and never again: OpenBot keeps only a hash of it. Only the person themselves may make one, from the signed-in web app or their local personal edition. API keys and app OAuth tokens can''t make keys. A key ends when it expires, when it is deleted, or when an administrator removes the person.'
       security:
         - webSession: []
       parameters:
@@ -1478,7 +1480,7 @@ paths:
         - API keys
       operationId: deleteApiKey
       summary: Delete an API key
-      description: 'End an API key: from now on every request it signs is refused. Only the person who made it may delete it, signed in to OpenBot. A key already deleted is not found.'
+      description: End an API key so it can no longer authenticate requests. Only the person who made it may delete it, from the signed-in web app or their local personal edition. A key already deleted is not found.
       security:
         - webSession: []
       parameters:
@@ -2282,6 +2284,107 @@ paths:
                 lockedDown:
                   value:
                     lockedDown: true
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/windows-allowlist:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Organization settings
+      operationId: getWindowsAllowlist
+      summary: Read the programs Bots may use on Windows computers
+      description: Return the organization's list of the programs Bots may use on its Windows computers, and whether this OpenBot has Windows computers at all (WindowsAllowlist). Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only an administrator of the organization may read it.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The list, and whether it applies here.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsAllowlist'
+              examples:
+                'off':
+                  value:
+                    enabled: false
+                    apps: []
+                    available: true
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Organization settings
+      operationId: updateWindowsAllowlist
+      summary: Choose the programs Bots may use on Windows computers
+      description: Turn OpenBot's list of the programs Bots may use on Windows computers on or off, and set what is on it (WindowsAllowlist). On, it replaces every Windows computer's own list, even when empty, and reaches each computer at once and whenever its link opens. Off, each computer goes back to the list it was installed with. Each name is sent lower case, as the computer compares it, and is saved trimmed and once. The change is recorded on the audit trail. Only an administrator of the organization may change it, and the personal edition keeps it off.
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWindowsAllowlistRequest'
+            examples:
+              notepad:
+                value:
+                  enabled: true
+                  apps:
+                    - notepad.exe
+      responses:
+        '200':
+          description: The list, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsAllowlist'
+              examples:
+                notepad:
+                  value:
+                    enabled: true
+                    apps:
+                      - notepad.exe
+                    available: true
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -3193,7 +3296,7 @@ paths:
         - Conversations
       operationId: createConversation
       summary: Start a conversation
-      description: 'Start a conversation between the caller and one or more Bots they can use. A conversation with the same Bots that the caller already has is returned rather than made twice. With group true it is a group conversation: two or more Bots that answer in the order given, on one transcript other people can be added to. A repeated request with the same Idempotency-Key and body returns the first result.'
+      description: Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot's group and task conversations, so check each one's `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to.
       security:
         - webSession: []
         - appOAuth:
@@ -5265,13 +5368,6 @@ paths:
                   provider: anthropic
                   login: api-key
                   apiKey: sk-ant-example
-              signedIn:
-                value:
-                  provider: unbiased
-                  login: endpoint
-                  baseUrl: https://api.unbiased.ai/v1
-                  model: pareto
-                  useSavedKey: true
               chatgptPlan:
                 value:
                   provider: openai
@@ -5363,7 +5459,7 @@ paths:
         - Models
       operationId: startPersonalAiSignIn
       summary: Start signing in to an AI provider
-      description: 'Start a sign-in to an AI provider that the server runs itself, for a provider PersonalAiConnection lists in signIns. The answer holds the address the person approves it at, in their browser, the code to check there where the provider shows one, and how it finishes. With finish poll, read the sign-in (getPersonalAiSignIn) every interval seconds until it is approved, failed or expired. With finish code, the person approves, copies the code Claude''s page shows them or the address ChatGPT sends their browser to, and sends it back with finishPersonalAiSignIn. Inside OpenBot Desktop nobody copies anything: Desktop listens on the person''s own computer for the provider''s redirect and the app sends what arrives with finishPersonalAiSignIn. For Claude, loopbackPort names the port Desktop listens on; ChatGPT''s browser sign-in always redirects to localhost:1455. Approved, what the provider handed OpenBot is kept for the person alone, never sent to the browser: an Unbiased AI key as a saved key (connect with useSavedKey), a Claude or ChatGPT plan''s sign-in (connect with login plan), or an xAI sign-in (connect with login oauth). The server renews a sign-in that expires itself. Only the person themselves may sign in, and only where available is true. Google is refused: Gemini connects with an API key only.'
+      description: 'Start a sign-in to an AI provider that the server runs itself, for a provider PersonalAiConnection lists in signIns. The answer holds the address the person approves it at, in their browser, the code to check there where the provider shows one, and how it finishes. With finish poll, read the sign-in (getPersonalAiSignIn) every interval seconds until it is approved, failed or expired. With finish code, the person approves, copies the code Claude''s page shows them or the address ChatGPT sends their browser to, and sends it back with finishPersonalAiSignIn. Inside OpenBot Desktop nobody copies anything: Desktop listens on the person''s own computer for the provider''s redirect and the app sends what arrives with finishPersonalAiSignIn. For Claude, loopbackPort names the port Desktop listens on; ChatGPT''s browser sign-in always redirects to localhost:1455. Approved, what the provider handed OpenBot is kept for the person alone, never sent to the browser: a Claude or ChatGPT plan''s sign-in (connect with login plan), or an xAI sign-in (connect with login oauth). The server renews a sign-in that expires itself. Only the person themselves may sign in, and only where available is true. Google is refused: Gemini connects with an API key only.'
       security:
         - webSession: []
         - appOAuth:
@@ -5378,9 +5474,9 @@ paths:
             schema:
               $ref: '#/components/schemas/AiSignInInput'
             examples:
-              unbiased:
+              xai:
                 value:
-                  provider: unbiased
+                  provider: xai
               chatgpt:
                 value:
                   provider: openai
@@ -5733,7 +5829,7 @@ paths:
         - Models
       operationId: startAiSignIn
       summary: Start signing in to an AI provider for the organization
-      description: 'Start a sign-in to an AI provider that the server runs itself, for the organization, for a provider listAiConnections names in signIns. It works as startPersonalAiSignIn does, and what the provider hands back is kept for the organization: connect it with connectAiConnection and login plan or oauth (or useSavedKey for an Unbiased AI key). The server renews it itself. Offered on OpenBot Cloud and a self-hosted OpenBot; OpenBot Desktop running its own OpenBot keeps its own plan sign-in and offers none here. Only an administrator of the organization may sign in for it.'
+      description: 'Start a sign-in to an AI provider that the server runs itself, for the organization, for a provider listAiConnections names in signIns. It works as startPersonalAiSignIn does, and what the provider hands back is kept for the organization: connect it with connectAiConnection and login plan or oauth. The server renews it itself. Offered on OpenBot Cloud and a self-hosted OpenBot; OpenBot Desktop running its own OpenBot keeps its own plan sign-in and offers none here. Only an administrator of the organization may sign in for it.'
       security:
         - webSession: []
         - appOAuth:
@@ -6364,7 +6460,7 @@ paths:
         - Apps
       operationId: deleteApp
       summary: Remove an app
-      description: Remove an app for everybody in the organization. Every member's connection to it is ended, at the app's own service too, every Bot stops being able to use its actions, and a server's key is retired. Recorded on the audit trail. Removing can stop partway when the service behind the app doesn't answer. The app then stays, and removing it again is safe and finishes the job. Routines can't be removed. Only an administrator of the organization may.
+      description: Remove an app for everybody in the organization. Every member's connection to it is ended, at the app's own service too, every Bot stops being able to use its actions, and a server's key is retired. Recorded on the audit trail. Removing can stop partway when the service behind the app doesn't answer. The app then stays, and removing it again is safe and finishes the job. Routines can't be removed. An administrator of the organization may. While the organization's apps are open, so may the member who added the app, as addedBy records them. Nobody else may.
       security:
         - webSession: []
         - appOAuth:
@@ -6978,7 +7074,7 @@ paths:
         - Connections
       operationId: disconnectApp
       summary: Disconnect a person's account from an app
-      description: End a person's connection to an app, with every account they connected there. The app is asked to end the access first, then OpenBot forgets the connection. Other apps that share the same sign-in at the app end with it, as getConnectionDisconnectPreview names them. Safe to repeat. revocationRequested is false where the app had nothing to end. Only the person themselves may disconnect their apps.
+      description: End a person's connection to an app, with every account they connected there. The app is asked to end the access first, then OpenBot forgets the connection. Other apps that share the same sign-in at the app end with it, as getConnectionDisconnectPreview names them. Safe to repeat. revocationRequested is false where the app had nothing to end. For an app OpenBot signs the person in to itself, OpenBot forgets the sign-in even where the app can't be asked to end it (it offers no way to, or doesn't answer). revocationRequested is then false, and the access is ended in the app's own settings. Only the person themselves may disconnect their apps.
       security:
         - webSession: []
         - appOAuth:
@@ -10481,6 +10577,100 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/routines/read:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Routines
+      operationId: readRoutineSentence
+      summary: Read a sentence as a routine's answers
+      description: 'Read a sentence in English as New routine''s answers: what the Bot does, when it starts, the schedule and what ends it. It writes nothing. createRoutine, createGoal or createCheckIn makes what it read. A repeated request with the same Idempotency-Key and body returns the first reading without asking the model again.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - routines:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoutineSentence'
+            examples:
+              request:
+                value:
+                  botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                  sentence: Summarize my unread mail every weekday at 9.
+                  timezone: America/New_York
+      responses:
+        '200':
+          description: What the sentence says, or what is still missing from it.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoutineReading'
+              examples:
+                ready:
+                  value:
+                    outcome: ready
+                    draft:
+                      does: act
+                      instruction: Summarize my unread mail.
+                      title: Morning mail summary
+                      starts: schedule
+                      cron: 0 9 * * 1-5
+                      timezone: America/New_York
+                      doneWhen: ''
+                      conversationId: null
+                      intervalMinutes: null
+                needsMore:
+                  value:
+                    outcome: needsMore
+                    draft:
+                      does: act
+                      instruction: Summarize my unread mail.
+                      title: Mail summary
+                      starts: unsaid
+                      cron: null
+                      timezone: America/New_York
+                      doneWhen: ''
+                      conversationId: null
+                      intervalMinutes: null
+                    missing: time
+                refused:
+                  value:
+                    outcome: refused
+                    detail: A routine can run at most every 15 minutes.
+                    fix: null
+                notRoutine:
+                  value:
+                    outcome: notRoutine
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '502':
+          $ref: '#/components/responses/ModelFailed'
+        '503':
+          $ref: '#/components/responses/ModelNotConfigured'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/routines/{routineId}:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -12236,7 +12426,7 @@ paths:
         - Organizations
       operationId: listOrganizations
       summary: List the caller's organizations
-      description: 'Return one page of the organizations the caller is a member of, the one they joined first at the top, each with the caller''s role in it. active marks the one the caller''s session is working in, which is where every address outside /api/v2 reads and writes. A request signed in with an API key has no session, so none is active. An app''s token has no session either: for it, active marks the organization its OpenBot-Organization header names, or the caller''s own when it sends none. The header is checked against the caller''s membership, as on every address that names no organization, so one they are not in answers not found. A session and an API key ignore it. To work in another one, set it as the session''s active organization (POST /api/auth/organization/set-active). Made with an app''s token, that call checks that the caller is a member, stores nothing and answers the organization. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the organizations the caller is a member of, the one they joined first at the top, each with the caller''s role in it. active marks the one the caller''s session is working in, which is where every address outside /api/v2 reads and writes. A request signed in with an API key has no session, so none is active. An app''s token has no session either: for it, active marks the organization its OpenBot-Organization header names; when it sends none, the one the token was signed in to, while the caller is a member of it, else the caller''s own. The header is checked against the caller''s membership, as on every address that names no organization, so one they are not in answers not found. A session and an API key ignore it. To work in another one, set it as the session''s active organization (POST /api/auth/organization/set-active). Made with an app''s token, that call checks that the caller is a member, stores nothing and answers the organization. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -19493,6 +19683,358 @@ paths:
           $ref: '#/components/responses/BrowserNotAnswering'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/windows-computer:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Windows computer
+      operationId: getWindowsComputer
+      summary: Read the caller's Windows computer
+      description: 'Say whether the caller''s Windows computer is ready, who is using it, the caller or their Bot, and what is being recorded on it. Each person reads only their own: a person has one in each organization.'
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - computers:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The Windows computer, who is using it, and its recording.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputer'
+              examples:
+                answer:
+                  $ref: '#/components/examples/WindowsComputerExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/WindowsComputerNotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/windows-computer/control/take:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Windows computer
+      operationId: takeWindowsComputerControl
+      summary: Take over the Windows computer
+      description: Give the caller the Windows computer's mouse and keyboard. The Bot's actions are refused until it is handed back. The audit trail records the takeover.
+      security:
+        - webSession: []
+        - appOAuth:
+            - computers:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Who is using the Windows computer afterwards.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerControl'
+              examples:
+                answer:
+                  $ref: '#/components/examples/WindowsComputerControlTakenExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/WindowsComputerNotFound'
+        '409':
+          $ref: '#/components/responses/WindowsComputerConflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/WindowsComputerUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/windows-computer/control/release:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Windows computer
+      operationId: releaseWindowsComputerControl
+      summary: Hand the Windows computer back
+      description: Hand the Windows computer's mouse and keyboard back to the Bot. The Bot looks at the screen again before its next action. The audit trail records the hand-back.
+      security:
+        - webSession: []
+        - appOAuth:
+            - computers:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Who is using the Windows computer afterwards.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerControl'
+              examples:
+                answer:
+                  $ref: '#/components/examples/WindowsComputerControlReleasedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/WindowsComputerNotFound'
+        '409':
+          $ref: '#/components/responses/WindowsComputerConflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/WindowsComputerUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/windows-computer/recording/start:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Windows computer
+      operationId: startWindowsComputerRecording
+      summary: Start recording on the Windows computer
+      description: Start recording what the caller does in the named apps on their Windows computer, so OpenBot can learn how they do the task. What they type into a password field, or a field whose kind can't be told, is never recorded. The recording goes to the caller's own Learning space. Saying what you are showing, in narration, is what OpenBot learns most from.
+      security:
+        - webSession: []
+        - appOAuth:
+            - computers:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WindowsComputerRecordingStart'
+            examples:
+              start:
+                value:
+                  title: Save a meeting note
+                  narration: I open Notepad, type the note, press Ctrl+S and save it under the meeting's date.
+                  apps:
+                    - notepad.exe
+      responses:
+        '200':
+          description: The recording, started.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerRecording'
+              examples:
+                answer:
+                  $ref: '#/components/examples/WindowsComputerRecordingStartedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/WindowsComputerNotFound'
+        '409':
+          $ref: '#/components/responses/WindowsComputerConflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/WindowsComputerUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/windows-computer/recording/stop:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Windows computer
+      operationId: stopWindowsComputerRecording
+      summary: Stop recording on the Windows computer
+      description: Stop the recording, send what is left of it to Learning, and say whether the task worked. Answers once everything recorded has been sent, or once it has waited long enough; what could not be sent is counted in gaps.
+      security:
+        - webSession: []
+        - appOAuth:
+            - computers:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WindowsComputerRecordingStop'
+            examples:
+              worked:
+                value:
+                  outcome: succeeded
+              failed:
+                value:
+                  outcome: failed
+                  reason: The save dialog asked for a folder I don't have.
+      responses:
+        '200':
+          description: The recording, stopped.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerRecording'
+              examples:
+                answer:
+                  $ref: '#/components/examples/WindowsComputerRecordingStoppedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/WindowsComputerNotFound'
+        '409':
+          $ref: '#/components/responses/WindowsComputerConflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/WindowsComputerUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/windows-computer/enrollment-codes:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Windows computer
+      operationId: createWindowsComputerEnrollmentCode
+      summary: Make a code that connects a Windows computer
+      description: 'Make a one-time code that connects a Windows computer to the caller: OpenBot''s program on that computer exchanges it (exchangeWindowsComputerEnrollmentCode) and from then on connects to OpenBot by itself, so OpenBot never has to reach into the computer''s network. The code is in this answer and never again, works once and expires in fifteen minutes. Because it is a credential the answer is not kept: a retry with the same Idempotency-Key is refused as a conflict rather than answered with the code again, so make a new code with a new key. A person makes codes only for their own Windows computer, and only so many at once.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - computers:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: The code, shown this once.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerEnrollmentCode'
+              examples:
+                answer:
+                  $ref: '#/components/examples/WindowsComputerEnrollmentCodeExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/WindowsComputerNotFound'
+        '409':
+          $ref: '#/components/responses/WindowsComputerConflict'
+        '429':
+          $ref: '#/components/responses/TooManyWindowsComputerEnrollmentCodes'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/windows-computer/connections:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Windows computer
+      operationId: exchangeWindowsComputerEnrollmentCode
+      summary: Connect a Windows computer with a code
+      description: 'Exchange an enrollment code (createWindowsComputerEnrollmentCode) for the Windows computer''s own credential, shown this once, which it opens its link to OpenBot with from now on (the windowsComputerLink socket). Nobody is signed in here: the code in the body is the credential and works once. organizationId is `default` or the code''s own organization, and either way the Windows computer is connected in the organization the code was made in. A Windows computer connected before, for the same person, is disconnected: a person has one. Every refusal is written to the audit trail. The answer is never kept, because it holds the credential.'
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WindowsComputerEnrollmentExchange'
+            examples:
+              exchange:
+                value:
+                  code: obwe_3q2-7wEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLE0
+                  name: DESKTOP-4F2K9QA
+      responses:
+        '201':
+          description: The Windows computer's credential, shown this once.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerConnectionGrant'
+              examples:
+                answer:
+                  $ref: '#/components/examples/WindowsComputerConnectionGrantExample'
+        '400':
+          $ref: '#/components/responses/InvalidWindowsComputerEnrollmentCode'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -24076,7 +24618,7 @@ components:
       type: apiKey
       in: cookie
       name: better-auth.session_token
-      description: The web app's server-side session, so no token ever reaches the browser. Served over HTTPS the cookie is __Secure-better-auth.session_token. A single-user install signs its one person in without a cookie.
+      description: 'The web app''s server-side session, so no token ever reaches the browser. Served over HTTPS the cookie is __Secure-better-auth.session_token. The personal edition has no session cookie: it admits its one person''s requests on their own computer, and where the install has a token, only requests that carry it.'
     appOAuth:
       type: oauth2
       description: |-
@@ -24090,9 +24632,9 @@ components:
 
         Tokens. An access token starts `oba_` and lasts one hour. A refresh token starts `obr_`, is issued only when the `offline_access` scope is asked for, and rotates on every use: each refresh answers a new refresh token and ends the one it was given. Access tokens work on /api/v2, and on four addresses outside it that an app's screens need, each with the scope given: `GET /api/me`, who is signed in (people:read); the chat runtime at `/api/copilotkit` and everything under it (conversations:write); a file's download at `GET /api/attachments/{attachmentId}`, the address a sent message keeps (conversations:read); and the relayed realtime socket at `/api/intelligence/client/websocket` (conversations:read), which is also on /api/v2 at `/api/v2/organizations/{organizationId}/realtime/websocket`. They work nowhere else.
 
-        Organization. An access token carries no memory of which organization the person is working in. An address under `/api/v2/organizations/{organizationId}` names it. Where an address names none, such as the list of the person's own organizations, an app sends the header `OpenBot-Organization` with the organization's id. It is checked against the person's membership on every request, and an organization they are not in answers not found. With no header, the app works in the person's own organization.
+        Organization. An access token keeps the organization the person signed the app in to: the one they were working in as they allowed it, which on OpenBot Cloud is the one they picked as they signed in. A token refreshed from it keeps it too. An address under `/api/v2/organizations/{organizationId}` names the organization. Where an address names none, such as the list of the person's own organizations, an app sends the header `OpenBot-Organization` with the organization's id. It is checked against the person's membership on every request, and an organization they are not in answers not found. With no header, the app works in the organization it was signed in to, while the person is a member of it, else in the person's own organization.
 
-        Consent. The person is asked once for each app, and not again for scopes they already allowed it.
+        Consent. The person is asked once for each app in each organization they sign it in to, and not again for scopes they already allowed it there.
 
         An install for one person on one computer has no sign-in, so it has no OAuth: there is nobody to authorize an app as.
       flows:
@@ -24194,7 +24736,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: OpenBot API key
-      description: 'Automation. An API key acts as the person who created it, like a personal access token, in the one organization it was made in. The address of each request names the organization, and any other answers not found. A key starts `obk_` and is sent as `Authorization: Bearer <key>` or in an `x-api-key` header, on /api/v2 (the relayed realtime socket at `/api/v2/organizations/{organizationId}/realtime/websocket` included) and on the relayed realtime socket at `/api/intelligence/client/websocket`, where a join token the key made is spent (createConversationJoinToken). A person makes one in the web app, signed in, under Settings, then API keys (createApiKey).'
+      description: 'Automation. An API key acts as the person who created it, like a personal access token, in the one organization it was made in. The address of each request names the organization, and any other answers not found. A key starts `obk_` and is sent as `Authorization: Bearer <key>` or in an `x-api-key` header, on /api/v2 (the relayed realtime socket at `/api/v2/organizations/{organizationId}/realtime/websocket` included) and on the relayed realtime socket at `/api/intelligence/client/websocket`, where a join token the key made is spent (createConversationJoinToken). Create a key in Settings → API keys (createApiKey), in the signed-in web app or in your local personal edition. A valid key works on `/api/v2` without the personal edition''s install token.'
     recorderConnection:
       type: http
       scheme: bearer
@@ -25092,6 +25634,10 @@ components:
         systemOwned:
           type: boolean
           description: Whether it comes with OpenBot rather than belonging to a person.
+        ownerless:
+          type: boolean
+          readOnly: true
+          description: Whether nobody owns it, as with a Bot OpenBot made for everyone in the organization. Only an admin can give such a Bot apps. Absent or false for a Bot a person owns. Never accepted when a Bot is created or changed.
         packageBotId:
           type:
             - string
@@ -25112,6 +25658,12 @@ components:
         isolated:
           type: boolean
           description: Whether its owner asked for it to have a computer of its own. isolationActive says whether it has one now.
+        computer:
+          type: string
+          x-extensible-enum:
+            - browser
+            - windows
+          description: 'The computer it works on: browser, the Bot''s own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner''s. One at a time. Experimental.'
         instructions:
           type: string
           description: What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.
@@ -25312,6 +25864,8 @@ components:
           $ref: '#/components/schemas/BotKey'
         isolated:
           $ref: '#/components/schemas/BotIsolated'
+        computer:
+          $ref: '#/components/schemas/BotComputer'
         instructions:
           $ref: '#/components/schemas/BotInstructions'
         defaultModel:
@@ -28107,6 +28661,12 @@ components:
       minLength: 1
       maxLength: 5000
       description: New instructions for the starter Bot, 1 to 5000 characters once trimmed. Absent leaves them as they are; every other Bot ignores them.
+    BotComputer:
+      type: string
+      enum:
+        - browser
+        - windows
+      description: The computer it works on. browser unless set; windows, the Windows computer of the person it works for, wherever Windows computers are on. Absent leaves it as it is. Experimental.
     ServiceTermsVersionId:
       type: string
       minLength: 1
@@ -28271,6 +28831,42 @@ components:
           $ref: '#/components/schemas/ClientRelease'
         recorder:
           $ref: '#/components/schemas/ClientRelease'
+    WindowsAllowlistApps:
+      type: array
+      maxItems: 200
+      description: 'The programs, by executable file name, lower case, such as notepad.exe: a file name Windows allows, with no folder. Name the executable that owns the window, not a launcher.'
+      items:
+        type: string
+        pattern: ^[^\\/:*?"<>|\x00-\x1fA-Z]{1,250}\.exe$
+    WindowsAllowlist:
+      type: object
+      description: The programs Bots may use on Windows computers. Off, the default, each Windows computer keeps the list it was installed with. On, this list replaces every computer's own, even when empty.
+      required:
+        - enabled
+        - apps
+        - available
+      properties:
+        enabled:
+          type: boolean
+          description: Whether OpenBot's list is used.
+        apps:
+          $ref: '#/components/schemas/WindowsAllowlistApps'
+        available:
+          type: boolean
+          readOnly: true
+          description: Whether this OpenBot has Windows computers. False, the list is kept but reaches nothing.
+    UpdateWindowsAllowlistRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - enabled
+        - apps
+      properties:
+        enabled:
+          type: boolean
+          description: True uses OpenBot's list, false hands each computer back its own.
+        apps:
+          $ref: '#/components/schemas/WindowsAllowlistApps'
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot that was asked and has not answered (handoff), a routine running into it (routine), or the person''s own turn, which the server is carrying on with no page open (turn).'
@@ -29402,13 +29998,13 @@ components:
         - anthropic
         - google
         - xai
-        - unbiased
         - trustedrouter
+        - privatemode
         - openai-compatible
-      description: 'The AI provider OpenBot''s Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. unbiased: Unbiased AI. trustedrouter: TrustedRouter. openai-compatible: any server that speaks OpenAI''s API, at an address given. The list can grow: a client shows a provider it doesn''t know by its id. A request still names one of AiConnectionProvider.'
+      description: 'The AI provider OpenBot''s Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI''s API, at an address given. The list can grow: a client shows a provider it doesn''t know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.'
     AiConnectionLogin:
       type: string
-      description: 'How OpenBot signs in to the provider. plan: the person''s Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, unbiased, trustedrouter, openai-compatible). oauth: the person''s xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.'
+      description: 'How OpenBot signs in to the provider. plan: the person''s Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person''s xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.'
       enum:
         - plan
         - api-key
@@ -29430,7 +30026,8 @@ components:
             - no-key
             - no-default
             - sign-in-retired
-          description: 'sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key. unreachable: its address doesn''t answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider''s sign-in (a Google sign-in for Gemini), so it can''t run, and signing in again isn''t offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change.'
+            - provider-retired
+          description: 'sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key. unreachable: its address doesn''t answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider''s sign-in (a Google sign-in for Gemini), so it can''t run, and signing in again isn''t offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection''s provider at all, so it can''t run and nothing on it fixes it. It is removed, and another AI connected in its place.'
         detail:
           type: string
           description: One sentence a person reads, saying what to do.
@@ -29629,19 +30226,19 @@ components:
             - type: 'null'
     AiConnectionProvider:
       type: string
-      description: 'The AI provider OpenBot''s Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. unbiased: Unbiased AI. trustedrouter: TrustedRouter. openai-compatible: any server that speaks OpenAI''s API, at an address given.'
+      description: 'The AI provider OpenBot''s Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI''s API, at an address given.'
       enum:
         - openai
         - anthropic
         - google
         - xai
-        - unbiased
         - trustedrouter
+        - privatemode
         - openai-compatible
     AiConnectionInput:
       type: object
       additionalProperties: false
-      description: 'The connection to switch to. openai and anthropic take plan or api-key; xai takes endpoint or oauth; google, unbiased, trustedrouter and openai-compatible take endpoint. Any other pair is refused: google with oauth is refused with the words of the problem sign-in-retired.'
+      description: 'The connection to switch to. openai and anthropic take plan or api-key; xai takes endpoint or oauth; google, trustedrouter, privatemode and openai-compatible take endpoint. Any other pair is refused: google with oauth is refused with the words of the problem sign-in-retired.'
       required:
         - provider
         - login
@@ -29716,7 +30313,7 @@ components:
           description: Whether the person can set an AI connection of their own here. False where the organization's AI is the only one.
         signIns:
           type: array
-          description: 'The providers the server can sign the person in to itself (startPersonalAiSignIn): a ChatGPT plan (openai), a Claude plan (anthropic), an xAI sign-in, and Unbiased AI, each where this server is set up for it. Each still connects with a key or an address too, and every provider not listed connects only that way.'
+          description: 'The providers the server can sign the person in to itself (startPersonalAiSignIn): a ChatGPT plan (openai), a Claude plan (anthropic), and an xAI sign-in, each where this server is set up for it. Each still connects with a key or an address too, and every provider not listed connects only that way.'
           items:
             $ref: '#/components/schemas/AiConnectionProviderAnswer'
     AiSignInInput:
@@ -29901,7 +30498,14 @@ components:
           type: array
           description: The providers the server can sign in to itself for whoever owns this list (startAiSignIn for the organization, startPersonalAiSignIn for a person). Every provider not listed connects with a key or an address.
           items:
-            $ref: '#/components/schemas/AiConnectionProvider'
+            type: string
+            enum:
+              - openai
+              - anthropic
+              - google
+              - xai
+              - trustedrouter
+              - openai-compatible
     AppSource:
       type: string
       enum:
@@ -30200,6 +30804,12 @@ components:
           maxLength: 4096
           pattern: \S
           description: The key the server is reached with, kept in the vault and never answered. Only an administrator may give one.
+        tokenHeader:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: ^[!#$%&'*+.^_`|~0-9A-Za-z-]+$
+          description: 'The header the key is sent in, for a server that reads its key from a header of its own, such as x-api-key, rather than Authorization. The key is sent in it as given, with no Bearer in front. Only with token. A header HTTP itself uses (Host, Content-Length, Cookie, Connection, Transfer-Encoding and the like) is refused. Absent, the key is sent as Authorization: Bearer.'
     CreateAppRequest:
       description: An entry of the app directory, or a server by its address.
       oneOf:
@@ -30253,6 +30863,14 @@ components:
           maxLength: 256
           pattern: ^\S+$
           description: One Microsoft Entra ID scope, such as api://hr-api/.default, to reach the server with as the signed-in person. It needs Microsoft sign-in set up, and takes no credentialId. Null reaches the server with its credential again; absent keeps what the server has.
+        tokenHeader:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 100
+          pattern: ^[!#$%&'*+.^_`|~0-9A-Za-z-]+$
+          description: 'The header the key is sent in, for a server that reads its key from a header of its own, such as x-api-key, rather than Authorization. The key is sent in it as given, with no Bearer in front. A header HTTP itself uses (Host, Content-Length, Cookie, Connection, Transfer-Encoding and the like) is refused. Null sends the key as Authorization: Bearer again; absent keeps what the server has.'
     UpdateAppRequest:
       type: object
       additionalProperties: false
@@ -30833,7 +31451,7 @@ components:
       properties:
         revocationRequested:
           type: boolean
-          description: Whether the app was asked to end the access. False where the app had nothing to end, such as a connection already gone or a key the app never kept a sign-in for.
+          description: 'Whether the app was asked to end the access. False where the app had nothing to end, such as a connection already gone or a key the app never kept a sign-in for, and where the app couldn''t be asked: it offers no way to end a sign-in, or didn''t answer.'
     DisconnectPreview:
       type: object
       required:
@@ -33025,6 +33643,167 @@ components:
       properties:
         routine:
           $ref: '#/components/schemas/Routine'
+    RoutineSentence:
+      type: object
+      additionalProperties: false
+      required:
+        - botId
+        - sentence
+        - timezone
+      properties:
+        botId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: The Bot the routine is for.
+        sentence:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          pattern: \S
+          description: The routine in the person's own words. At most 2,000 characters.
+        timezone:
+          type: string
+          maxLength: 100
+          description: The IANA time zone the person is in, used to read a time of day.
+    RoutineDraft:
+      type: object
+      description: What a sentence says, as the answers New routine asks for.
+      required:
+        - does
+        - instruction
+        - title
+        - starts
+        - cron
+        - timezone
+        - doneWhen
+        - conversationId
+        - intervalMinutes
+      properties:
+        does:
+          type: string
+          enum:
+            - act
+            - tell
+          description: act carries out the instruction. tell only reports back.
+        instruction:
+          type: string
+          description: What the Bot does on each run.
+        title:
+          type: string
+          description: What to call it.
+        starts:
+          type: string
+          enum:
+            - schedule
+            - event
+            - now
+            - unsaid
+          description: What starts it. schedule is a time, event is something that happens, now is straight away, and unsaid is a start the sentence doesn't give.
+        cron:
+          type:
+            - string
+            - 'null'
+          description: The schedule, as five cron fields. Set only when starts is schedule, and null otherwise.
+        timezone:
+          type: string
+          description: The IANA time zone the schedule is read in.
+        doneWhen:
+          type: string
+          description: 'The outcome that ends it, in the sentence''s words. Empty when the sentence gives none: on a schedule that makes a routine, and an outcome makes a goal that ends when it is met.'
+        conversationId:
+          type:
+            - string
+            - 'null'
+          description: The conversation it posts in. Null means a new conversation.
+        intervalMinutes:
+          type:
+            - integer
+            - 'null'
+          enum:
+            - 60
+            - 240
+            - 720
+            - 1440
+            - null
+          description: How often a check-in looks, in minutes. Set only when does is tell, and null otherwise.
+    RoutineReadingReady:
+      type: object
+      description: The sentence says everything a routine needs.
+      required:
+        - outcome
+        - draft
+      properties:
+        outcome:
+          type: string
+          const: ready
+        draft:
+          $ref: '#/components/schemas/RoutineDraft'
+    RoutineReadingNeedsMore:
+      type: object
+      description: The sentence is a routine but leaves something out.
+      required:
+        - outcome
+        - draft
+        - missing
+      properties:
+        outcome:
+          type: string
+          const: needsMore
+        draft:
+          $ref: '#/components/schemas/RoutineDraft'
+        missing:
+          type: string
+          x-extensible-enum:
+            - time
+            - event
+            - once
+          description: What to ask next. time is when it runs, event is what starts it, and once is whether it runs once or keeps going.
+    RoutineReadingRefused:
+      type: object
+      description: The sentence asks for something a routine can't do.
+      required:
+        - outcome
+        - detail
+        - fix
+      properties:
+        outcome:
+          type: string
+          const: refused
+        detail:
+          type: string
+          description: Why it can't, in a sentence for the person.
+        fix:
+          type:
+            - string
+            - 'null'
+          x-extensible-enum:
+            - connectApp
+          description: What the person can do about it. connectApp is to connect an app first. Null when there is nothing to do but ask differently.
+    RoutineReadingNotRoutine:
+      type: object
+      description: The sentence is not a request for a routine.
+      required:
+        - outcome
+      properties:
+        outcome:
+          type: string
+          const: notRoutine
+    RoutineReading:
+      description: A sentence read as a routine's answers, or why it can't be.
+      oneOf:
+        - $ref: '#/components/schemas/RoutineReadingReady'
+        - $ref: '#/components/schemas/RoutineReadingNeedsMore'
+        - $ref: '#/components/schemas/RoutineReadingRefused'
+        - $ref: '#/components/schemas/RoutineReadingNotRoutine'
+      discriminator:
+        propertyName: outcome
+        mapping:
+          ready: '#/components/schemas/RoutineReadingReady'
+          needsMore: '#/components/schemas/RoutineReadingNeedsMore'
+          refused: '#/components/schemas/RoutineReadingRefused'
+          notRoutine: '#/components/schemas/RoutineReadingNotRoutine'
     UpdateRoutineRequest:
       type: object
       additionalProperties: false
@@ -34441,7 +35220,7 @@ components:
           $ref: '#/components/schemas/PersonRoleAnswer'
         active:
           type: boolean
-          description: 'Whether the caller is working in this one: the organization their session works in, or for an app''s token the one its OpenBot-Organization header names, else the caller''s own. Always false for a request made with an API key.'
+          description: 'Whether the caller is working in this one: the organization their session works in, or for an app''s token the one its OpenBot-Organization header names, else the one the token was signed in to while the caller is a member of it, else the caller''s own. Always false for a request made with an API key.'
         canMoveIn:
           type: boolean
           description: 'Whether the caller may move their Bots into this organization (createImport): true where the organization lets them use Bots. The server''s verdict, by the organization''s own rules. Present only where OpenBot takes moves (OpenBot Cloud).'
@@ -39640,6 +40419,217 @@ components:
       oneOf:
         - $ref: '#/components/schemas/PersonBrowserWindowOpened'
         - $ref: '#/components/schemas/PersonRealBrowserOpened'
+    WindowsComputerControl:
+      type: object
+      description: Who has the Windows computer's mouse and keyboard.
+      required:
+        - holder
+        - since
+        - snapshotRequired
+      properties:
+        holder:
+          type: string
+          enum:
+            - bot
+            - human
+        since:
+          type: string
+          description: When it changed hands.
+        reason:
+          type: string
+          description: 'Why it is with whoever has it. A person: taken (they took over in OpenBot) or interference (the Windows computer saw them use it while the Bot was). The Bot: idle (the Windows computer handed it back because the person who had taken it over had not used it for a while); absent when it was handed back by name.'
+        snapshotRequired:
+          type: boolean
+          description: True when the Bot must look at the screen again before it acts.
+    WindowsComputerRecordingEvents:
+      type: object
+      description: How much of the recording has reached Learning.
+      required:
+        - received
+        - sent
+        - pending
+        - rejected
+      properties:
+        received:
+          type: integer
+          minimum: 0
+          description: Steps OpenBot has taken from the Windows computer.
+        sent:
+          type: integer
+          minimum: 0
+          description: Steps Learning has accepted.
+        pending:
+          type: integer
+          minimum: 0
+          description: Steps waiting to be sent.
+        rejected:
+          type: integer
+          minimum: 0
+          description: Steps Learning refused.
+    WindowsComputerRecording:
+      type: object
+      description: A teaching recording on the Windows computer, or idle when there is none.
+      required:
+        - state
+        - events
+        - gaps
+      properties:
+        state:
+          type: string
+          x-extensible-enum:
+            - idle
+            - starting
+            - recording
+            - stopping
+            - stopped
+        recordingId:
+          type: string
+          description: The recording, which is also its trajectory in Learning.
+        title:
+          type: string
+        apps:
+          type: array
+          items:
+            type: string
+          description: The apps being recorded, by their program name.
+        startedAt:
+          type: string
+          format: date-time
+        stoppedAt:
+          type: string
+          format: date-time
+        outcome:
+          type: string
+          enum:
+            - succeeded
+            - failed
+        events:
+          $ref: '#/components/schemas/WindowsComputerRecordingEvents'
+        gaps:
+          type: integer
+          minimum: 0
+          description: 'Times something was not recorded or could not be sent: another app in front, a locked screen, a step Learning refused.'
+        buffered:
+          type: integer
+          minimum: 0
+          description: Steps the Windows computer is still holding, when it answered.
+        problem:
+          type: string
+          description: Why the recording isn't reaching Learning right now, when it isn't.
+    WindowsComputer:
+      type: object
+      description: 'The caller''s Windows computer in this organization, who is using it, and what is being recorded on it. Every Bot of theirs set to work on a Windows computer (computer: windows) works on this one.'
+      required:
+        - available
+        - control
+        - recording
+      properties:
+        available:
+          type: boolean
+          description: True when the Windows computer answers, its session is unlocked and a Bot can use it.
+        connected:
+          type: boolean
+          description: True when the Windows computer has connected with an enrollment code and its link to OpenBot is open now. False when none is connected yet (make an enrollment code) or it is off, asleep or offline.
+        enrolled:
+          type: boolean
+          description: True when a Windows computer was connected with an enrollment code and not disconnected since.
+        unavailableReason:
+          type: string
+          description: 'Why it isn''t available, when it isn''t: not_enrolled, not_connected, locked, secure_desktop, driver_down, stopped, unavailable or unreachable.'
+        control:
+          description: Who is using it. Null when the Windows computer did not answer.
+          oneOf:
+            - $ref: '#/components/schemas/WindowsComputerControl'
+            - type: 'null'
+        recording:
+          $ref: '#/components/schemas/WindowsComputerRecording'
+    WindowsComputerRecordingStart:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+        - apps
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: The task being shown, in a few words.
+        narration:
+          type: string
+          maxLength: 2000
+          description: What you are showing and when to do it this way, in your own words.
+        apps:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            type: string
+            minLength: 1
+            maxLength: 260
+            pattern: \S
+          description: The apps to record, by their program name, like notepad.exe. Other apps are left out.
+    WindowsComputerRecordingStop:
+      type: object
+      additionalProperties: false
+      properties:
+        outcome:
+          type: string
+          enum:
+            - succeeded
+            - failed
+          description: Whether the task worked. Succeeded when left out.
+        reason:
+          type: string
+          maxLength: 500
+          description: What went wrong, when it failed.
+    WindowsComputerEnrollmentCode:
+      type: object
+      required:
+        - code
+        - expiresAt
+      properties:
+        code:
+          type: string
+          description: The one-time code. A credential, shown this once.
+        expiresAt:
+          type: string
+          format: date-time
+    WindowsComputerEnrollmentExchange:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - name
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The enrollment code.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: \S
+          description: The Windows computer's name, as it calls itself.
+    WindowsComputerConnectionGrant:
+      type: object
+      required:
+        - credential
+        - computerId
+        - organizationId
+      properties:
+        credential:
+          type: string
+          description: 'The Windows computer''s credential (windowsComputerCredential). A credential, shown this once: keep it where only the Windows account that runs OpenBot''s program can read it.'
+        computerId:
+          type: string
+          description: The Windows computer, as OpenBot knows it.
+        organizationId:
+          type: string
+          description: The organization it is connected in, the one the code was made in.
     SignInStatus:
       type: string
       x-extensible-enum:
@@ -43052,7 +44042,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     SignedInOwnOnly:
-      description: The caller asked about somebody else's API keys or sessions, or signed the request with an API key or an app's sign-in rather than signing in to OpenBot.
+      description: The caller asked about somebody else's API keys or sessions, or authenticated with an API key or app OAuth token. Only the person themselves can make this request from OpenBot.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -43316,7 +44306,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     SignInUnavailable:
-      description: This deployment signs nobody in, as OpenBot Desktop runs for one person, so it has no API keys, no sessions and no single sign-on to set up.
+      description: This OpenBot signs nobody in, so it doesn't offer the API keys, sign-in sessions or single sign-on this operation needs.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -43330,7 +44320,7 @@ components:
                 type: https://open.bot/errors/sign-in-unavailable
                 title: This OpenBot signs nobody in.
                 status: 503
-                detail: This OpenBot signs nobody in, so it has no API keys.
+                detail: This OpenBot signs nobody in, so it has no sessions.
                 code: SIGN_IN_UNAVAILABLE
                 category: dependency
                 retryable: false
@@ -44803,7 +45793,7 @@ components:
             idempotency:
               $ref: '#/components/examples/AppIdempotencyConflictExample'
     AppRemovalForbidden:
-      description: The caller is not an administrator, or the app is one every Bot always has.
+      description: The caller is not an administrator, and either didn't add the app or the organization's apps are locked down. Or the app is one every Bot always has.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -44818,6 +45808,17 @@ components:
                 title: Permission denied.
                 status: 403
                 detail: Only an admin can do this.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            notWhoAddedIt:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only an admin or the person who added this app can remove it.
                 code: PERMISSION_DENIED
                 category: permission
                 retryable: false
@@ -48317,6 +49318,133 @@ components:
                 retryable: true
                 requestId: req_example
                 traceId: trace_example
+    WindowsComputerNotFound:
+      description: 'There is no Windows computer here: Windows computers are not on for this OpenBot, or the organization does not exist.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: Windows computers aren't on for this OpenBot.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerConflict:
+      description: 'The Windows computer can''t do this now: a recording is already running, or none is, or the Windows computer refused. Or the Idempotency-Key was already used for a different request.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            recording:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: A recording is already running on the Windows computer. Stop it first.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request. Use a new key for a new write.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerUnavailable:
+      description: 'The Windows computer didn''t answer, or Learning isn''t set up or didn''t answer: nothing was done, and it is worth trying again in a moment.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            windowsComputer:
+              value:
+                type: https://open.bot/errors/service-unavailable
+                title: A service OpenBot depends on is unavailable.
+                status: 503
+                detail: The Windows computer isn't answering. Try again.
+                code: SERVICE_UNAVAILABLE
+                category: dependency
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+            learning:
+              value:
+                type: https://open.bot/errors/learning-unavailable
+                title: Learning is unavailable.
+                status: 503
+                detail: Couldn't reach Learning to start the recording. Try again.
+                code: LEARNING_UNAVAILABLE
+                category: dependency
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+    TooManyWindowsComputerEnrollmentCodes:
+      description: Too many enrollment codes are live for this person at once.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            codes:
+              value:
+                type: https://open.bot/errors/rate-limited
+                title: Too many requests.
+                status: 429
+                detail: Too many codes were asked for at once. Wait a few minutes and try again.
+                code: RATE_LIMITED
+                category: rate_limit
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+    InvalidWindowsComputerEnrollmentCode:
+      description: The request was not complete, the Idempotency-Key is missing, or the code is unknown, expired or already used, which all read the same.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            code:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: This code has expired or was already used. Make a new one in OpenBot.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     SignInBotNotFound:
       description: There is no such Bot, or not one whose computer the person may use, or the organization does not exist.
       headers:
@@ -51067,7 +52195,6 @@ components:
           - openai
           - anthropic
           - xai
-          - unbiased
     PersonalAiConnectionOrganizationExample:
       summary: Nothing of their own, so their runs use the organization's.
       value:
@@ -51092,7 +52219,6 @@ components:
           - openai
           - anthropic
           - xai
-          - unbiased
     PersonalAiConnectionNoneExample:
       summary: Neither theirs nor the organization's, so they connect one first.
       value:
@@ -51117,13 +52243,12 @@ components:
           - openai
           - anthropic
           - xai
-          - unbiased
     AiSignInExample:
-      summary: An Unbiased AI sign-in, waiting for approval.
+      summary: An xAI sign-in, waiting for approval.
       value:
         id: c2lnbi1pbi1leGFtcGxl
-        provider: unbiased
-        url: https://platform.unbiased.ai/activate?user_code=BCDF-GHJK
+        provider: xai
+        url: https://accounts.x.ai/oauth2/device?user_code=BCDF-GHJK
         userCode: BCDF-GHJK
         expiresAt: '2026-11-21T09:10:00.000Z'
         interval: 5
@@ -51162,15 +52287,15 @@ components:
       summary: Not approved yet.
       value:
         id: c2lnbi1pbi1leGFtcGxl
-        provider: unbiased
+        provider: xai
         status: pending
         detail: null
         interval: 5
     AiSignInApprovedExample:
-      summary: Approved, with the key kept for the person.
+      summary: Approved, with the sign-in kept for the person.
       value:
         id: c2lnbi1pbi1leGFtcGxl
-        provider: unbiased
+        provider: xai
         status: approved
         detail: null
         interval: 5
@@ -53978,6 +55103,77 @@ components:
         browser: chromium
         window: screen
         narration: external
+    WindowsComputerExample:
+      value:
+        available: true
+        control:
+          holder: bot
+          since: '2026-11-20T09:12:00.000Z'
+          snapshotRequired: false
+        recording:
+          state: recording
+          recordingId: 019a8c3e-2b4f-7c1d-9e2a-5f6b7c8d9e0f
+          title: Save a meeting note
+          apps:
+            - notepad.exe
+          startedAt: '2026-11-20T09:14:03.000Z'
+          events:
+            received: 12
+            sent: 12
+            pending: 0
+            rejected: 0
+          gaps: 0
+          buffered: 0
+    WindowsComputerControlTakenExample:
+      value:
+        holder: human
+        since: '2026-11-20T09:13:41.000Z'
+        reason: taken
+        snapshotRequired: true
+    WindowsComputerControlReleasedExample:
+      value:
+        holder: bot
+        since: '2026-11-20T09:20:05.000Z'
+        snapshotRequired: true
+    WindowsComputerRecordingStartedExample:
+      value:
+        state: recording
+        recordingId: 019a8c3e-2b4f-7c1d-9e2a-5f6b7c8d9e0f
+        title: Save a meeting note
+        apps:
+          - notepad.exe
+        startedAt: '2026-11-20T09:14:03.000Z'
+        events:
+          received: 0
+          sent: 0
+          pending: 3
+          rejected: 0
+        gaps: 0
+    WindowsComputerRecordingStoppedExample:
+      value:
+        state: stopped
+        recordingId: 019a8c3e-2b4f-7c1d-9e2a-5f6b7c8d9e0f
+        title: Save a meeting note
+        apps:
+          - notepad.exe
+        startedAt: '2026-11-20T09:14:03.000Z'
+        stoppedAt: '2026-11-20T09:16:40.000Z'
+        outcome: succeeded
+        events:
+          received: 27
+          sent: 27
+          pending: 0
+          rejected: 0
+        gaps: 1
+    WindowsComputerEnrollmentCodeExample:
+      value:
+        code: obwe_3q2-7wEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLE0
+        expiresAt: '2026-11-23T10:15:00.000Z'
+    WindowsComputerConnectionGrantExample:
+      value:
+        credential: obwc_Zk1-EXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEX0
+        computerId: 6f1d2c3b-4a5e-4f60-8b7a-9c0d1e2f3a4b
+        organizationId: default
     SignInRequestPageLast:
       summary: One open request.
       value:

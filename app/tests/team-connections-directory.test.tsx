@@ -338,7 +338,7 @@ async function search(
   term: string,
 ): Promise<HTMLElement> {
   const box = await drawn.view.findByRole("textbox", {
-    name: "Search connections",
+    name: "Search apps",
   });
   await drawn.user.type(box, term);
   return box;
@@ -360,10 +360,10 @@ describe("team-edition Connections search finds an app not yet added", () => {
       expect(drawn.view.queryByText("No matches")).toBeNull();
       // An app already added is the person's own tile, never a second one from the directory.
       await drawn.user.clear(
-        drawn.view.getByRole("textbox", { name: "Search connections" }),
+        drawn.view.getByRole("textbox", { name: "Search apps" }),
       );
       await drawn.user.type(
-        drawn.view.getByRole("textbox", { name: "Search connections" }),
+        drawn.view.getByRole("textbox", { name: "Search apps" }),
         "notion",
       );
       await waitFor(() => {

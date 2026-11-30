@@ -71,7 +71,7 @@ export function IdentityConnectionPage({
 
   return (
     <PageShell
-      backButton={{ label: "Connections", linkProps: { to: "/connections" } }}
+      backButton={{ label: "Apps", linkProps: { to: "/connections" } }}
       description={IDENTITY_SUMMARIES[provider]}
       title={title}
     >

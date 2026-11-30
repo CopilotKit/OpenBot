@@ -220,7 +220,7 @@ test("Cmd/Ctrl+K opens it, and empty it lists pages, Bots and five recent conver
     "Routines",
     "Memory",
     "Skills",
-    "Connections",
+    "Apps",
     "Teams",
     "Settings",
   ]);

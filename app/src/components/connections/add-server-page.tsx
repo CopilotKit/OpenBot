@@ -69,7 +69,7 @@ export function AddServerPage({
       }
     : admin
       ? { label: "Apps", linkProps: { to: "/admin/plugins" as const } }
-      : { label: "Connections", linkProps: { to: "/connections" as const } };
+      : { label: "Apps", linkProps: { to: "/connections" as const } };
   /** A server's own page, under the list this form was opened from. */
   const openServer = (key: string) =>
     admin
@@ -138,12 +138,13 @@ export function AddServerPage({
 
   async function submit(value: AddServerFormValues) {
     setRefusal(null);
+    const token = mayGiveKey ? value.token.trim() : "";
+    const tokenHeader = token ? value.tokenHeader.trim() : "";
     const outcome = await add.mutateAsync({
       title: value.title.trim(),
       url: value.url.trim(),
-      ...(mayGiveKey && value.token.trim()
-        ? { token: value.token.trim() }
-        : {}),
+      ...(token ? { token } : {}),
+      ...(tokenHeader ? { tokenHeader } : {}),
     });
     if (!outcome.added) {
       setRefusal(outcome);
@@ -156,7 +157,12 @@ export function AddServerPage({
     await added(outcome.server.id);
   }
 
-  const defaultValues: AddServerFormValues = { title, url: "", token: "" };
+  const defaultValues: AddServerFormValues = {
+    title,
+    url: "",
+    token: "",
+    tokenHeader: "",
+  };
   const form = useForm({
     defaultValues,
     validators: { onSubmit: addServerFormSchema },
@@ -330,6 +336,54 @@ export function AddServerPage({
                   </Field>
                 )}
               </form.Field>
+            ) : null}
+            {mayGiveKey ? (
+              // Asked only once there is a key to send. Most servers read it as Authorization: Bearer.
+              <form.Subscribe selector={(state) => !!state.values.token.trim()}>
+                {(hasKey) =>
+                  hasKey ? (
+                    <form.Field name="tokenHeader">
+                      {(field) => {
+                        const isInvalid =
+                          field.state.meta.isTouched &&
+                          !field.state.meta.isValid;
+                        return (
+                          <Field data-invalid={isInvalid}>
+                            <FieldLabel htmlFor={field.name}>
+                              Key header{" "}
+                              <span className="font-normal text-muted-foreground">
+                                (optional)
+                              </span>
+                            </FieldLabel>
+                            <FieldDescription>
+                              Leave it empty to send the key as Authorization:
+                              Bearer. Set it when the server reads its key from
+                              its own header, such as x-api-key.
+                            </FieldDescription>
+                            <Input
+                              aria-invalid={isInvalid}
+                              autoCapitalize="off"
+                              autoComplete="off"
+                              id={field.name}
+                              name={field.name}
+                              onBlur={field.handleBlur}
+                              onChange={(event) =>
+                                field.handleChange(event.target.value)
+                              }
+                              placeholder="x-api-key"
+                              spellCheck={false}
+                              value={field.state.value}
+                            />
+                            {isInvalid ? (
+                              <FieldError errors={field.state.meta.errors} />
+                            ) : null}
+                          </Field>
+                        );
+                      }}
+                    </form.Field>
+                  ) : null
+                }
+              </form.Subscribe>
             ) : null}
           </FieldGroup>
 
