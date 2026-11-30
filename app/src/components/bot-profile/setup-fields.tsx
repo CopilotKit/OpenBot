@@ -284,6 +284,12 @@ function FieldForm({
           {entry.multiline ? (
             <Textarea
               autoFocus
+              /*
+               * Grows with what it holds up to a bound, then scrolls inside, as the dialog's body
+               * did: at 5000 characters it otherwise ran several screens long and pushed Save, and
+               * a refusal under it, out of reach.
+               */
+              className="max-h-80 overflow-y-auto"
               id={fieldId}
               onChange={(event) => setDraft(event.target.value)}
               ref={setField}
