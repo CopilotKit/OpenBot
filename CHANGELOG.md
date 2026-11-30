@@ -11,6 +11,14 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Text in Figtree, in every app.** The web app, OpenBot Desktop and the browser extension set
   their text in Figtree instead of Inter, at the same sizes. Figtree has Latin letters only:
   Cyrillic, Greek and other scripts are drawn in the computer's own face.
+- **Deleting your account deletes it straight away.** There is no 14-day wait and nothing to cancel.
+  An app from 1.2.1 to 1.2.3 can still delete an account with Delete now. Its Delete in 14 days is
+  refused with "Update OpenBot to delete your account. Deleting is now immediate." and deletes
+  nothing.
+- **Deprecated.** Each still works, answers with `Deprecation` and `Sunset` headers, and is
+  removed no earlier than its sunset, and only once nothing uses it.
+  - `POST /api/v2/people/me/account-deletion/cancel`: Sunset 2027-11-30. There is nothing to
+    cancel: it always answers 409 `ACCOUNT_DELETION_UNDER_WAY`. Kept for apps from 1.2.1 to 1.2.3.
 - **OpenBot Desktop's restart screens look like the rest of setup.** Starting OpenBot, an update
   this computer has no room for, OpenBot stopped, and OpenBot needing a newer version of the app
   were one column, so the window changed shape when an update stopped. Now each has the sidebar:
