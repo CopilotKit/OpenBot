@@ -30,6 +30,7 @@ import {
   Section,
   Segmented,
   SheetTitle,
+  SwipeRow,
   Text,
   Toggle,
 } from "../src/components";
@@ -51,6 +52,7 @@ import {
   IconPlug,
   IconSettings,
   IconTool,
+  IconTrash,
 } from "../src/icons";
 
 const BOTS = [
@@ -331,11 +333,21 @@ export default function Gallery() {
               description="You're working here"
               trailing={<Icon icon={IconCheck} size={20} />}
             />
-            <ListRow
-              leading={<Monogram name="Hill Climbing" />}
-              title="Hill Climbing"
-              onPress={() => {}}
-            />
+            <SwipeRow
+              action={{
+                label: "Delete",
+                icon: IconTrash,
+                tone: "danger",
+                onPress: () => {},
+              }}
+            >
+              <ListRow
+                leading={<Monogram name="Hill Climbing" />}
+                title="Hill Climbing"
+                description="Swipe it to the left"
+                onPress={() => {}}
+              />
+            </SwipeRow>
             <ListRow
               leading={<RowGlyph icon={IconBell} />}
               title="Notifications"
@@ -474,7 +486,7 @@ export default function Gallery() {
           <EmptyState
             icon={IconMessages}
             title="No chats yet"
-            description="Start one with a Bot with the + button."
+            description="Start one with the + button."
             action={<Button size="sm">New chat</Button>}
           />
         </Part>

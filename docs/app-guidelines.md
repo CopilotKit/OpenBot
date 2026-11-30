@@ -243,6 +243,13 @@ Native's, and builds its own only when neither fits. The development build shows
   card of rows with hairlines and icon tiles (`Rows`) is for a page of settings opened from one.
   What a row is about shows in its shape: a person is a circle, a Bot its orb, an organization a
   rounded square with its letter.
+- **A row's own action is a swipe** (`SwipeRow`): the row slides left and one button is in the room
+  it leaves, as in the phone's own lists. A swipe alone never does it, and what deletes still asks
+  first. An organization on Account swipes for Delete (its owner) or Leave (anybody else).
+- **An empty list says so in the middle of the screen** (`EmptyState`): a glyph, its name, a line or
+  two, and one button when the way on is right there. No box around it. A page (`ScrollScreen`) and a
+  tab's list (`ScreenList`) are as tall as what the bars leave, so it centers in what the person
+  sees and the empty page doesn't scroll.
 - **Chats** is the word for conversations, everywhere a person reads it.
 - **A chat** is headed as iMessage heads one: the orbs of the Bots in it and their names, and
   tapping it opens the Bot's page, or a group's Bots. It reads from the top down, and opens at its

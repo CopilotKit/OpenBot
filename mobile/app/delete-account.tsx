@@ -15,6 +15,7 @@ import {
   scheduledSentence,
   typedRight,
 } from "../src/account-deletion";
+import { rereadOrganizations } from "../src/api";
 import type { AccountDeletionBlocker } from "../src/api/generated/model";
 import { removeOrganizationMember } from "../src/api/generated/organizations/organizations";
 import {
@@ -163,6 +164,8 @@ export default function DeleteAccount() {
     setError("");
     try {
       await removeOrganizationMember(blocker.organizationId, "me");
+      // Gone from the person's own list too, and from what the app works in if it was that one.
+      await rereadOrganizations().catch(() => {});
       await standing.refresh();
     } catch (failure) {
       setError(

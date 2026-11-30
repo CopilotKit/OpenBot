@@ -1,9 +1,15 @@
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { Button } from "heroui-native/button";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { ActivityIndicator, Alert, View } from "react-native";
 import { useCSSVariable } from "uniwind";
-import { chooseOrganization, organizationChoices } from "../../../src/api";
+import {
+  chooseOrganization,
+  ME,
+  organizationChoices,
+  rereadOrganizations,
+} from "../../../src/api";
+import { removeOrganizationMember } from "../../../src/api/generated/organizations/organizations";
 import { getAccountDeletion } from "../../../src/api/generated/people/people";
 import { authClient, serverUrl } from "../../../src/auth";
 import {
@@ -14,15 +20,18 @@ import {
   PersonAvatar,
   RowGlyph,
   ScrollScreen,
+  type SwipeAction,
+  SwipeRow,
   Text,
   Toggle,
 } from "../../../src/components";
-import { IconBell, IconCheck } from "../../../src/icons";
+import { IconBell, IconCheck, IconLogout, IconTrash } from "../../../src/icons";
 import {
   pushTurnedOn,
   registerPush,
   unregisterPush,
 } from "../../../src/notifications";
+import { type ListedOrganization, wayOut } from "../../../src/organization";
 import { useLoad } from "../../../src/use-load";
 
 /** The name over a group of rows, on the line the rows' words start on. */
@@ -44,8 +53,10 @@ function GroupLabel({ children }: { children: string }) {
  * switch to), notifications on this phone, and the two ways out.
  *
  * Drawn as the other tabs are, a list to the screen's edges with no cards: an organization is a row with its
- * letter, and the one worked in has the tick. Notifications is the phone's own switch. Sign out and Delete account are
- * the two buttons at the foot, the second in the quieter red of what can't be taken back.
+ * letter, and the one worked in has the tick. A row swipes to the left for the way out of that organization
+ * (src/organization.ts): its owner deletes it, anybody else leaves it, and the person's own has none.
+ * Notifications is the phone's own switch. Sign out and Delete account are the two buttons at the foot, the
+ * second in the quieter red of what can't be taken back.
  */
 export default function Account() {
   const { data: session } = authClient.useSession();
@@ -68,6 +79,13 @@ export default function Account() {
   // The person's own too, so the line stays while it is read again.
   const loadDeletion = useCallback(() => getAccountDeletion(), []);
   const deletion = useLoad(loadDeletion, Boolean(session), { keep: true });
+  // Read again each time the tab comes back: an organization deleted in the sheet over it is gone from the list.
+  const rereadList = organizations.refresh;
+  useFocusEffect(
+    useCallback(() => {
+      void rereadList();
+    }, [rereadList]),
+  );
   async function act(name: string, work: () => Promise<unknown>) {
     setBusy(name);
     setError("");
@@ -95,6 +113,49 @@ export default function Account() {
         throw failure;
       }
     });
+  }
+  /** What a row offers when it is swiped: the way out of that organization, asked about before it is done. */
+  function swipe(organization: ListedOrganization): SwipeAction | undefined {
+    const name = organization.name ?? organization.id;
+    const way = wayOut(organization);
+    if (way === "delete")
+      return {
+        label: "Delete",
+        accessibilityLabel: `Delete ${name}`,
+        icon: IconTrash,
+        tone: "danger",
+        // The sheet says what goes with it, and waits for its name to be typed.
+        onPress: () =>
+          router.push({
+            pathname: "/delete-organization",
+            params: { id: organization.id, name },
+          }),
+      };
+    if (way === "leave")
+      return {
+        label: "Leave",
+        accessibilityLabel: `Leave ${name}`,
+        icon: IconLogout,
+        onPress: () =>
+          Alert.alert(
+            `Leave ${name}?`,
+            "You stop being a member. What you made there stays there.",
+            [
+              { text: "Cancel", style: "cancel" },
+              {
+                text: "Leave",
+                style: "destructive",
+                onPress: () =>
+                  void act(organization.id, async () => {
+                    await removeOrganizationMember(organization.id, ME);
+                    await rereadOrganizations();
+                    await organizations.refresh();
+                  }),
+              },
+            ],
+          ),
+      };
+    return undefined;
   }
   const person = session?.user.name || session?.user.email || "";
   const listed = organizations.data?.organizations ?? [];
@@ -129,40 +190,45 @@ export default function Account() {
             const current = organization.id === organizations.data?.currentId;
             const name = organization.name ?? organization.id;
             return (
-              <ListRow
+              <SwipeRow
                 key={organization.id}
-                leading={<Monogram name={name} />}
-                title={name}
-                description={current ? "You're working here" : undefined}
-                accessibilityLabel={
-                  current ? `${name}, you're working here` : `Work in ${name}`
-                }
-                accessibilityState={{
-                  selected: current,
-                  busy: busy === organization.id,
-                }}
-                trailing={
-                  busy === organization.id ? (
-                    <ActivityIndicator color={muted} />
-                  ) : current ? (
-                    <Icon icon={IconCheck} size={20} />
-                  ) : undefined
-                }
+                action={swipe(organization)}
                 disabled={Boolean(busy)}
-                onPress={
-                  current
-                    ? undefined
-                    : () =>
-                        void act(organization.id, async () => {
-                          await chooseOrganization(organization.id);
-                          await organizations.refresh();
-                          // Anything open over the tabs is the other organization's. Nothing is
-                          // open when Account is a tab, and there is then nothing to dismiss.
-                          if (router.canDismiss()) router.dismissAll();
-                          router.replace("/");
-                        })
-                }
-              />
+              >
+                <ListRow
+                  leading={<Monogram name={name} />}
+                  title={name}
+                  description={current ? "You're working here" : undefined}
+                  accessibilityLabel={
+                    current ? `${name}, you're working here` : `Work in ${name}`
+                  }
+                  accessibilityState={{
+                    selected: current,
+                    busy: busy === organization.id,
+                  }}
+                  trailing={
+                    busy === organization.id ? (
+                      <ActivityIndicator color={muted} />
+                    ) : current ? (
+                      <Icon icon={IconCheck} size={20} />
+                    ) : undefined
+                  }
+                  disabled={Boolean(busy)}
+                  onPress={
+                    current
+                      ? undefined
+                      : () =>
+                          void act(organization.id, async () => {
+                            await chooseOrganization(organization.id);
+                            await organizations.refresh();
+                            // Anything open over the tabs is the other organization's. Nothing is
+                            // open when Account is a tab, and there is then nothing to dismiss.
+                            if (router.canDismiss()) router.dismissAll();
+                            router.replace("/");
+                          })
+                  }
+                />
+              </SwipeRow>
             );
           })}
         </>
