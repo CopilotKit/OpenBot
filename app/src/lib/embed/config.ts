@@ -20,6 +20,8 @@ declare global {
 let configured: EmbedConfig | undefined;
 let globalRead = false;
 let globalError: Error | undefined;
+/** Counts each configuration, so what was decided under one (a sign-out) can tell a new one from it. */
+let generation = 0;
 
 function assertOrigin(apiBaseUrl: string): void {
   let url: URL;
@@ -40,6 +42,12 @@ function assertOrigin(apiBaseUrl: string): void {
 export function configureEmbed(c: EmbedConfig): void {
   assertOrigin(c.apiBaseUrl);
   configured = c;
+  generation++;
+}
+
+/** Which configuration is in force: a different number each time the host configures the app again. */
+export function embedConfigGeneration(): number {
+  return generation;
 }
 
 export function embedConfig(): EmbedConfig | undefined {
@@ -67,4 +75,5 @@ export function resetEmbedForTests(): void {
   configured = undefined;
   globalRead = false;
   globalError = undefined;
+  generation++;
 }

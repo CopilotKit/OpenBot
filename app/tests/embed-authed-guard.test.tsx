@@ -10,6 +10,11 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { isRedirect } from "@tanstack/react-router";
 import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import { configureEmbed, resetEmbedForTests } from "@/lib/embed/config";
+import {
+  EMBED_SESSION_PATH,
+  EMBED_SIGNED_OUT,
+  markEmbeddedSignedOut,
+} from "@/lib/embed/session";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { authedGuardDeps, Route as AuthedRoute } from "@/routes/_authed";
@@ -26,10 +31,23 @@ const NativeResponse = globalThis.Response;
 let openbot: ReturnType<typeof Bun.serve>;
 let signedIn: boolean;
 let renewals: number;
+/** The host's assertions asked for, and the sessions asked for with them. */
+let assertions: number;
+let sessionPosts: number;
+/** How OpenBot answers a session asked for: accepted, or refused with this. */
+let sessionAnswer: "accept" | { code: string; message: string };
 const realRenew = authedGuardDeps.renew;
 
 async function answer(request: Request): Promise<Response> {
   const path = new URL(request.url).pathname;
+  if (path === EMBED_SESSION_PATH) {
+    sessionPosts++;
+    if (sessionAnswer === "accept") {
+      signedIn = true;
+      return NativeResponse.json({}, { status: 201 });
+    }
+    return NativeResponse.json(sessionAnswer, { status: 403 });
+  }
   if (!signedIn)
     return NativeResponse.json(
       { status: 401, code: "UNAUTHENTICATED", detail: "Sign in to OpenBot." },
@@ -95,6 +113,12 @@ beforeAll(() => {
 beforeEach(() => {
   signedIn = false;
   renewals = 0;
+  assertions = 0;
+  sessionPosts = 0;
+  sessionAnswer = {
+    code: "EMBED_ASSERTION_EXPIRED",
+    message: "That has expired.",
+  };
   setCurrentOrganization(undefined);
   queryClient.clear();
   localStorage.clear();
@@ -102,7 +126,10 @@ beforeEach(() => {
   globalThis.fetch = pageFetch();
   configureEmbed({
     apiBaseUrl: `http://127.0.0.1:${openbot.port}`,
-    getAssertion: async () => "assertion",
+    getAssertion: async () => {
+      assertions++;
+      return "assertion";
+    },
   });
 });
 afterEach(async () => {
@@ -121,14 +148,14 @@ afterAll(async () => {
 });
 
 /** Runs the guard and returns what it threw, or undefined when it let the visit through. */
-async function runGuard(preload = false): Promise<unknown> {
+async function runGuard(preload = false, href = "/"): Promise<unknown> {
   const { beforeLoad } = AuthedRoute.options as unknown as {
     beforeLoad: (args: unknown) => Promise<unknown>;
   };
   try {
     await beforeLoad({
       context: { queryClient },
-      location: { pathname: "/", href: "/" },
+      location: { pathname: new URL(href, "http://x").pathname, href },
       preload,
     });
   } catch (thrown) {
@@ -174,7 +201,61 @@ test("a refusal goes to the refusal page with its code and message", async () =>
   expect(options.search).toEqual({
     code: "EMBED_ASSERTION_EXPIRED",
     message: "That has expired.",
+    next: "/",
   });
+});
+
+test("the refusal page is told where the person was headed", async () => {
+  authedGuardDeps.renew = async () => ({ code: "EMBED_X", message: "No." });
+  const options = redirectOf(await runGuard(false, "/channel/c1?tab=files"));
+  expect(options.search).toMatchObject({ next: "/channel/c1?tab=files" });
+});
+
+test("a refusal asks the host once and OpenBot once, though the read before the renewal was refused too", async () => {
+  const options = redirectOf(await runGuard());
+  expect(options.to).toBe("/embed-refused");
+  expect(options.search).toMatchObject({ code: "EMBED_ASSERTION_EXPIRED" });
+  expect(assertions).toBe(1);
+  expect(sessionPosts).toBe(1);
+});
+
+test("an accepted renewal asks the host once and lets the visit through", async () => {
+  sessionAnswer = "accept";
+  expect(await runGuard()).toBeUndefined();
+  expect(assertions).toBe(1);
+  expect(sessionPosts).toBe(1);
+});
+
+test("a preload neither asks the host nor OpenBot for a session", async () => {
+  sessionAnswer = "accept";
+  const options = redirectOf(await runGuard(true));
+  expect(options.to).toBe("/embed-refused");
+  expect(assertions).toBe(0);
+  expect(sessionPosts).toBe(0);
+});
+
+test("after signing out here, a visit is shown it is signed out and asks the host for nothing", async () => {
+  sessionAnswer = "accept";
+  markEmbeddedSignedOut();
+  const options = redirectOf(await runGuard());
+  expect(options.to).toBe("/embed-refused");
+  expect(options.search).toMatchObject({ code: EMBED_SIGNED_OUT });
+  expect(assertions).toBe(0);
+  expect(sessionPosts).toBe(0);
+});
+
+test("after signing out here, the host configuring the app again lets it renew", async () => {
+  sessionAnswer = "accept";
+  markEmbeddedSignedOut();
+  configureEmbed({
+    apiBaseUrl: `http://127.0.0.1:${openbot.port}`,
+    getAssertion: async () => {
+      assertions++;
+      return "fresh";
+    },
+  });
+  expect(await runGuard()).toBeUndefined();
+  expect(assertions).toBe(1);
 });
 
 test("an accepted renewal that still leaves nobody signed in goes to the refusal page", async () => {

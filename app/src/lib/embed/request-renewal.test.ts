@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { tryClient } from "../client";
 import { configureEmbed, resetEmbedForTests } from "./config";
-import { EMBED_SESSION_PATH } from "./session";
+import { EMBED_SESSION_PATH, withoutEmbedRenewal } from "./session";
 
 const realFetch = globalThis.fetch;
 let calls: { url: string; init?: RequestInit }[];
@@ -105,4 +105,16 @@ test("a 401 on the renewal request itself is not renewed or retried", async () =
   const response = await tryClient(EMBED_SESSION_PATH, { method: "POST" });
   expect(response.status).toBe(401);
   expect(calls).toHaveLength(1);
+});
+
+test("a 401 while renewing is held off is returned with no renewal", async () => {
+  embed();
+  api = [401, 200];
+  const response = await withoutEmbedRenewal(() => tryClient("/api/things"));
+  expect(response.status).toBe(401);
+  expect(renewals()).toHaveLength(0);
+  // Once the hold ends, a refusal renews again.
+  api = [401, 200];
+  expect((await tryClient("/api/things")).status).toBe(200);
+  expect(renewals()).toHaveLength(1);
 });

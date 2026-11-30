@@ -5,7 +5,8 @@
  * an assertion; OpenBot checks it and starts a session cookie. When that session runs out the page
  * asks the host for a fresh assertion and trades it in again, without asking the person anything.
  */
-import { apiUrl, embedConfig } from "./config";
+import { withClientName } from "../client";
+import { apiUrl, embedConfig, embedConfigGeneration } from "./config";
 
 /** Where the host's assertion is traded for an OpenBot session. */
 export const EMBED_SESSION_PATH = "/api/auth/embed/session";
@@ -22,7 +23,23 @@ const UNAVAILABLE: EmbedRefusal = {
   message: "Couldn't reach OpenBot. Try again in a moment.",
 };
 
+/** The refusal's code for a person who signed out here: the page says so and offers nothing to retry. */
+export const EMBED_SIGNED_OUT = "EMBED_SIGNED_OUT";
+
+/** What the page says to a person who signed out here, under the heading "You're signed out". */
+export const EMBED_SIGNED_OUT_MESSAGE =
+  "Open OpenBot again from your app to sign back in.";
+
+const SIGNED_OUT: EmbedRefusal = {
+  code: EMBED_SIGNED_OUT,
+  message: EMBED_SIGNED_OUT_MESSAGE,
+};
+
 let inFlight: Promise<"ok" | EmbedRefusal> | undefined;
+/** Reads under way that must not renew (`withoutEmbedRenewal`). */
+let held = 0;
+/** The configuration the person signed out under (`markEmbeddedSignedOut`). */
+let signedOutUnder: number | undefined;
 
 async function renew(): Promise<"ok" | EmbedRefusal> {
   const noAssertion: EmbedRefusal = {
@@ -42,13 +59,13 @@ async function renew(): Promise<"ok" | EmbedRefusal> {
     response = await fetch(apiUrl(EMBED_SESSION_PATH), {
       method: "POST",
       credentials: "include",
-      headers: { "content-type": "application/json" },
+      headers: withClientName({ "content-type": "application/json" }),
       body: JSON.stringify({ assertion }),
     });
   } catch {
     return UNAVAILABLE;
   }
-  if (response.status === 200) return "ok";
+  if (response.ok) return "ok";
   try {
     const body = (await response.json()) as Partial<EmbedRefusal> | null;
     if (typeof body?.code === "string" && typeof body.message === "string")
@@ -59,18 +76,75 @@ async function renew(): Promise<"ok" | EmbedRefusal> {
   return UNAVAILABLE;
 }
 
-/** Start a session from the host's assertion. Callers at the same moment share one attempt. */
+/**
+ * Start a session from the host's assertion. Callers at the same moment share one attempt. After the
+ * person signed out here it is refused at once, without asking the host (`embeddedSignedOut`).
+ */
 export function renewEmbedSession(): Promise<"ok" | EmbedRefusal> {
+  if (embeddedSignedOut()) return Promise.resolve(SIGNED_OUT);
   inFlight ??= renew().finally(() => {
     inFlight = undefined;
   });
   return inFlight;
 }
 
-/** End the OpenBot session. The host's own sign-in is untouched. */
-export async function signOutEmbedded(): Promise<void> {
-  await fetch(apiUrl("/api/auth/sign-out"), {
-    method: "POST",
-    credentials: "include",
-  });
+/**
+ * Run `read` with no request renewing the session while it runs. The sign-in gate reads who is
+ * signed in this way and renews once itself: the host's assertion is good for one use, and every
+ * request in that read would otherwise renew on its own refusal. A hover's preload only reads, so
+ * nothing it sends renews. A request refused meanwhile, from anywhere on the page, is answered as it
+ * came; the next one renews.
+ */
+export async function withoutEmbedRenewal<T>(
+  read: () => Promise<T>,
+): Promise<T> {
+  held++;
+  try {
+    return await read();
+  } finally {
+    held--;
+  }
+}
+
+/** Whether a request refused now may renew the session (`withoutEmbedRenewal`). */
+export function embedRenewalAllowed(): boolean {
+  return held === 0;
+}
+
+/**
+ * The person signed out of OpenBot here. Nothing renews the session from the host's assertion again
+ * until the host configures the app afresh (`configureEmbed`) or the page loads again: otherwise the
+ * next request would sign them straight back in.
+ */
+export function markEmbeddedSignedOut(): void {
+  signedOutUnder = embedConfigGeneration();
+}
+
+/** Whether the person signed out under the configuration in force (`markEmbeddedSignedOut`). */
+export function embeddedSignedOut(): boolean {
+  return (
+    signedOutUnder !== undefined && signedOutUnder === embedConfigGeneration()
+  );
+}
+
+/**
+ * One socket's renewal. Embedded, a socket whose session ran out is refused before it opens, and a
+ * browser only sees it close. So a socket that closed before it ever opened renews the session once
+ * and is opened again at once; it renews again only after a socket has opened since. Standalone, or
+ * when the renewal is refused, it is opened again the way it always was.
+ */
+export function embedSocketRenewal() {
+  let renewed = false;
+  return {
+    /** The socket opened: a later refusal may renew again. */
+    opened(): void {
+      renewed = false;
+    },
+    /** The socket closed before it opened. True when the session was renewed, to reconnect now. */
+    async closedBeforeOpening(): Promise<boolean> {
+      if (renewed || !embedConfig()) return false;
+      renewed = true;
+      return (await renewEmbedSession()) === "ok";
+    },
+  };
 }

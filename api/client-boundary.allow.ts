@@ -213,19 +213,13 @@ export const ALLOWED: Allowed[] = [
     file: "app/src/lib/embed/session.ts",
     what: "fetch()",
     rule: "sign-in-protocol",
-    why: "trades the host app's assertion for a session, and ends it, on Better Auth's own addresses",
+    why: "trades the host app's assertion for a session, on Better Auth's own address",
   },
   {
     file: "app/src/lib/embed/session.ts",
     what: "/api/auth/embed/session",
     rule: "sign-in-protocol",
     why: "where the host app's assertion is traded for a session",
-  },
-  {
-    file: "app/src/lib/embed/session.ts",
-    what: "/api/auth/sign-out",
-    rule: "sign-in-protocol",
-    why: "Better Auth's own address that ends a session",
   },
   {
     file: "app/src/lib/organizations/queries.ts",

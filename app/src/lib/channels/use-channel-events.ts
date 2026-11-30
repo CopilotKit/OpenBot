@@ -8,6 +8,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { HELD_OUT_NOW, holdOut, SSO_REQUIRED_CLOSE } from "@/lib/auth/held-out";
 import { CAPABILITIES } from "@/lib/client";
+import { embedSocketRenewal } from "@/lib/embed/session";
 import { nudgeMoment } from "@/lib/notices";
 import {
   isBotReply,
@@ -634,12 +635,23 @@ export function useChannelEvents() {
     let retryTimer: number | undefined;
     let retryDelay = FIRST_RETRY_MS;
     let stopped = false;
+    // Embedded, a socket refused for want of a session renews it once and opens again at once.
+    const renewal = embedSocketRenewal();
+
+    const retryLater = () => {
+      if (stopped) return;
+      retryTimer = window.setTimeout(connect, retryDelay);
+      retryDelay = Math.min(retryDelay * 2, MAX_RETRY_MS);
+    };
 
     const connect = () => {
       if (stopped) return;
+      let opened = false;
       socket = new WebSocket(socketUrl());
 
       socket.onopen = () => {
+        opened = true;
+        renewal.opened();
         retryDelay = FIRST_RETRY_MS;
         /*
          * A turn's end said while the socket was down was never heard, so what it said before is
@@ -755,8 +767,15 @@ export function useChannelEvents() {
           holdOut(HELD_OUT_NOW);
           return;
         }
-        retryTimer = window.setTimeout(connect, retryDelay);
-        retryDelay = Math.min(retryDelay * 2, MAX_RETRY_MS);
+        if (!opened) {
+          renewal.closedBeforeOpening().then((renewed) => {
+            if (stopped) return;
+            if (renewed) connect();
+            else retryLater();
+          }, retryLater);
+          return;
+        }
+        retryLater();
       };
     };
 

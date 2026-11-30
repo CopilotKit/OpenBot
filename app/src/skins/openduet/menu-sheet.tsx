@@ -39,7 +39,10 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { signOutMutationOptions } from "@/lib/auth/mutations";
+import {
+  openSignedOutPage,
+  signOutMutationOptions,
+} from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
@@ -300,7 +303,7 @@ export function MenuSheet({
                 onClick={async () => {
                   const { leaving } = await signOut.mutateAsync();
                   close();
-                  if (!leaving) await navigate({ to: "/sign" });
+                  if (!leaving) await openSignedOutPage(navigate);
                 }}
                 type="button"
               >

@@ -1,4 +1,5 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import type { UseNavigateResult } from "@tanstack/react-router";
 import { updatePerson } from "@/lib/api/generated/people/people";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -8,6 +9,7 @@ import {
 } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { embedConfig } from "@/lib/embed/config";
+import { EMBED_SIGNED_OUT, markEmbeddedSignedOut } from "@/lib/embed/session";
 import { forgetThisBrowser } from "@/lib/web-push/mutations";
 import { clearSkin } from "@/skins/store";
 import { authClient } from "./client";
@@ -25,9 +27,13 @@ const SIGN_OUT_UNFINISHED = "Signing out did not finish. Try again.";
 async function signOut() {
   const answered = await authClient.signOut().catch(() => null);
   if (!answered || answered.error) throw new Error(SIGN_OUT_UNFINISHED);
-  // Embedded, the host app is told. Whatever it does with that is its own business and never undoes a sign-out.
+  const embed = embedConfig();
+  if (!embed) return;
+  // Embedded, nothing renews the session from the host's assertion until the host opens OpenBot afresh.
+  markEmbeddedSignedOut();
+  // The host app is told. Whatever it does with that is its own business and never undoes a sign-out.
   try {
-    embedConfig()?.onSignedOut?.();
+    embed.onSignedOut?.();
   } catch {
     // ignored
   }
@@ -79,6 +85,21 @@ async function hostedHere(queryClient: QueryClient): Promise<boolean> {
 export type SignedOut = { leaving: boolean };
 
 /**
+ * Where the app goes after a sign-out that did not leave: the sign-in screen, or, embedded, the page
+ * that says the person is signed out. The web sign-in screen is never theirs inside the host's page.
+ */
+export function openSignedOutPage(
+  navigate: UseNavigateResult<string>,
+): Promise<void> {
+  if (embedConfig())
+    return navigate({
+      to: "/embed-refused",
+      search: { code: EMBED_SIGNED_OUT },
+    });
+  return navigate({ to: "/sign" });
+}
+
+/**
  * Every way out of OpenBot signs out through here, the skins' own menus included.
  *
  * Push notifications in this browser end with the sign-out (`forgetThisBrowser`), so the next
@@ -92,6 +113,9 @@ export type SignedOut = { leaving: boolean };
  * what "Continue with OpenBot by CopilotKit" uses. So once OpenBot has signed them out, the browser goes through
  * the hosted sign-out, which ends that sign-in too and comes back to the sign-in screen: the next person to sign in
  * here chooses their own account rather than being signed in as the last one.
+ *
+ * Embedded, the page belongs to the host app, so it is never sent to the hosted sign-out: the person
+ * stays on the host's page and is shown that they are signed out (`openSignedOutPage`).
  */
 export function signOutMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
@@ -102,7 +126,9 @@ export function signOutMutationOptions(queryClient: QueryClient) {
         await signOutThroughDesktop();
         return { leaving: true };
       }
-      const hosted = await hostedHere(queryClient);
+      // Embedded, the window is the host app's: it is never sent anywhere else to finish the sign-out.
+      const hosted =
+        embedConfig() === undefined && (await hostedHere(queryClient));
       // While still signed in, so the server can be told. Never holds the sign-out up for long.
       await forgetThisBrowser();
       await signOut();
