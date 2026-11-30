@@ -2,6 +2,7 @@ import {
   type Icon,
   IconAdjustments,
   IconArrowUpRight,
+  IconCalendarEvent,
   IconChecks,
   IconCloudComputing,
   IconCode,
@@ -12,6 +13,7 @@ import {
   IconMessages,
   IconSchool,
   IconSparkles,
+  IconTerminal2,
   IconUsers,
   IconUsersGroup,
 } from "@tabler/icons-react";
@@ -33,6 +35,7 @@ import {
   type BusinessFeatureIcon,
   bookingCalendarSrc,
   type DesktopBusinessPlace,
+  SETUP_GUIDE_URL,
 } from "../../shared/openbot-for-business";
 import { CloudMarks } from "./CloudMarks";
 import { ExternalLink } from "./ExternalLink";
@@ -126,40 +129,66 @@ export function BusinessBooker({
       {head}
       <section
         className="business-page"
-        aria-labelledby={way ? "business-way" : undefined}
-        aria-label={way ? undefined : "OpenBot for Business"}
+        aria-labelledby={way === "cloud" ? "business-way" : undefined}
+        aria-label={way === "cloud" ? undefined : "OpenBot for Business"}
       >
         {way && (
           <div className="business-way">
-            <p id="business-way">{BUSINESS_WAY_LINES[way]}</p>
+            {way === "cloud" && (
+              <p id="business-way">{BUSINESS_WAY_LINES[way]}</p>
+            )}
             {way === "self-hosted" && <CloudMarks />}
           </div>
         )}
-        <div className="business-book">
-          <button
-            type="button"
-            ref={bookButton}
-            onClick={() => setBooking(true)}
-          >
-            Book a demo
-          </button>
+        <div className="business-paths">
+          <section className="business-path" aria-labelledby="path-guide">
+            <IconTerminal2
+              className="business-path-icon"
+              aria-hidden="true"
+              stroke={1.75}
+            />
+            <h3 id="path-guide">Set it up yourself</h3>
+            <p>
+              Give our setup guide to your coding agent. It installs OpenBot in
+              your own cloud.
+            </p>
+            <ExternalLink
+              className="button-link primary"
+              href={SETUP_GUIDE_URL}
+            >
+              Open the setup guide
+              <IconArrowUpRight aria-hidden="true" stroke={1.75} />
+            </ExternalLink>
+          </section>
+          <section className="business-path" aria-labelledby="path-demo">
+            <IconCalendarEvent
+              className="business-path-icon"
+              aria-hidden="true"
+              stroke={1.75}
+            />
+            <h3 id="path-demo">Talk to us</h3>
+            <p>Book a demo, or scope a proof of concept with us.</p>
+            <button
+              type="button"
+              className="quiet"
+              ref={bookButton}
+              onClick={() => setBooking(true)}
+            >
+              Book a demo
+            </button>
+          </section>
         </div>
-        <div className="business-features">
+        <section className="business-features" aria-labelledby="business-adds">
+          <h3 id="business-adds" className="business-adds">
+            What it adds
+          </h3>
           {BUSINESS_FEATURE_GROUPS.map((group) => (
             <section className="business-row" key={group.title}>
               <h3>{group.title}</h3>
               <p>{group.summary}</p>
             </section>
           ))}
-        </div>
-        <ul className="business-all" aria-label="Everything it adds">
-          {BUSINESS_FEATURE_GROUPS.flatMap((group) =>
-            group.features.map((feature) => (
-              <li key={feature.title}>{feature.title}</li>
-            )),
-          )}
-          <li>{BUSINESS_FEATURES_MORE}</li>
-        </ul>
+        </section>
       </section>
     </>
   );

@@ -1,3 +1,4 @@
+import { IconBolt, IconMoon, IconWorld } from "@tabler/icons-react";
 import { useEffect } from "react";
 import type { Connecting } from "./ConnectToOpenBot";
 import { ExternalLink } from "./ExternalLink";
@@ -99,10 +100,20 @@ export function CloudSignIn({
   }, [focus, connecting.action]);
   return (
     <section className="cloud-sign-in" aria-label="OpenBot Cloud">
-      <p className="lede">
-        This app connects to OpenBot Cloud, where your Bots run. Your account,
-        Bots and conversations are the same here and at {host}.
-      </p>
+      <ul className="cloud-facts">
+        <li>
+          <IconBolt aria-hidden="true" stroke={1.75} />
+          Nothing to install. You&apos;re set up in seconds.
+        </li>
+        <li>
+          <IconWorld aria-hidden="true" stroke={1.75} />
+          The same account, Bots and conversations here and at {host}.
+        </li>
+        <li>
+          <IconMoon aria-hidden="true" stroke={1.75} />
+          Your Bots keep working while this computer sleeps.
+        </li>
+      </ul>
       {phase === "waiting" ? (
         <>
           <StatusLine>Finish signing in in your browser.</StatusLine>

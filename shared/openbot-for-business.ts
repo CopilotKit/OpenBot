@@ -13,6 +13,14 @@
 export const BUSINESS_URL = "https://open.bot/business";
 
 /**
+ * The guide a company's coding agent reads to install OpenBot in its own cloud or on-prem, with no
+ * call first: plain server-rendered text for an agent, with a Markdown twin at the same address
+ * plus `.md`. Desktop's first screen offers it beside Book a demo.
+ */
+export const SETUP_GUIDE_URL =
+  "https://open.bot/resources/enterprise-agent-guide";
+
+/**
  * The OpenBot for Business booking event on Calendly: the same calls the page above books. The
  * onboarding step, the OpenBot for Business dialog and Desktop's first screen embed it, and fall
  * back to {@link BUSINESS_URL} when it can't load.

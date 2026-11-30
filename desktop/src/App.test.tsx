@@ -18,7 +18,6 @@ import { DOESNT_UPDATE_ITSELF } from "../../shared/desktop-updates";
 import {
   BOOK_A_DEMO_LINE,
   BUSINESS_FEATURE_GROUPS,
-  BUSINESS_FEATURES_MORE,
 } from "../../shared/openbot-for-business";
 import { DEFAULT_HARNESS } from "./harness";
 
@@ -830,8 +829,11 @@ test("the first screen offers OpenBot (Self-Contained), then OpenBot for Busines
     [...view.container.querySelectorAll(".lede")].map((p) => p.textContent),
   ).toEqual([
     "Every part of OpenBot runs on this computer: the app, its server and database, your Bots' memory, and a computer for each Bot to work on.",
-    "Setup takes 1 to 10 minutes, depending on your internet speed.",
   ]);
+  // How long setup takes, beside Install.
+  expect(view.container.querySelector(".install-time")?.textContent).toBe(
+    "Setup takes 1 to 10 minutes, depending on your internet speed.",
+  );
   expect(
     [...view.container.querySelectorAll(".needs-list li")].map(
       (item) => item.textContent,
@@ -888,38 +890,31 @@ test("picking OpenBot for Business shows its way, what it adds and Book a demo, 
     view.queryByRole("heading", { name: "What this computer needs" }),
   ).toBeNull();
   const page = () => document.querySelector(".sheet") as HTMLElement;
-  expect(
-    view.getByText(
-      "Deploy in your own VPC on AWS, Azure or GCP, on-prem, or on OpenBot Cloud",
-    ),
-  ).toBeTruthy();
   // Cloud's way: we run it, and no clouds' marks on the page.
   expect(
     view.getByText("We run OpenBot for you on OpenBot Cloud."),
   ).toBeTruthy();
   expect(page().querySelectorAll(".cloud-mark")).toHaveLength(0);
-  // What it adds, in the app's words: its three groups, each summed up in a sentence, then every
-  // feature and "And tons more", all showing. No calendar yet.
+  // Its two ways on, the setup guide and a demo, then what it adds in the app's words: its three
+  // groups, each summed up in a sentence. No calendar yet.
   expect(
     view.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
   ).toEqual([
+    "Set it up yourself",
+    "Talk to us",
+    "What it adds",
     "For your whole organization",
     "Where your Bots work",
     "In control",
   ]);
+  expect(
+    view
+      .getByRole("link", { name: /^Open the setup guide/ })
+      .getAttribute("href"),
+  ).toBe("https://open.bot/resources/enterprise-agent-guide");
   for (const group of BUSINESS_FEATURE_GROUPS) {
     expect(view.getByText(group.summary)).toBeTruthy();
   }
-  expect(
-    within(view.getByRole("list", { name: "Everything it adds" }))
-      .getAllByRole("listitem")
-      .map((item) => item.textContent),
-  ).toEqual([
-    ...BUSINESS_FEATURE_GROUPS.flatMap((group) =>
-      group.features.map((feature) => feature.title),
-    ),
-    BUSINESS_FEATURES_MORE,
-  ]);
   expect(view.queryByTitle("Booking calendar")).toBeNull();
   expectPlain(view);
   // Self-Hosted: a company's own cloud or on-prem, with the clouds' marks.
@@ -929,7 +924,9 @@ test("picking OpenBot for Business shows its way, what it adds and Book a demo, 
   await userEvent.click(ownCloud);
   expect([business.checked, ownCloud.checked]).toEqual([false, true]);
   expect(
-    view.getByText("Run it in your own VPC on AWS, Azure or GCP, or on-prem."),
+    view.getByText(
+      "For your whole team, in your own VPC on AWS, Azure or GCP, or on-prem.",
+    ),
   ).toBeTruthy();
   expect(
     view.queryByText("We run OpenBot for you on OpenBot Cloud."),
@@ -942,7 +939,7 @@ test("picking OpenBot for Business shows its way, what it adds and Book a demo, 
   expect(
     view.queryByRole("heading", { name: "OpenBot for Business" }),
   ).toBeNull();
-  expect(view.queryByText("A full audit trail, with export")).toBeNull();
+  expect(view.queryByText(BUSINESS_FEATURE_GROUPS[2].summary)).toBeNull();
   expect(view.getByText(BOOK_A_DEMO_LINE)).toBeTruthy();
   // The calendar: OpenBot for Business's Calendly event, as an inline embed, while it loads.
   const calendar = view.getByTitle("Booking calendar") as HTMLIFrameElement;
@@ -989,7 +986,7 @@ test("picking OpenBot for Business shows its way, what it adds and Book a demo, 
   // Back: the features again, with Book a demo focused, and no calendar.
   await userEvent.click(view.getByRole("button", { name: "Back" }));
   expect(view.queryByTitle("Booking calendar")).toBeNull();
-  expect(view.getByText("A full audit trail, with export")).toBeTruthy();
+  expect(view.getByText(BUSINESS_FEATURE_GROUPS[2].summary)).toBeTruthy();
   expect(document.activeElement).toBe(
     view.getByRole("button", { name: "Book a demo" }),
   );
@@ -1759,7 +1756,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     // Cloud's sign-in is what the screen opens on: nothing to type.
     expect(
       view.getByText(
-        "This app connects to OpenBot Cloud, where your Bots run. Your account, Bots and conversations are the same here and at my.open.bot.",
+        "The same account, Bots and conversations here and at my.open.bot.",
       ),
     ).toBeTruthy();
     expect(view.queryByLabelText("Your company's OpenBot address")).toBeNull();
@@ -1782,7 +1779,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     expect(radios[1]?.checked).toBe(true);
     expect(
       view.getByText(
-        "Run it in your own VPC on AWS, Azure or GCP, or on-prem.",
+        "For your whole team, in your own VPC on AWS, Azure or GCP, or on-prem.",
       ),
     ).toBeTruthy();
     expect(document.querySelectorAll(".sheet .cloud-mark")).toHaveLength(4);
@@ -1965,7 +1962,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     ).toBeNull();
     expect(
       view.getByText(
-        "This app connects to OpenBot Cloud, where your Bots run. Your account, Bots and conversations are the same here and at my.open.bot.",
+        "The same account, Bots and conversations here and at my.open.bot.",
       ),
     ).toBeTruthy();
     expect(
@@ -2064,7 +2061,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
       const view = await renderApp();
       await userEvent.click(view.getByRole("radio", { name: /^Cloud/ }));
       expect(
-        view.getByText(/the same here and at cloud-test\.example\.com\./),
+        view.getByText(/conversations here and at cloud-test\.example\.com\./),
       ).toBeTruthy();
       const from = invokeCalls.length;
       await userEvent.click(
@@ -2139,7 +2136,9 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
       const view = await renderApp();
       await userEvent.click(view.getByRole("radio", { name: /^Cloud/ }));
       expect(
-        view.getByText(/the same here and at my\.cloud-test\.example\.com\./),
+        view.getByText(
+          /conversations here and at my\.cloud-test\.example\.com\./,
+        ),
       ).toBeTruthy();
       const from = invokeCalls.length;
       await userEvent.click(

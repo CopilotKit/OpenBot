@@ -1,8 +1,11 @@
 import {
   IconBuilding,
   IconCloud,
+  IconCpu,
+  IconDatabase,
   IconDeviceLaptop,
   IconServer2,
+  IconStack2,
 } from "@tabler/icons-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { BusinessBooker, type BusinessWay } from "./BusinessBooker";
@@ -22,7 +25,7 @@ export { CloudMarks };
 
 /** What the first choice is: OpenBot, whole, on this computer. */
 export const SELF_CONTAINED_SUMMARY =
-  "Everything runs on this computer, for trying it or personal use.";
+  "Everything runs on this computer, for a single user.";
 
 /** The way to OpenBot (Self-Contained) at the foot of the first screen, with OpenBot Cloud on. */
 export const SELF_CONTAINED_ASIDE = "Want everything to run on this computer?";
@@ -76,6 +79,9 @@ export const SELF_CONTAINED_NEEDS = [
   "4 CPU cores or more",
   "40 GB of free disk space",
 ] as const;
+
+/** Each need's icon, in `SELF_CONTAINED_NEEDS`' order: the computer, memory, CPU, disk. */
+const NEED_ICONS = [IconDeviceLaptop, IconStack2, IconCpu, IconDatabase];
 
 /** Where OpenBot runs: on this computer, or at an address this app connects to. */
 export type Hosting = "this-computer" | "connect";
@@ -255,7 +261,7 @@ export function Welcome({
           ? // Not where it runs: the page's next line says that, for the picked way.
             {
               name: "OpenBot for Business",
-              line: "For your whole team. Book a demo to see it.",
+              line: "For your whole team, in your own VPC on AWS, Azure or GCP, or on-prem.",
             }
           : { name: "OpenBot (Self-Contained)", line: SELF_CONTAINED_SUMMARY };
   const pageHead = (
@@ -450,9 +456,15 @@ function SelfContained({
           on.
         </p>
         <ul className="needs-list">
-          {SELF_CONTAINED_NEEDS.map((need) => (
-            <li key={need}>{need}</li>
-          ))}
+          {SELF_CONTAINED_NEEDS.map((need, index) => {
+            const NeedIcon = NEED_ICONS[index] ?? IconDeviceLaptop;
+            return (
+              <li key={need}>
+                <NeedIcon aria-hidden="true" stroke={1.75} />
+                {need}
+              </li>
+            );
+          })}
         </ul>
       </section>
       {resumes ? (
@@ -489,20 +501,18 @@ function Install({
     if (now?.state !== "short") onInstall();
   };
   return (
-    <>
-      <p className="lede">
+    <div className="row install-row">
+      <button
+        type="button"
+        disabled={short || checking}
+        onClick={() => void install()}
+      >
+        Install
+      </button>
+      <p className="install-time">
         Setup takes 1 to 10 minutes, depending on your internet speed.
       </p>
-      <div className="row">
-        <button
-          type="button"
-          disabled={short || checking}
-          onClick={() => void install()}
-        >
-          Install
-        </button>
-      </div>
-    </>
+    </div>
   );
 }
 

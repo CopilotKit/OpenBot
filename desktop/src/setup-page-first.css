@@ -113,7 +113,7 @@ main > .rail + .sheet.welcome.page-first {
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  padding-block: 64px 24px;
+  padding-block: 28px 24px;
   overflow-y: auto;
 }
 
@@ -127,7 +127,7 @@ main > .rail + .sheet.welcome.page-first {
 }
 
 .welcome.page-first .cloud-sign-in > .row {
-  margin-top: 80px;
+  margin-top: 24px;
 }
 
 .welcome.page-first .connect-to-openbot > .text-link {
@@ -136,7 +136,7 @@ main > .rail + .sheet.welcome.page-first {
 
 /* Requirements and the install action use separate parts of the available page height. */
 .sheet.welcome:has(> .needs) > .needs {
-  margin: clamp(32px, 8vh, 64px) 0;
+  margin: 28px 0 0;
   padding: 0;
 }
 
@@ -145,7 +145,7 @@ main > .rail + .sheet.welcome.page-first {
 }
 
 .sheet.welcome:has(> .needs) > .row {
-  margin: 24px 0 0;
+  margin: 28px 0 0;
 }
 
 /* The selected update rail owns identity/history; the right pane holds the current operation. */
@@ -417,15 +417,15 @@ main:has(> .sheet.welcome.page-first) .rail .tile.with-marks > .cloud-marks {
 /* Short windows keep the same groups, with only the generous intervals reduced. */
 @media (max-height: 680px), (max-width: 860px) {
   .welcome.page-first > .welcome-task {
-    padding-block: 32px 16px;
+    padding-block: 20px 16px;
   }
 
   .welcome.page-first :is(.cloud-sign-in, .connect-to-openbot) > .row {
-    margin-top: 28px;
+    margin-top: 20px;
   }
 
   .sheet.welcome:has(> .needs) > .needs {
-    margin-block: 32px;
+    margin-block: 20px 0;
   }
 
   .sheet.welcome:has(> .needs) > .row {
@@ -448,4 +448,132 @@ main:has(> .sheet.welcome.page-first) .rail .tile.with-marks > .cloud-marks {
   .update-layout .update-progress > .row {
     margin-top: 24px;
   }
+}
+
+/*
+ * The first screen's pages, one rhythm: the heading and its line, 28 px, then the page's body and
+ * its way on, packed from the top.
+ */
+
+/* What this computer needs: four facts, each its icon and its words, two to a line. */
+.sheet.welcome .needs-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sheet.welcome .needs-list li svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--text-secondary);
+}
+
+/* Install with how long it takes beside it, as one group. */
+.row.install-row {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.install-time {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--text-secondary);
+}
+
+/*
+ * OpenBot for Business's two ways on, side by side: set it up yourself from the setup guide, or
+ * talk to us. Each is a quiet card: its icon, its name, a sentence, and its button at the foot.
+ */
+.business-paths {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.business-path a.button-link.primary {
+  width: auto;
+}
+
+.business-path {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+}
+
+.business-path-icon {
+  width: 20px;
+  height: 20px;
+  margin-bottom: 4px;
+  color: var(--text-secondary);
+}
+
+.business-path h3 {
+  margin: 0;
+  font-size: var(--text-base);
+  line-height: 22px;
+  font-weight: 600;
+}
+
+.business-path p {
+  flex: 1 1 auto;
+  margin: 0 0 10px;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--text-secondary);
+  text-wrap: pretty;
+}
+
+/* OpenBot Cloud in three facts, each its icon and one line. */
+.cloud-facts {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-base);
+  line-height: 22px;
+  color: var(--text-primary);
+}
+
+.cloud-facts li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.cloud-facts li svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  color: var(--text-secondary);
+}
+
+/* The page's clouds, a little under the line that names them. */
+.welcome .business-page .business-way {
+  margin-top: 10px;
+}
+
+/* What OpenBot for Business adds: a quiet label over its rows, which keep their hairlines. */
+.business-features h3.business-adds {
+  margin: 0;
+  padding: 0 0 8px;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.business-features:has(> .business-adds) {
+  border-top: 0;
+}
+
+.business-adds + .business-row {
+  border-top: 1px solid var(--border);
 }
