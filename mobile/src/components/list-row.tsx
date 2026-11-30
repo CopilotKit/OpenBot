@@ -27,7 +27,10 @@ export function ListRow({
   disabled,
   accessibilityLabel,
   accessibilityState,
+  descriptionLines = 3,
 }: {
+  /** How many lines the description may take before it is cut. */
+  descriptionLines?: number;
   leading?: ReactNode;
   title: string;
   description?: string;
@@ -47,7 +50,11 @@ export function ListRow({
           {title}
         </Text>
         {description ? (
-          <Text tone="muted" numberOfLines={3} className="text-sm leading-5">
+          <Text
+            tone="muted"
+            numberOfLines={descriptionLines}
+            className="text-sm leading-5"
+          >
             {description}
           </Text>
         ) : null}

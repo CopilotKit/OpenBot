@@ -44,10 +44,13 @@ function connectedLine(state: AiState): string | null {
 }
 
 export function ConnectAi({
+  framed = false,
   onConnectedChange,
 }: {
   /** Told each time the answer comes in: whether Bots have an AI to run on now. */
   onConnectedChange?: (connected: boolean) => void;
+  /** Onboarding says what it is for in its own words above it: the personal sentence here is left out. */
+  framed?: boolean;
 }) {
   const { data, error, pending, refresh } = useLoad(readAiState);
   const [chosen, setChosen] = useState<PhoneProvider | null>(null);
@@ -132,11 +135,13 @@ export function ConnectAi({
 
   return (
     <View className="gap-6">
-      <Text>
-        {mode === "personal"
-          ? "Bots need an AI model to work. Connect one with an API key. It's personal to you and never shared with your organization."
-          : "Bots need an AI model to work. Connect one with an API key for everyone in your organization."}
-      </Text>
+      {framed && mode === "personal" ? null : (
+        <Text>
+          {mode === "personal"
+            ? "Bots need an AI model to work. Connect one with an API key. It's personal to you and never shared with your organization."
+            : "Bots need an AI model to work. Connect one with an API key for everyone in your organization."}
+        </Text>
+      )}
       {line ? (
         <Rows>
           <Row

@@ -35,6 +35,7 @@ export { default as IconEdit } from "@tabler/icons-react-native/IconEdit";
 export { default as IconEye } from "@tabler/icons-react-native/IconEye";
 export { default as IconEyeOff } from "@tabler/icons-react-native/IconEyeOff";
 export { default as IconFile } from "@tabler/icons-react-native/IconFile";
+export { default as IconHandStop } from "@tabler/icons-react-native/IconHandStop";
 export { default as IconHistory } from "@tabler/icons-react-native/IconHistory";
 export { default as IconInfoCircle } from "@tabler/icons-react-native/IconInfoCircle";
 export { default as IconKey } from "@tabler/icons-react-native/IconKey";

@@ -7,29 +7,32 @@
  * What decides the step is src/setup.ts, from the server's own answers. An OpenBot older than a question is read as
  * nothing to do there, so it never holds anybody out.
  */
-import { Button } from "heroui-native/button";
-import { Description } from "heroui-native/description";
+import { Checkbox } from "heroui-native/checkbox";
 import { Input } from "heroui-native/input";
 import { Label } from "heroui-native/label";
 import { TextField } from "heroui-native/text-field";
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Linking, View } from "react-native";
-import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { withUniwind } from "uniwind";
-import { ApiError } from "./api";
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
+import { ApiError, ME, ORGANIZATION_ID } from "./api";
+import {
+  getApprovalPreferences,
+  updateApprovalPreferences,
+} from "./api/generated/approvals/approvals";
 import type { ServiceTerms } from "./api/generated/model";
 import { authClient } from "./auth";
-import { Notice, Row, Rows, Text, Toggle } from "./components";
+import { BotOrb, ListRow, RowGlyph, Text, Toggle } from "./components";
 import { ConnectAi } from "./connect-ai";
-import { IconFile } from "./icons";
+import { IconHandStop } from "./icons";
 import { unregisterPush } from "./notifications";
+import { OnboardingFrame } from "./onboarding/frame";
+import { IntroReel } from "./onboarding/intro-reel";
 import {
   type Answer,
   needsOnboarding,
@@ -49,9 +52,12 @@ import {
   saveName,
 } from "./setup-api";
 import { useAction } from "./use-action";
+import { useLoad } from "./use-load";
 import { webLink } from "./web-link";
 
-const AwareScrollView = withUniwind(KeyboardAwareScrollView);
+/** How long "All set" shows before the app opens, as the web app's finish. Shorter with less motion. */
+const FINISH_MS = 1200;
+const FINISH_REDUCED_MS = 150;
 
 /** How long the first answer may hold the app before it opens anyway: a slow network decides nothing. */
 const CHECK_WAIT_MS = 8_000;
@@ -126,7 +132,7 @@ export function SetupGate({ gate }: { gate: SetupGateState }) {
   return (
     <View className="absolute inset-0 bg-background" accessibilityViewIsModal>
       {gate.step === "terms" ? (
-        <TermsStep terms={gate.facts.terms} email={email} check={gate.check} />
+        <TermsStep terms={gate.facts.terms} check={gate.check} />
       ) : (
         // Decided once on arrival, from the answers then: a new step is a new flow.
         <OnboardingFlow
@@ -140,100 +146,36 @@ export function SetupGate({ gate }: { gate: SetupGateState }) {
   );
 }
 
-/** One step's page: where it is in the steps, its title, what it asks, and its buttons at the end. */
-function SetupFrame({
-  title,
-  position,
-  children,
-  actions,
-  email,
-}: {
-  title: string;
-  position?: string;
-  children: ReactNode;
-  actions: ReactNode;
-  email?: string;
-}) {
-  const insets = useSafeAreaInsets();
-  return (
-    <AwareScrollView
-      className="flex-1"
-      contentContainerClassName="flex-grow px-4"
-      contentContainerStyle={{
-        paddingTop: insets.top + 32,
-        paddingBottom: insets.bottom + 16,
-      }}
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="interactive"
-      bottomOffset={24}
-    >
-      <View className="w-full max-w-[480px] flex-grow gap-6 self-center">
-        <View className="gap-1">
-          {position ? (
-            <Text variant="caption" tone="muted">
-              {position}
-            </Text>
-          ) : null}
-          <Text variant="title">{title}</Text>
-        </View>
-        {children}
-        <View className="mt-auto gap-3 pt-2">
-          {actions}
-          <SignOut email={email} />
-        </View>
-      </View>
-    </AwareScrollView>
-  );
-}
-
-/** The way out that isn't a skip: who is signed in, and Sign out. */
-function SignOut({ email }: { email?: string }) {
+/** Sign out, from a step: the way out that isn't a skip. */
+function useSignOut() {
   const [busy, setBusy] = useState(false);
-  return (
-    <View className="flex-row items-center justify-between gap-3">
-      <Text
-        variant="caption"
-        tone="muted"
-        numberOfLines={1}
-        className="flex-1 text-sm"
-      >
-        {email ? `Signed in as ${email}` : ""}
-      </Text>
-      <Button
-        size="sm"
-        variant="ghost"
-        isDisabled={busy}
-        onPress={() => {
-          setBusy(true);
-          void (async () => {
-            await unregisterPush().catch(() => {});
-            await authClient.signOut().catch(() => {});
-            setBusy(false);
-          })();
-        }}
-      >
-        {busy ? "Signing out…" : "Sign out"}
-      </Button>
-    </View>
-  );
+  const signOut = () => {
+    setBusy(true);
+    void (async () => {
+      await unregisterPush().catch(() => {});
+      await authClient.signOut().catch(() => {});
+      setBusy(false);
+    })();
+  };
+  return { busy, signOut };
 }
 
 /**
- * The terms, before anything else (OpenBot Cloud): read each in the browser, agree to them, Continue. The agreement
- * is for the version read, so terms that change while the screen is open show unticked, with the server's sentence.
+ * The terms, before anything else (OpenBot Cloud), as the web app's page: read them, tick that you agree, Continue,
+ * or sign out. Each name opens its terms in the browser. The agreement is for the version read, so terms that change
+ * while the screen is open show unticked, with the server's sentence.
  */
 function TermsStep({
   terms,
-  email,
   check,
 }: {
   terms: Answer<ServiceTerms>;
-  email?: string;
   check: () => Promise<void>;
 }) {
   const [agreedTo, setAgreedTo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const out = useSignOut();
   const answered = terms.kind === "answered" ? terms.value : null;
   const current = answered?.current ?? null;
   const checked = current !== null && agreedTo === current.version;
@@ -270,81 +212,142 @@ function TermsStep({
     const link = webLink(address);
     if (link) void Linking.openURL(link.href).catch(() => {});
   };
+  const toggle = (next: boolean) => {
+    if (!current) return;
+    setError("");
+    setAgreedTo(next ? current.version : null);
+  };
 
   return (
-    <SetupFrame
+    <OnboardingFrame
+      stepKey="terms"
+      at={0}
+      of={1}
       title={changed ? "The terms have changed" : "Agree to the terms"}
-      email={email}
-      actions={
-        current ? (
-          <Button isDisabled={!checked || busy} onPress={() => void agree()}>
-            Continue
-          </Button>
-        ) : (
-          <Button isDisabled={busy} onPress={() => void retry()}>
-            Try again
-          </Button>
-        )
-      }
-    >
-      <Text>
-        {changed
+      body={[
+        changed
           ? "Read the new version and agree to it to keep using OpenBot."
-          : "Read the terms for using OpenBot, then agree to them to continue."}
-      </Text>
+          : "Read the terms for using OpenBot, then agree to them to continue.",
+      ]}
+      picture={<IntroReel />}
+      notice={
+        error ||
+        (terms.kind === "failed"
+          ? terms.status === 503
+            ? terms.message
+            : "Couldn't load the terms. Try again to continue."
+          : "")
+      }
+      primary={
+        current
+          ? {
+              label: "Continue",
+              disabled: !checked || busy,
+              onPress: () => void agree(),
+            }
+          : { label: "Try again", disabled: busy, onPress: () => void retry() }
+      }
+      secondary={{
+        label: out.busy ? "Signing out…" : "Sign out",
+        disabled: out.busy,
+        onPress: out.signOut,
+      }}
+    >
       {current ? (
-        <>
-          <Rows>
-            <Row
-              icon={IconFile}
-              title="Terms of Service"
-              description="Opens in your browser."
+        <View className="flex-row items-start gap-3 rounded-xl border border-border p-4">
+          <Checkbox
+            isSelected={checked}
+            isDisabled={busy}
+            onSelectedChange={toggle}
+            accessibilityLabel="I agree to the Terms of Service and Acceptable Use Policy"
+          />
+          <Text className="flex-1" onPress={() => toggle(!checked)}>
+            {"I agree to the "}
+            <Text
+              className="underline"
+              accessibilityRole="link"
               onPress={() => open(current.termsOfServiceUrl)}
-            />
-            <Row
-              icon={IconFile}
-              title="Acceptable Use Policy"
-              description="Opens in your browser."
+            >
+              Terms of Service
+            </Text>
+            {" and "}
+            <Text
+              className="underline"
+              accessibilityRole="link"
               onPress={() => open(current.acceptableUseUrl)}
-            />
-          </Rows>
-          <Rows iconless>
-            <Row
-              title="I agree to the Terms of Service and Acceptable Use Policy"
-              trailing={
-                <Toggle
-                  value={checked}
-                  disabled={busy}
-                  label="I agree to the Terms of Service and Acceptable Use Policy"
-                  onValueChange={(next) => {
-                    setError("");
-                    setAgreedTo(next ? current.version : null);
-                  }}
-                />
-              }
-            />
-          </Rows>
-        </>
+            >
+              Acceptable Use Policy
+            </Text>
+          </Text>
+        </View>
       ) : null}
-      <Notice
-        message={
-          error ||
-          (terms.kind === "failed"
-            ? terms.status === 503
-              ? terms.message
-              : "Couldn't load the terms. Try again to continue."
-            : "")
-        }
-      />
-    </SetupFrame>
+    </OnboardingFrame>
+  );
+}
+
+/** What Bots always ask before, as the web app says it under "Choose when Bots ask". */
+const ALWAYS_ASKS_SHORT =
+  "Bots ask before they delete, send, share, post, or pay in your apps or on websites.";
+
+/**
+ * Extra vigilant, as the web app's switch on Welcome: a Bot asks before every change, not only the ones that can't
+ * be taken back. Saved the moment it is switched.
+ */
+function AskFirstSwitch() {
+  const load = useCallback(
+    () => getApprovalPreferences(ORGANIZATION_ID, ME),
+    [],
+  );
+  const preferences = useLoad(load);
+  const [on, setOn] = useState<boolean | null>(null);
+  const [error, setError] = useState("");
+  const value = on ?? preferences.data?.enabled ?? false;
+  const change = (next: boolean) => {
+    setOn(next);
+    setError("");
+    void updateApprovalPreferences(ORGANIZATION_ID, ME, {
+      enabled: next,
+    }).catch(() => {
+      setOn(!next);
+      setError(
+        "Couldn't change it. Try again, or change it later in Settings.",
+      );
+    });
+  };
+  return (
+    <View className="gap-2">
+      <View className="-mx-4">
+        <ListRow
+          leading={<RowGlyph icon={IconHandStop} />}
+          title="Extra vigilant"
+          descriptionLines={0}
+          description="Require your approval for every change to your apps, websites, and files, including routine edits and updates."
+          trailing={
+            <Toggle
+              value={value}
+              onValueChange={change}
+              disabled={!preferences.data}
+              label="Extra vigilant"
+            />
+          }
+        />
+      </View>
+      {error || (preferences.error && !preferences.data) ? (
+        <Text tone={error ? "danger" : "muted"} className="text-sm">
+          {error ||
+            "Couldn't load this setting. You can change it later in Settings."}
+        </Text>
+      ) : null}
+    </View>
   );
 }
 
 /**
- * Onboarding, as much of the web app's as the phone needs: Welcome, Connect your AI where one is needed, and the
- * person's name where it isn't known. OpenBot for Business is for somebody trying OpenBot on their own computer, so
- * it is never here. The steps are decided once, on arrival: connecting an AI or saving a name doesn't drop the step
- * from under the person. The last step's button finishes onboarding (completeOnboarding) and opens the app.
+ * Onboarding, the web app's (app/src/routes/_authed/onboarding.tsx) at a phone's width: Welcome, Connect your AI where
+ * one is needed, and the person's name where it isn't known. OpenBot for Business is for somebody trying OpenBot on
+ * their own computer, so it is never here. The steps are decided once, on arrival: connecting an AI or saving a name
+ * doesn't drop the step from under the person. The last step's button finishes onboarding (completeOnboarding),
+ * says "All set", and the app opens.
  *
  * Somebody who finished onboarding and only has their AI to connect gets that one step, and its button opens the app.
  */
@@ -373,11 +376,17 @@ function OnboardingFlow({
       ids[0] ??
       "welcome",
   );
+  const [forward, setForward] = useState(true);
   const [name, setName] = useState(() =>
     person && person.needsName !== true ? (person.name ?? "") : "",
   );
+  const [done, setDone] = useState(false);
   const action = useAction();
-  const busy = action.busy !== "";
+  const out = useSignOut();
+  const busy = action.busy !== "" || done;
+  const reduced = useReducedMotion();
+  const shown = useSharedValue(1);
+  const fading = useAnimatedStyle(() => ({ opacity: shown.value }));
 
   // The person's place, kept wherever they go, so they pick up there on the phone or on the web.
   const kept = useRef(person?.onboarding?.step);
@@ -392,75 +401,105 @@ function OnboardingFlow({
 
   const at = ids.indexOf(current);
   const last = at === ids.length - 1;
-  const position =
-    ids.length > 1 ? `Step ${at + 1} of ${ids.length}` : undefined;
 
   async function finish() {
     if (current === "name") await saveName(name.trim());
     if (!onboarded) await finishOnboarding();
+    // "All set" for a moment, then the page fades and the app is theirs.
+    setDone(true);
+    await new Promise((resolve) =>
+      setTimeout(resolve, reduced ? FINISH_REDUCED_MS : FINISH_MS),
+    );
+    await new Promise<void>((resolve) => {
+      shown.value = withTiming(0, { duration: 300 }, () => runOnJS(resolve)());
+    });
     await onDone();
   }
 
+  const go = (next: OnboardingStepId | undefined, ahead: boolean) => {
+    if (!next) return;
+    setForward(ahead);
+    setCurrent(next);
+  };
   const primaryDisabled =
     busy ||
     (current === "ai" && !aiConnected) ||
     (current === "name" && !name.trim());
-  const primary = () => {
-    if (last) void action.run("finish", finish);
-    else {
-      const next = ids[at + 1];
-      if (next) setCurrent(next);
-    }
+  const primary = {
+    label: done
+      ? "All set"
+      : action.busy === "finish"
+        ? "Saving…"
+        : last
+          ? "Get started"
+          : "Continue",
+    done,
+    disabled: primaryDisabled,
+    onPress: () => {
+      if (last) void action.run("finish", finish);
+      else go(ids[at + 1], true);
+    },
   };
-  const previous = at > 0 ? ids[at - 1] : undefined;
+  const frame = {
+    stepKey: current,
+    forward,
+    at,
+    of: ids.length,
+    onBack: at > 0 && !busy ? () => go(ids[at - 1], false) : undefined,
+    notice: action.error
+      ? current === "name"
+        ? action.error
+        : "Couldn't finish setting up. Try again."
+      : undefined,
+    primary,
+  };
 
-  const actions = (
-    <>
-      <Notice
-        message={
-          action.error
-            ? current === "name"
-              ? action.error
-              : "Couldn't finish setting up. Try again."
-            : ""
-        }
-      />
-      <Button isDisabled={primaryDisabled} onPress={primary}>
-        {busy ? "Saving…" : last ? "Get started" : "Continue"}
-      </Button>
-      {previous ? (
-        <Button
-          variant="ghost"
-          isDisabled={busy}
-          onPress={() => setCurrent(previous)}
-        >
-          Back
-        </Button>
-      ) : null}
-    </>
-  );
-
+  let step: React.ReactNode;
   if (current === "ai")
-    return (
-      <SetupFrame
+    step = (
+      <OnboardingFrame
+        {...frame}
         title="Connect your AI"
-        position={position}
-        email={email}
-        actions={actions}
+        body={[
+          "Bots need an AI model to work. Connect one or more by signing in or with an API key. They're personal to you and never shared with your organization.",
+          "You can add more or change them anytime in Settings.",
+        ]}
       >
-        <ConnectAi onConnectedChange={setAiConnected} />
-      </SetupFrame>
+        <View className="gap-6">
+          <ConnectAi framed onConnectedChange={setAiConnected} />
+          {/* Who is signed in, and the way out, under the choices, as the web app's at a phone's width. */}
+          <View className="flex-row items-center justify-between gap-3">
+            <Text tone="muted" numberOfLines={1} className="flex-1 text-sm">
+              {email ? `Signed in as ${email}` : ""}
+            </Text>
+            <Text
+              accessibilityRole="button"
+              className="font-medium text-sm"
+              onPress={out.busy ? undefined : out.signOut}
+            >
+              {out.busy ? "Signing out…" : "Sign out"}
+            </Text>
+          </View>
+        </View>
+      </OnboardingFrame>
     );
-
-  if (current === "name")
-    return (
-      <SetupFrame
+  else if (current === "name")
+    step = (
+      <OnboardingFrame
+        {...frame}
         title="What should we call you?"
-        position={position}
-        email={email}
-        actions={actions}
+        body={["You can change your name later in Settings."]}
+        pictureFirst
+        picture={
+          <BotOrb
+            seed="openbot"
+            name="OpenBot"
+            size={128}
+            state={done ? "idle" : "working"}
+          />
+        }
       >
-        <TextField isRequired>
+        <TextField>
           <Label>Name</Label>
           <Input
             value={name}
@@ -474,24 +513,33 @@ function OnboardingFlow({
             editable={!busy}
             returnKeyType="done"
             onSubmitEditing={() => {
-              if (!primaryDisabled) primary();
+              if (!primaryDisabled) primary.onPress();
             }}
           />
-          <Description>You can change it later.</Description>
         </TextField>
-      </SetupFrame>
+      </OnboardingFrame>
     );
-
-  return (
-    <SetupFrame
-      title="Welcome to OpenBot"
-      position={position}
-      email={email}
-      actions={actions}
-    >
-      <Text>
-        Give work to Bots in plain words. They tell you when it's done.
-      </Text>
-    </SetupFrame>
-  );
+  else
+    step = (
+      <OnboardingFrame
+        {...frame}
+        title="Welcome to OpenBot"
+        body={[
+          "Give work to Bots in plain words. They tell you when it's done.",
+        ]}
+        footnote="You can change this anytime in Settings."
+        picture={<IntroReel />}
+      >
+        <View className="gap-3">
+          <View className="gap-1">
+            <Text accessibilityRole="header" className="font-semibold text-lg">
+              Choose when Bots ask
+            </Text>
+            <Text tone="muted">{ALWAYS_ASKS_SHORT}</Text>
+          </View>
+          <AskFirstSwitch />
+        </View>
+      </OnboardingFrame>
+    );
+  return <Animated.View style={[{ flex: 1 }, fading]}>{step}</Animated.View>;
 }
