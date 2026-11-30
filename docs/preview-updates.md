@@ -1,0 +1,112 @@
+# Nightly and Dev update publication
+
+This is the publication foundation for the proposed desktop update channels. It does not enable preview delivery in production.
+
+| Channel | Source | Cadence |
+| --- | --- | --- |
+| Stable | Reviewed releases | Existing release process |
+| Nightly | A successful CI push to main | One candidate each night |
+| Dev | A successful CI push to main | Each eligible CI completion |
+
+Nightly and Dev both follow main. Both can be extremely unstable. Their features and behavior can disappear or never reach Stable. The Settings flow explains this, and enabling either channel requires a second, blocking confirmation. Publication does not grant a client permission to use a preview channel.
+
+## What this change implements
+
+`preview-build.yml` creates candidate images and internal installers from one exact source commit. Nightly selects a successful main CI run. Dev uses the successful main CI run that triggered it. A pull request's workflow run is never an eligible source. The workflow records `preview-candidate.json`, reuses the existing image and desktop builders, and leaves Stable Latest alone.
+
+These candidate installers are ordinary internal build artifacts. They are not signed updates, and their creation never changes a channel feed.
+
+`preview-signed-build.ts` provides the explicit packaging bridge. It validates the candidate's identity, compiled updater configuration, signing key presence, and exact runtime manifest before calling the existing OS signing builder. It pins the runtime by digest and produces updater archives. It does not provision an OS signing certificate or bypass a signing environment's required reviewers.
+
+`preview-publish.yml` promotes an already assembled, signed prerelease. Its protected job validates metadata, every required platform, runtime image consistency, the source archive checksum, and each updater signature. It advances only the selected preview feed. No step invokes the Stable Latest promotion scripts.
+
+## Build and feed identity
+
+All previews use the existing internal version scheme:
+
+```text
+1.2.4-internal.4821.g123456789abc
+```
+
+Nightly and Dev use the same scheme. The numeric commit count orders builds across both channels. A channel name or a timestamp in SemVer build metadata does not establish ordering. A candidate from a release-candidate branch is refused by this foundation.
+
+`preview-candidate.json` records:
+
+```json
+{
+  "schemaVersion": 1,
+  "channel": "nightly",
+  "version": "1.2.4-internal.4821.g123456789abc",
+  "sourceSha": "123456789abc123456789abc123456789abc1234",
+  "sequence": 4821,
+  "repository": "CopilotKit/OpenBot"
+}
+```
+
+The example is illustrative. The full source commit must agree with the version's short commit and the actual immutable release tag.
+
+Each published preview belongs to its own immutable tag, `v<version>`. Its desktop artifacts, source archive, `container-images.json`, `release-manifest.json`, `preview-candidate.json`, and signed `latest.json` belong to that release. Release metadata must describe that exact commit and channel. The release manifest retains the existing compatibility and migration contract. This foundation does not weaken `release-policy.json` or generate new compatibility claims.
+
+The mutable channel pointers are separate GitHub prereleases:
+
+```text
+https://github.com/<repository>/releases/download/updates-nightly/latest.json
+https://github.com/<repository>/releases/download/updates-dev/latest.json
+```
+
+Their feed uses Tauri's existing `version`, `notes`, `pub_date`, and `platforms` fields. An additional `preview` field records the channel and source identity. Only these three platforms are accepted by the publisher: `darwin-aarch64`, `darwin-x86_64`, and `windows-x86_64`.
+
+The pointer changes after all immutable artifacts exist and every updater signature verifies against the public key in the trusted checkout's signing overlay. A failed verification changes nothing remotely. A failed or older run cannot replace a newer pointer. Publication also requires the previous source commit to be an ancestor of the candidate. Republishing the identical feed is a no-op.
+
+The workflow serializes publishers per channel. GitHub's asset replacement can briefly make `latest.json` unavailable. The desktop controller must retain its last successful answer and retry a failed read. This is not an atomic CDN pointer swap.
+
+## Signed preview packaging
+
+Prepare the internal build identity with the existing version script, from the full source history. Obtain its exact image manifest from the candidate run. Use a protected signing environment for the following command:
+
+```sh
+bun desktop/scripts/desktop-version.ts internal
+bun desktop/scripts/preview-signed-build.ts darwin arm64 \
+  src-tauri/tauri.macos-signing.conf.json /absolute/path/container-images.json
+```
+
+Use `darwin x64` for the Intel Mac build. Use `win32 x64` with `src-tauri/tauri.windows-signing.conf.json` for Windows. The existing signing builder bundles the Intelligence CLI when its overlay is present.
+
+Required configuration:
+
+| Setting | Meaning |
+| --- | --- |
+| `OPENBOT_UPDATE_BUILD_CHANNEL` | Exactly `nightly` or `dev` |
+| `OPENBOT_NIGHTLY_UPDATE_ENDPOINT` | Compiled, credential-free HTTPS Nightly feed |
+| `OPENBOT_DEV_UPDATE_ENDPOINT` | Compiled, credential-free HTTPS Dev feed |
+| `TAURI_SIGNING_PRIVATE_KEY` | Protected updater signing key, inherited through the environment |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Updater key password, when applicable |
+| Existing OS signing settings | Developer ID/notarization on Mac; Authenticode on Windows |
+
+The endpoint for the selected build channel is mandatory. The signing overlay's public key and Stable endpoints remain intact. Downloaded metadata cannot replace the compiled key or choose another endpoint. The wrapper sets `OPENBOT_PINNED_DEPLOYMENT` to the validated image manifest. It never prints the private signing key.
+
+## Activation and remaining integration
+
+Both workflows are inactive unless maintainers explicitly set their repository variables:
+
+- `PREVIEW_CHANNEL_BUILDS_ENABLED=true` permits candidate creation.
+- `PREVIEW_CHANNEL_PUBLISH_ENABLED=true` permits the protected publication workflow.
+
+Before enabling publication, maintainers must create the `preview-publishing` environment with required reviewers and a deployment rule allowing only `main`. Existing signing environments retain their own protections. The publisher accepts dispatches from main only, checks out that workflow commit, and never runs code from the candidate release as publication code.
+
+The following work still separates this foundation from automatic delivery:
+
+- Connect protected OS signing and notarization to complete preview release assembly. Include the source archive, runtime image lists, and reviewed compatibility metadata.
+- Configure signed preview packaging with the compiled channel designation and feed endpoints. Test native installation and relaunch on disposable Mac and Windows installations.
+- Integrate a trusted verified-email entitlement with the native controller. An email displayed by a client is not permission to use a preview feed.
+- Connect the completed signing pipeline to feed publication after required checks. The current promotion workflow is explicit and protected; no background process signs or publishes previews automatically.
+
+A failed Nightly run leaves the previous successful Nightly available. Returning to Stable changes which future releases the client follows. It must not downgrade a database that a preview already migrated.
+
+## Checks
+
+```sh
+bun test scripts/preview-release.test.ts scripts/preview-workflows.test.ts desktop/scripts/preview-signed-build.test.ts
+```
+
+These tests cover identity, platform completeness, feed isolation, stale publication refusal, signature-verifier refusal, and packaging configuration. Actual signatures and a live signed replacement require protected credentials and disposable installed apps. No real preview release was signed, published, or installed while implementing this foundation.

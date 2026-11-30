@@ -1,0 +1,75 @@
+name: Preview feed publication
+
+# Explicit, protected promotion of a signed preview release; never automatic release signing.
+# The environment must allow main only. All code runs from the dispatched main workflow,
+# never from a candidate's potentially old workflow definition.
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Channel feed to advance
+        type: choice
+        options: [nightly, dev]
+        required: true
+      candidate_tag:
+        description: Immutable signed prerelease tag (vX.Y.Z-internal.N.gSHA)
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  # One writer per channel. Do not cancel a publication after it has begun.
+  group: preview-feed-${{ inputs.channel }}
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: vars.PREVIEW_CHANNEL_PUBLISH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require trusted main workflow and preview tag
+        env:
+          REF: ${{ github.ref }}
+          CHANNEL: ${{ inputs.channel }}
+          CANDIDATE_TAG: ${{ inputs.candidate_tag }}
+        run: |
+          if [ "$REF" != refs/heads/main ]; then
+            echo "::error::Preview publication must be dispatched from main."
+            exit 1
+          fi
+          case "$CHANNEL" in nightly|dev) ;; *) exit 1 ;; esac
+          if ! [[ "$CANDIDATE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-internal\.[1-9][0-9]*\.g[0-9a-f]{12}$ ]]; then
+            echo "::error::Expected an immutable internal preview tag."
+            exit 1
+          fi
+  publish:
+    needs: preflight
+    environment: preview-publishing
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.3
+      - name: Install archive signature verifier
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends minisign
+      - name: Validate complete signed release and advance only its preview feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          CHANNEL: ${{ inputs.channel }}
+          CANDIDATE_TAG: ${{ inputs.candidate_tag }}
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/preview-release.XXXXXX")"
+          trap 'rm -rf "$work"' EXIT
+          gh release download "$CANDIDATE_TAG" --repo "$REPOSITORY" --dir "$work"
+          bun scripts/publish-preview.ts --channel "$CHANNEL" --tag "$CANDIDATE_TAG" --repository "$REPOSITORY" --directory "$work"

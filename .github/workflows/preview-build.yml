@@ -1,0 +1,124 @@
+name: Preview candidates
+
+# OFF until maintainers configure preview signing, entitlement, and feed delivery.
+# These are candidate artifacts, not signed application updates or a Stable release.
+on:
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
+  schedule:
+    - cron: "37 7 * * *"
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Candidate channel (Nightly is a daily main snapshot; Dev follows successful main CI)
+        type: choice
+        options: [nightly, dev]
+        default: nightly
+permissions:
+  contents: read
+concurrency:
+  group: preview-candidate-${{ github.event_name == 'schedule' && 'nightly' || inputs.channel || 'dev' }}
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: >-
+      vars.PREVIEW_CHANNEL_BUILDS_ENABLED == 'true' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      commit: ${{ steps.identity.outputs.commit }}
+      version: ${{ steps.identity.outputs.version }}
+      channel: ${{ steps.identity.outputs.channel }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.3
+      - name: Select successful main CI source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          EVENT_SHA: ${{ github.event.workflow_run.head_sha }}
+          REQUESTED_CHANNEL: ${{ inputs.channel }}
+        run: |
+          set -euo pipefail
+          channel="${REQUESTED_CHANNEL:-dev}"
+          if [ "$EVENT" = schedule ]; then channel=nightly; fi
+          gh api "repos/$REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=100" --jq '.workflow_runs' > "$RUNNER_TEMP/main-ci.json"
+          selected="$(bun -e 'import { selectPreviewCandidate } from "./scripts/preview-release.ts"; const runs=await Bun.file(process.argv[1]).json(); console.log(selectPreviewCandidate(runs));' "$RUNNER_TEMP/main-ci.json")"
+          if [ "$EVENT" = workflow_run ]; then
+            # The triggering run itself is successful main CI, even if a newer one completed first.
+            selected="$EVENT_SHA"
+          fi
+          if ! [[ "$selected" =~ ^[0-9a-f]{40}$ ]]; then exit 1; fi
+          git merge-base --is-ancestor "$selected" origin/main
+          git checkout --detach "$selected"
+          bun desktop/scripts/desktop-version.ts internal
+          bun scripts/preview-release.ts --metadata desktop/build-version.json --channel "$channel" --repository "$REPOSITORY" --output preview-candidate.json
+      - id: identity
+        name: Export immutable candidate identity
+        run: |
+          jq -r '"commit=" + .sourceSha, "version=v" + .version, "channel=" + .channel' preview-candidate.json >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: preview-candidate
+          path: preview-candidate.json
+          if-no-files-found: error
+          retention-days: 30
+  images:
+    needs: prepare
+    uses: $/.github/workflows/images.yml
+    with:
+      ref: ${{ needs.prepare.outputs.commit }}
+      tags: ""
+      latest: false
+      manifest_version: ${{ needs.prepare.outputs.version }}
+      backend_tag: main
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+  desktop:
+    needs: [prepare, images]
+    uses: $/.github/workflows/desktop-build.yml
+    with:
+      ref: ${{ needs.prepare.outputs.commit }}
+      channel: internal
+      bundle_cli: true
+      manifest_artifact: ${{ needs.images.outputs.manifest-artifact }}
+      retention_days: 30
+      platforms: '["macos","windows"]'
+  summary:
+    needs: [prepare, images, desktop]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: State candidate delivery boundary
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          CHANNEL: ${{ needs.prepare.outputs.channel }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: |
+          {
+            echo "## $CHANNEL candidate $VERSION"
+            echo "Source: $COMMIT"
+            echo "Images and internal installers are candidate artifacts only."
+            echo "They are not signed updater releases and no channel feed changed."
+            echo "Protected OS signing and release assembly precede Preview feed publication."
+          } >> "$GITHUB_STEP_SUMMARY"
