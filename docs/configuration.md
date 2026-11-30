@@ -94,8 +94,11 @@ Bot, and reaches the model through the server's model gateway with `MODEL_GATEWA
 is set. The engine is required for new Bots: a server that cannot find it refuses them, with a
 sentence telling the person to ask an admin, and logs why. It does not run them on its built-in
 agent instead. The server looks in this order: `LANGGRAPH_TS_AG_UI_URL`; then the picked harness,
-when it is that engine (OpenBot Desktop's); then `LANGGRAPH_TS_COMPOSE_AG_UI_URL`, which
-`docker-compose.yml` always sets to its own `agent-langgraph-ts` service. So Compose and
+when it is that engine (OpenBot Desktop's); then, only where no harness was picked in setup,
+`LANGGRAPH_TS_COMPOSE_AG_UI_URL`, which `docker-compose.yml` always sets to its own
+`agent-langgraph-ts` service. On a Claude or ChatGPT plan, OpenBot Desktop runs the plan's own
+engine (the Claude Agent SDK or the OpenAI Agents SDK) as the picked harness and no LangGraph
+engine, and new Bots run on that plan engine. So Compose and
 `scripts/start.sh` run the engine and wire it in every edition, the personal edition included, and
 OpenBot Desktop needs neither setting. The one-container image runs the engine itself, beside the
 server on the container's loopback, and wires it in with nothing set (see
