@@ -487,15 +487,23 @@ export type ArtifactRefusal = {
   artifact?: ArtifactRef;
 };
 
-function parsedObject(text: unknown): Record<string, unknown> | null {
+/**
+ * An answer as an object, from whichever form it arrives in: the object, its JSON, or its JSON
+ * written as a JSON string again. The built-in runtime hands a tool's text answer on as a JSON string
+ * (`"{\"ok\":true,...}"`), and a connected Bot's run hands it on as it was, so the same answer
+ * reaches the app both ways and must read the same.
+ */
+function parsedObject(text: unknown, depth = 0): Record<string, unknown> | null {
   if (typeof text === "object" && text !== null && !Array.isArray(text))
     return text as Record<string, unknown>;
-  if (typeof text !== "string") return null;
+  if (typeof text !== "string" || depth > 1) return null;
   try {
     const parsed: unknown = JSON.parse(text);
-    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : null;
+    return typeof parsed === "string"
+      ? parsedObject(parsed, depth + 1)
+      : typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : null;
   } catch {
     return null;
   }

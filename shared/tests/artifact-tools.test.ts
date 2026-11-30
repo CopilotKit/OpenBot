@@ -160,6 +160,21 @@ describe("reading an answer back", () => {
     ).toMatchObject({ shared: { visibility: "organization" } });
   });
 
+  /*
+   * FOUND IN THE PARITY TEST. The built-in runtime hands a tool's text answer on as a JSON string of
+   * it, where a connected Bot's run hands it on as it was, so a built-in Bot's cards read nothing.
+   */
+  test("an answer written as a JSON string again reads the same as the answer", () => {
+    const answer = JSON.stringify({ ok: true, artifact: REF });
+    expect(readArtifactAnswer(JSON.stringify(answer))).toEqual(
+      readArtifactAnswer(answer),
+    );
+    expect(readArtifactAnswer(JSON.stringify(answer))).toEqual({
+      ok: true,
+      artifact: REF,
+    });
+  });
+
   test("anything else is not an answer", () => {
     expect(readArtifactAnswer("Error: the run stopped")).toBeNull();
     expect(readArtifactAnswer(undefined)).toBeNull();
