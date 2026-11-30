@@ -1,5 +1,5 @@
 import { Button } from "heroui-native/button";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Pressable, View } from "react-native";
 import {
   IconChevronDown,
@@ -61,9 +61,29 @@ function StepText({ step, quiet }: { step: StepLine; quiet?: boolean }) {
  *
  * Each step is a line in the web app's words (../run-steps.ts), after its kind's icon: what was done,
  * and what it was done to after it, muted, cut short at the end of the line. Never what the tool
- * answered. Opened, the steps hang from the line on a thin branch, the last one closing it.
+ * answered. Opened, the steps hang from the line on a thin branch, the last one closing it. Drawn
+ * again only when the steps say something else.
  */
-export function StepsLine({ steps }: { steps: StepLine[] }) {
+export const StepsLine = memo(
+  Steps,
+  (before, after) =>
+    before.steps.length === after.steps.length &&
+    before.steps.every((step, at) => sameStep(step, after.steps[at])),
+);
+
+/** Whether two steps read the same. */
+function sameStep(a: StepLine, b: StepLine | undefined): boolean {
+  return (
+    b !== undefined &&
+    a.label === b.label &&
+    a.detail === b.detail &&
+    a.kind === b.kind &&
+    a.pages === b.pages &&
+    a.app === b.app
+  );
+}
+
+function Steps({ steps }: { steps: StepLine[] }) {
   const [open, setOpen] = useState(false);
   const [only] = steps;
   if (!only) return null;

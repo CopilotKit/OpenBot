@@ -3,7 +3,7 @@
  * for each name. A name this app doesn't know is skipped. ./drawn.ts says which these are and reads
  * them from a message; ../live-run.ts hands over the ones a live run is drawing.
  */
-import { useContext } from "react";
+import { memo, useContext } from "react";
 import { View } from "react-native";
 import type {
   ConversationMessage,
@@ -44,8 +44,12 @@ function askedIn(message: Pick<ConversationMessage, "status">): Asked {
   return message.status === "failed" ? "stopped" : "done";
 }
 
-/** One component, by its name. */
-export function DrawnCard({
+/**
+ * One component, by its name. Drawn again only when its component, its Bot, where its question stands
+ * or the conversation's setting for the cards changes: ./drawn.ts hands out the same component for
+ * the same entry, so a card the Bot isn't drawing now stays as it is.
+ */
+export const DrawnCard = memo(function DrawnCard({
   component,
   botId = null,
   asked = "done",
@@ -109,10 +113,14 @@ export function DrawnCard({
     default:
       return null;
   }
-}
+});
 
 /** The cards a message holds, in the order the Bot drew them, under what it said. */
-export function DrawnCards({ message }: { message: ConversationMessage }) {
+export const DrawnCards = memo(function DrawnCards({
+  message,
+}: {
+  message: ConversationMessage;
+}) {
   const components = drawable(message);
   if (components.length === 0) return null;
   return (
@@ -127,4 +135,4 @@ export function DrawnCards({ message }: { message: ConversationMessage }) {
       ))}
     </View>
   );
-}
+});

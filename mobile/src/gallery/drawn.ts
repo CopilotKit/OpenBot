@@ -43,34 +43,55 @@ export function isDecision(name: string): boolean {
   return (DECISIONS as readonly string[]).includes(name);
 }
 
+/** What drawable made of a message's list of components, and of each entry in it, kept while they are. */
+const drawnLists = new WeakMap<object, DrawnComponent[]>();
+const drawnEntries = new WeakMap<object, DrawnComponent | null>();
+
+/** One entry as the phone draws it, or null for one it doesn't draw or can't read. */
+function drawnEntry(entry: object): DrawnComponent | null {
+  const kept = drawnEntries.get(entry);
+  if (kept !== undefined) return kept;
+  const { toolCallId, name } = entry as Record<string, unknown>;
+  const given = (entry as Record<string, unknown>).arguments;
+  const read =
+    typeof toolCallId === "string" && toolCallId && isDrawn(name)
+      ? {
+          toolCallId,
+          name,
+          arguments:
+            typeof given === "object" && given !== null && !Array.isArray(given)
+              ? (given as Record<string, unknown>)
+              : {},
+        }
+      : null;
+  drawnEntries.set(entry, read);
+  return read;
+}
+
 /**
  * The components of a message the phone can draw, in the order the Bot drew them. A server older than
  * the field sends none; a name this app doesn't know, or an entry it can't read, is left out.
+ *
+ * The same list, or the same entry, read again answers the same objects: a card is drawn again only
+ * when what it shows changes. What a screen reads isn't changed once read.
  */
 export function drawable(
   message: Pick<ConversationMessage, "components">,
 ): DrawnComponent[] {
   const listed: unknown = message.components;
   if (!Array.isArray(listed)) return [];
+  const kept = drawnLists.get(listed);
+  if (kept) return kept;
   const seen = new Set<string>();
   const out: DrawnComponent[] = [];
   for (const entry of listed) {
     if (typeof entry !== "object" || entry === null) continue;
-    const { toolCallId, name } = entry as Record<string, unknown>;
-    const given = (entry as Record<string, unknown>).arguments;
-    if (typeof toolCallId !== "string" || !toolCallId || seen.has(toolCallId))
-      continue;
-    if (!isDrawn(name)) continue;
-    seen.add(toolCallId);
-    out.push({
-      toolCallId,
-      name,
-      arguments:
-        typeof given === "object" && given !== null && !Array.isArray(given)
-          ? (given as Record<string, unknown>)
-          : {},
-    });
+    const read = drawnEntry(entry);
+    if (!read || seen.has(read.toolCallId)) continue;
+    seen.add(read.toolCallId);
+    out.push(read);
   }
+  drawnLists.set(listed, out);
   return out;
 }
 
