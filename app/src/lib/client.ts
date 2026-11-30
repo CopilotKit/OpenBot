@@ -29,6 +29,7 @@ import { noteRefusal } from "@/lib/client-version/refusal";
 import { watchRequest } from "@/lib/desktop/problems";
 import { noteAnswer, noteNoAnswer } from "@/lib/desktop/reachability";
 import { PLAN_REQUIRED, showCardNeeded } from "@/lib/plan/card-needed";
+import { apiUrl } from "./embed/config";
 
 /**
  * This app as it names itself to its OpenBot: `web/<release>`, the release it was built from
@@ -153,7 +154,7 @@ async function request(path: string, init: RequestInit): Promise<Response> {
   const watch = watchRequest(path, init.method);
   let response: Response;
   try {
-    response = await fetch(path, {
+    response = await fetch(apiUrl(path), {
       ...init,
       headers: withClientName(init.headers),
       // The session's cookie, unless the caller asks as nobody (`readDeployment` for somebody in no organization).
