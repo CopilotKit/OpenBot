@@ -202,6 +202,10 @@ function appleColours(page: Page) {
       title: style.color,
       logo: getComputedStyle(logo).fill,
       outline: style.borderTopColor,
+      // The outline of the Google button beside it.
+      besideOutline: [...document.querySelectorAll("button")]
+        .filter((button) => button.textContent === "Continue with Google")
+        .map((button) => getComputedStyle(button).borderTopColor)[0],
       opacity: style.opacity,
     };
   });
@@ -285,7 +289,7 @@ describe.skipIf(!asked)("Sign in with Apple's button", () => {
             "Continue with Okta",
           ]);
 
-          // White, with the logo and title black, in both themes; outlined on the light page only.
+          // White, with the logo and title black, in both themes, outlined as the buttons beside it.
           const colours = await appleColours(page);
           expect(colours).toMatchObject({
             fill: WHITE,
@@ -293,8 +297,7 @@ describe.skipIf(!asked)("Sign in with Apple's button", () => {
             logo: BLACK,
             opacity: "1",
           });
-          if (theme === "dark") expect(colours.outline).toBe(WHITE);
-          else expect(colours.outline).not.toBe(WHITE);
+          expect(colours.outline).toBe(colours.besideOutline ?? "");
 
           // The same box as the others, never smaller, and at least Apple's 140 by 30.
           const google = drawn[0] as (typeof drawn)[number];
