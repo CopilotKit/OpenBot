@@ -522,6 +522,16 @@ describe.skipIf(!asked)(
             )
             .waitFor({ timeout: 15_000 });
           await page.waitForURL(/\/channel\/conversation-\d+$/);
+          /*
+           * Opening the conversation is what sends the first message, so its run starts here.
+           * Wait for the Bot's answer: the run is recorded in the trail the tests share, and one
+           * still in flight when this page closes can be recorded after the next test has emptied
+           * it (the "saved" test, in WebKit, once saw `["run"]` right after picking a model).
+           */
+          await page
+            .getByRole("log")
+            .filter({ hasText: ANSWER })
+            .waitFor({ timeout: 15_000 });
           await shoot(page, `new-conversation-picked-model-not-used-${engine}`);
           const id = new URL(page.url()).pathname.split("/").pop() ?? "";
           expect(conversations.get(id)).toMatchObject({
