@@ -536,12 +536,12 @@ main:has(> .sheet.welcome.page-first) .rail .tile.with-marks > .cloud-marks {
   background:
     radial-gradient(
       120% 140% at 100% 0%,
-      color-mix(in oklab, oklch(70% 0.18 210) 16%, transparent),
+      color-mix(in oklab, oklch(70% 0.18 210) 24%, transparent),
       transparent 60%
     ),
     radial-gradient(
       110% 120% at 0% 100%,
-      color-mix(in oklab, oklch(68% 0.21 350) 12%, transparent),
+      color-mix(in oklab, oklch(68% 0.21 350) 18%, transparent),
       transparent 55%
     ),
     var(--card);
@@ -554,11 +554,19 @@ main:has(> .sheet.welcome.page-first) .rail .tile.with-marks > .cloud-marks {
 
 .cloud-hero .cloud-hero-title {
   margin: 0;
-  font-size: var(--text-2xl);
-  line-height: 30px;
+  font-size: 28px;
+  line-height: 34px;
   font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--text-primary);
+}
+
+/* "Free to start." in the orb's colours. */
+.cloud-hero .cloud-hero-title span {
+  background: linear-gradient(90deg, oklch(60% 0.2 285), oklch(62% 0.21 350));
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
 }
 
 .cloud-hero .cloud-hero-line {

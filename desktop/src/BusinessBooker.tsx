@@ -189,7 +189,7 @@ function BookADemo({
   return (
     <section className="book-a-demo" aria-labelledby="book-a-demo-title">
       <h2 id="book-a-demo-title" ref={heading} tabIndex={-1}>
-        Book a demo
+        Book a demo or a live setup session
       </h2>
       <p className="book-a-demo-line">{BOOK_A_DEMO_LINE}</p>
       {failed ? (

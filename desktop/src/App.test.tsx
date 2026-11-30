@@ -930,7 +930,9 @@ test("picking OpenBot for Business shows its way, the setup guide, the calendar 
   ).toBeNull();
   expect(page().querySelectorAll(".cloud-mark")).toHaveLength(4);
   // Book a demo: its heading and line, and the calendar inline in the page, under the ways on.
-  expect(view.getByRole("heading", { name: "Book a demo" })).toBeTruthy();
+  expect(
+    view.getByRole("heading", { name: "Book a demo or a live setup session" }),
+  ).toBeTruthy();
   expect(view.getByText(BOOK_A_DEMO_LINE)).toBeTruthy();
   expect(view.getByText(BUSINESS_FEATURE_GROUPS[2].summary)).toBeTruthy();
   // The calendar: OpenBot for Business's Calendly event, as an inline embed, while it loads.
@@ -1316,7 +1318,9 @@ test("Connect to it asks for an address in place of Install, and going back brin
   ).toBe("openbot.example.com");
   // OpenBot for Business from here is its page, and Connect to it goes back to the address.
   await userEvent.click(business);
-  expect(view.getByRole("heading", { name: "Book a demo" })).toBeTruthy();
+  expect(
+    view.getByRole("heading", { name: "Book a demo or a live setup session" }),
+  ).toBeTruthy();
   expect(view.queryByLabelText("Your company's OpenBot address")).toBeNull();
   await userEvent.click(view.getByRole("button", { name: "Connect to it" }));
   expect(
@@ -1759,7 +1763,11 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     ).toBeNull();
     expect(radios[2]?.closest("fieldset.hosting")).not.toBeNull();
     // Book a demo's calendar is right in the page, under the setup guide and Connect to it.
-    expect(view.getByRole("heading", { name: "Book a demo" })).toBeTruthy();
+    expect(
+      view.getByRole("heading", {
+        name: "Book a demo or a live setup session",
+      }),
+    ).toBeTruthy();
     expect(view.getByTitle("Booking calendar")).toBeTruthy();
     // Connect to it, on OpenBot for Business's page: the address, who has it, and Connect, with
     // VPC / Self-Hosted still the row picked.

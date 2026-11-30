@@ -1,4 +1,4 @@
-import { IconGift, IconMoon, IconWorld } from "@tabler/icons-react";
+import { IconBolt, IconMoon, IconWorld } from "@tabler/icons-react";
 import { useEffect } from "react";
 import type { Connecting } from "./ConnectToOpenBot";
 import { ExternalLink } from "./ExternalLink";
@@ -64,9 +64,6 @@ export function cloudHost(address = cloudWebAddress()): string {
   }
 }
 
-/** The last perk's line: how OpenBot Cloud starts for somebody new. */
-const CLOUD_TRIAL_LINE = "A free usage-based trial to begin.";
-
 /** The button that signs in. */
 export const SIGN_IN_TO_CLOUD = "Sign in to OpenBot Cloud";
 
@@ -106,11 +103,13 @@ export function CloudSignIn({
     <section className="cloud-sign-in" aria-label="OpenBot Cloud">
       <div className="cloud-hero">
         <span className="cloud-hero-orb" aria-hidden="true">
-          <Orb size={56} />
+          <Orb size={72} />
         </span>
-        <p className="cloud-hero-title">Ready in seconds</p>
+        <p className="cloud-hero-title">
+          Ready in seconds. <span>Free to start.</span>
+        </p>
         <p className="cloud-hero-line">
-          Sign in and your Bots are ready to work. Nothing to install.
+          Sign in and your Bots are ready to work, on a free usage-based trial.
         </p>
         {phase === "waiting" ? (
           <>
@@ -186,10 +185,12 @@ export function CloudSignIn({
         </li>
         <li>
           <span className="cloud-perk-icon" aria-hidden="true">
-            <IconGift stroke={1.75} />
+            <IconBolt stroke={1.75} />
           </span>
-          <span className="cloud-perk-title">Free to start</span>
-          <span className="cloud-perk-line">{CLOUD_TRIAL_LINE}</span>
+          <span className="cloud-perk-title">Nothing to install</span>
+          <span className="cloud-perk-line">
+            OpenBot runs in our cloud, not on this computer.
+          </span>
         </li>
       </ul>
     </section>

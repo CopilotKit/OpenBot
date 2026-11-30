@@ -63,7 +63,9 @@ test("the page's calendar is inline under its two ways on, and follows its heigh
       .getAttribute("href"),
   ).toBe("https://open.bot/resources/enterprise-agent-guide");
   expect(view.getByRole("button", { name: "Connect to it" })).toBeTruthy();
-  expect(view.getByRole("heading", { name: "Book a demo" })).toBeTruthy();
+  expect(
+    view.getByRole("heading", { name: "Book a demo or a live setup session" }),
+  ).toBeTruthy();
   expect(view.getByRole("status").textContent).toContain(
     "Loading available times…",
   );
