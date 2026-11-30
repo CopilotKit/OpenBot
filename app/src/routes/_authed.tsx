@@ -24,13 +24,17 @@ import {
   refusedForNotBeingItsApp,
   signedInUser,
 } from "../lib/auth/queries";
+import { signInReturnPath } from "../lib/auth/resume";
 import { forgetSignedIn, rememberSignedIn } from "../lib/auth/was-signed-in";
 import { CopilotProvider } from "../lib/copilot/provider";
 import { ReportedErrorComponent } from "../lib/error-reporting";
 import { AppHotkeys } from "../lib/hotkeys/app-hotkeys";
 import { standingInWhileLoadingAgain } from "../lib/load-again";
 import { onboardingDestination } from "../lib/onboarding/destination";
-import { rememberInvitationLink } from "../lib/organizations/invitation-link";
+import {
+  invitationIn,
+  rememberInvitationLink,
+} from "../lib/organizations/invitation-link";
 import { learnShortenedToolNames } from "../lib/plugins/tool-names";
 import { serviceTermsRequired } from "../lib/service-terms/queries";
 import { SkinAccountSync } from "../skins/account-sync";
@@ -60,7 +64,16 @@ export const Route = createFileRoute("/_authed")({
           await signOutThroughDesktop().catch(() => undefined);
         }
       }
-      throw redirect({ to: "/sign" });
+      /*
+       * The page they opened goes with them (`?next=`, path and query), and sign-in brings them
+       * back to it: a link from OpenBot Desktop's Settings, an email or a shared conversation lands
+       * where it points, not on home. An invitation's link is the exception, as it has its own way
+       * back above; carrying both would hand them on to it twice.
+       */
+      const next = invitationIn(location.pathname)
+        ? undefined
+        : signInReturnPath(location.href);
+      throw redirect({ to: "/sign", search: next ? { next } : {} });
     }
     /*
      * The questions the gates below decide on go out together, so the wait is the slowest one and
