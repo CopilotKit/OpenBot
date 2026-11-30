@@ -8,8 +8,12 @@
  */
 
 import { parseArgs } from "node:util";
-import { createRemoteJWKSet } from "jose";
-import { EmbedRefused, verifyEmbedToken } from "../shared/embed-token";
+import {
+  EmbedRefused,
+  remoteEmbedKeys,
+  verifyEmbedToken,
+} from "../shared/embed-token";
+import { isLoopbackHost } from "../shared/this-machine";
 
 export type CheckIo = {
   stdin(): Promise<string>;
@@ -22,16 +26,11 @@ const USAGE =
 const JTI_NOTE =
   "Not checked here: whether this token's jti was already used. OpenBot accepts each jti once at sign-in; reuse a token only as a bearer.";
 
-const isLoopback = (hostname: string): boolean =>
-  hostname === "localhost" ||
-  hostname === "[::1]" ||
-  /^127(\.\d{1,3}){3}$/.test(hostname);
-
 function jwksUrl(value: string): URL | undefined {
   try {
     const url = new URL(value);
     if (url.protocol === "https:") return url;
-    if (url.protocol === "http:" && isLoopback(url.hostname)) return url;
+    if (url.protocol === "http:" && isLoopbackHost(url.hostname)) return url;
   } catch {
     // Not a URL at all: a usage error, same as any other bad address.
   }
@@ -87,7 +86,7 @@ export async function checkEmbedToken(
     const claims = await verifyEmbedToken(token, {
       issuer,
       audience,
-      keys: createRemoteJWKSet(url),
+      keys: remoteEmbedKeys(url),
     });
     const secondsLeft = Math.round(
       (claims.expiresAt.getTime() - Date.now()) / 1000,

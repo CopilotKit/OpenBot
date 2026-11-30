@@ -15,6 +15,7 @@
  */
 
 import {
+  createRemoteJWKSet,
   decodeJwt,
   decodeProtectedHeader,
   errors,
@@ -23,6 +24,18 @@ import {
   jwtVerify,
   type ProtectedHeaderParameters,
 } from "jose";
+
+/**
+ * The keys a host publishes at `url`, fetched and cached. Use this, not `createRemoteJWKSet` from
+ * another package: the refusals below are told apart with `instanceof` on this copy of `jose`'s
+ * errors, so the keys function and the verifier must come from the same copy.
+ */
+export function remoteEmbedKeys(
+  url: URL,
+  options: { cooldownDuration?: number; timeoutDuration?: number } = {},
+): JWTVerifyGetKey {
+  return createRemoteJWKSet(url, options);
+}
 
 export const EMBED_ALGORITHMS = ["ES256", "RS256", "EdDSA"] as const;
 

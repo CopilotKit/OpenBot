@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createRemoteJWKSet } from "jose";
 import {
   claimsIssuer,
   EMBED_MAX_LIFETIME_SECONDS,
   type EmbedRefusalCode,
   EmbedRefused,
   type EmbedTokenSettings,
+  remoteEmbedKeys,
   verifyEmbedToken,
 } from "./embed-token";
 import {
@@ -40,7 +40,7 @@ function settings(
   return {
     issuer: ISSUER,
     audience: AUDIENCE,
-    keys: createRemoteJWKSet(jwks.url),
+    keys: remoteEmbedKeys(jwks.url),
     ...overrides,
   };
 }
@@ -352,7 +352,7 @@ describe("verifyEmbedToken and the JWKS", () => {
     const second = await makeKey("ES256", "rot-2");
     const server = startJwks([first]);
     try {
-      const keys = createRemoteJWKSet(server.url, { cooldownDuration: 0 });
+      const keys = remoteEmbedKeys(server.url, { cooldownDuration: 0 });
       await verifyEmbedToken(await signEmbedToken(first), settings({ keys }));
       expect(server.fetches()).toBe(1);
 
@@ -368,10 +368,19 @@ describe("verifyEmbedToken and the JWKS", () => {
     }
   });
 
+  test("remoteEmbedKeys gives keys the verifier accepts", async () => {
+    const claims = await verifyEmbedToken(await signEmbedToken(es256), {
+      issuer: ISSUER,
+      audience: AUDIENCE,
+      keys: remoteEmbedKeys(jwks.url, { timeoutDuration: 5000 }),
+    });
+    expect(claims.subject).toBe("host-user-1");
+  });
+
   test("a stopped JWKS server is EMBED_KEYS_UNAVAILABLE", async () => {
     const key = await makeKey("ES256", "down-1");
     const server = startJwks([key]);
-    const keys = createRemoteJWKSet(server.url);
+    const keys = remoteEmbedKeys(server.url);
     server.stop();
     const refused = await refusal(
       verifyEmbedToken(await signEmbedToken(key), settings({ keys })),
