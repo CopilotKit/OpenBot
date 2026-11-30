@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { attachmentAddress } from "../src/lib/channels/attachments";
 import { configureEmbed, resetEmbedForTests } from "../src/lib/embed/config";
+import { fileAddress } from "../src/lib/markdown";
 import { setCurrentOrganization } from "../src/lib/organizations/current";
 
 afterEach(() => resetEmbedForTests());
@@ -25,4 +26,18 @@ test("not embedded, the address stays relative", () => {
   expect(attachmentAddress(stored).startsWith("/api/v2/organizations/")).toBe(
     true,
   );
+});
+
+const apiPath = "/api/v2/organizations/o/attachments/a";
+
+test("embedded, a file link goes to the configured API address", () => {
+  configureEmbed({
+    apiBaseUrl: "https://openbot.example.com",
+    getAssertion: async () => "a",
+  });
+  expect(fileAddress(apiPath)).toBe(`https://openbot.example.com${apiPath}`);
+});
+
+test("not embedded, a file link stays relative", () => {
+  expect(fileAddress(apiPath)).toBe(apiPath);
 });
