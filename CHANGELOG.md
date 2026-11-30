@@ -8,6 +8,15 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **Clearer words in a few places.** Deleting a conversation says that it and its messages go, the
+  Bot stays, and it can't be undone. When Privatemode, TrustedRouter, OpenAI or Anthropic doesn't
+  answer while you connect it, OpenBot names the provider and says to try again, not "Check the
+  address" for an address you can't see or change; an address you typed still says to check it.
+  OpenBot Desktop says on its Starting screen that everything OpenBot needs runs on your computer,
+  and on its Shutting down screen that it is stopping everything it runs there. Star on GitHub is a
+  button beside Settings → General's title, not the list's last row. The clock beside a
+  conversation's message box that opened New routine is gone; a Bot's Routines page and the
+  Routines page still open it.
 - **A dropdown with less room than its options scrolls to all of them.** Zoomed in, or near the
   window's edge, a dropdown such as a Bot's Notifications showed a scroll arrow that didn't scroll,
   so its last option ("Nothing") couldn't be reached. Its arrow, the wheel, a trackpad and the
