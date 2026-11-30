@@ -7,6 +7,7 @@ import {
   stopBotHandoff,
 } from "@/lib/api/generated/bots/bots";
 import { cancelFollowUp } from "@/lib/api/generated/follow-ups/follow-ups";
+import type { AppAccessRequestRoute } from "@/lib/api/generated/model";
 import {
   updateBotNotificationSettings,
   updateNotificationSettings,
@@ -136,6 +137,27 @@ export function setUpdateRoutingMutationOptions(queryClient: QueryClient) {
         { routing: { [variables.kind]: variables.transports } },
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Could not save where updates go" },
+      );
+    },
+    onSuccess: () => invalidateLifecycle(queryClient),
+  });
+}
+
+/**
+ * Where an admin hears that someone asked for access to an app: `all`, or only the ways listed. Only
+ * this one route is sent, so a change made to another kind on another device is kept.
+ */
+export function setAppAccessRequestRouteMutationOptions(
+  queryClient: QueryClient,
+) {
+  return mutationOptions({
+    mutationFn: async (route: AppAccessRequestRoute) => {
+      await updateNotificationSettings(
+        organizationId(),
+        "me",
+        { routing: { appAccessRequest: route } },
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: "Could not save where you hear about app requests" },
       );
     },
     onSuccess: () => invalidateLifecycle(queryClient),
