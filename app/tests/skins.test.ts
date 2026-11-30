@@ -211,10 +211,12 @@ describe("skin stylesheets", () => {
 });
 
 /*
- * Each state a skin draws is a fill of its own, in light and in dark. In light the scheme's
- * secondary, muted and accent are one color, so a skin that pointed its hover at one and its
- * selected tab at another drew them alike. Each step, from the surface under it, is at least 1.04:1
- * from the one before: the scheme's own page and a card on it are about 1.05:1 apart.
+ * Each state a skin draws is a fill of its own, in light and in dark, and a stronger one than the
+ * state before it. In light the scheme's secondary, muted and accent are one color, so a skin that
+ * pointed its hover at one and its selected tab at another drew them alike; in dark the accent is
+ * brighter than the sidebar's tint, so a hovered row outshone the open one. Each step, from the
+ * surface under it, is at least 1.04:1 from the one before (the scheme's own page and a card on it
+ * are about 1.05:1 apart), and further from that surface.
  */
 describe("skin states", () => {
   const STEP = 1.04;
@@ -229,11 +231,16 @@ describe("skin states", () => {
       "--opendots-topbar",
       ["--opendots-tab-hover", "--opendots-tab"],
     ],
+    [
+      "opendots",
+      "--opendots-sidebar",
+      ["--opendots-hover", "--opendots-active"],
+    ],
   ];
 
   for (const mode of ["light", "dark"] as const) {
     test.each(LADDERS)(
-      `${mode}: %s draws each state on %s apart from the one before`,
+      `${mode}: %s draws each state on %s apart from, and stronger than, the one before`,
       (id, ground, states) => {
         const under = skinColor(id, mode, ground);
         const steps = [
@@ -243,9 +250,12 @@ describe("skin states", () => {
           ),
         ];
         for (let i = 1; i < steps.length; i++) {
-          expect(
-            contrast(steps[i - 1] as Rgb, steps[i] as Rgb),
-          ).toBeGreaterThanOrEqual(STEP);
+          const before = steps[i - 1] as Rgb;
+          const step = steps[i] as Rgb;
+          expect(contrast(before, step)).toBeGreaterThanOrEqual(STEP);
+          expect(contrast(under, step)).toBeGreaterThan(
+            contrast(under, before),
+          );
         }
       },
     );

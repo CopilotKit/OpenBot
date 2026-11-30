@@ -34,7 +34,16 @@
   --opendots-topbar: var(--card);
   --opendots-pane: var(--background);
   --opendots-line: var(--border);
-  --opendots-hover: var(--accent);
+  /*
+   * A row or an icon button under the pointer: half of the tint the row you are on takes. In light
+   * the scheme's accent is barely off the sidebar (1.03:1), and in dark it is brighter than that
+   * tint, so a hovered row looked more open than the open one.
+   */
+  --opendots-hover: color-mix(
+    in oklab,
+    var(--opendots-active) 50%,
+    transparent
+  );
   --opendots-active: var(--sidebar-accent);
   --opendots-active-ink: var(--sidebar-accent-foreground);
   /*
