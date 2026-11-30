@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 import {
   QuestionNotice,
   type WaitingQuestion,
@@ -193,28 +193,41 @@ export function GroupChat({ channelId }: { channelId: string }) {
               Every Bot answers in turn; start with @Name to ask just one.
             </p>
           ) : null}
-          {messages.map((message) => (
-            <GroupLine
-              key={message.id}
-              message={message}
-              name={
-                message.agentId
-                  ? (names.get(message.agentId) ?? "A Bot no longer here")
-                  : message.ownerUserId === me?.id
-                    ? "You"
-                    : // A message whose sender deleted their account stays, with no sender: a deleted user's.
-                      !message.ownerUserId || isDeletedUser(message.ownerUserId)
-                      ? DELETED_USER
-                      : // Only the people still in it are named: someone taken out is no longer the reader's to see.
-                        people.get(message.ownerUserId) || "Someone who left"
-              }
-              answeredBy={
-                message.answeredBy
-                  ? (names.get(message.answeredBy) ?? "another Bot")
-                  : undefined
-              }
-              mine={message.ownerUserId === me?.id}
-            />
+          {messages.map((message, index) => (
+            <Fragment key={message.id}>
+              {/*
+               * The day the lines under it were said on, when the day changes: a conversation read
+               * over days reads as one run without that, and the reader cannot tell where one
+               * working session ends and the next begins.
+               */}
+              {opensNewDay(
+                messages[index - 1]?.createdAt,
+                message.createdAt,
+              ) ? (
+                <GroupDayDivider at={message.createdAt} />
+              ) : null}
+              <GroupLine
+                message={message}
+                name={
+                  message.agentId
+                    ? (names.get(message.agentId) ?? "A Bot no longer here")
+                    : message.ownerUserId === me?.id
+                      ? "You"
+                      : // A message whose sender deleted their account stays, with no sender: a deleted user's.
+                        !message.ownerUserId ||
+                          isDeletedUser(message.ownerUserId)
+                        ? DELETED_USER
+                        : // Only the people still in it are named: someone taken out is no longer the reader's to see.
+                          people.get(message.ownerUserId) || "Someone who left"
+                }
+                answeredBy={
+                  message.answeredBy
+                    ? (names.get(message.answeredBy) ?? "another Bot")
+                    : undefined
+                }
+                mine={message.ownerUserId === me?.id}
+              />
+            </Fragment>
           ))}
           {/*
            * A person's message the server has taken and no Bot has started on yet. Each Bot's line
@@ -298,6 +311,93 @@ export function groupQuestion(
   return inbox?.questions.find((question) => question.channelId === channelId);
 }
 
+/** The clock time of a line, on the reader's own clock and in their own language. */
+const messageTime = new Intl.DateTimeFormat(undefined, {
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+/**
+ * When a line was said, on the reader's own clock.
+ *
+ * The server keeps the time for every line (`createdAt` on the API's message), and the transcript
+ * draws it under the line: a reader who comes back to a long conversation can see whether a reply
+ * came seconds or days after the question, and line a reply up against the audit trail.
+ *
+ * A line with no time keeps none: the server answers null where the time was not kept, and a
+ * missing time is drawn as nothing rather than as a wrong one.
+ */
+function GroupMessageTime({ createdAt }: { createdAt: string }) {
+  const date = new Date(createdAt);
+  if (!Number.isFinite(date.getTime())) return null;
+  return (
+    <time
+      className="text-xs text-muted-foreground tabular-nums"
+      data-slot="message-time"
+      dateTime={createdAt}
+      title={date.toLocaleString()}
+    >
+      {messageTime.format(date)}
+    </time>
+  );
+}
+
+/**
+ * The day a line was said on, in the reader's own words: "Today", "Yesterday", or the date.
+ *
+ * Exported so it can be checked without mounting anything.
+ */
+export function dayLabel(at: string, now: number = Date.now()): string {
+  const date = new Date(at);
+  if (!Number.isFinite(date.getTime())) return "";
+  const today = new Date(now);
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (date.toDateString() === today.toDateString()) return "Today";
+  if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return date.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    ...(date.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }),
+  });
+}
+
+/**
+ * Whether a line opens a new day in the transcript, and so needs a divider saying so.
+ *
+ * A line whose day differs from the line before it opens a new day. The first line of a
+ * conversation opens one only when it is not today's: a conversation opened today needs no
+ * divider, but one read the next morning does, or the reader cannot tell how old the lines are.
+ *
+ * Exported so it can be checked without mounting anything.
+ */
+export function opensNewDay(
+  previous: string | undefined,
+  next: string,
+  now: number = Date.now(),
+): boolean {
+  const date = new Date(next);
+  if (!Number.isFinite(date.getTime())) return false;
+  if (previous === undefined)
+    return date.toDateString() !== new Date(now).toDateString();
+  const before = new Date(previous);
+  if (!Number.isFinite(before.getTime())) return true;
+  return before.toDateString() !== date.toDateString();
+}
+
+/** The divider that says which day the lines under it were said on. */
+function GroupDayDivider({ at }: { at: string }) {
+  return (
+    <div
+      className="flex items-center gap-3 text-xs font-medium text-muted-foreground"
+      data-slot="group-day-divider"
+    >
+      <span>{dayLabel(at)}</span>
+      <span className="h-px flex-1 bg-border" />
+    </div>
+  );
+}
+
 /** One attributed line: a person's bubble, and a Bot's named reply on the left. */
 function GroupLine({
   message,
@@ -324,6 +424,7 @@ function GroupLine({
               <span className="whitespace-pre-wrap">{message.text}</span>
             </BubbleContent>
           </Bubble>
+          <GroupMessageTime createdAt={message.createdAt} />
         </MessageContent>
       </MessageRow>
     );
@@ -426,6 +527,7 @@ function GroupLine({
             )}
           </>
         )}
+        <GroupMessageTime createdAt={message.createdAt} />
       </MessageContent>
     </MessageRow>
   );

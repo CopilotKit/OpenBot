@@ -97,6 +97,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   address anybody else can open.
 - **Moving to OpenBot Cloud carries artifacts,** each with every version and the files it uses.
 
+**Conversations.**
+
+- **A group conversation says when each line was said.** Every line in a conversation with several
+  Bots now carries the time it was sent, on your own clock, and a line says which day the lines
+  under it were said on. A conversation read over days reads as more than one run, and a reply can
+  be lined up against the audit trail. A line the server kept no time for carries none.
+
 **Security.**
 
 - **The web app turns on Trusted Types** (`require-trusted-types-for 'script'`), so the browser
