@@ -5,6 +5,7 @@ import {
   SEND_FILE_TOOL,
   SEND_FILE_TOOL_DESCRIPTION,
 } from "@openbot/shared/send-file";
+import { useContext } from "react";
 import { z } from "zod";
 import { SentFileCard } from "@/components/channels/sent-file-card";
 import { ToolLine } from "@/components/channels/tool-line";
@@ -15,6 +16,7 @@ import {
   STILL_STARTING_DETAIL,
   TerminalStep,
 } from "@/components/computer/terminal-block";
+import { TurnInFlightContext } from "@/components/gallery/streaming";
 import { reportBotDecline } from "@/lib/api/generated/bots/bots";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { noteBrowsed, readOutcome } from "@/lib/computers/activity";
@@ -73,6 +75,29 @@ async function waitForSecret(
     await new Promise((resolve) => setTimeout(resolve, WAIT_POLL_MS));
   }
   return "gave up";
+}
+
+/**
+ * A command's line, running only while its turn is. The SDK's status says `inProgress` for any call
+ * with no answer, so a command whose turn the person stopped read "Running a command" for good; with
+ * its turn over and no answer, it was stopped under way (`commandCall`).
+ */
+function CommandLine({
+  computerId,
+  command,
+  result,
+}: {
+  computerId: string | undefined;
+  command: unknown;
+  result: string | undefined;
+}) {
+  const live = useContext(TurnInFlightContext);
+  return (
+    <TerminalStep
+      computerId={computerId}
+      {...commandCall(command, result, live)}
+    />
+  );
 }
 
 /** What a computer tool's render can read back out of its own result. */
@@ -899,10 +924,11 @@ export function ComputerTools() {
      * holding somebody's logins, so what it printed is always reachable here rather than taken on
      * the model's word. Beside other steps it is one row of their folded line (`ToolActivity`).
      */
-    render: ({ args, result, status }) => (
-      <TerminalStep
+    render: ({ args, result }) => (
+      <CommandLine
+        command={args?.command}
         computerId={bot.current}
-        {...commandCall(args?.command, result, status !== "complete")}
+        result={result}
       />
     ),
   });
