@@ -243,7 +243,14 @@ paths:
                 $ref: '#/components/schemas/ArtifactPageDocument'
               examples:
                 vote:
-                  $ref: '#/components/examples/ArtifactPageDocumentExample'
+                  value:
+                    key: 'votes:user_ana'
+                    scope: shared
+                    value:
+                      choice: Thursday
+                    version: 1
+                    updatedAt: '2026-11-30T10:00:00.000Z'
+                    updatedBy: user_ana
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
@@ -300,7 +307,14 @@ paths:
                 $ref: '#/components/schemas/ArtifactPageDocument'
               examples:
                 vote:
-                  $ref: '#/components/examples/ArtifactPageDocumentExample'
+                  value:
+                    key: 'votes:user_ana'
+                    scope: shared
+                    value:
+                      choice: Thursday
+                    version: 1
+                    updatedAt: '2026-11-30T10:00:00.000Z'
+                    updatedBy: user_ana
         '400':
           $ref: '#/components/responses/InvalidArtifactPageRequest'
         '401':
@@ -973,16 +987,6 @@ components:
           botId: null
           botName: null
         defaultBotId: general-assistant
-    ArtifactPageDocumentExample:
-      summary: One viewer's vote, kept where everybody can see it.
-      value:
-        key: 'votes:user_ana'
-        scope: shared
-        value:
-          choice: Thursday
-        version: 1
-        updatedAt: '2026-11-30T10:00:00.000Z'
-        updatedBy: user_ana
     ArtifactPageDocumentPageExample:
       summary: Two votes.
       value:

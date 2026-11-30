@@ -59,10 +59,24 @@ export const getListArtifactPageDocumentsResponseMock =
   });
 
 export const getGetArtifactPageDocumentResponseMock =
-  (): ArtifactPageDocument => ({ choice: "Thursday" });
+  (): ArtifactPageDocument => ({
+    key: "votes:user_ana",
+    scope: "shared",
+    value: { choice: "Thursday" },
+    version: 1,
+    updatedAt: "2026-11-30T10:00:00.000Z",
+    updatedBy: "user_ana",
+  });
 
 export const getPutArtifactPageDocumentResponseMock =
-  (): ArtifactPageDocument => ({ choice: "Thursday" });
+  (): ArtifactPageDocument => ({
+    key: "votes:user_ana",
+    scope: "shared",
+    value: { choice: "Thursday" },
+    version: 1,
+    updatedAt: "2026-11-30T10:00:00.000Z",
+    updatedBy: "user_ana",
+  });
 
 export const getAskArtifactPageModelResponseMock = (): string =>
   'event: delta\ndata: {"text":"Thursday won"}\n\nevent: delta\ndata: {"text":", 6 votes to 4."}\n\nevent: done\ndata: {"stopReason":"end"}\n\n';
