@@ -88,6 +88,9 @@ Run desktop tests from `desktop/` to use its own dependency graph instead of the
 
 The native page bridge adds `update_settings`, `set_update_channel` and `set_update_ui`.
 Existing `update_offer`, `check_update`, `dismiss_update` and `install_update` remain available.
+The offer also names `availableVersion`: the latest known release even when its banner was
+dismissed, or explicit `null` after a successful check finds no release. The existing `version`
+keeps its banner-dismissal meaning. Older shells omit `availableVersion`.
 The offer can also contain release `notes` and a `phase`: `checking`, `downloading`, `verifying`,
 `installing` or `restarting`. An absent phase does not mean an update completed.
 

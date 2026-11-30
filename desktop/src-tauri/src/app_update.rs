@@ -203,7 +203,7 @@ pub fn newer_on_channel(
                     || (release(&version) == release(current) && !current.pre.is_empty()))
         }
         crate::update_channels::Channel::Nightly | crate::update_channels::Channel::Dev => {
-            internal(&version) && version > *current
+            internal(&version) && version.cmp_precedence(current).is_gt()
         }
     };
     if !newer {
@@ -699,6 +699,9 @@ impl Known {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
+    /// The actual latest discovery, including an offer dismissed from the banner.
+    /// Explicit null means no release is currently available; absent on older shells.
+    pub available_version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -733,6 +736,7 @@ pub fn status(
     let _operation = known.operation.lock().unwrap();
     let installing = known.installing.lock().unwrap().clone();
     let newer = known.newer();
+    let available_version = newer.as_ref().map(ToString::to_string);
     // An install under way keeps its version on screen whatever was closed before.
     let version = if installing.is_some() {
         newer
@@ -740,6 +744,7 @@ pub fn status(
         to_offer(newer.as_ref(), config.and_then(dismissed).as_ref())
     };
     Status {
+        available_version,
         notes: version.as_ref().and_then(|v| known.notes(v)),
         phase: known.phase(),
         ready: version.as_ref().and_then(|v| known.readiness(v)),
@@ -1681,5 +1686,39 @@ mod controller_tests {
             offered_against_with_preview(&Version::parse("2.0.0").unwrap(), true, true),
             None
         );
+    }
+    #[test]
+    fn preview_build_metadata_alone_does_not_offer_an_update() {
+        let current = Version::parse("2.0.0-internal.42.gabc+1").unwrap();
+        let body = serde_json::to_vec(&serde_json::json!({"version":"2.0.0-internal.42.gabc+2","platforms":{"darwin-aarch64":{"url":"https://updates.example/app.tar.gz","signature":"signed"}}})).unwrap();
+        for channel in [Channel::Nightly, Channel::Dev] {
+            assert_eq!(
+                newer_on_channel(&current, &body, "darwin-aarch64", channel).unwrap(),
+                None
+            );
+        }
+    }
+    #[test]
+    fn status_distinguishes_a_dismissed_release_from_a_withdrawn_offer() {
+        let known = Known::default();
+        let current = Version::parse("1.0.0").unwrap();
+        let offered = Version::parse("2.0.0").unwrap();
+        let config = crate::test_support::temp_root("update-available-version");
+        known.record(&Ok(Some(offered.clone())));
+        dismiss(&config, &offered).unwrap();
+        let dismissed =
+            serde_json::to_value(status(&known, &current, Some(&config), true)).unwrap();
+        assert_eq!(dismissed["version"], serde_json::Value::Null);
+        assert_eq!(dismissed["availableVersion"], "2.0.0");
+        known.record(&Ok(None));
+        let withdrawn =
+            serde_json::to_value(status(&known, &current, Some(&config), true)).unwrap();
+        assert_eq!(withdrawn["version"], serde_json::Value::Null);
+        assert!(withdrawn
+            .as_object()
+            .unwrap()
+            .contains_key("availableVersion"));
+        assert_eq!(withdrawn["availableVersion"], serde_json::Value::Null);
+        std::fs::remove_dir_all(config).unwrap();
     }
 }
