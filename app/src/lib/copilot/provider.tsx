@@ -13,6 +13,7 @@ import {
 } from "@/lib/organizations/current";
 import { generativeUiProviderOptions } from "./a2ui";
 import { ActiveBotProvider } from "./active-bot";
+import { ArtifactTools } from "./artifact-tools";
 import { BotOffers } from "./bot-offer";
 import { BotTools } from "./bot-tools";
 import { CheckInOfferTool } from "./check-in-offer-tool";
@@ -98,6 +99,8 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
         <EscalationTool />
         {/* A Bot handing work into a task thread, reacting, or giving a thread's link. Server-run. */}
         <OrchestrationTools />
+        {/* A Bot making, changing, finding, exporting and sharing artifacts. Answered on the server. */}
+        <ArtifactTools />
         {/* A Bot offering a check-in on what the two of them just looked at. Runs on the server. */}
         <CheckInOfferTool />
         {/* A coding harness Bot's own tools, which it runs itself: commands, diffs and its plan. */}

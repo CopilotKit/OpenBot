@@ -1,0 +1,271 @@
+import { declinedByPerson } from "@openbot/shared/approval-outcomes";
+import {
+  ARTIFACT_EXPORT_TOOL,
+  ARTIFACT_LIST_TOOL,
+  ARTIFACT_SHARE_TOOL,
+  type ArtifactExportedFile,
+  type ArtifactRef,
+  type ArtifactRefusal,
+  type ArtifactShareEntry,
+  type ArtifactVersionEntry,
+  readArtifactAnswer,
+} from "@openbot/shared/artifacts/tools";
+import {
+  ownToolAttempt,
+  ownToolFailedLabel,
+  ownToolLabel,
+} from "@openbot/shared/tool-name";
+import {
+  asText,
+  CUT_OFF_SENTENCE,
+  cutOffStep,
+  refusalOf,
+  UNOFFERED_TOOL_SENTENCE,
+  unofferedTool,
+} from "@/lib/plugins/tool-result";
+import type { ArtifactSnapshot } from "./card";
+
+/**
+ * What one artifact tool call draws in the conversation, read from its name, its arguments and the
+ * server's answer.
+ *
+ * RENDER ONLY. The server answers every artifact tool, for a Bot OpenBot runs and for one connected
+ * over plain AG-UI alike, so this decides nothing: it reads the answer (`readArtifactAnswer`, the
+ * contract in shared/artifacts/tools.ts) and says which card it is. The same answer stored in the
+ * conversation draws the same card when the conversation is opened again.
+ *
+ * Kept apart from the components so the words a person reads for each refusal are pinned by a test
+ * against the answers the server writes.
+ */
+export type ArtifactToolView =
+  /** The call is on its way: a shimmering line, as every step reads while it works. */
+  | { view: "running"; label: string; detail?: string }
+  /** The turn ended, or was cut off, before the answer came back. */
+  | { view: "interrupted"; label: string; attempted: string; why?: string }
+  /** An artifact made, changed, restored or read: its card, pinned to the version in the answer. */
+  | { view: "card"; artifact: ArtifactSnapshot }
+  | { view: "list"; artifacts: ArtifactRef[]; search?: string }
+  | {
+      view: "versions";
+      artifact: ArtifactRef;
+      versions: ArtifactVersionEntry[];
+    }
+  | { view: "export"; artifact: ArtifactRef; file: ArtifactExportedFile }
+  | {
+      view: "share";
+      artifact: ArtifactRef;
+      shared: { visibility: string; people: ArtifactShareEntry[] };
+    }
+  /**
+   * Nothing changed, said in one sentence a person understands. `reread` and `declined` are
+   * ordinary (the Bot reads the artifact again; the person said no); `failed` did not work;
+   * `blocked` was not allowed.
+   */
+  | { view: "notice"; tone: ArtifactNoticeTone; sentence: string }
+  /** Something the contract doesn't describe (an error the run gave instead): the step's line. */
+  | { view: "failed"; label: string; failedLabel?: string; why?: string };
+
+export type ArtifactNoticeTone = "reread" | "declined" | "failed" | "blocked";
+
+type Given = Record<string, unknown> | undefined;
+
+function text(given: Given, key: string): string | undefined {
+  const value = given?.[key];
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+/** “Q4 launch plan”, or "the artifact" when the answer names none. */
+function named(artifact: ArtifactRef | undefined): string {
+  return artifact?.title.trim() ? `“${artifact.title.trim()}”` : "the artifact";
+}
+
+function capitalised(words: string): string {
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function times(count: number): string {
+  return count === 2 ? "twice" : `${count} times`;
+}
+
+/** What the line names while the call runs: the title it is making, the search, the file's format. */
+function runningDetail(name: string, given: Given): string | undefined {
+  if (name === ARTIFACT_LIST_TOOL) {
+    const search = text(given, "search");
+    return search ? `“${search}”` : undefined;
+  }
+  if (name === ARTIFACT_EXPORT_TOOL)
+    return text(given, "format")?.toUpperCase();
+  return text(given, "title");
+}
+
+/**
+ * The sentence for a refusal the contract describes. A stale write is ordinary: the Bot reads the
+ * artifact again and makes its change on top, so it is said quietly. An edit or a patch that could
+ * not apply did not work. A share the person declined is theirs; one OpenBot's rules stopped is
+ * blocked. Anything else did not work, and its reason, written for the Bot, stays in the fold.
+ */
+function refusalView(
+  name: string,
+  refusal: ArtifactRefusal,
+): ArtifactToolView | null {
+  const artifact = refusal.artifact;
+  if (refusal.conflict)
+    return {
+      view: "notice",
+      tone: "reread",
+      sentence: `${capitalised(named(artifact))} changed since the Bot last read it, so the Bot is reading it again.`,
+    };
+  if (refusal.failedEdit) {
+    const { matches } = refusal.failedEdit;
+    return {
+      view: "notice",
+      tone: "failed",
+      sentence:
+        matches === 0
+          ? `Didn't edit ${named(artifact)}. The text it meant to change isn't there, so nothing changed.`
+          : `Didn't edit ${named(artifact)}. The text it meant to change appears ${times(matches)}, so nothing changed.`,
+    };
+  }
+  if (refusal.failedOperation)
+    return {
+      view: "notice",
+      tone: "failed",
+      sentence:
+        refusal.failedOperation.index === null
+          ? `Didn't update ${named(artifact)}. The change would have left it broken, so nothing changed.`
+          : `Didn't update ${named(artifact)}. One of the changes couldn't be made, so nothing changed.`,
+    };
+  if (refusal.refused) {
+    const declined = declinedByPerson(refusal.reason);
+    const what =
+      name === ARTIFACT_SHARE_TOOL
+        ? `Didn't share ${named(artifact)}.`
+        : `${ownToolFailedLabel(name) ?? "Didn't do it"}.`;
+    return {
+      view: "notice",
+      tone: declined ? "declined" : "blocked",
+      sentence: `${what} ${declined ? "You declined it." : "It isn't allowed here."}`,
+    };
+  }
+  return null;
+}
+
+/**
+ * What to draw for one artifact call.
+ *
+ * `arriving` is whether the call's turn is still running (`ArgumentsArrivingContext`): a call with
+ * no answer in a turn that has ended was cut off, and never reads as still working.
+ */
+export function artifactToolView({
+  name,
+  given,
+  result,
+  arriving,
+}: {
+  name: string;
+  given?: Given;
+  result: unknown;
+  arriving: boolean;
+}): ArtifactToolView {
+  const running = ownToolLabel(name, true) ?? "Working on an artifact";
+  const done = ownToolLabel(name) ?? running;
+  const attempted = ownToolAttempt(name) ?? running;
+  const failedLabel = ownToolFailedLabel(name) ?? undefined;
+
+  if (result === undefined || result === null)
+    return arriving
+      ? { view: "running", label: running, detail: runningDetail(name, given) }
+      : { view: "interrupted", label: running, attempted };
+
+  const raw = typeof result === "string" ? result : JSON.stringify(result);
+  if (cutOffStep(raw))
+    return {
+      view: "interrupted",
+      label: running,
+      attempted,
+      why: CUT_OFF_SENTENCE,
+    };
+  if (unofferedTool(raw))
+    return {
+      view: "failed",
+      label: done,
+      failedLabel,
+      why: UNOFFERED_TOOL_SENTENCE,
+    };
+
+  const answerText = asText(raw);
+  const answer = readArtifactAnswer(answerText);
+
+  if (!answer) {
+    // The approval gate's own answer: the person declined on the card, or a rule refused it.
+    const reason = refusalOf(answerText);
+    const refused =
+      reason === undefined
+        ? null
+        : refusalView(name, { ok: false, reason, refused: true });
+    return (
+      refused ?? { view: "failed", label: done, failedLabel, why: answerText }
+    );
+  }
+
+  if (!answer.ok)
+    return (
+      refusalView(name, answer) ?? {
+        view: "failed",
+        label: done,
+        failedLabel,
+        why: answer.reason,
+      }
+    );
+
+  if ("artifacts" in answer)
+    return {
+      view: "list",
+      artifacts: answer.artifacts,
+      search: text(given, "search"),
+    };
+  if ("versions" in answer)
+    return {
+      view: "versions",
+      artifact: answer.artifact,
+      versions: answer.versions,
+    };
+  if ("file" in answer)
+    return { view: "export", artifact: answer.artifact, file: answer.file };
+  if ("shared" in answer)
+    return { view: "share", artifact: answer.artifact, shared: answer.shared };
+
+  // The card is pinned to the version the answer names, read through the contract like every other
+  // answer. What changed is the answer's note when it gives one, else the note the Bot wrote.
+  const artifact: ArtifactSnapshot = {
+    id: answer.artifact.id,
+    title: answer.artifact.title,
+    kind: answer.artifact.kind,
+    version: answer.artifact.version,
+    url: answer.artifact.url,
+    note: answerNote(answerText) ?? text(given, "note") ?? null,
+    restoredFrom:
+      "restoredFrom" in answer && typeof answer.restoredFrom === "number"
+        ? answer.restoredFrom
+        : null,
+  };
+  return { view: "card", artifact };
+}
+
+/**
+ * The `note` a write's answer carries beside its artifact. The answer may arrive encoded once (a
+ * connected Bot's) or twice (a built-in Bot's), as `readArtifactAnswer` reads it.
+ */
+function answerNote(answer: string): string | undefined {
+  let value: unknown = answer;
+  for (let depth = 0; depth < 2 && typeof value === "string"; depth += 1) {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!value || typeof value !== "object") return undefined;
+  const { note } = value as Record<string, unknown>;
+  return typeof note === "string" && note.trim() ? note.trim() : undefined;
+}
