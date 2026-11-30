@@ -95,10 +95,12 @@ channels:
     description: >-
       What changed in the signed-in person's conversations, as it happens: a
       new message, a Bot starting or finishing work, a rename, a pin, a
-      removal. One socket per signed-in person and tab. The server only ever
+      removal. Also what else changed that the person sees, as a hint to read
+      it again (dataChanged): their approvals, what needs them, the Bots, the
+      routines. One socket per signed-in person and tab. The server only ever
       sends; anything a client sends is ignored. Nothing is replayed: on
       opening the socket, and again on a resync message, a client reads its
-      conversations afresh over REST.
+      conversations afresh over REST, and whatever else it shows.
     servers:
       - $ref: "#/servers/openbot"
     parameters:
@@ -125,6 +127,8 @@ channels:
         $ref: "#/components/messages/ConversationActivity"
       conversationResync:
         $ref: "#/components/messages/ConversationResync"
+      dataChanged:
+        $ref: "#/components/messages/DataChanged"
   botScreen:
     address: /api/v2/organizations/{organizationId}/computers/{botId}/screen
     title: A Bot's screen
@@ -557,6 +561,7 @@ operations:
     messages:
       - $ref: "#/channels/conversationEvents/messages/conversationActivity"
       - $ref: "#/channels/conversationEvents/messages/conversationResync"
+      - $ref: "#/channels/conversationEvents/messages/dataChanged"
   sendBotScreen:
     action: send
     title: Show a Bot's screen
@@ -897,6 +902,14 @@ components:
       summary: One conversation changed.
       payload:
         $ref: "#/components/schemas/ConversationActivity"
+    DataChanged:
+      name: dataChanged
+      title: Data changed
+      summary: >-
+        Something the person sees outside their conversations changed. Read
+        it again.
+      payload:
+        $ref: "#/components/schemas/DataChanged"
     ConversationResync:
       name: conversationResync
       title: Resync
@@ -1301,6 +1314,50 @@ components:
           type: string
           format: date-time
           description: When the work started. For a turn, when the server took it on.
+    DataChanged:
+      type: object
+      description: >-
+        Something the person sees outside their conversations changed: a hint
+        to read it again over REST, never the data itself, so a missed one
+        costs only freshness, and a resync covers it. It names no
+        conversation: a client tells it from a conversation's activity by
+        `changed`, and from a resync by having no `resync`. Sent to the people
+        who see what changed, in the organization it changed in.
+      required:
+        - changed
+      properties:
+        changed:
+          type: array
+          minItems: 1
+          description: >-
+            What changed. `approvals`: the person's approval inbox, its
+            approvals or its questions (listApprovals, listQuestions).
+            `needsYou`: what waits on the person, their check-in items and
+            their tasks (listCheckInItems, listTasks). `bots`: a Bot was
+            made, changed, removed, published, paused or resumed, or its
+            activity changed (listBots, getBot, getBotLifecycle,
+            getBotActivity). `routines`: a routine was made, changed or
+            removed, or one of its runs started or ended (listRoutines,
+            listRoutineRuns). A client reads a value it doesn't know as
+            nothing it shows, and ignores it.
+          items:
+            type: string
+            x-extensible-enum:
+              - approvals
+              - needsYou
+              - bots
+              - routines
+        organizationId:
+          type: string
+          description: >-
+            The organization it changed in. A client ignores a message for an
+            organization other than the one it shows.
+        botId:
+          type: string
+          description: >-
+            The Bot it is about, when it is about one: a client showing
+            another Bot need not read again. Absent when it is about several,
+            or none.
     ConversationResync:
       type: object
       required:
