@@ -105,7 +105,7 @@ export function ConversationIconPicker({
         ) : null}
       </div>
       {orbs ? (
-        <div className="grid w-fit grid-cols-6 gap-1">
+        <div className="mx-auto grid w-full max-w-xs grid-cols-6 justify-items-center gap-y-1">
           {CONVERSATION_ICON_PALETTES.map((colors, palette) => {
             const pressed =
               icon !== null && "palette" in icon && icon.palette === palette;
