@@ -84,6 +84,8 @@ describe("a picture that wasn't made", () => {
     refused: "OpenAI refused this prompt. Try describing it another way.",
     needs_verification:
       "OpenAI asks your organization to verify itself before it makes pictures.",
+    limit_reached:
+      "Your ChatGPT plan has made as many pictures as it allows for now.",
     too_large: "The picture was too large to keep. Ask for a smaller one.",
     failed: "The picture couldn't be made. Try again.",
   };
@@ -122,6 +124,59 @@ describe("a picture that wasn't made", () => {
       reason: "needs_verification",
       message: messages.needs_verification,
     });
+  });
+
+  test("a plan's limit keeps when it resets and where to upgrade", () => {
+    const answer = {
+      ok: false,
+      reason: "limit_reached",
+      message: messages.limit_reached,
+      fixUrl: "https://chatgpt.com/#pricing",
+      resetsAt: "2026-12-01T04:00:00Z",
+    };
+    expect(parseGenerateImageResult(answer)).toEqual(
+      answer as GenerateImageResult,
+    );
+  });
+
+  test("a reset time with an offset reads too", () => {
+    const answer = {
+      ok: false,
+      reason: "limit_reached",
+      message: messages.limit_reached,
+      resetsAt: "2026-12-01T09:30:00.000+05:30",
+    };
+    expect(parseGenerateImageResult(answer)).toEqual(
+      answer as GenerateImageResult,
+    );
+  });
+
+  test("drops a reset time that isn't one, and keeps the message", () => {
+    for (const resetsAt of ["in 3 hours", "2026-12-01", 1764561600, ""]) {
+      expect(
+        parseGenerateImageResult({
+          ok: false,
+          reason: "limit_reached",
+          message: messages.limit_reached,
+          resetsAt,
+        }),
+      ).toEqual({
+        ok: false,
+        reason: "limit_reached",
+        message: messages.limit_reached,
+      });
+    }
+  });
+
+  test("drops a reset time on any reason but limit_reached", () => {
+    expect(
+      parseGenerateImageResult({
+        ok: false,
+        reason: "refused",
+        message: messages.refused,
+        resetsAt: "2026-12-01T04:00:00Z",
+      }),
+    ).toEqual({ ok: false, reason: "refused", message: messages.refused });
   });
 
   test("a reason from a newer server reads as failed, with its message", () => {

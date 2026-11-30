@@ -60,6 +60,8 @@ export interface GeneratedImage {
  * - `unknown_model`: the person named a model the organization can't reach.
  * - `refused`: the provider refused the prompt.
  * - `needs_verification`: the provider asks the organization to verify itself first (`fixUrl`).
+ * - `limit_reached`: the account has made as many pictures as its plan allows for now (`resetsAt`
+ *   when the provider says when that ends, `fixUrl` for the plan's upgrade page).
  * - `too_large`: the picture is bigger than OpenBot stores.
  * - `failed`: anything else.
  */
@@ -68,6 +70,7 @@ export type GenerateImageFailure =
   | "unknown_model"
   | "refused"
   | "needs_verification"
+  | "limit_reached"
   | "too_large"
   | "failed";
 
@@ -76,6 +79,7 @@ export const GENERATE_IMAGE_FAILURES: readonly GenerateImageFailure[] = [
   "unknown_model",
   "refused",
   "needs_verification",
+  "limit_reached",
   "too_large",
   "failed",
 ];
@@ -99,8 +103,13 @@ export type GenerateImageResult =
       reason: GenerateImageFailure;
       /** What the person reads, in plain words. */
       message: string;
-      /** Where to fix it, such as the provider's verification page. */
+      /** Where to fix it, such as the provider's verification page or the plan's upgrade page. */
       fixUrl?: string;
+      /**
+       * When the limit ends, as an ISO 8601 date and time. Only with `limit_reached`, and only when
+       * the provider says.
+       */
+      resetsAt?: string;
     };
 
 const generatedImage = z.object({
@@ -142,7 +151,16 @@ const notMade = z.object({
   message: z.string().min(1),
   // Only a web address is a link a card may open; anything else is dropped, the message kept.
   fixUrl: z.unknown().optional(),
+  // Only a real time, and only with limit_reached; anything else is dropped, the message kept.
+  resetsAt: z.unknown().optional(),
 });
+
+const isoDateTime = z.iso.datetime({ offset: true });
+
+function resetTime(reason: GenerateImageFailure, value: unknown) {
+  if (reason !== "limit_reached") return undefined;
+  return isoDateTime.safeParse(value).success ? (value as string) : undefined;
+}
 
 function webAddress(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
@@ -180,9 +198,14 @@ export function parseGenerateImageResult(
   }
   const failed = notMade.safeParse(answer);
   if (failed.success) {
-    const { fixUrl, ...rest } = failed.data;
+    const { fixUrl, resetsAt, ...rest } = failed.data;
     const link = webAddress(fixUrl);
-    return link ? { ...rest, fixUrl: link } : rest;
+    const resets = resetTime(rest.reason, resetsAt);
+    return {
+      ...rest,
+      ...(link ? { fixUrl: link } : {}),
+      ...(resets ? { resetsAt: resets } : {}),
+    };
   }
   return null;
 }
