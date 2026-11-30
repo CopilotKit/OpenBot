@@ -731,15 +731,20 @@ issuer. It is off while `OPENBOT_EMBED_ISSUER` is unset.
 | `OPENBOT_EMBED_SESSION_SECONDS` | How long a session lasts. Default `3600`.                                                                                              |
 | `OPENBOT_EMBED_COOKIE`          | `lax` or `none-partitioned`. Use `lax` when the host is on the same site as OpenBot and `none-partitioned` when it is on another site. |
 
+OpenBot refuses to start when the settings break one of three rules. The JWKS URL must be `https`
+(`http` only on a loopback address). Setting `OPENBOT_EMBED_ISSUER` requires both
+`OPENBOT_EMBED_JWKS_URL` and `OPENBOT_EMBED_AUDIENCE`. Embedded sign-in is refused together with
+`OPENBOT_SINGLE_USER` or `OPENBOT_ORGANIZATION_AUTH_URL`.
+
 **Web.** The host page sets `window.__OPENBOT_EMBED__` or calls
 `configureEmbed({ apiBaseUrl, getAssertion, onSignedOut })`. The app POSTs the token to
 `/api/auth/embed/session` and gets OpenBot's normal session cookie back. When a request returns
 `401`, it asks `getAssertion` for a fresh token and renews. **Native apps and devices** skip the
 cookie and send `Authorization: Bearer <token>` to `/api/v2` and `/api/copilotkit`.
 
-**Removing people.** Tokens last at most five minutes, so a person the host stops vouching for
-loses access quickly. To remove them from OpenBot, use `revokePersonAccess` with an admin API key,
-or SCIM.
+**Removing people.** A bearer token lasts at most five minutes. A web session lasts
+`OPENBOT_EMBED_SESSION_SECONDS` (default an hour) and is not renewed once the host stops issuing
+tokens. To remove someone at once, use `revokePersonAccess` with an admin API key, or SCIM.
 
 **Trust.** A new embedded account is linked to an existing person with the same email. The trusted
 issuer can therefore sign in as any address the allowed email domains admit, including accounts
