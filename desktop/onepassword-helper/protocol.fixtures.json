@@ -92,6 +92,22 @@
       "answer": "{\"error\":{\"kind\":\"refused\"}}"
     },
     {
+      "name": "denied: item access refused (captured from 1Password 2026-11-30, macOS, SDK v0.4.1)",
+      "request": "{\"op\":\"resolve\",\"account\":\"My Family\",\"vaultId\":\"v1\",\"itemId\":\"i1\"}",
+      "fake": {
+        "error": "you do not have the right permissions to perform this action: performing an item operation"
+      },
+      "answer": "{\"error\":{\"kind\":\"denied\"}}"
+    },
+    {
+      "name": "not_found: account not found (captured from 1Password 2026-11-30, macOS, SDK v0.4.1)",
+      "request": "{\"op\":\"list\",\"account\":\"My Family\"}",
+      "fake": {
+        "error": "error initializing client: An error occurred when processing SDK request: Error { msg: Account not found, inner: None }"
+      },
+      "answer": "{\"error\":{\"kind\":\"not_found\"}}"
+    },
+    {
       "name": "unreachable",
       "request": "{\"op\":\"list\",\"account\":\"My Family\"}",
       "fake": {
