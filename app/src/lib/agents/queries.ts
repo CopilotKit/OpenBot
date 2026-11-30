@@ -15,6 +15,21 @@ import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { type Failure, failureOf, isHeld } from "@/lib/load-failure";
 
+/**
+ * Slow background reads while the server cannot find the Bot. Keep polling so access can return
+ * without a window focus or a manual refresh.
+ */
+export function botReadInterval(error: unknown, usualInterval: number): number {
+  if (
+    error instanceof ClientError &&
+    error.status === 404 &&
+    error.code === "BOT_NOT_FOUND"
+  ) {
+    return 60_000;
+  }
+  return usualInterval;
+}
+
 export type AgentVisibility = BotVisibility;
 
 /**
