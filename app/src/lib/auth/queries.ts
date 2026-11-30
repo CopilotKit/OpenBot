@@ -58,10 +58,11 @@ export const authKeys = {
 };
 
 /** An identity provider this deployment can sign somebody in with. */
-export type AuthProviderId = "google" | "microsoft" | "okta";
+export type AuthProviderId = "google" | "apple" | "microsoft" | "okta";
 
 const DRAWN_PROVIDERS: readonly string[] = [
   "google",
+  "apple",
   "microsoft",
   "okta",
 ] satisfies AuthProviderId[];
