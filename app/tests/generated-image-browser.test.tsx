@@ -1,0 +1,486 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { Browser, BrowserType, Page } from "playwright-core";
+import { compile } from "tailwindcss";
+import { PICTURES } from "./generated-image-browser.data";
+import { still } from "./page-still";
+
+/**
+ * The picture card a Bot's `generate_image` call draws, in a real browser, beside the card a file the
+ * Bot sent already draws: the same corners, border and fill, the picture loaded and opening full
+ * size, every state fitting the chat column at a phone's width and a desktop's, in both themes.
+ *
+ * Drawn from the real transcript, the app's own renderers and its stylesheet, with a conversation
+ * read the way a reload reads it. The server is played here: each picture is a real PNG, served at
+ * the conversation's attachment address as the server serves one.
+ *
+ *   OPENBOT_APP_BROWSER=1 bun test app/tests/generated-image-browser.test.tsx
+ *
+ * Chromium by default, as CI has it. OPENBOT_APP_ENGINES=chromium,webkit adds WebKit. With
+ * OPENBOT_APP_SHOTS=<dir> the page, each card, the lightbox and the paint-in are saved there.
+ */
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const shots = process.env.OPENBOT_APP_SHOTS;
+const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
+  .split(",")
+  .map((engine) => engine.trim())
+  .filter((engine) => engine === "chromium" || engine === "webkit") as (
+  | "chromium"
+  | "webkit"
+)[];
+
+const APP = join(import.meta.dir, "..");
+const ORIGIN = "http://openbot.test";
+const WIDTHS = [390, 1000] as const;
+const THEMES = ["light", "dark"] as const;
+type Theme = (typeof THEMES)[number];
+const FILE_READ = /^\/api\/v2\/organizations\/[^/]+\/attachments\/([^/]+)$/;
+
+async function bundle(): Promise<string> {
+  const built = await Bun.build({
+    entrypoints: [join(import.meta.dir, "generated-image-browser.fixture.tsx")],
+    target: "browser",
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    // `@/lib/marks` is Vite's `import.meta.glob`, so no brand marks, as in the other browser tests.
+    plugins: [
+      {
+        name: "no-marks",
+        setup(build) {
+          build.onResolve({ filter: /^@\/lib\/marks$/ }, () => ({
+            path: "marks",
+            namespace: "no-marks",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "no-marks" }, () => ({
+            contents: "export const markFor = () => null;",
+            loader: "js",
+          }));
+        },
+      },
+    ],
+  });
+  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  const script = built.outputs.find((output) => output.kind === "entry-point");
+  if (!script) throw new Error("bundle has no entry point");
+  return script.text();
+}
+
+/** The directory of an installed package, from the app or the repository root. */
+function packageDir(name: string): string {
+  const dir = [
+    join(APP, "node_modules", name),
+    join(APP, "..", "node_modules", name),
+  ].find(existsSync);
+  if (!dir) throw new Error(`no package ${name}`);
+  return dir;
+}
+
+/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
+function packageStylesheet(id: string): string {
+  const parts = id.split("/");
+  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+  const dir = packageDir(name);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const subpath = `.${id.slice(name.length)}`;
+  const entry = pkg.exports?.[subpath];
+  const file =
+    typeof entry === "string"
+      ? entry
+      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
+  return join(dir, file);
+}
+
+/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
+async function stylesheet(classes: string[]): Promise<string> {
+  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
+  const entry = join(APP, "src", "styles.css");
+  const compiler = await compile(readFileSync(entry, "utf8"), {
+    base: dirname(entry),
+    loadStylesheet: async (id, base) => {
+      const path =
+        id === "tailwindcss"
+          ? join(tailwind, "index.css")
+          : id.startsWith(".")
+            ? join(base, id)
+            : packageStylesheet(id);
+      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
+    },
+  });
+  return compiler.build(classes);
+}
+
+/*
+ * The pictures, as real PNGs: each one drawn by the browser at its own size and saved as a
+ * screenshot, so the card loads, measures and opens a real image of that shape.
+ */
+const ART: Record<keyof typeof PICTURES, string> = {
+  logo: `<div style="position:absolute;inset:0;background:linear-gradient(#0f4c4c,#2f8f86 55%,#f3e6c8 55%)"></div>
+    <div style="position:absolute;left:50%;top:43%;width:46%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:repeating-linear-gradient(#f6d58a 0 7%,transparent 7% 10%)"></div>
+    <div style="position:absolute;left:-10%;right:-10%;top:52%;height:40%;border-radius:50% 50% 0 0;background:#1f6f68"></div>
+    <div style="position:absolute;left:30%;right:-30%;top:60%;height:40%;border-radius:50% 50% 0 0;background:#145552"></div>
+    <div style="position:absolute;left:0;right:0;bottom:9%;text-align:center;font:700 9vw Georgia,serif;letter-spacing:.08em;color:#f3e6c8">OFFSITE 2026</div>`,
+  banner: `<div style="position:absolute;inset:0;background:linear-gradient(#0f4c4c,#2f8f86 62%,#f3e6c8 62%)"></div>
+    <div style="position:absolute;left:22%;top:52%;width:22%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:repeating-linear-gradient(#f6d58a 0 7%,transparent 7% 10%)"></div>
+    <div style="position:absolute;left:-10%;right:30%;top:58%;height:50%;border-radius:50% 50% 0 0;background:#1f6f68"></div>
+    <div style="position:absolute;left:35%;right:-15%;top:66%;height:50%;border-radius:50% 50% 0 0;background:#145552"></div>
+    <div style="position:absolute;right:6%;top:24%;text-align:right;font:700 7vw Georgia,serif;letter-spacing:.08em;color:#f3e6c8">OFFSITE<br>2026</div>`,
+  chart: `<div style="position:absolute;inset:0;background:#fff;font:600 28px system-ui;color:#222;padding:48px">Q3 revenue
+    <div style="position:absolute;left:80px;right:60px;bottom:80px;top:150px;display:flex;align-items:flex-end;gap:60px;border-bottom:3px solid #bbb">
+    <div style="flex:1;height:55%;background:#6366f1;border-radius:8px 8px 0 0"></div>
+    <div style="flex:1;height:72%;background:#6366f1;border-radius:8px 8px 0 0"></div>
+    <div style="flex:1;height:90%;background:#6366f1;border-radius:8px 8px 0 0"></div></div></div>`,
+};
+
+const browsers = new Map<string, Browser>();
+const pngs = new Map<string, Buffer>();
+let script: string;
+
+beforeAll(async () => {
+  if (!asked) return;
+  script = await bundle();
+  const playwright = await import("playwright-core");
+  for (const engine of engines) {
+    const type: BrowserType = playwright[engine];
+    browsers.set(
+      engine,
+      // The CI job installs full Chromium without the headless shell.
+      await type.launch(engine === "chromium" ? { channel: "chromium" } : {}),
+    );
+  }
+  const painter = browsers.values().next().value as Browser;
+  for (const [key, picture] of Object.entries(PICTURES)) {
+    const page = await painter.newPage({
+      viewport: { width: picture.width, height: picture.height },
+    });
+    await page.setContent(
+      `<body style="margin:0;position:relative;width:100vw;height:100vh;overflow:hidden">${ART[key as keyof typeof PICTURES]}</body>`,
+    );
+    pngs.set(picture.id, await page.screenshot({ type: "png" }));
+    await page.close();
+  }
+}, 120_000);
+
+afterAll(async () => {
+  for (const browser of browsers.values()) await browser.close();
+});
+
+/** Every class now on the page. */
+function classesOn(page: Page): Promise<string[]> {
+  return page.evaluate(() => [
+    ...new Set(
+      [...document.querySelectorAll("[class]")].flatMap((element) => [
+        ...element.classList,
+      ]),
+    ),
+  ]);
+}
+
+/** Styled for everything now on the page, as the app's build styles it. */
+async function style(page: Page) {
+  await page.addStyleTag({ content: await stylesheet(await classesOn(page)) });
+  await page.evaluate(() => document.fonts.ready);
+}
+
+/**
+ * Every class the card's source names, in any state. The paint-in is drawn before anything could be
+ * read off the page, so its stylesheet is built from the source, as Tailwind builds the app's.
+ */
+function cardClasses(): string[] {
+  const source = readFileSync(
+    join(APP, "src", "components", "channels", "generated-image-card.tsx"),
+    "utf8",
+  );
+  return [...new Set(source.match(/[A-Za-z0-9_:./[\]()%-]+/g) ?? [])];
+}
+
+async function open(
+  engine: string,
+  theme: Theme,
+  width: number,
+  options: {
+    only?: string;
+    motion?: "reduce" | "no-preference";
+    /** A stylesheet in the page from the start, so a paint-in is styled from its first frame. */
+    css?: string;
+  } = {},
+) {
+  const browser = browsers.get(engine);
+  if (!browser) throw new Error(`no ${engine}`);
+  const page = await browser.newPage({
+    // Tall enough that the whole conversation is in view, and no control over the cards.
+    viewport: { width, height: options.only ? 900 : 3200 },
+    colorScheme: theme,
+    reducedMotion: options.motion ?? "reduce",
+  });
+  page.on("pageerror", (error) => console.error(error));
+  // How the card being made looks the moment it is put on the page, before anything moves.
+  await page.addInitScript(() => {
+    const observer = new MutationObserver(() => {
+      const card = document.querySelector(
+        'figure[aria-label="Making the image"]',
+      );
+      if (!card) return;
+      observer.disconnect();
+      (window as { firstLook?: string }).firstLook =
+        `${getComputedStyle(card).borderTopStyle} ${card.querySelector(".image-painting") ? "painting" : "placeholder"}`;
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  });
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  await page.route(`${ORIGIN}/**`, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/transcript.js")
+      return route.fulfill({ contentType: "text/javascript", body: script });
+    const font = join(inter, path.split("/").pop() ?? "");
+    if (path.startsWith("/files/") && existsSync(font))
+      return route.fulfill({ path: font });
+    // A stored picture, as the server serves an attachment: its type, and its bytes.
+    const read = FILE_READ.exec(path);
+    const png = read ? pngs.get(read[1] ?? "") : undefined;
+    if (png)
+      return route.fulfill({
+        status: 200,
+        headers: { "content-type": "image/png" },
+        body: route.request().method() === "HEAD" ? "" : png,
+      });
+    if (path.startsWith("/api/"))
+      return route.fulfill({ status: 404, json: { detail: "Not found." } });
+    return route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">${options.css ? `<style>${options.css}</style>` : ""}</head><body class="bg-background text-foreground"><div id="root"></div><script type="module" src="/transcript.js"></script></body></html>`,
+    });
+  });
+  await page.goto(`${ORIGIN}/${options.only ? `?only=${options.only}` : ""}`);
+  await page
+    .locator('figure[aria-label="Making the image"]')
+    .waitFor({ timeout: 15_000 });
+  if (!options.css) await style(page);
+  return page;
+}
+
+const LOGO = `figure[aria-label="Picture from the Bot: ${PICTURES.logo.name}"]`;
+const BANNER = `figure[aria-label="Picture from the Bot: ${PICTURES.banner.name}"]`;
+const SENT = `figure[aria-label="File from the Bot: ${PICTURES.chart.name}"]`;
+const MAKING = 'figure[aria-label="Making the image"]';
+const VERIFY = '[role="note"][aria-label="The image model needs verification"]';
+const REFUSED = '[role="note"][aria-label="The image model turned this down"]';
+const FAILED = '[role="note"][aria-label="Couldn\'t make the image"]';
+const LIMIT = '[role="note"][aria-label="Image limit reached"]';
+
+describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
+  for (const engine of engines)
+    for (const theme of THEMES)
+      for (const width of WIDTHS)
+        test(`every state reads as the app's own card and fits the column, in ${engine}, ${theme}, at ${width}px`, async () => {
+          const page = await open(engine, theme, width);
+          try {
+            // Both pictures loaded, at their own shape.
+            for (const card of [LOGO, BANNER]) {
+              const img = page.locator(`${card} img`);
+              await img.waitFor();
+              await page.waitForFunction(
+                (selector) => {
+                  const element = document.querySelector(
+                    selector,
+                  ) as HTMLImageElement | null;
+                  return (
+                    element?.complete === true &&
+                    element.naturalWidth > 0 &&
+                    getComputedStyle(element).opacity === "1"
+                  );
+                },
+                `${card} img`,
+                { timeout: 10_000 },
+              );
+            }
+            await still(page);
+            if (shots) {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(
+                  shots,
+                  `conversation-${engine}-${theme}-${width}.png`,
+                ),
+                fullPage: true,
+              });
+              for (const [name, selector] of [
+                ["sent-file", SENT],
+                ["made-first", LOGO],
+                ["made-landscape", BANNER],
+                ["needs-verification", VERIFY],
+                ["refused", REFUSED],
+                ["failed", FAILED],
+                ["limit-reached", LIMIT],
+                ["making", MAKING],
+              ] as const) {
+                const card = page.locator(selector);
+                await card.scrollIntoViewIfNeeded();
+                await card.screenshot({
+                  path: join(shots, `${name}-${engine}-${theme}-${width}.png`),
+                });
+              }
+            }
+
+            const box = (selector: string) =>
+              page.locator(selector).evaluate((element) => {
+                const style = getComputedStyle(element);
+                const rect = element.getBoundingClientRect();
+                return {
+                  left: rect.left,
+                  right: rect.right,
+                  width: rect.width,
+                  height: rect.height,
+                  radius: style.borderTopLeftRadius,
+                  border: style.borderTopColor,
+                  fill: style.backgroundColor,
+                };
+              });
+            const sent = await box(SENT);
+            const logo = await box(LOGO);
+            const banner = await box(BANNER);
+            const making = await box(MAKING);
+            // The sent file's card, to the corner, the border and the fill.
+            for (const card of [logo, banner, making]) {
+              expect(card.radius).toBe(sent.radius);
+              expect(card.border).toBe(sent.border);
+              expect(card.fill).toBe(sent.fill);
+            }
+            expect(await page.locator(LIMIT).textContent()).toContain(
+              "It resets tomorrow at",
+            );
+            for (const selector of [VERIFY, REFUSED, FAILED, LIMIT]) {
+              const note = await box(selector);
+              expect(note.radius).toBe(sent.radius);
+              expect(note.fill).toBe(sent.fill);
+              expect(note.right).toBeLessThanOrEqual(width);
+            }
+            // As wide as a sent file's card, never wider than the window.
+            expect(Math.round(logo.width)).toBe(Math.round(sent.width));
+            expect(logo.right).toBeLessThanOrEqual(width);
+            // The portrait being made is narrower, so it never stands taller than the column allows.
+            expect(making.width).toBeLessThan(logo.width + 0.5);
+            const placeholder = await page
+              .locator(`${MAKING} [style*="aspect-ratio"]`)
+              .evaluate((element) => element.getBoundingClientRect());
+            expect(placeholder.height / placeholder.width).toBeCloseTo(1.5, 1);
+            expect(
+              await page.evaluate(
+                () => document.documentElement.scrollWidth > innerWidth,
+              ),
+            ).toBe(false);
+
+            // The first picture names the others, once; the second doesn't.
+            expect(await page.locator(LOGO).textContent()).toContain(
+              "You can also ask for Nano Banana 2 or Grok Imagine by name.",
+            );
+            expect(await page.locator(BANNER).textContent()).not.toContain(
+              "You can also ask for",
+            );
+            expect(await page.locator(LOGO).textContent()).toContain(
+              "GPT Image 2 · 1024 × 1024",
+            );
+
+            // Download saves the stored picture under its name.
+            const download = page.locator(
+              `${LOGO} a[aria-label="Download ${PICTURES.logo.name}"]`,
+            );
+            expect(await download.getAttribute("download")).toBe(
+              PICTURES.logo.name,
+            );
+            expect(await download.getAttribute("href")).toMatch(
+              new RegExp(`/attachments/${PICTURES.logo.id}$`),
+            );
+            expect(await page.locator(`${VERIFY} a`).getAttribute("href")).toBe(
+              "https://platform.openai.com/settings/organization/general",
+            );
+
+            // A click opens it full screen, in the lightbox the person's own pictures use.
+            await page
+              .locator(
+                `${LOGO} button[aria-label="Open ${PICTURES.logo.name}"]`,
+              )
+              .click();
+            const dialog = page.getByRole("dialog");
+            await dialog.waitFor();
+            // The lightbox's own classes arrive with it.
+            await style(page);
+            const full = dialog.locator("img");
+            await full.waitFor();
+            await page.waitForFunction(() => {
+              const element = document.querySelector(
+                '[role="dialog"] img',
+              ) as HTMLImageElement | null;
+              return element?.complete && element.naturalWidth > 0;
+            });
+            await still(page);
+            if (shots)
+              await page.screenshot({
+                path: join(shots, `lightbox-${engine}-${theme}-${width}.png`),
+              });
+            const fullBox = await full.boundingBox();
+            expect(fullBox?.width ?? 0).toBeGreaterThan(logo.width * 0.9);
+            await page.keyboard.press("Escape");
+            await dialog.waitFor({ state: "detached" });
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+
+  for (const engine of engines)
+    for (const theme of THEMES)
+      test(`a picture being made paints in, frame first, in ${engine}, ${theme}`, async () => {
+        // The page's own classes, read once drawn still, and every class the card can take.
+        const first = await open(engine, theme, 390, { only: "making" });
+        const css = await stylesheet([
+          ...(await classesOn(first)),
+          ...cardClasses(),
+        ]);
+        await first.close();
+        const page = await open(engine, theme, 390, {
+          only: "making",
+          motion: "no-preference",
+          css,
+        });
+        try {
+          const card = page.locator(MAKING);
+          // Each frame's look, from the first: the frame dashed, then filled, then drawn.
+          const looks: string[] = [];
+          for (let frame = 0; frame < 6; frame += 1) {
+            const look = await card.evaluate(
+              (element) =>
+                `${getComputedStyle(element).borderTopStyle} ${element.querySelector(".image-painting") ? "painting" : "placeholder"}`,
+            );
+            looks.push(look);
+            if (shots) {
+              mkdirSync(shots, { recursive: true });
+              await card.screenshot({
+                path: join(
+                  shots,
+                  `making-paint-${frame}-${engine}-${theme}.png`,
+                ),
+                animations: "allow",
+              });
+            }
+            await page.waitForTimeout(120);
+          }
+          // Drawn as an outline first, and as the card with the light moving across it in the end.
+          expect(
+            await page.evaluate(
+              () => (window as { firstLook?: string }).firstLook,
+            ),
+          ).toBe("dashed placeholder");
+          expect(looks.at(-1)).toBe("solid painting");
+          if (shots)
+            await card.screenshot({
+              path: join(shots, `making-painted-${engine}-${theme}.png`),
+            });
+          expect(await card.textContent()).toContain("Making the image");
+          expect(await card.textContent()).toContain(
+            "A tall poster for the offsite's evening",
+          );
+          expect(await card.getAttribute("aria-busy")).toBe("true");
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+});
