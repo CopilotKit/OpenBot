@@ -158,6 +158,34 @@ test.skipIf(!asked).each([
   30_000,
 );
 
+// With room above and not below, the menu opens above the trigger rather than sliding over it.
+test.skipIf(!asked)(
+  "the Theme menu opens above the trigger near the window's bottom",
+  async () => {
+    const page = await open("light", null, KEY, true);
+    try {
+      await page.setViewportSize({ width: 640, height: 400 });
+      await page.addStyleTag({
+        content: `${menuCss}\nbody { margin: 0 } #root { padding-top: 340px }`,
+      });
+      const trigger = page.getByRole("combobox", { name: "Theme" });
+      await trigger.click();
+      const list = page.getByRole("listbox");
+      await list.waitFor();
+      const box = await trigger.boundingBox();
+      const popup = await page
+        .locator('[data-slot="select-content"]')
+        .boundingBox();
+      if (!box || !popup) throw new Error("the Theme menu didn't open");
+      expect(popup.y + popup.height).toBeLessThanOrEqual(box.y + 0.5);
+      expect(await list.getByRole("option").count()).toBe(3);
+    } finally {
+      await page.context().close();
+    }
+  },
+  30_000,
+);
+
 /** What the page shows: the theme at first paint, the theme now, and what the setting reads. */
 function shown(page: Page) {
   return page.evaluate(
