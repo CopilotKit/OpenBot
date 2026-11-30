@@ -31,8 +31,11 @@ export function subagentStepsQueryOptions(input: {
   agentId: string;
   /** Read again every moment while the subagent is working. */
   live: boolean;
+  /** How often to read again while it works, when not every moment. */
+  every?: number;
 }) {
   const { toolCallId, parentThreadId, threadId, agentId, live } = input;
+  const every = input.every ?? 1500;
   return queryOptions({
     queryKey: subagentKeys.steps(toolCallId, parentThreadId, !live),
     queryFn: async (): Promise<StoredThread> =>
@@ -41,7 +44,7 @@ export function subagentStepsQueryOptions(input: {
         agentId,
       ),
     enabled: Boolean(threadId ?? parentThreadId),
-    refetchInterval: live ? 1500 : false,
+    refetchInterval: live ? every : false,
     // The steps already drawn stay while the settled read arrives, so the list never blinks empty.
     placeholderData: (previous) => previous,
   });

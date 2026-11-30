@@ -344,6 +344,101 @@ describe("a pull request push", () => {
   });
 });
 
+describe("manual Workbench changes", () => {
+  const passed = {
+    c2: [...ALL_CI, ...DESKTOP_RULES.flatMap((rule) => rule.checks)],
+  };
+  test("Workbench-only changes and fixture unit tests schedule no production jobs or partial tests", () => {
+    for (const path of [
+      "app/workbench/frameBoot.ts",
+      "desktop/workbench/Workbench.tsx",
+      "app/workbench/session.test.ts",
+      "desktop/workbench/motion.browser.test.ts",
+      "app/vite.workbench.config.ts",
+      "desktop/vite.workbench.config.ts",
+      "desktop/src/fakeNative/control.test.ts",
+    ]) {
+      for (const workflow of ["ci", "desktop"] as const) {
+        const decision = decide(
+          workflow,
+          PR,
+          deps({
+            passed,
+            changes: { c2: [path] },
+            mentions: { [path]: ["tests/production.test.ts"] },
+          }),
+        );
+        expect({ path, workflow, running: running(decision) }).toEqual({
+          path,
+          workflow,
+          running: [],
+        });
+        expect([
+          ...decision.tests,
+          ...decision.browserTests,
+          ...decision.desktopBrowserTests,
+        ]).toEqual([]);
+      }
+    }
+  });
+  test("mentioned manual tests stay out of changed-file jobs while production tests remain", () => {
+    const decision = decide(
+      "ci",
+      PR,
+      deps({
+        passed,
+        changes: { c2: ["docs/a-guide.md"] },
+        mentions: {
+          "docs/a-guide.md": [
+            "app/workbench/session.test.ts",
+            "desktop/workbench/motion.browser.test.ts",
+            "desktop/src/fakeNative/control.test.ts",
+            "tests/production.test.ts",
+          ],
+        },
+      }),
+    );
+    expect(decision.tests).toEqual(["tests/production.test.ts"]);
+    expect(decision.browserTests).toEqual([]);
+    expect(decision.desktopBrowserTests).toEqual([]);
+  });
+  test("real app, native, shared, dependency and production-fixture changes still require checks", () => {
+    for (const path of [
+      "app/src/main.tsx",
+      "desktop/src/App.tsx",
+      "desktop/src-tauri/src/main.rs",
+      "shared/app-storage-keys.ts",
+      "app/package.json",
+      "bun.lock",
+      "desktop/src/fakeNative/states.ts",
+    ]) {
+      const decision = decide(
+        "ci",
+        PR,
+        deps({ passed, changes: { c2: [path] } }),
+      );
+      expect({
+        path,
+        suite: decision.run.suite,
+        browser: decision.run.app_browser,
+        build: decision.run.build,
+      }).toEqual({ path, suite: true, browser: true, build: true });
+    }
+    for (const path of [
+      "desktop/src/App.tsx",
+      "desktop/src-tauri/src/main.rs",
+      "package.json",
+    ]) {
+      const decision = decide(
+        "desktop",
+        PR,
+        deps({ passed, changes: { c2: [path] } }),
+      );
+      expect({ path, build: decision.run.app }).toEqual({ path, build: true });
+    }
+  });
+});
+
 describe("everything runs", () => {
   test("on any event but a pull request: main, the release's call, a schedule", () => {
     const decision = decide("ci", undefined, deps({ passed: {}, changes: {} }));
@@ -571,6 +666,44 @@ describe("the rules name the jobs the workflows run", () => {
         });
       }
     }
+  });
+
+  test("ci.yml: the WebKit list fits a fork's 4-core runner and keeps the larger runners' settings", () => {
+    // On a fork's standard runner, eight workers timed tests out and crashed WebKit's renderer on
+    // every outside pull request that touched the app. There it runs two at a time with more time
+    // per test; on the 16-core runners it stays at eight, 5 seconds and 30 minutes.
+    const parsed = Bun.YAML.parse(
+      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+    ) as {
+      jobs: Record<
+        string,
+        {
+          "runs-on"?: string;
+          "timeout-minutes"?: string | number;
+          env?: Record<string, string>;
+          steps?: { run?: string }[];
+        }
+      >;
+    };
+    const job = parsed.jobs["app-browser-webkit"];
+    const fork =
+      "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository";
+    expect(job?.["runs-on"]).toBe(
+      `\${{ ${fork} && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}`,
+    );
+    expect(job?.env?.TEST_WORKERS).toBe(`\${{ ${fork} && '2' || '8' }}`);
+    expect(job?.env?.TEST_TIMEOUT_MS).toBe(
+      `\${{ ${fork} && '15000' || '5000' }}`,
+    );
+    expect(String(job?.["timeout-minutes"])).toBe(
+      `\${{ ${fork} && 60 || 30 }}`,
+    );
+    const list = (job?.steps ?? [])
+      .map((step) => step.run ?? "")
+      .find((run) => /\bbun test --parallel\b/.test(run));
+    expect(list).toContain(
+      'bun test --parallel="$TEST_WORKERS" --timeout="$TEST_TIMEOUT_MS" ',
+    );
   });
 
   test("desktop.yml: core, each platform the shared build makes, and the live tests beside them", () => {

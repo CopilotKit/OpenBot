@@ -36,6 +36,7 @@ import {
 } from "@/lib/api/generated/teams/teams.zod";
 import { personBody } from "./accounts-api";
 import { conversationPage, problemBody } from "./conversations-api";
+import { still } from "./page-still";
 
 export const asked = process.env.OPENBOT_APP_BROWSER === "1";
 export const shots = process.env.OPENBOT_APP_SHOTS;
@@ -150,6 +151,45 @@ export class FakeServer {
     this.holdFromFirstRefusalMs = ms;
     this.movingUntil = Number.POSITIVE_INFINITY;
   }
+  /** Hold Northwind from now until `release`, however long the test takes to look at the hold. */
+  holdUntilReleased(): void {
+    this.holdFromFirstRefusalMs = undefined;
+    this.movingUntil = Number.POSITIVE_INFINITY;
+  }
+  /** End the hold: Northwind answers again from the next request. */
+  release(): void {
+    this.holdFromFirstRefusalMs = undefined;
+    this.movingUntil = 0;
+  }
+  /** How many requests the hold has refused, every address together. */
+  refusedInAll(): number {
+    let refused = 0;
+    for (const times of this.refusedForMove.values()) refused += times;
+    return refused;
+  }
+  /** Each wait for the hold's next refusal, called when it comes. */
+  private refusalWaiters: (() => void)[] = [];
+  /** Settles when the hold refuses its next request, from any address; fails after `ms` without one. */
+  nextRefusal(ms: number): Promise<void> {
+    const before = this.refusedInAll();
+    return new Promise((resolve, reject) => {
+      const waiter = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        this.refusalWaiters = this.refusalWaiters.filter(
+          (one) => one !== waiter,
+        );
+        reject(
+          new Error(
+            `Nothing was asked again within ${ms} ms of being refused ${before} times.`,
+          ),
+        );
+      }, ms);
+      this.refusalWaiters.push(waiter);
+    });
+  }
   /** How an address refuses somebody removed from Northwind; undefined while they are a member. */
   removed: "404" | "403" | undefined;
   /** Every organization the app asked the session to work in. */
@@ -202,6 +242,7 @@ export class FakeServer {
         this.holdFromFirstRefusalMs = undefined;
       }
       this.refusedForMove.set(rest, (this.refusedForMove.get(rest) ?? 0) + 1);
+      for (const waiter of this.refusalWaiters.splice(0)) waiter();
       return {
         status: 503,
         json: problemBody(503, this.holdSaid, "SERVICE_UNAVAILABLE"),
@@ -256,20 +297,25 @@ export class FakeServer {
           }),
         };
       // Only what the strip and the routine rows read of a Bot, as section-strip-routines answers it.
+      // Hidden Bots are asked for apart (`hidden=true`), and this person has none: a Bot answered in
+      // both lists would be grouped twice on the Routines page.
       case "/bots":
         return {
           status: 200,
           json: {
-            bots: [
-              {
-                id: "general-assistant",
-                name: "General Assistant",
-                title: "",
-                roleDescription: "",
-                avatarSeed: "General Assistant",
-                lastConversationAt: null,
-              },
-            ],
+            bots:
+              url.searchParams.get("hidden") === "true"
+                ? []
+                : [
+                    {
+                      id: "general-assistant",
+                      name: "General Assistant",
+                      title: "",
+                      roleDescription: "",
+                      avatarSeed: "General Assistant",
+                      lastConversationAt: null,
+                    },
+                  ],
             nextCursor: null,
           },
         };
@@ -507,26 +553,63 @@ async function stylesheet(classes: string[]): Promise<string> {
 
 const browsers = new Map<string, Browser>();
 let script: string;
+/** Set while `stop` closes the browsers, so only a browser lost before then is said. */
+let stopping = false;
+
+/*
+ * A PAGE OR BROWSER LOST MID-TEST IS SAID IN THE LOG, AND HOW. Playwright fails whatever the test was
+ * waiting on with the same words whether the browser crashed the page or something closed it
+ * ("Target page, context or browser has been closed"), so a test that failed that way in CI said
+ * nothing of which it was. Lines start with [browser lost]; the failing test's name follows them in
+ * the output. Nothing here changes what a test does.
+ */
 
 /** Build the app (`fixture`, beside this file) and start each browser asked for. */
 export async function start(
   fixture = "organization-notices.fixture.tsx",
 ): Promise<void> {
   script = await bundle(fixture);
+  stopping = false;
   const playwright = await import("playwright-core");
   for (const engine of engines) {
     const type: BrowserType = playwright[engine];
-    browsers.set(
-      engine,
-      // The CI job installs full Chromium without the headless shell.
-      await type.launch(engine === "chromium" ? { channel: "chromium" } : {}),
+    // The CI job installs full Chromium without the headless shell.
+    const browser = await type.launch(
+      engine === "chromium" ? { channel: "chromium" } : {},
     );
+    browser.on("disconnected", () => {
+      if (!stopping)
+        console.error(
+          `[browser lost] ${engine} disconnected: the browser crashed or was killed`,
+        );
+    });
+    browsers.set(engine, browser);
   }
 }
 
 export async function stop(): Promise<void> {
+  stopping = true;
   for (const browser of browsers.values()) await browser.close();
   browsers.clear();
+}
+
+/** Say when `page` crashes, or closes without the test closing it. */
+function sayIfLost(page: Page, what: string): void {
+  let closedByTest = false;
+  const close = page.close.bind(page);
+  page.close = (options) => {
+    closedByTest = true;
+    return close(options);
+  };
+  page.on("crash", () =>
+    console.error(`[browser lost] the page crashed: ${what}, at ${page.url()}`),
+  );
+  page.on("close", () => {
+    if (!closedByTest && !stopping)
+      console.error(
+        `[browser lost] the page closed, not by the test: ${what}, at ${page.url()}`,
+      );
+  });
 }
 
 /** The app opened at `path`, signed in, in a window of `look`'s size and theme. */
@@ -543,6 +626,7 @@ export async function open(
     colorScheme: look.theme,
     reducedMotion: "reduce",
   });
+  sayIfLost(page, `${engine}, ${look.width}, ${look.theme}, opened at ${path}`);
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
@@ -601,7 +685,7 @@ export async function style(page: Page): Promise<void> {
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
-  await page.waitForTimeout(150);
+  await still(page);
 }
 
 /** Save the page as `<name>-<step>-<engine>-<width>-<theme>.png` when screenshots are asked for. */

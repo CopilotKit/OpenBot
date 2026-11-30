@@ -45,19 +45,23 @@ info:
     request is for. Keys start `obk_` and are sent as
     `Authorization: Bearer <key>` or in an `x-api-key` header, on /api/v2
     and on the socket a join token is spent on (createConversationJoinToken).
-    To get a first key, sign in to OpenBot's web app, open Settings, then API
-    keys, and create one. The key is shown once. Only a person signed in to
-    the web app can make or delete keys: a key or an app's sign-in cannot.
+    To get a first key, open Settings → API keys in OpenBot and create one.
+    The key is shown once. In the team edition, sign in to the web app to
+    manage your keys. API keys and app OAuth tokens can't manage keys.
     An app that signs people in uses OAuth 2.1 instead, described under the
     appOAuth security scheme: its client ids, redirect addresses, endpoints,
     how long tokens last and the four addresses outside /api/v2 a token also
     works at.
 
 
-    An install for one person on one computer has no sign-in. It signs
-    nobody in, so it has neither OAuth nor API keys, and the operations
-    that manage keys and sessions answer 503 with the code
-    SIGN_IN_UNAVAILABLE.
+    In the personal edition, including a local OpenBot Desktop install,
+    the one person can create, list and revoke their own keys in Settings →
+    API keys without signing in. A request that carries a valid key needs
+    no install token: the key alone signs it in, on every `/api/v2`
+    operation that takes an API key. The personal edition has no OAuth
+    sign-in, sign-in sessions or single sign-on. `listSessions`,
+    `deleteSession`, `createIdentityProvider` and `createCompanySignInTicket`
+    answer 404 in this edition.
 
 
     An organization can require its members to sign in through their
@@ -84,6 +88,26 @@ info:
     refused for a version.
 
 
+    An app says which newer answers it understands in the header
+    `OpenBot-Capabilities`: lowercase tokens separated by spaces, such as
+    `OpenBot-Capabilities: computer-step-taken`. The server sends a newer
+    shape of an answer only to a request naming its token, and the shape
+    before it to every other request, so an app never gets an answer it
+    can't read, whatever its version. A token the server doesn't know is
+    ignored. The conversation events socket takes the same list in its
+    `capabilities` query parameter, since a browser can't set a header on
+    a WebSocket. The tokens: `computer-step-taken`, a computer step the
+    server already ran or is running is answered as such, `taken` from
+    runComputerStep and the problems COMPUTER_STEP_RUNNING and
+    COMPUTER_STEP_OUTCOME_UNKNOWN from a direct computer call that names
+    its step by threadId and toolCallId; `conversation-work-turn`, a
+    conversation's work can name the person's own turn that the server is
+    carrying on (kind turn); and, on the conversation events socket only,
+    `data-changed`, the socket is sent dataChanged (api/asyncapi.yaml). A
+    request without a token is answered as before its shape existed. A
+    program of your own need not send the header.
+
+
     Every answer carries `X-Request-Id`, the id OpenBot's server logs the
     request under, and a problem's requestId is the same id. So does every
     other answer under /api, the four addresses outside /api/v2 included.
@@ -105,7 +129,7 @@ tags:
   - { name: People, description: "The people in the organization: who they are, what they may do, and what is theirs alone (their standing instructions, preferences and first-run onboarding). An administrator sees everybody; anybody else sees themselves, as me." }
   - { name: Linked accounts, description: "A person's accounts at other services, such as Slack and GitHub, that OpenBot knows are theirs, so a Bot answering there knows who it is talking to." }
   - { name: Identity providers, description: "The companies' own identity providers registered for single sign-on, by email domain. Only an administrator manages them." }
-  - { name: API keys, description: "The keys a person makes for automation. A key acts as them, in the organization it was made in, on the API, and only a person signed in to OpenBot can make or manage one." }
+  - { name: API keys, description: "The keys a person makes for automation. A key acts as them in the organization it was made in. Manage your own keys in Settings → API keys, in the signed-in web app or in your local personal edition." }
   - { name: Sessions, description: "Where a person is signed in to OpenBot, so they can see each browser and device and sign one out." }
   - { name: Organization settings, description: "What an administrator sets for everybody, and what this OpenBot offers: sign-in, recording, idle computers, allowlists, the setup checklist, and which models Bots ran on." }
   - { name: Capabilities, description: "The permission switches that decide what people may do, set for the organization, a role or a directory group, and each person's answer." }
@@ -140,6 +164,7 @@ tags:
   - { name: Host access, description: "The folders on a person's own computer that they gave their Bots through OpenBot Desktop. Each person sees and ends only their own." }
   - { name: Computers, description: "The computer a Bot works on for a person: its state, its screen, who is driving it, the actions a Bot takes on it through the app, and for an administrator the organization's computers. The live screen and terminal stream over WebSockets, described in api/asyncapi.yaml." }
   - { name: Browsers, description: "The browsers people work in: the one on a Bot's computer, which a person drives and records in while they hold control of it, and the one OpenBot runs for each person, with the OpenBot Recorder in it already connected." }
+  - { name: Windows computer, description: "Experimental. A person's own Windows computer, which they and their Bots take turns on, one in each organization: who is using it, and the recordings the person makes on it for OpenBot to learn from." }
   - { name: Sign-in requests, description: "A Bot asking the person it works for to sign it in to a website, and the person's answer on a private form. What they type goes to the Bot's browser and nowhere else; the Bot is told only whether the sign-in worked." }
   - { name: Saved logins, description: "The logins a person saved for their Bots to sign in with, by site. A password goes in and is never read back out." }
   - { name: Recorder, description: "The OpenBot Recorder, the browser extension a person records what they do with: the browsers connected as a person, their recordings, and the Recorder's own operations, which it signs with its connection token." }
@@ -148,6 +173,7 @@ tags:
   - { name: Memory, description: "The facts a person's Bots remember about them, and the app actions those facts are read in from. Each person's are theirs alone: an administrator can't read them either." }
   - { name: Agents, description: "The agents an organization's Bots hand work to: OpenBot's own, a framework OpenBot runs, or an agent somebody runs at its own address. An administrator adds the organization's, and anybody may add a private one for their own Bots. A Bot's delegation says whether it works on one agent or hands work to several, and which." }
   - { name: CopilotKit management, description: "Connecting a self-hosted OpenBot to CopilotKit's management service, which keeps it up to date in the company's own cluster through an agent installed there. Only the administrators of the organization `default` manage it, and only on the team edition a company runs itself." }
+  - { name: Web push, description: "The browsers a person turned notifications on in, which their Bots send push notifications to through each browser's own push service, and the key a browser subscribes with." }
   - { name: Moving to OpenBot Cloud, description: "Moving what a person has in an OpenBot on their own computer to an organization on OpenBot Cloud: exporting it there as a bundle, importing the bundle on Cloud, and checking that everything arrived before anything is removed. Connections to apps never carry their sign-in, and a model key moves only when the person chooses, sealed to the import." }
 paths:
   /api/v2/organizations/{organizationId}/reactions: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reactions' }
@@ -184,6 +210,7 @@ paths:
   /api/v2/organizations/{organizationId}/settings: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings' }
   /api/v2/organizations/{organizationId}/settings/stop-inactive-computers: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1stop-inactive-computers' }
   /api/v2/organizations/{organizationId}/settings/apps: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1apps' }
+  /api/v2/organizations/{organizationId}/settings/windows-allowlist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1windows-allowlist' }
   /api/v2/organizations/{organizationId}/capabilities: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1capabilities' }
   /api/v2/organizations/{organizationId}/capabilities/{capabilityId}: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1capabilities~1{capabilityId}' }
   /api/v2/organizations/{organizationId}/capabilities/batch-update: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1capabilities~1batch-update' }
@@ -314,6 +341,7 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/bot-notification-settings/{botId}: { $ref: './notifications.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1bot-notification-settings~1{botId}' }
   /api/v2/organizations/{organizationId}/notification-transports: { $ref: './notifications.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1notification-transports' }
   /api/v2/organizations/{organizationId}/routines: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1routines' }
+  /api/v2/organizations/{organizationId}/routines/read: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1routines~1read' }
   /api/v2/organizations/{organizationId}/routines/{routineId}: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1routines~1{routineId}' }
   /api/v2/organizations/{organizationId}/routines/{routineId}/pause: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1routines~1{routineId}~1pause' }
   /api/v2/organizations/{organizationId}/routines/{routineId}/resume: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1routines~1{routineId}~1resume' }
@@ -354,6 +382,8 @@ paths:
   /api/v2/people/me/invitations/{invitationId}: { $ref: './organizations.yaml#/paths/~1api~1v2~1people~1me~1invitations~1{invitationId}' }
   /api/v2/people/me/invitations/{invitationId}/accept: { $ref: './organizations.yaml#/paths/~1api~1v2~1people~1me~1invitations~1{invitationId}~1accept' }
   /api/v2/people/me/invitations/{invitationId}/decline: { $ref: './organizations.yaml#/paths/~1api~1v2~1people~1me~1invitations~1{invitationId}~1decline' }
+  /api/v2/people/me/account-deletion: { $ref: './accounts.yaml#/paths/~1api~1v2~1people~1me~1account-deletion' }
+  /api/v2/people/me/account-deletion/cancel: { $ref: './accounts.yaml#/paths/~1api~1v2~1people~1me~1account-deletion~1cancel' }
   /api/v2/organizations/{organizationId}/teams: { $ref: './teams.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1teams' }
   /api/v2/organizations/{organizationId}/teams/{teamId}: { $ref: './teams.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1teams~1{teamId}' }
   /api/v2/organizations/{organizationId}/teams/{teamId}/members: { $ref: './teams.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1teams~1{teamId}~1members' }
@@ -459,6 +489,13 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/browser/recording: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1browser~1recording' }
   /api/v2/organizations/{organizationId}/people/{personId}/browser/narration: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1browser~1narration' }
   /api/v2/organizations/{organizationId}/people/{personId}/browser/clear: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1browser~1clear' }
+  /api/v2/organizations/{organizationId}/windows-computer: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer' }
+  /api/v2/organizations/{organizationId}/windows-computer/control/take: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer~1control~1take' }
+  /api/v2/organizations/{organizationId}/windows-computer/control/release: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer~1control~1release' }
+  /api/v2/organizations/{organizationId}/windows-computer/recording/start: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer~1recording~1start' }
+  /api/v2/organizations/{organizationId}/windows-computer/recording/stop: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer~1recording~1stop' }
+  /api/v2/organizations/{organizationId}/windows-computer/enrollment-codes: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer~1enrollment-codes' }
+  /api/v2/organizations/{organizationId}/windows-computer/connections: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer~1connections' }
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-in-requests' }
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-in-requests~1{signInRequestId}' }
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/submit: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-in-requests~1{signInRequestId}~1submit' }
@@ -534,6 +571,9 @@ paths:
   /api/v2/organizations/{organizationId}/imports/{importId}/verification: { $ref: './moves.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1imports~1{importId}~1verification' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/runs/{runId}: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1runs~1{runId}' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/runs/{runId}/stop: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1runs~1{runId}~1stop' }
+  /api/v2/organizations/{organizationId}/people/{personId}/conversations/{conversationId}/approvals: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1conversations~1{conversationId}~1approvals' }
+  /api/v2/organizations/{organizationId}/web-push-key: { $ref: './web-push.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1web-push-key' }
+  /api/v2/organizations/{organizationId}/people/{personId}/web-push-subscriptions/{subscriptionId}: { $ref: './web-push.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1web-push-subscriptions~1{subscriptionId}' }
 components:
   securitySchemes:
     webSession:
@@ -543,8 +583,10 @@ components:
       description: >-
         The web app's server-side session, so no token ever reaches the
         browser. Served over HTTPS the cookie is
-        __Secure-better-auth.session_token. A single-user install signs its
-        one person in without a cookie.
+        __Secure-better-auth.session_token. The personal edition has no
+        session cookie: it admits its one person's requests on their own
+        computer, and where the install has a token, only requests that
+        carry it.
     appOAuth:
       type: oauth2
       description: >-
@@ -593,18 +635,23 @@ components:
         nowhere else.
 
 
-        Organization. An access token carries no memory of which
-        organization the person is working in. An address under
-        `/api/v2/organizations/{organizationId}` names it. Where an address
-        names none, such as the list of the person's own organizations, an
-        app sends the header `OpenBot-Organization` with the organization's
-        id. It is checked against the person's membership on every request,
-        and an organization they are not in answers not found. With no
-        header, the app works in the person's own organization.
+        Organization. An access token keeps the organization the person
+        signed the app in to: the one they were working in as they allowed
+        it, which on OpenBot Cloud is the one they picked as they signed in.
+        A token refreshed from it keeps it too. An address under
+        `/api/v2/organizations/{organizationId}` names the organization.
+        Where an address names none, such as the list of the person's own
+        organizations, an app sends the header `OpenBot-Organization` with
+        the organization's id. It is checked against the person's membership
+        on every request, and an organization they are not in answers not
+        found. With no header, the app works in the organization it was
+        signed in to, while the person is a member of it, else in the
+        person's own organization.
 
 
-        Consent. The person is asked once for each app, and not again for
-        scopes they already allowed it.
+        Consent. The person is asked once for each app in each organization
+        they sign it in to, and not again for scopes they already allowed it
+        there.
 
 
         An install for one person on one computer has no sign-in, so it has
@@ -663,8 +710,8 @@ components:
             components:write: Tell OpenBot which components the app can draw, and, when the signed-in person is an admin, write, publish and delete components and choose which Bots and data each may use.
             skills:read: Read the skills the signed-in person can use, and for an admin everybody's.
             skills:write: Write and delete the signed-in person's skills, and for an admin the organization's and anybody's.
-            devices:read: Read the phones the signed-in person registered for push notifications.
-            devices:write: Register the signed-in person's phones for push notifications, and remove them.
+            devices:read: Read the phones the signed-in person registered for push notifications, and the key a browser subscribes to push notifications with.
+            devices:write: Register the signed-in person's phones and browsers for push notifications, and remove them.
             destinations:read: Read where the signed-in person continues conversations in Slack, Microsoft Teams and text messages.
             destinations:write: Connect and disconnect the signed-in person's Slack, Microsoft Teams and text message destinations.
             deliveries:read: Read what Bots sent the signed-in person outside OpenBot.
@@ -719,8 +766,10 @@ components:
         `/api/v2/organizations/{organizationId}/realtime/websocket` included)
         and on the relayed realtime socket at
         `/api/intelligence/client/websocket`, where a join token the key made
-        is spent (createConversationJoinToken). A person makes one in the web
-        app, signed in, under Settings, then API keys (createApiKey).
+        is spent (createConversationJoinToken). Create a key in Settings →
+        API keys (createApiKey), in the signed-in web app or in your local
+        personal edition. A valid key works on `/api/v2` without the personal
+        edition's install token.
     recorderConnection:
       type: http
       scheme: bearer
@@ -1187,7 +1236,10 @@ components:
       description: >-
         The caller holds no role in this organization, or the organization
         requires signing in through the company's identity provider and the
-        caller hasn't (SSO_REQUIRED).
+        caller hasn't (SSO_REQUIRED). Or the caller's account is scheduled to
+        be deleted (ACCOUNT_PENDING_DELETION), which every operation but
+        getAccountDeletion and cancelAccountDeletion answers until the
+        deletion is cancelled.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -1214,6 +1266,17 @@ components:
                 status: 403
                 detail: This organization requires signing in through your company's identity provider. Sign in with your work email to continue.
                 code: SSO_REQUIRED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            accountPendingDeletion:
+              value:
+                type: https://open.bot/errors/account-pending-deletion
+                title: Your account is being deleted.
+                status: 403
+                detail: Your account is scheduled to be deleted. Cancel the deletion to use OpenBot again.
+                code: ACCOUNT_PENDING_DELETION
                 category: permission
                 retryable: false
                 requestId: req_example

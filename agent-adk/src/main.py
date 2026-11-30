@@ -14,8 +14,17 @@ from pathlib import Path
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from model_providers import bot_settings
+from empty_turns import without_empty_turns
+from progress_reminder import with_litellm_reminders
+from model_providers import bot_settings, litellm_model_id
 from run_model_key import RunModelKey
+import gemini_signatures
+
+# A tool call handed back to Gemini 3 by a process that did not make it goes with Google's
+# placeholder for its thought signature: `ag_ui_adk` sends no signature out with a client tool's
+# call, so the thread has none to bring back. The process that made the call keeps the real one
+# in its session. See gemini_signatures.py.
+gemini_signatures.install()
 
 from ag_ui.core import (
     AssistantMessage,
@@ -29,12 +38,29 @@ from ag_ui_adk import ADKAgent, AGUIToolset, add_adk_fastapi_endpoint
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from google.adk.agents import Agent
+from google.adk.apps.app import App, EventsCompactionConfig
 from google.adk.events import Event
-from google.adk.models.lite_llm import LiteLlm
+from google.adk.models.lite_llm import LiteLlm, LiteLLMClient
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
 TOKEN_HEADER = "x-openbot-agent-token"
+
+
+class RemindingLiteLLMClient(LiteLLMClient):
+    """Sends each step with only the words the model said, and reminds the model to say a line
+    after five silent tool steps in a row.
+
+    Applied to the messages each call sends, after ADK has built them from the session: a step
+    with no words goes as no words, never as LiteLLM's "[System: Empty message content sanitised
+    to satisfy protocol]" (shared/empty_turns.py), and then the reminder is placed
+    (shared/progress_reminder.py). The session, the run's events and the thread the person sees
+    never hold either.
+    """
+
+    async def acompletion(self, model, messages, tools, **kwargs):
+        sent = with_litellm_reminders(without_empty_turns(messages), model)
+        return await super().acompletion(model=model, messages=sent, tools=tools, **kwargs)
 
 
 class CompleteToolCallsLiteLlm(LiteLlm):
@@ -346,7 +372,7 @@ def _model_id() -> str:
     settings = bot_settings("agent-adk")
     provider = settings.provider
     model = settings.model
-    return f"{provider}/{model}"
+    return litellm_model_id(provider, model)
 
 
 app = FastAPI()
@@ -369,14 +395,38 @@ async def health():
     return {"ok": True, "harness": "google-adk"}
 
 
-agent = WholeThreadADKAgent(
-    adk_agent=Agent(
+# Room in the conversation for a long task. The session keeps the whole history between runs, and
+# `ag_ui_adk` sends the model that history plus only the messages it has not seen, so the thread
+# the server sends, with its old tool results cleared, never reaches a live session. ADK's own
+# events compaction does it here instead (https://adk.dev/context/compaction/): after a run whose
+# prompt reached `token_threshold` tokens, the events before the newest `event_retention_size` are
+# summarised by the Bot's own model, and later prompts carry the summary in their place. The same
+# numbers OpenBot's other engines use: past 100,000 tokens, and about the last ten tool calls and
+# their results (one event each) kept as they were.
+COMPACTION_TOKEN_THRESHOLD = 100_000
+COMPACTION_EVENT_RETENTION = 20
+
+
+def _app() -> App:
+    return App(
         name="openbot",
-        tools=[AGUIToolset()],
-        model=CompleteToolCallsLiteLlm(model=_model_id()),
-        instruction="Answer the question you are asked, briefly and correctly.",
-    ),
-    app_name="openbot",
+        root_agent=Agent(
+            name="openbot",
+            tools=[AGUIToolset()],
+            model=CompleteToolCallsLiteLlm(
+                model=_model_id(), llm_client=RemindingLiteLLMClient()
+            ),
+            instruction="Answer the question you are asked, briefly and correctly.",
+        ),
+        events_compaction_config=EventsCompactionConfig(
+            token_threshold=COMPACTION_TOKEN_THRESHOLD,
+            event_retention_size=COMPACTION_EVENT_RETENTION,
+        ),
+    )
+
+
+agent = WholeThreadADKAgent.from_app(
+    _app(),
     user_id="openbot",
     # The session is a cache of the thread the server sends every run, never its record. The
     # library forgets a session idle for 20 minutes, but its ledger of messages already seen is

@@ -518,7 +518,7 @@ export const RecheckConnectionResponse = zod
   .describe("What one check of a connection found.");
 
 /**
- * End a person's connection to an app, with every account they connected there. The app is asked to end the access first, then OpenBot forgets the connection. Other apps that share the same sign-in at the app end with it, as getConnectionDisconnectPreview names them. Safe to repeat. revocationRequested is false where the app had nothing to end. Only the person themselves may disconnect their apps.
+ * End a person's connection to an app, with every account they connected there. The app is asked to end the access first, then OpenBot forgets the connection. Other apps that share the same sign-in at the app end with it, as getConnectionDisconnectPreview names them. Safe to repeat. revocationRequested is false where the app had nothing to end. For an app OpenBot signs the person in to itself, OpenBot forgets the sign-in even where the app can't be asked to end it (it offers no way to, or doesn't answer). revocationRequested is then false, and the access is ended in the app's own settings. Only the person themselves may disconnect their apps.
  * @summary Disconnect a person's account from an app
  */
 
@@ -570,7 +570,7 @@ export const DisconnectAppResponse = zod.object({
   revocationRequested: zod
     .boolean()
     .describe(
-      "Whether the app was asked to end the access. False where the app had nothing to end, such as a connection already gone or a key the app never kept a sign-in for.",
+      "Whether the app was asked to end the access. False where the app had nothing to end, such as a connection already gone or a key the app never kept a sign-in for, and where the app couldn't be asked: it offers no way to end a sign-in, or didn't answer.",
     ),
 });
 
@@ -1435,7 +1435,7 @@ export const DisconnectSharedAppResponse = zod.object({
   revocationRequested: zod
     .boolean()
     .describe(
-      "Whether the app was asked to end the access. False where the app had nothing to end, such as a connection already gone or a key the app never kept a sign-in for.",
+      "Whether the app was asked to end the access. False where the app had nothing to end, such as a connection already gone or a key the app never kept a sign-in for, and where the app couldn't be asked: it offers no way to end a sign-in, or didn't answer.",
     ),
 });
 

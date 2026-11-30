@@ -347,8 +347,9 @@ paths:
         actions, and a server's key is retired. Recorded on the audit trail.
         Removing can stop partway when the service behind the app doesn't
         answer. The app then stays, and removing it again is safe and finishes
-        the job. Routines can't be removed. Only an administrator of the
-        organization may.
+        the job. Routines can't be removed. An administrator of the
+        organization may. While the organization's apps are open, so may the
+        member who added the app, as addedBy records them. Nobody else may.
       security:
         - webSession: []
         - appOAuth: [apps:write]
@@ -575,8 +576,10 @@ paths:
       description: >-
         Return one page of what can be added with createApp: the apps in
         OpenBot's own catalogue (source catalogue) in the catalogue's own
-        order, then apps from the wider directory (source directory) by title,
-        ignoring case, and then by id. appId names the app an entry was added
+        order, then apps from the wider directory (source directory), the ones
+        a person signs in to before the ones that take a key, each by title,
+        ignoring case, and then by id. So a screen can show the pages as they
+        arrive, in the order it shows them. appId names the app an entry was added
         as, or is null. An app that connects with a key but signs in through
         its vendor is listed once, as the sign-in, with keyVersion naming the
         same app connected with its key. search narrows the list to entries
@@ -1115,6 +1118,18 @@ components:
           description: >-
             The key the server is reached with, kept in the vault and never
             answered. Only an administrator may give one.
+        tokenHeader:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: ^[!#$%&'*+.^_`|~0-9A-Za-z-]+$
+          description: >-
+            The header the key is sent in, for a server that reads its key from
+            a header of its own, such as x-api-key, rather than Authorization.
+            The key is sent in it as given, with no Bearer in front. Only with
+            token. A header HTTP itself uses (Host, Content-Length, Cookie,
+            Connection, Transfer-Encoding and the like) is refused. Absent, the
+            key is sent as Authorization: Bearer.
     CreateAppRequest:
       description: An entry of the app directory, or a server by its address.
       oneOf:
@@ -1160,6 +1175,18 @@ components:
             reach the server with as the signed-in person. It needs Microsoft
             sign-in set up, and takes no credentialId. Null reaches the server
             with its credential again; absent keeps what the server has.
+        tokenHeader:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 100
+          pattern: ^[!#$%&'*+.^_`|~0-9A-Za-z-]+$
+          description: >-
+            The header the key is sent in, for a server that reads its key from
+            a header of its own, such as x-api-key, rather than Authorization.
+            The key is sent in it as given, with no Bearer in front. A header
+            HTTP itself uses (Host, Content-Length, Cookie, Connection,
+            Transfer-Encoding and the like) is refused. Null sends the key as
+            Authorization: Bearer again; absent keeps what the server has.
     UpdateAppRequest:
       type: object
       additionalProperties: false
@@ -1410,7 +1437,10 @@ components:
       properties:
         entries:
           type: array
-          description: The catalogue in its own order, then the wider directory by title, ignoring case, and then by id.
+          description: >-
+            The catalogue in its own order, then the wider directory: apps a
+            person signs in to before apps that take a key (connectsWith key),
+            each by title, ignoring case, and then by id.
           items:
             $ref: '#/components/schemas/AppDirectoryEntry'
         nextCursor:
@@ -1420,6 +1450,13 @@ components:
           description: >-
             Pass as cursor for the next page. Null ends the list. Written in
             URL-safe base64, the only form the cursor parameter accepts.
+        total:
+          type: integer
+          minimum: 0
+          description: >-
+            How many entries the whole list holds for this search and source,
+            across every page, so a screen can say how many there are while it
+            reads only the first page.
     AppSetup:
       type: object
       description: How apps are set up on this OpenBot. Never a key.
@@ -1739,8 +1776,9 @@ components:
                 traceId: trace_example
     AppRemovalForbidden:
       description: >-
-        The caller is not an administrator, or the app is one every Bot always
-        has.
+        The caller is not an administrator, and either didn't add the app or
+        the organization's apps are locked down. Or the app is one every Bot
+        always has.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -1755,6 +1793,17 @@ components:
                 title: Permission denied.
                 status: 403
                 detail: Only an admin can do this.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            notWhoAddedIt:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only an admin or the person who added this app can remove it.
                 code: PERMISSION_DENIED
                 category: permission
                 retryable: false
@@ -1968,6 +2017,7 @@ components:
             scopedActionCount: 26
             connectsWith: sign-in
         nextCursor: null
+        total: 2
     AppSetupExample:
       summary: An OpenBot with the app directory set up.
       value:

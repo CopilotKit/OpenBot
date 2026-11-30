@@ -2,6 +2,7 @@ import { IconDeviceDesktop } from "@tabler/icons-react";
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { useComputerControl } from "@/lib/computers/use-control";
+import { useComputerInUse } from "./use-computer-in-use";
 
 /** The same ownership action appears in chat, the computer sidebar, and the full-size viewer. */
 export function ComputerControlButton({
@@ -49,12 +50,22 @@ export function ComputerControlButton({
 
 /**
  * The header's way into the Computer: an icon that opens and closes it, with a dot when the
- * Computer wants the person. Taking and handing back control happen inside the Computer, where the
+ * Computer wants the person, and a green one, pulsing, while the Bot is using it
+ * (`useComputerInUse`). Using it never opens the Computer: that took the conversation away from
+ * the person reading it, during the first task too. The live dot is the browser narration's own. Taking and handing back control happen inside the Computer, where the
  * person can see what they are taking over; the Computer opens itself once for each new prompt.
+ *
+ * NOT OVER THE CARD ASKING. Where the Computer has no room beside the conversation (`fitsBeside`, a
+ * phone or a narrow window) it is a sheet over all of it, and a Bot asking to be taken over has its
+ * card, with Take control, in the conversation: the sheet hid that card. There the take-over does
+ * not open the Computer, and the dot is the prompt (`useCardsFirst` closes it if it is open). The
+ * masked box a Bot asks for a password in is drawn only in the Computer, so for that the sheet
+ * still opens, and closing it is the way back to the conversation.
  */
 export function ComputerChatControls({
   computerId,
   noComputers = false,
+  fitsBeside = true,
   open,
   onOpenChange,
 }: {
@@ -66,6 +77,8 @@ export function ComputerChatControls({
    * conversation is open.
    */
   noComputers?: boolean;
+  /** The Computer opens beside the conversation, not over it. */
+  fitsBeside?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -80,15 +93,20 @@ export function ComputerChatControls({
         control.recoveryRequired ||
         control.secretWanted !== undefined),
   );
+  const inUse = useComputerInUse(noComputers ? undefined : computerId);
   const promptKey = needsYou
     ? `${computerId}:${control?.secretWanted ?? control?.request?.id ?? "human"}`
     : null;
+  // Over the conversation, only the masked box, which is nowhere else.
+  const opensItself = fitsBeside || control?.secretWanted !== undefined;
   const shownPrompt = useRef<string | null>(null);
+  const mayOpen = useRef(opensItself);
+  mayOpen.current = opensItself;
   useEffect(() => {
     if (shownPrompt.current === promptKey) return;
     shownPrompt.current = promptKey;
     // Surface each new prompt once; closing the Computer remains a real dismissal.
-    if (promptKey) onOpenChange(true);
+    if (promptKey && mayOpen.current) onOpenChange(true);
   }, [promptKey, onOpenChange]);
   return (
     <Button
@@ -105,6 +123,12 @@ export function ComputerChatControls({
         <span
           aria-label="Needs you"
           className="absolute top-1 right-1 size-2 rounded-full bg-warning ring-2 ring-background"
+          role="img"
+        />
+      ) : inUse && !open ? (
+        <span
+          aria-label="In use"
+          className="absolute top-1 right-1 size-2 rounded-full bg-success ring-2 ring-background motion-safe:animate-pulse"
           role="img"
         />
       ) : null}

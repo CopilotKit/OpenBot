@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { marksPlugin } from "./marks-plugin";
+import { test } from "./renderer-crash";
 
 /**
  * A conversation's finished reply carries the Bot chat page's own toolbar, drawn as it is there.
@@ -157,9 +158,27 @@ async function open(
   await page.addStyleTag({ content: copilotkit });
   await style(page);
   await page.evaluate(() => document.fonts.ready);
-  // Rows ease in: looked at once they are still.
-  await page.waitForTimeout(400);
+  await still(page);
   return page;
+}
+
+/**
+ * Until nothing on the page is moving. The page is drawn before its stylesheets are added, so
+ * adding them starts transitions: the Copy button fades from the browser's own button colour to
+ * its own, and rows ease in. Read mid-fade, the colour is neither, and on a busy machine a fixed
+ * wait can end before the fade does.
+ */
+async function still(page: Page) {
+  await page.waitForFunction(() =>
+    document.getAnimations().every(
+      (animation) =>
+        animation.playState !== "running" ||
+        // Driven by scrolling, or endless: neither ever ends on its own.
+        animation.timeline !== document.timeline ||
+        animation.effect?.getComputedTiming().endTime ===
+          Number.POSITIVE_INFINITY,
+    ),
+  );
 }
 
 /** Styles the classes the page draws now. */
@@ -175,8 +194,13 @@ async function style(page: Page) {
 /** Where the Copy button sits against the reply's words, and how it is drawn. */
 function measured(page: Page) {
   return page.evaluate(() => {
-    const copy = document.querySelector(
-      "[data-testid=copilot-copy-button]",
+    // The reply's Copy, not the one beside the person's own message.
+    const copy = [
+      ...document.querySelectorAll<HTMLElement>(
+        "[data-testid=copilot-copy-button]",
+      ),
+    ].find(
+      (button) => !button.closest('[data-slot="own-message-copy"]'),
     ) as HTMLElement;
     const icon = copy.querySelector("svg") as SVGElement;
     const words = [...document.querySelectorAll("p, li")].filter((element) =>

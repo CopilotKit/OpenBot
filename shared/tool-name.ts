@@ -286,6 +286,16 @@ function settingsAsk(
       const what = `change what ${bot || "a Bot"} can use`;
       return app ? `${what} in ${app}` : what;
     }
+    case "add_custom_mcp": {
+      // The app by the name its preview gives (`change.app`): "add Sandbar as an app".
+      const change =
+        target && typeof target === "object"
+          ? (target as { change?: { app?: { name?: unknown } } }).change
+          : undefined;
+      const app =
+        typeof change?.app?.name === "string" ? change.app.name.trim() : "";
+      return app ? `add ${app} as an app` : "add an MCP server as an app";
+    }
     case "update_organization_settings":
       return "change your organization's settings";
     case "manage_people":
@@ -604,6 +614,11 @@ type OwnTool = {
    * step did not happen, so its line says what was tried. Without it the line keeps `done`.
    */
   attempted?: string;
+  /**
+   * What a step that did not work says, where `done` would claim it happened: "Didn't draw an
+   * interface". Without it the line says "<done>, didn't work", as a command that ran and failed does.
+   */
+  failed?: string;
   /** The argument naming what the step acted on, said beside its words: a file's path. */
   subject?: "path";
   /**
@@ -718,7 +733,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
    * Drawing a generated interface in the conversation. The runtime offers it, not an OpenBot
    * registration, so `built-in-tool-labels.test.ts` cannot find it; its words go here by hand.
    */
-  render_ui: { running: "Drawing an interface", done: "Drew an interface" },
+  render_ui: {
+    running: "Drawing an interface",
+    done: "Drew an interface",
+    attempted: "Draw an interface",
+    failed: "Didn't draw an interface",
+  },
 
   // Making a Bot from a conversation.
   list_bots: {
@@ -819,6 +839,24 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Took a screenshot",
   },
 
+  // A person's Windows computer, which they and their Bot take turns on. Its programs are "programs":
+  // an app is a service a Bot uses, like Gmail.
+  desktop_list_windows: { running: "Listing windows", done: "Listed windows" },
+  desktop_snapshot: { running: "Inspecting window", done: "Inspected window" },
+  desktop_screenshot: {
+    running: "Taking a screenshot",
+    done: "Took a screenshot",
+  },
+  desktop_launch_app: { running: "Opening program", done: "Opened program" },
+  desktop_focus_window: {
+    running: "Switching window",
+    done: "Switched window",
+  },
+  desktop_click: { running: "Clicking in window", done: "Clicked in window" },
+  desktop_type: { running: "Filling in field", done: "Filled in field" },
+  desktop_key: { running: "Pressing key", done: "Pressed key" },
+  desktop_scroll: { running: "Scrolling window", done: "Scrolled window" },
+
   // The Bot's computer, and folders on yours. The same action reads the same on either.
   computer_list_files: {
     running: "Listing files",
@@ -912,6 +950,15 @@ export function ownToolAttempt(name: string): string | null {
 }
 
 /**
+ * What one of OpenBot's own steps says when it did not work and so did not happen ("Didn't draw an
+ * interface"), or null when it has no words of its own for that.
+ */
+export function ownToolFailedLabel(name: string): string | null {
+  const own = Object.hasOwn(OWN_TOOLS, name) ? OWN_TOOLS[name] : undefined;
+  return own?.failed ?? null;
+}
+
+/**
  * What one of OpenBot's own steps acted on, read from its arguments (a JSON string while it streams,
  * or already parsed): the file a file step read or saved. Undefined for any other step, and for
  * arguments not yet complete.
@@ -997,6 +1044,10 @@ export function humanise(tool: string): string {
 
 /**
  * `google-drive`, `google_drive` and `googleDrive` all split to the same `["google", "drive"]`.
+ * An initialism ends where the next capitalised word starts: `getHTMLContent` is
+ * `["get", "html", "content"]`, not `["get", "htmlcontent"]`. A lone `s` after it is its plural,
+ * not a word: `listAPIs` is `["list", "apis"]` and `listPRsForRepo` is
+ * `["list", "prs", "for", "repo"]`, not `["list", "ap", "is"]`.
  *
  * The same splitting `humanise` does for a tool name, pulled out so a server key can be broken into
  * words too rather than compared as one opaque token.
@@ -1005,6 +1056,7 @@ function wordsOf(text: string): string[] {
   return text
     .replace(/[_-]+/g, " ")
     .replace(/([a-z\d])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)(?![A-Z]s(?![a-z]))([A-Z][a-z])/g, "$1 $2")
     .trim()
     .toLowerCase()
     .split(" ")

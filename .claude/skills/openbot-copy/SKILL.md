@@ -25,7 +25,7 @@ One word for one thing, everywhere a person can see it.
 | **agent** | Only an outside framework's program, in the places that are about connecting one: "an agent you already run", "AG-UI agent". | Bot, when the thing is a Bot |
 | **agent**, **Agents** | What a Bot hands work to, listed on the Agents page: OpenBot's own, a framework OpenBot runs, or one you run. Never for the Bot itself. | Bot, worker, subagent |
 | **app** | A service a Bot uses: Gmail, Google Drive, Notion. | connector, integration, plugin |
-| **Connections** | The page that lists the apps and accounts every Bot uses as you: the every-Bot page of Apps. On a Bot's page the same thing is the **Apps** row. | connected accounts, linked accounts |
+| **Apps** (the page) | The page in the sidebar that lists the apps and accounts every Bot uses as you: the every-Bot page of Apps. On a Bot's page the same thing is the **Apps** row. Where a sentence could mean either, say "Apps in the sidebar". | Connections (as a page name), connected accounts, linked accounts |
 | **connect / disconnect / reconnect** | What a person does to their own account. | link (except GitHub and Slack identity, where "link" is the vendor's own word) |
 | **skill** | A named instruction invoked with `/`. | command, prompt |
 | **admin** | The person who runs OpenBot for everybody. | administrator, owner, operator |
@@ -56,7 +56,7 @@ than showing an empty row. `app/src/lib/primitives.ts` holds the names, the orde
 | **Routines** | Work a Bot starts by itself: what, starts, does, until. One list per Bot. A goal is a routine with an outcome to reach; a check-in is a routine that only tells you. | Goals, Check-ins, Responsibilities (as page or menu names) |
 | **Memory** | What a Bot knows about you and your work. | Capabilities |
 | **Skills** | What a Bot knows how to do: skills you wrote, taught, or OpenBot proposed. One page per scope. | Learning (as a page), What it can do, Skills and access, Capabilities |
-| **Apps** | The services a Bot can reach. Connections is its every-Bot page. | Plugins, What it can do |
+| **Apps** | The services a Bot can reach. Its every-Bot page is Apps in the sidebar. | Plugins, Connections, What it can do |
 | **Computer** | Where a Bot browses, runs commands and keeps files, and the folders on your machine it may use. | Browsers, This computer (as pages) |
 | **Approvals** | When a Bot stops and asks you. | Approval rules (as a page) |
 | **Activity** | The record of what a Bot did. | Audit |
@@ -64,11 +64,10 @@ than showing an empty row. `app/src/lib/primitives.ts` holds the names, the orde
 | **Vault** | Your saved logins and keys. No Bot sees what is in it. | Saved logins, Passwords, Keys, Credentials (as pages) |
 
 **The sidebar strip's short names.** The strip writes each section's name under its icon, in a
-column too narrow for the long ones, so there alone Conversations is **Chats** and Connections is
-**Apps**. The panel or page each opens keeps its full name, and sentences still say "conversation".
-Nowhere else uses these short names.
+column too narrow for the long ones, so there alone Conversations is **Chats**. The panel it opens
+keeps its full name, and sentences still say "conversation". Nowhere else uses this short name.
 
-The scopes are **this Bot** (the Bot's page), **every Bot** (Settings, and Connections for Apps)
+The scopes are **this Bot** (the Bot's page), **every Bot** (Settings, and Apps in the sidebar)
 and, in the team edition, **everyone** (Admin). The words in the "Not" column may still appear in a
 sentence ("a goal", "a check-in", "your saved logins") and as a label inside a page. They are not
 the title of a page, a menu entry, or a row that opens one.

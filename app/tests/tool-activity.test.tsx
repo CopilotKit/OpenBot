@@ -11,6 +11,7 @@ import {
   type StepDetails,
   stepDetails,
   summarise,
+  StepOutput,
   ToolActivity,
   type ToolGroup,
   useDrawnTool,
@@ -362,6 +363,31 @@ test("a refusal and a failure each count as an issue on the folded line", () => 
   expect(view.getByText("Didn't work")).toBeDefined();
 });
 
+test("a drawing that drew nothing says what was tried, beside Didn't work", () => {
+  const nothing = JSON.stringify({
+    status: "error",
+    applied: 0,
+    calls: 0,
+    rejected: [],
+    reason:
+      "operations must be a JSON array of A2UI operation objects; nothing was rendered",
+  });
+  const drew = JSON.stringify({
+    status: "rendered",
+    applied: 2,
+    calls: 0,
+    rejected: [],
+  });
+  const steps = [
+    call("a", "render_ui", { operations: [], target: "chat" }, nothing),
+    call("b", "render_ui", { operations: [{}], target: "chat" }, drew),
+  ].map(stepDetails);
+  expect(steps.map((step) => [step.label, step.failed])).toEqual([
+    ["Draw an interface", true],
+    ["Drew an interface", false],
+  ]);
+});
+
 test("the computer asking the Bot to look again after a handback never reaches the transcript", () => {
   // The turn as it ran: the first page it opened was turned away, it looked, and opened it again.
   const refusal = JSON.stringify({
@@ -520,4 +546,42 @@ test("the same app's card for two different Bots in one conversation is two card
     "scout",
     "writer",
   ]);
+});
+
+test("Show all follows output that grows after the first render", () => {
+  const prototypes = [Element.prototype, HTMLElement.prototype];
+  const saved = prototypes.map((prototype) => ({
+    prototype,
+    scroll: Object.getOwnPropertyDescriptor(prototype, "scrollHeight"),
+    client: Object.getOwnPropertyDescriptor(prototype, "clientHeight"),
+  }));
+  let tall = false;
+  for (const prototype of prototypes) {
+    Object.defineProperty(prototype, "scrollHeight", {
+      configurable: true,
+      get: () => (tall ? 400 : 100),
+    });
+    Object.defineProperty(prototype, "clientHeight", {
+      configurable: true,
+      get: () => 160,
+    });
+  }
+  try {
+    const view = render(<StepOutput output="short" verbatim />);
+    expect(view.queryByRole("button", { name: "Show all" })).toBeNull();
+    tall = true;
+    view.rerender(
+      <StepOutput output="an answer that grew much longer" verbatim />,
+    );
+    expect(view.getByRole("button", { name: "Show all" })).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Show all" })!);
+    expect(view.getByRole("button", { name: "Show less" })).toBeTruthy();
+  } finally {
+    for (const { prototype, scroll, client } of saved) {
+      if (scroll) Object.defineProperty(prototype, "scrollHeight", scroll);
+      else delete (prototype as { scrollHeight?: number }).scrollHeight;
+      if (client) Object.defineProperty(prototype, "clientHeight", client);
+      else delete (prototype as { clientHeight?: number }).clientHeight;
+    }
+  }
 });
