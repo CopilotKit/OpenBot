@@ -39,18 +39,34 @@ const resolveParameters = z.object({
   thread_id: z.string().optional(),
 });
 
-/** A tool's answer as the server wrote it: JSON text, or already parsed. Null for anything else. */
+/** What the server puts before a refused call's answer (the toolkit's REFUSAL_MARKER). */
+const REFUSED = "Refused.";
+
+/**
+ * A tool's answer as the server wrote it: the outcome as JSON, a refusal as `Refused.` and then its
+ * JSON, or already parsed. Null for anything else.
+ */
 export function toolOutcome<T extends { ok: boolean }>(
   result: unknown,
 ): T | null {
   let value = result;
   if (typeof value === "string") {
+    const text = value.trim();
+    const json = text.startsWith(REFUSED)
+      ? text.slice(REFUSED.length).trim()
+      : text;
     try {
-      value = JSON.parse(value);
+      value = JSON.parse(json);
     } catch {
       // A refusal the server said in words rather than JSON.
-      return { ok: false, reason: value } as unknown as T;
+      return {
+        ok: false,
+        reason: text.startsWith(REFUSED) ? json || text : text,
+      } as unknown as T;
     }
+    // Refused, whatever the JSON after the marker says.
+    if (text.startsWith(REFUSED) && typeof value === "object" && value !== null)
+      value = { ...value, ok: false };
   }
   if (typeof value !== "object" || value === null || !("ok" in value))
     return null;

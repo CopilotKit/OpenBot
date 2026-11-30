@@ -206,6 +206,15 @@ test("a read draws how many threads and the first few, and a refusal in words is
   expect(card.textContent).toContain("Sent to this Bot");
   expect(card.textContent).not.toContain("Comment 4");
   expect(card.textContent).toContain("And 1 more.");
+  // As the server writes a refused call: its marker, then the outcome's JSON.
+  expect(
+    toolOutcome(
+      'Refused. {"ok":false,"reason":"Only a thread sent to this Bot takes its reply."}',
+    ),
+  ).toEqual({
+    ok: false,
+    reason: "Only a thread sent to this Bot takes its reply.",
+  } as never);
   expect(toolOutcome("Only threads sent to you accept a reply.")).toEqual({
     ok: false,
     reason: "Only threads sent to you accept a reply.",

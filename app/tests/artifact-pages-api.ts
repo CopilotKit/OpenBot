@@ -22,8 +22,30 @@ type Doc = {
   updatedBy: string;
 };
 
+export type Person = { id: string; name: string; image: string | null };
+
+export type ActivityFrame = {
+  artifactId: string;
+  organizationId: string;
+  artifactChanged: string[];
+  documentKey?: string;
+  viewers?: {
+    personId: string;
+    name: string;
+    image: string | null;
+    since: string;
+  }[];
+};
+
 export type FakeArtifactServer = {
-  fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+  /** A request, made as `who` (the first person when left out). */
+  fetch: (
+    input: RequestInfo | URL,
+    init?: RequestInit,
+    who?: Person,
+  ) => Promise<Response>;
+  /** Told what changed and who for, as the conversation events socket would say it. */
+  onActivity?: (frame: ActivityFrame, to: string[]) => void;
   decisions: Record<Capability, Decision>;
   botIds: Record<Capability, string | null>;
   available: Record<Capability, boolean>;
@@ -73,8 +95,27 @@ const DENIED: Record<Capability, string> = {
 
 export function fakeArtifactServer(
   artifactId = "art_1",
-  me = { id: "user_ana", name: "Ana Ruiz", image: null as string | null },
+  me: Person = { id: "user_ana", name: "Ana Ruiz", image: null },
 ): FakeArtifactServer {
+  const others = new Map<
+    string,
+    Pick<FakeArtifactServer, "decisions" | "botIds">
+  >();
+  /** Who has the artifact open, by person, with when they opened it. */
+  const open = new Map<string, { person: Person; since: string }>();
+  const viewersNow = () =>
+    [...open.values()].map(({ person, since }) => ({
+      personId: person.id,
+      name: person.name,
+      image: person.image,
+      since,
+    }));
+  const announce = (
+    frame: Omit<ActivityFrame, "artifactId" | "organizationId">,
+  ) =>
+    server.onActivity?.({ artifactId, organizationId: "default", ...frame }, [
+      ...open.keys(),
+    ]);
   const server: FakeArtifactServer = {
     decisions: { storage: null, model: null, apps: null, user: null },
     botIds: { storage: null, model: null, apps: null, user: null },
@@ -86,7 +127,24 @@ export function fakeArtifactServer(
     threads: [],
     viewers: [],
     collaboration: { presence: true, appsInPages: true },
-    fetch: async (input, init) => {
+    fetch: async (input, init, who = me) => {
+      // Each person's own answers; the first person's are the server's own fields.
+      const theirs =
+        who.id === me.id
+          ? server
+          : (others.get(who.id) ??
+            others
+              .set(who.id, {
+                decisions: {
+                  storage: null,
+                  model: null,
+                  apps: null,
+                  user: null,
+                },
+                botIds: { storage: null, model: null, apps: null, user: null },
+              })
+              .get(who.id) ??
+            server);
       const url = new URL(
         input instanceof Request ? input.url : String(input),
         "http://openbot.test",
@@ -104,15 +162,15 @@ export function fakeArtifactServer(
                 available:
                   server.available[one] &&
                   (one !== "apps" || server.collaboration.appsInPages),
-                decision: server.decisions[one],
-                botId: server.botIds[one],
-                botName: server.botIds[one] ? "Atlas" : null,
+                decision: theirs.decisions[one],
+                botId: theirs.botIds[one],
+                botName: theirs.botIds[one] ? "Atlas" : null,
               },
             ]),
           ),
           defaultBotId: "atlas",
         });
-      const allowed = (one: Capability) => server.decisions[one] === "allow";
+      const allowed = (one: Capability) => theirs.decisions[one] === "allow";
 
       if (path === `${page}/permissions` && method === "GET")
         return permissions();
@@ -122,8 +180,8 @@ export function fakeArtifactServer(
       if (permission) {
         const one = permission[1] as Capability;
         if (method === "DELETE") {
-          server.decisions[one] = null;
-          server.botIds[one] = null;
+          theirs.decisions[one] = null;
+          theirs.botIds[one] = null;
           return new Response(null, { status: 204 });
         }
         const body = JSON.parse(String(init?.body)) as {
@@ -136,8 +194,8 @@ export function fakeArtifactServer(
             "ARTIFACT_PAGE_CAPABILITY_UNAVAILABLE",
             "Not available here.",
           );
-        server.decisions[one] = body.decision;
-        server.botIds[one] = body.botId ?? null;
+        theirs.decisions[one] = body.decision;
+        theirs.botIds[one] = body.botId ?? null;
         return permissions();
       }
 
@@ -153,14 +211,19 @@ export function fakeArtifactServer(
           );
         const scope = data[1] as "mine" | "shared";
         const key = data[2] ? decodeURIComponent(data[2]) : undefined;
-        const id = `${scope}/${key}`;
+        // A person's own documents are theirs alone; shared ones are everybody's.
+        const owner = scope === "mine" ? `${who.id}/` : "";
+        const id = `${scope}/${owner}${key}`;
         if (!key) {
           const prefix = url.searchParams.get("prefix") ?? "";
           return json({
-            documents: [...server.documents.values()]
+            documents: [...server.documents.entries()]
               .filter(
-                (doc) => doc.scope === scope && doc.key.startsWith(prefix),
+                ([held, doc]) =>
+                  held.startsWith(`${scope}/${owner}`) &&
+                  doc.key.startsWith(prefix),
               )
+              .map(([, doc]) => doc)
               .sort((a, b) => a.key.localeCompare(b.key)),
             nextCursor: null,
           });
@@ -185,6 +248,8 @@ export function fakeArtifactServer(
           );
         if (method === "DELETE") {
           server.documents.delete(id);
+          if (scope === "shared")
+            announce({ artifactChanged: ["pageData"], documentKey: key });
           return new Response(null, { status: 204 });
         }
         const body = JSON.parse(String(init?.body)) as { value: unknown };
@@ -194,9 +259,11 @@ export function fakeArtifactServer(
           value: body.value,
           version: (held?.version ?? 0) + 1,
           updatedAt: new Date().toISOString(),
-          updatedBy: me.id,
+          updatedBy: who.id,
         };
         server.documents.set(id, doc);
+        if (scope === "shared")
+          announce({ artifactChanged: ["pageData"], documentKey: key });
         return json(doc);
       }
 
@@ -280,7 +347,7 @@ export function fakeArtifactServer(
       if (path === `${page}/user` && method === "GET") {
         if (!allowed("user"))
           return problem(403, "ARTIFACT_PAGE_PERMISSION_REQUIRED", DENIED.user);
-        return json({ ...me, isOwner: false });
+        return json({ ...who, isOwner: false });
       }
 
       // Comments, presence and the admin's switches (artifact-comments.yaml).
@@ -298,9 +365,27 @@ export function fakeArtifactServer(
         }
       }
       if (path === `${ORG}/artifacts/${artifactId}/presence`) {
+        if (!server.collaboration.presence)
+          return method === "DELETE"
+            ? new Response(null, { status: 204 })
+            : json({ viewers: [], nextCursor: null });
+        const before = open.size;
+        if (method === "DELETE") open.delete(who.id);
+        if (method === "PUT" && !open.has(who.id))
+          open.set(who.id, { person: who, since: new Date().toISOString() });
+        if (open.size !== before)
+          announce({ artifactChanged: ["presence"], viewers: viewersNow() });
         if (method === "DELETE") return new Response(null, { status: 204 });
+        // Seeded viewers (for a picture of several) and whoever said they have it open.
+        const seeded = server.viewers as { personId: string }[];
         return json({
-          viewers: server.collaboration.presence ? server.viewers : [],
+          viewers: [
+            ...seeded,
+            ...viewersNow().filter(
+              (viewer) =>
+                !seeded.some((one) => one.personId === viewer.personId),
+            ),
+          ].map((viewer) => ({ ...viewer, isMe: viewer.personId === who.id })),
           nextCursor: null,
         });
       }
@@ -331,10 +416,10 @@ export function fakeArtifactServer(
       if (path === `${ORG}/people/me`)
         return json({
           person: {
-            id: me.id,
-            email: "ana@example.com",
-            name: me.name,
-            image: me.image,
+            id: who.id,
+            email: `${who.id}@example.com`,
+            name: who.name,
+            image: who.image,
             role: "member",
             needsName: false,
             onboarding: null,
