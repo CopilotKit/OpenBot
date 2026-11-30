@@ -556,6 +556,12 @@ async function open(
   });
   page.on("pageerror", (error) => console.error(error));
   const [pathname, search = ""] = path.split("?");
+  // Measure Send from a settled Home. WebKit can crash while it draws the first-visit
+  // intro, before Send. home-holds-still.test.tsx covers that intro in both engines.
+  if (path === "/" && engine === "webkit")
+    await page.addInitScript(() =>
+      window.sessionStorage.setItem("openbot.home-intro-played", "1"),
+    );
   const query = new URLSearchParams(search);
   query.set("theme", theme);
   await page.goto(`http://127.0.0.1:${port}${pathname}?${query}`);
