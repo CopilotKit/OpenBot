@@ -559,7 +559,14 @@ describe.skipIf(!asked)("a Bot's computer starting", () => {
             await box.click();
             await page.keyboard.type(ASKED);
             await page.getByRole("button", { name: "Send message" }).click();
-            // The Computer opens itself for the Bot's step, and says the computer is coming up for it.
+            // The Computer stays shut for the Bot's step: its button says the Bot is using it. Opened,
+            // the Computer says the computer is coming up for it.
+            const computer = page.getByRole("button", { name: "Open Computer" });
+            await computer
+              .getByRole("img", { name: "In use" })
+              .waitFor({ timeout: 20_000 });
+            expect(await sidebar(page).count()).toBe(0);
+            await computer.click();
             const panel = sidebar(page);
             const shown = starting(panel);
             await shown.waitFor({ timeout: 20_000 });
