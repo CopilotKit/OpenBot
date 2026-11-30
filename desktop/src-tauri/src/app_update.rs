@@ -1448,6 +1448,7 @@ mod tests {
             serde_json::to_value(&fixed).unwrap(),
             serde_json::json!({
                 "version": null,
+                "availableVersion": null,
                 "current": "0.3.2-internal.731.gabc1234",
                 "installing": null,
                 "updatesItself": false,
