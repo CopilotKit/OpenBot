@@ -1091,9 +1091,17 @@ function ResponsibilityFiring({
  *
  * It is also what keeps the entrance honest — no remount means no replay of the fade.
  */
+/**
+ * Shown when the pointer is over the message, or the keyboard is in it. A screen with no hover (a
+ * phone, a tablet) shows it always: there is no pointer to bring it out with.
+ */
+const ON_HOVER =
+  "transition-opacity focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/message:opacity-100";
+
 const TranscriptMessage = memo(function TranscriptMessage({
   commandLabels = "",
   copy,
+  newestReply = false,
   role,
   slackNames = NO_SLACK_NAMES,
   streaming = false,
@@ -1110,6 +1118,11 @@ const TranscriptMessage = memo(function TranscriptMessage({
    * them. See `replyCopies`.
    */
   copy?: string;
+  /**
+   * This is the conversation's latest reply: its Copy is always shown. An earlier reply's shows on
+   * hover, so a long conversation isn't a column of Copy buttons (Atai, 2026-11-25).
+   */
+  newestReply?: boolean;
   role: "user" | "assistant";
   /** The turn this message asked for was refused before it ran: a routine's says it didn't run. */
   refused?: boolean;
@@ -1290,6 +1303,22 @@ const TranscriptMessage = memo(function TranscriptMessage({
                 </div>
               )}
             </BubbleContent>
+            {/*
+             * Copy for the person's own message, on hover, beside the bubble's last line: it takes no
+             * room, so the conversation's spacing is what it was. What they typed, as they typed it.
+             * No thread is passed, so copying their own words is not counted as copying an answer.
+             */}
+            {isUser && said.trim() !== "" ? (
+              <div
+                className={cn(
+                  "absolute right-full bottom-0 mr-1 w-max",
+                  ON_HOVER,
+                )}
+                data-slot="own-message-copy"
+              >
+                <ReplyToolbar messageId={messageId} text={said} />
+              </div>
+            ) : null}
           </Bubble>
           {/*
            * The Bot chat page's own toolbar, under a finished reply: Copy, as it has there, and as
@@ -1307,7 +1336,11 @@ const TranscriptMessage = memo(function TranscriptMessage({
           {!isUser && copy !== undefined && (settled || streaming) ? (
             <div
               aria-hidden={settled ? undefined : true}
-              className={cn("mt-5", !settled && "invisible")}
+              className={cn(
+                "mt-5",
+                !settled && "invisible",
+                !newestReply && ON_HOVER,
+              )}
               inert={!settled}
             >
               <ReplyToolbar
@@ -2453,6 +2486,8 @@ export function ChatTranscript({
     items,
     (id) => folds.inside.has(id) || readTaskReport(id)?.kind === "steer",
   );
+  // The latest reply's Copy stays shown; earlier ones show on hover (`TranscriptMessage`).
+  const newestReply = [...replies.keys()].at(-1);
   /*
    * The folders this conversation's "Check your folders" steps named, for its other folder steps.
    * The same map while the names are the same: a new one on every render is a new context value,
@@ -2874,6 +2909,7 @@ export function ChatTranscript({
         threadId={threadId}
         messageId={item.id}
         copy={replies.get(item.id)}
+        newestReply={item.id === newestReply}
         settled={!busy || index < turnStart}
         commandLabels={commandLabels}
         role={item.role}

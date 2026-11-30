@@ -127,9 +127,16 @@ async function flush() {
   await act(async () => {});
 }
 
+/** The Copy buttons under the Bot's replies, not the one beside each of the person's messages. */
+function replyCopyButtons(view: ReturnType<typeof render>) {
+  return view
+    .queryAllByRole("button", { name: "Copy" })
+    .filter((button) => !button.closest('[data-slot="own-message-copy"]'));
+}
+
 test("a finished reply in a conversation has one Copy, which copies the reply's words and records the copy", async () => {
   const view = render(transcript(conversation));
-  const buttons = view.getAllByTestId("copilot-copy-button");
+  const buttons = replyCopyButtons(view);
   // One toolbar for the reply, under its last words, not one per paragraph of it.
   expect(buttons).toHaveLength(1);
   const [copy] = buttons;
@@ -162,7 +169,7 @@ test("a reply still being written has no toolbar to reach, only its room; the re
     { id: "reply-2", role: "assistant", content: "Tomorrow you have" },
   ];
   const view = render(transcript(next, true));
-  const buttons = view.getAllByRole("button", { name: "Copy" });
+  const buttons = replyCopyButtons(view);
   expect(buttons).toHaveLength(1);
   expect(
     buttons[0]?.closest("[data-message-id]")?.getAttribute("data-message-id"),
@@ -174,14 +181,16 @@ test("a reply still being written has no toolbar to reach, only its room; the re
   expect(room?.classList.contains("invisible")).toBe(true);
 
   view.rerender(transcript(next));
-  expect(view.getAllByRole("button", { name: "Copy" })).toHaveLength(2);
+  expect(replyCopyButtons(view)).toHaveLength(2);
   expect(writing?.querySelector("[inert]")).toBeNull();
 });
 
 test("the conversation's toolbar is the Bot chat page's toolbar", () => {
-  const ours = render(transcript(conversation)).getByTestId(
-    "copilot-assistant-toolbar",
-  ).outerHTML;
+  const ours = render(transcript(conversation))
+    .getAllByTestId("copilot-assistant-toolbar")
+    .find(
+      (toolbar) => !toolbar.closest('[data-slot="own-message-copy"]'),
+    )?.outerHTML;
   cleanup();
   const bot = render(
     <Conversation>
@@ -197,4 +206,42 @@ test("the conversation's toolbar is the Bot chat page's toolbar", () => {
     </Conversation>,
   );
   expect(ours).toBe(bot.getByTestId("copilot-assistant-toolbar").outerHTML);
+});
+
+/**
+ * Atai, 2026-11-25: Copy on hover, the latest always shown. The latest reply's Copy is always there;
+ * an earlier reply's, and the one beside each of the person's own messages, show when the pointer
+ * is over the message or the keyboard is in it, and always on a screen with no hover.
+ */
+test("the latest reply's Copy is always shown; earlier replies' show on hover", () => {
+  const next: Message[] = [
+    ...conversation,
+    { id: "ask-2", role: "user", content: "And tomorrow?" },
+    { id: "reply-2", role: "assistant", content: "Tomorrow is free." },
+  ];
+  const view = render(transcript(next));
+  const [earlier, latest] = replyCopyButtons(view).map(
+    (button) => button.closest("[data-message-id]") as HTMLElement,
+  );
+  expect(earlier?.getAttribute("data-message-id")).toBe("reply-end");
+  expect(latest?.getAttribute("data-message-id")).toBe("reply-2");
+  const onHover = (row: HTMLElement | undefined) =>
+    row?.querySelector('[class*="group-hover/message:opacity-100"]') !== null;
+  expect(onHover(earlier)).toBe(true);
+  expect(onHover(latest)).toBe(false);
+});
+
+test("the person's own message has a Copy on hover that copies what they typed, and records nothing", async () => {
+  const view = render(transcript(conversation));
+  const own = view.container.querySelector('[data-slot="own-message-copy"]');
+  expect(own).not.toBeNull();
+  expect(own?.className).toContain("group-hover/message:opacity-100");
+  const copy = own?.querySelector("button");
+  if (!copy) throw new Error("No Copy beside the person's message");
+  const asked = conversation.find((message) => message.role === "user");
+  fireEvent.click(copy);
+  await flush();
+  expect(copied).toEqual([asked?.content]);
+  // Copying their own words is not copying an answer.
+  expect(events).toEqual([]);
 });
