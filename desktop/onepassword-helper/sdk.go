@@ -88,9 +88,23 @@ func (s *sdkVault) open(account string) (sdkClient, error) {
 	return c, nil
 }
 
-// List reads every vault's Login items. One vault that cannot be read fails the whole list: a
+// permissionRefusal is the start of the SDK's answer when the person's account may not read items
+// in a vault (captured from 1Password on macOS, SDK v0.4.1, 2026-11-30: it ends ": performing an
+// item operation"). Only this fixed sentence is matched.
+const permissionRefusal = "you do not have the right permissions to perform this action"
+
+// refusesItemAccess reports whether err is that refusal, as the SDK writes it or after its
+// initialization prefix.
+func refusesItemAccess(err error) bool {
+	return strings.HasPrefix(strings.TrimPrefix(err.Error(), sdkInitPrefix), permissionRefusal)
+}
+
+// List reads every vault's Login items. A vault that cannot be read fails the whole list: a
 // partial list would hide logins without saying so, and the desktop forgets a remembered login
-// that is missing from the list.
+// that is missing from the list. The one exception is a vault the person's account is not allowed
+// to read items from (a restricted shared vault is normal): that vault has nothing to hide, since
+// the person could not fill from it anyway, and one such vault must not stop every other vault. If
+// no vault can be read, that refusal is the answer.
 func (s *sdkVault) List(account string) ([]Item, error) {
 	c, err := s.open(account)
 	if err != nil {
@@ -102,11 +116,18 @@ func (s *sdkVault) List(account string) ([]Item, error) {
 		return nil, err
 	}
 	items := []Item{}
+	readable := 0
+	var refused error
 	for _, v := range vaults {
 		overviews, err := c.listItems(ctx, v.ID)
 		if err != nil {
+			if refusesItemAccess(err) {
+				refused = err
+				continue
+			}
 			return nil, err
 		}
+		readable++
 		for _, o := range overviews {
 			// Archived items are not offered: the person put them away.
 			if o.Category != onepassword.ItemCategoryLogin || o.State == onepassword.ItemStateArchived {
@@ -125,6 +146,9 @@ func (s *sdkVault) List(account string) ([]Item, error) {
 			}
 			items = append(items, Item{VaultID: v.ID, ItemID: o.ID, Title: o.Title, Category: string(o.Category), Websites: websites})
 		}
+	}
+	if readable == 0 && refused != nil {
+		return nil, refused
 	}
 	return items, nil
 }
@@ -228,6 +252,10 @@ func kindOfMessage(m string, orJSON bool) string {
 	}
 	if kind, ok := sdkMessages[m]; ok {
 		return kind
+	}
+	// The person's account may not read items there: 1Password did not allow it.
+	if strings.HasPrefix(m, permissionRefusal) {
+		return kindDenied
 	}
 	words := wordsOf(quoted.ReplaceAllString(m, "$1 "))
 	for _, row := range appWords {

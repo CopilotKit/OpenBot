@@ -602,6 +602,14 @@ const (
 	sdkAppNotFound = "1Password desktop application not found"
 )
 
+// Captured from 1Password on macOS with SDK v0.4.1 on 2026-11-30, on the owner's real account.
+const (
+	// ListItems on a vault (type userCreated) the person's account may not read items from.
+	capturedItemPermission = "you do not have the right permissions to perform this action: performing an item operation"
+	// NewClient for an account that is not signed in to the app.
+	capturedAccountNotFound = "error initializing client: An error occurred when processing SDK request: Error { msg: Account not found, inner: None }"
+)
+
 func TestKindOf(t *testing.T) {
 	for _, c := range []struct {
 		err  error
@@ -934,4 +942,107 @@ func TestHelloNamesTheSDKInTheBuild(t *testing.T) {
 		}
 	}
 	t.Fatal("the build has no 1Password SDK")
+}
+
+// The owner's real shape: 24 vaults, 5 of which refuse item access with the captured text, one of
+// them first. The readable vaults' Logins must still be listed, in vault order.
+func TestAdapterListSkipsVaultsThatRefuseItemAccess(t *testing.T) {
+	login := func(id string) onepassword.ItemOverview {
+		return onepassword.ItemOverview{ID: id, Title: id, Category: onepassword.ItemCategoryLogin, State: onepassword.ItemStateActive}
+	}
+	refused := errors.New(capturedItemPermission)
+	sdk := &fakeSDK{
+		vaults:   []onepassword.VaultOverview{{ID: "r1"}, {ID: "v1"}, {ID: "r2"}, {ID: "v2"}, {ID: "r3"}},
+		items:    map[string][]onepassword.ItemOverview{"v1": {login("a")}, "v2": {login("b")}},
+		vaultErr: map[string]error{"r1": refused, "r2": refused, "r3": refused},
+	}
+	h := start(t, adapter(&adapterLog{}, sdk, nil), newFakeClock())
+	want := `{"ok":{"items":[{"vaultId":"v1","itemId":"a","title":"a","category":"Login","websites":[]},{"vaultId":"v2","itemId":"b","title":"b","category":"Login","websites":[]}]}}`
+	if got := h.ask(`{"op":"list","account":"A"}`); got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}
+
+// With no readable vault the list is an error, and the person is told 1Password did not allow it.
+func TestAdapterListWithNoReadableVaultIsDenied(t *testing.T) {
+	refused := errors.New(capturedItemPermission)
+	sdk := &fakeSDK{
+		vaults:   []onepassword.VaultOverview{{ID: "r1"}, {ID: "r2"}},
+		vaultErr: map[string]error{"r1": refused, "r2": refused},
+	}
+	h := start(t, adapter(&adapterLog{}, sdk, nil), newFakeClock())
+	if got := h.ask(`{"op":"list","account":"A"}`); got != `{"error":{"kind":"denied"}}` {
+		t.Fatalf("every vault refused: %s", got)
+	}
+}
+
+// An account with no vaults at all is still an empty list, not an error.
+func TestAdapterListWithNoVaultsIsEmpty(t *testing.T) {
+	h := start(t, adapter(&adapterLog{}, &fakeSDK{}, nil), newFakeClock())
+	if got := h.ask(`{"op":"list","account":"A"}`); got != `{"ok":{"items":[]}}` {
+		t.Fatalf("no vaults: %s", got)
+	}
+}
+
+// Only the permission refusal is skipped. Any other vault error still fails the whole list, even
+// after a skipped vault.
+func TestAdapterListOtherVaultErrorsStillAbort(t *testing.T) {
+	login := onepassword.ItemOverview{ID: "a", Title: "a", Category: onepassword.ItemCategoryLogin, State: onepassword.ItemStateActive}
+	for _, c := range []struct {
+		err  string
+		kind string
+	}{
+		{"1Password is locked", "locked"},
+		{"something 1Password said that nothing here knows", "refused"},
+		// Looser than the fixed sentence: not a skip.
+		{"you do not have the right permissions", "refused"},
+	} {
+		sdk := &fakeSDK{
+			vaults:   []onepassword.VaultOverview{{ID: "r1"}, {ID: "v1"}, {ID: "bad"}},
+			items:    map[string][]onepassword.ItemOverview{"v1": {login}},
+			vaultErr: map[string]error{"r1": errors.New(capturedItemPermission), "bad": errors.New(c.err)},
+		}
+		h := start(t, adapter(&adapterLog{}, sdk, nil), newFakeClock())
+		got := h.ask(`{"op":"list","account":"A"}`)
+		if got != `{"error":{"kind":"`+c.kind+`"}}` {
+			t.Errorf("%q: got %s, want kind %s", c.err, got, c.kind)
+		}
+	}
+}
+
+// A lone permission refusal outside List (a resolve) is "denied", and the captured wrong-account
+// text is still not_found.
+func TestKindOfPermissionAndCapturedTexts(t *testing.T) {
+	for _, c := range []struct {
+		err  string
+		kind string
+	}{
+		{capturedItemPermission, kindDenied},
+		{sdkInitPrefix + capturedItemPermission, kindDenied},
+		{capturedAccountNotFound, kindNotFound},
+	} {
+		if got := kindOf(errors.New(c.err)); got != c.kind {
+			t.Errorf("kindOf(%q) = %s, want %s", c.err, got, c.kind)
+		}
+	}
+	sdk := &fakeSDK{err: errors.New(capturedItemPermission)}
+	h := start(t, adapter(&adapterLog{}, sdk, nil), newFakeClock())
+	if got := h.ask(`{"op":"resolve","account":"A","vaultId":"r1","itemId":"i"}`); got != `{"error":{"kind":"denied"}}` {
+		t.Fatalf("resolve in a refused vault: %s", got)
+	}
+}
+
+// Resolve of an item in a readable vault is not touched by the skip.
+func TestAdapterResolveInReadableVaultStillWorks(t *testing.T) {
+	sdk := &fakeSDK{
+		vaultErr: map[string]error{"r1": errors.New(capturedItemPermission)},
+		item: onepassword.Item{ID: "i", VaultID: "v1", Category: onepassword.ItemCategoryLogin, Fields: []onepassword.ItemField{
+			{ID: "username", FieldType: onepassword.ItemFieldTypeText, Value: "u"},
+			{ID: "password", FieldType: onepassword.ItemFieldTypeConcealed, Value: "p"},
+		}},
+	}
+	h := start(t, adapter(&adapterLog{}, sdk, nil), newFakeClock())
+	if got := h.ask(`{"op":"resolve","account":"A","vaultId":"v1","itemId":"i"}`); got != `{"ok":{"username":"u","password":"p"}}` {
+		t.Fatalf("resolve: %s", got)
+	}
 }
