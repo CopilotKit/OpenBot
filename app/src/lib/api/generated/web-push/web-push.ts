@@ -27,6 +27,7 @@ import type {
   SaveWebPushSubscriptionHeaders,
   SaveWebPushSubscriptionRequest,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   WebPushKey,
@@ -87,6 +88,7 @@ export const getGetWebPushKeyQueryOptions = <
   TError =
     | UnauthenticatedResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -125,6 +127,7 @@ export type GetWebPushKeyQueryResult = NonNullable<
 export type GetWebPushKeyQueryError =
   | UnauthenticatedResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -133,6 +136,7 @@ export function useGetWebPushKey<
   TError =
     | UnauthenticatedResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -160,6 +164,7 @@ export function useGetWebPushKey<
   TError =
     | UnauthenticatedResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -187,6 +192,7 @@ export function useGetWebPushKey<
   TError =
     | UnauthenticatedResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -210,6 +216,7 @@ export function useGetWebPushKey<
   TError =
     | UnauthenticatedResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -300,6 +307,7 @@ export const getSaveWebPushSubscriptionMutationOptions = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -357,6 +365,7 @@ export type SaveWebPushSubscriptionMutationError =
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type SaveWebPushSubscriptionMutationVariables = {
@@ -377,6 +386,7 @@ export const useSaveWebPushSubscription = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -462,6 +472,7 @@ export const getDeleteWebPushSubscriptionMutationOptions = <
     | OwnOnlyResponse
     | WebPushSubscriptionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -516,6 +527,7 @@ export type DeleteWebPushSubscriptionMutationError =
   | OwnOnlyResponse
   | WebPushSubscriptionNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteWebPushSubscriptionMutationVariables = {
@@ -535,6 +547,7 @@ export const useDeleteWebPushSubscription = <
     | OwnOnlyResponse
     | WebPushSubscriptionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

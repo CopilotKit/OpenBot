@@ -39,6 +39,7 @@ import type {
   OrganizationNotFoundResponse,
   ServerErrorResponse,
   TooManyPendingRequestsResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -122,6 +123,7 @@ export const getListAppAccessRequestsQueryOptions = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -171,6 +173,7 @@ export type ListAppAccessRequestsQueryError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -180,6 +183,7 @@ export function useListAppAccessRequests<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -213,6 +217,7 @@ export function useListAppAccessRequests<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -246,6 +251,7 @@ export function useListAppAccessRequests<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -275,6 +281,7 @@ export function useListAppAccessRequests<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -521,6 +528,7 @@ export const getDeleteAppAccessRequestMutationOptions = <
     | UnauthenticatedResponse
     | AppAccessRequestNotFoundResponse
     | AppAccessRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -573,6 +581,7 @@ export type DeleteAppAccessRequestMutationError =
   | UnauthenticatedResponse
   | AppAccessRequestNotFoundResponse
   | AppAccessRequestConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteAppAccessRequestMutationVariables = {
@@ -590,6 +599,7 @@ export const useDeleteAppAccessRequest = <
     | UnauthenticatedResponse
     | AppAccessRequestNotFoundResponse
     | AppAccessRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -679,6 +689,7 @@ export const getApproveAppAccessRequestMutationOptions = <
     | AdminOnlyResponse
     | AppAccessRequestNotFoundResponse
     | AppAccessRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -737,6 +748,7 @@ export type ApproveAppAccessRequestMutationError =
   | AdminOnlyResponse
   | AppAccessRequestNotFoundResponse
   | AppAccessRequestConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | AppDirectoryUnavailableResponse
@@ -758,6 +770,7 @@ export const useApproveAppAccessRequest = <
     | AdminOnlyResponse
     | AppAccessRequestNotFoundResponse
     | AppAccessRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -843,6 +856,7 @@ export const getDismissAppAccessRequestMutationOptions = <
     | AdminOnlyResponse
     | AppAccessRequestNotFoundResponse
     | AppAccessRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -896,6 +910,7 @@ export type DismissAppAccessRequestMutationError =
   | AdminOnlyResponse
   | AppAccessRequestNotFoundResponse
   | AppAccessRequestConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DismissAppAccessRequestMutationVariables = {
@@ -914,6 +929,7 @@ export const useDismissAppAccessRequest = <
     | AdminOnlyResponse
     | AppAccessRequestNotFoundResponse
     | AppAccessRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

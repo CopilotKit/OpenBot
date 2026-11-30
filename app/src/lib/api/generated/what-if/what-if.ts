@@ -29,6 +29,7 @@ import type {
   ModelNotConfiguredResponse,
   OrganizationNotFoundResponse,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   WhatIfActionNotUnderstoodResponse,
@@ -99,6 +100,7 @@ export const getGetWhatIfVocabularyQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -143,6 +145,7 @@ export type GetWhatIfVocabularyQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -152,6 +155,7 @@ export function useGetWhatIfVocabulary<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -184,6 +188,7 @@ export function useGetWhatIfVocabulary<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -216,6 +221,7 @@ export function useGetWhatIfVocabulary<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -244,6 +250,7 @@ export function useGetWhatIfVocabulary<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -332,6 +339,7 @@ export const getAskWhatIfMutationOptions = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | WhatIfActionNotUnderstoodResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -383,6 +391,7 @@ export type AskWhatIfMutationError =
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
   | WhatIfActionNotUnderstoodResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ModelFailedResponse
   | ModelNotConfiguredResponse
@@ -404,6 +413,7 @@ export const useAskWhatIf = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | WhatIfActionNotUnderstoodResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -484,6 +494,7 @@ export const getCheckWhatIfMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -532,6 +543,7 @@ export type CheckWhatIfMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CheckWhatIfMutationVariables = {
@@ -550,6 +562,7 @@ export const useCheckWhatIf = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -613,6 +626,7 @@ export const getExplainAuditEventQueryOptions = <
     | AdminOnlyResponse
     | AuditEventNotFoundResponse
     | AuditEventNotExplainableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -667,6 +681,7 @@ export type ExplainAuditEventQueryError =
   | AdminOnlyResponse
   | AuditEventNotFoundResponse
   | AuditEventNotExplainableResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -677,6 +692,7 @@ export function useExplainAuditEvent<
     | AdminOnlyResponse
     | AuditEventNotFoundResponse
     | AuditEventNotExplainableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -711,6 +727,7 @@ export function useExplainAuditEvent<
     | AdminOnlyResponse
     | AuditEventNotFoundResponse
     | AuditEventNotExplainableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -745,6 +762,7 @@ export function useExplainAuditEvent<
     | AdminOnlyResponse
     | AuditEventNotFoundResponse
     | AuditEventNotExplainableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -775,6 +793,7 @@ export function useExplainAuditEvent<
     | AdminOnlyResponse
     | AuditEventNotFoundResponse
     | AuditEventNotExplainableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
