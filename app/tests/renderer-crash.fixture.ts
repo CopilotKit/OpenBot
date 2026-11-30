@@ -42,6 +42,13 @@ test("crashes once", async () => {
   await page.close();
 });
 
+test("crashes twice", async () => {
+  if (go("crashes twice") <= 2) await crashRenderer();
+  const page = await browser.newPage();
+  expect(await page.evaluate(() => 1 + 1)).toBe(2);
+  await page.close();
+});
+
 test("fails without a crash", async () => {
   go("fails without a crash");
   const page = await browser.newPage();
