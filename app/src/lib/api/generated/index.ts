@@ -4,6 +4,7 @@ export * from "./app-access-requests/app-access-requests";
 export * from "./approval-rules/approval-rules";
 export * from "./approvals/approvals";
 export * from "./apps/apps";
+export * from "./artifact-exports/artifact-exports";
 export * from "./artifact-sharing/artifact-sharing";
 export * from "./artifacts/artifacts";
 export * from "./audit-events/audit-events";

@@ -220,6 +220,18 @@ export const routeBuildRollupOutputOptions = {
   manualChunks: selectOpenBotManualChunk,
 };
 
+/*
+ * The pages the build writes. `index.html` is the app. `artifact-print.html` is the page the export
+ * worker draws one artifact with, for a PDF, PNG or SVG (src/artifact-print/contract.ts): it loads
+ * from the built files alone and makes no request. It imports no route, so the route chunks chosen
+ * above stay as they were; modules both pages use (the gallery, the Markdown renderer) go in chunks
+ * the bundler shares between them.
+ */
+export const buildPages = {
+  main: path.resolve(__dirname, "index.html"),
+  "artifact-print": path.resolve(__dirname, "artifact-print.html"),
+};
+
 export default defineConfig({
   plugins: [
     thisMachineOnly(loadEnv("", path.resolve(__dirname, ".."), "")),
@@ -250,6 +262,7 @@ export default defineConfig({
   preview: serving,
   build: {
     rollupOptions: {
+      input: buildPages,
       output: routeBuildRollupOutputOptions,
     },
   },
