@@ -14,6 +14,7 @@ const OPUS = {
   label: "Claude Opus 5.5",
   vendor: "anthropic",
   efforts: ["low", "medium", "high"],
+  defaultEffort: "medium",
 };
 
 function connection(
@@ -78,4 +79,18 @@ test("with several, it names the kind of connection the pick is on", () => {
     effort: null,
     source: "chatgpt",
   });
+});
+
+test("the model's own default thinking level is saved as no level, as a conversation's is", () => {
+  // So the Bot follows the model's default, and the Setup page shows Default rather than Medium.
+  expect(botDefaultFor({ model: OPUS.id, effort: "medium" }, ONE)).toEqual({
+    model: OPUS.id,
+    effort: null,
+  });
+  expect(
+    botDefaultFor(
+      { model: OPUS.id, effort: "medium", connection: "anthropic" },
+      TWO,
+    ),
+  ).toEqual({ model: OPUS.id, effort: null, source: "claude" });
 });

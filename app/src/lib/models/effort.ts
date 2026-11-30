@@ -257,19 +257,23 @@ function requestIn(
 /**
  * A Bot's default as createBot and updateBot save it: the pick's model and effort and, where several
  * AI connections are connected, the kind of connection it is on (`source`), so the server checks it
- * against that kind and each person runs it on their own connection of it.
+ * against that kind and each person runs it on their own connection of it. The model's own default
+ * effort is saved as null, as `requestFor` saves a conversation's, so the Bot follows the model's.
  */
 export function botDefaultFor(
   pick: ModelPick,
   catalogue: ModelCatalogue | undefined,
 ): { model: string; effort: string | null; source?: string } {
-  const source =
+  const connection =
     pickerGroups(catalogue).length > 0
-      ? connectionOf(catalogue, pick.connection)?.source
+      ? connectionOf(catalogue, pick.connection)
       : undefined;
+  const option = (connection?.models ?? catalogue?.models)?.find(
+    ({ id }) => id === pick.model,
+  );
   return {
     model: pick.model,
-    effort: pick.effort,
-    ...(source ? { source } : {}),
+    effort: pick.effort === option?.defaultEffort ? null : pick.effort,
+    ...(connection?.source ? { source: connection.source } : {}),
   };
 }

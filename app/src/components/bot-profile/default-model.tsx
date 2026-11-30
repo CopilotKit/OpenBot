@@ -289,11 +289,7 @@ function modelOf(
   return models?.find(({ id }) => id === pick.model);
 }
 
-/**
- * What a Bot's default is saved as: the model and effort, and with several connections the kind of
- * connection it is on (`source`), never one person's connection. With one connection, no source: the
- * server stamps the one in use, as it always did.
- */
+/** How a default reads in its row: the model, and the thinking level where it shows one. */
 function modelSummary(model: ModelOption, effort: string | null) {
   const thinking = shownEffort(model, effort);
   return thinking ? `${model.label} · ${effortLabel(thinking)}` : model.label;
