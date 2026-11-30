@@ -13,7 +13,23 @@ export type ListedOrganization = {
   id: string;
   name?: string;
   active?: boolean;
+  /** The person's role in it, as the server answers it: "owner", "admin", "member", or one this app doesn't know. */
+  role?: string;
+  /** Whether it is the person's own: the one OpenBot made for them when they first signed in. */
+  personal?: boolean;
 };
+
+/**
+ * How somebody is rid of one of their organizations from the phone: its owner deletes it, anybody else leaves it,
+ * and their own stays with their account. Where the server didn't say which it is to them, nothing is offered.
+ * OpenBot decides in the end, and its refusal is shown as it says it: the last owner can't leave.
+ */
+export type WayOut = "delete" | "leave" | "none";
+
+export function wayOut(organization: ListedOrganization): WayOut {
+  if (organization.personal !== false || !organization.role) return "none";
+  return organization.role === "owner" ? "delete" : "leave";
+}
 
 /** What somebody in no organization is told. */
 export const IN_NO_ORGANIZATION =
@@ -126,6 +142,15 @@ export function createOrganizationChoice(
         choices: Promise.resolve(chosen),
       };
       return chosen;
+    },
+
+    /**
+     * The person's organizations changed from this phone (they deleted one, or left it): what is known is forgotten,
+     * and they are read again. A pick that is gone is not used, so the person works in another of theirs.
+     */
+    async reread(signedInAs: string): Promise<OrganizationChoices> {
+      known = undefined;
+      return choices(signedInAs);
     },
 
     /**

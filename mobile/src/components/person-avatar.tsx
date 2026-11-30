@@ -23,7 +23,11 @@ export function PersonAvatar({
       className="items-center justify-center rounded-full border border-border bg-fill"
       style={{ width: size, height: size }}
     >
-      <Text variant="caption" className="font-semibold">
+      {/* The letters grow with the circle: at a list's size they are a caption, on a profile a heading. */}
+      <Text
+        className="font-semibold"
+        style={{ fontSize: size * 0.34, lineHeight: size * 0.46 }}
+      >
         {initials || "?"}
       </Text>
     </View>

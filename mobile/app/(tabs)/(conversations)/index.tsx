@@ -1,7 +1,7 @@
 import { router, Stack } from "expo-router";
 import { Button } from "heroui-native/button";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FlatList, View } from "react-native";
+import { View } from "react-native";
 import { useCSSVariable } from "uniwind";
 import {
   type ConversationSummary,
@@ -24,6 +24,7 @@ import {
   Notice,
   Refresh,
   Screen,
+  ScreenList,
 } from "../../../src/components";
 import { tabRoot } from "../../../src/header";
 import { homeView } from "../../../src/home-view";
@@ -248,7 +249,7 @@ export default function Conversations() {
           ]),
         }}
       />
-      <FlatList
+      <ScreenList
         className="flex-1"
         data={listed}
         keyExtractor={(item) => item.id}
@@ -328,7 +329,7 @@ export default function Conversations() {
               description={
                 query
                   ? "No chat has those words in it."
-                  : "Start one with a Bot with the + button."
+                  : "Start one with the + button."
               }
             />
           ) : undefined

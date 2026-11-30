@@ -145,8 +145,8 @@ export default function MemoryScreen() {
       {list?.length === 0 && !adding ? (
         <EmptyState
           icon={IconBrain}
-          title="Nothing remembered yet"
-          description="What you add here, and what your Bots learn about you, shows up here."
+          title="No memories yet"
+          description="Your Bots remember what you add here and what they learn about you."
           action={
             <Button size="sm" variant="secondary" onPress={add}>
               Add a memory
