@@ -62,6 +62,7 @@ export type AuthProviderId = "google" | "apple" | "microsoft" | "okta";
 
 const DRAWN_PROVIDERS: readonly string[] = [
   "google",
+  "apple",
   "microsoft",
   "okta",
 ] satisfies AuthProviderId[];

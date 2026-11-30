@@ -47,6 +47,7 @@ function AppleMark() {
       data-provider-mark="apple"
     >
       <svg
+        aria-hidden="true"
         className="size-full"
         focusable="false"
         viewBox="7 0 17 44"
