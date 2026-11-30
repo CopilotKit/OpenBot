@@ -40,24 +40,70 @@ const DESCRIPTIONS: Record<DesktopUpdateChannel, string> = {
   dev: "Latest successful builds from main. Builds can be extremely unstable.",
 };
 export function UpdateChannelPage() {
-  const settings = useQuery(desktopUpdateSettingsQueryOptions());
   return (
     <PageShell
       title="Release channel"
       description="Choose which releases this desktop app follows."
       backButton={{ label: "Updates", linkProps: { to: "/settings/updates" } }}
     >
-      {settings.isPending ? null : settings.error ? (
-        <p className="text-muted-foreground">
-          This version of OpenBot Desktop doesn't offer release channel
-          settings.
-        </p>
-      ) : (
-        <UpdateChannelForm settings={settings.data} />
-      )}
+      <UpdateChannelSettings />
     </PageShell>
   );
 }
+/** Settings query state, separate from the route shell so the native read can be exercised directly. */
+export function UpdateChannelSettings() {
+  const settings = useQuery(desktopUpdateSettingsQueryOptions());
+  if (settings.isPending) return null;
+  if (settings.error && missingSettingsCommand(settings.error)) {
+    return (
+      <p className="text-muted-foreground">
+        This version of OpenBot Desktop doesn't offer release channel settings.
+      </p>
+    );
+  }
+  return (
+    <>
+      {settings.error ? (
+        <div className="space-y-3">
+          <p className="text-destructive" role="alert">
+            {loadFailure(
+              settings.error,
+              "Couldn't load release channel settings. Try again.",
+            )}
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={settings.isFetching}
+            onClick={() => void settings.refetch()}
+          >
+            {settings.isFetching ? "Retrying…" : "Retry"}
+          </Button>
+        </div>
+      ) : null}
+      {settings.data ? <UpdateChannelForm settings={settings.data} /> : null}
+    </>
+  );
+}
+
+/** Only an explicit missing-command response proves that an older shell lacks this capability. */
+function missingSettingsCommand(error: unknown): boolean {
+  const message =
+    typeof error === "string"
+      ? error
+      : error instanceof Error
+        ? error.message
+        : "";
+  return (
+    /^(?:command ["'`]?)(?:plugin:openbot-desktop\|)?update_settings["'`]? not found\.?$/i.test(
+      message,
+    ) ||
+    /^unknown command ["'`]?(?:plugin:openbot-desktop\|)?update_settings["'`]?\.?$/i.test(
+      message,
+    )
+  );
+}
+
 /** Exposed separately for interaction tests using real native query/mutation behavior. */
 export function UpdateChannelForm({
   settings,
