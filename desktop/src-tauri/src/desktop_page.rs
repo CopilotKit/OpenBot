@@ -60,7 +60,7 @@ pub const PLUGIN: &str = "openbot-desktop";
 pub const QUIT_SHORTCUT_PAGE: &str = include_str!("quit-shortcut.js");
 
 /// The permissions a page needs for every command here.
-pub const PERMISSIONS: [&str; 40] = [
+pub const PERMISSIONS: [&str; 43] = [
     "openbot-desktop:allow-connection",
     "openbot-desktop:allow-sign-out",
     "openbot-desktop:allow-change-connection",
@@ -71,6 +71,9 @@ pub const PERMISSIONS: [&str; 40] = [
     "openbot-desktop:allow-stop",
     "openbot-desktop:allow-intelligence",
     "openbot-desktop:allow-update-offer",
+    "openbot-desktop:allow-update-settings",
+    "openbot-desktop:allow-set-update-channel",
+    "openbot-desktop:allow-set-update-ui",
     "openbot-desktop:allow-check-update",
     "openbot-desktop:allow-dismiss-update",
     "openbot-desktop:allow-install-update",
@@ -237,6 +240,27 @@ async fn update_offer(app: tauri::AppHandle) -> app_update::Status {
     crate::app_update_status(&app)
 }
 
+#[tauri::command]
+async fn update_settings(app: tauri::AppHandle) -> openbot_desktop_lib::update_channels::Settings {
+    crate::update_settings_now(&app)
+}
+
+#[tauri::command]
+async fn set_update_channel(
+    app: tauri::AppHandle,
+    channel: openbot_desktop_lib::update_channels::Channel,
+    acknowledged_preview_risk: bool,
+) -> Result<openbot_desktop_lib::update_channels::Settings, String> {
+    crate::set_update_channel_now(&app, channel, acknowledged_preview_risk)
+}
+
+#[tauri::command]
+async fn set_update_ui(app: tauri::AppHandle, ready: bool) {
+    app.state::<crate::Shell>()
+        .update_ui_ready
+        .store(ready, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// Settings → This computer's Check for updates: the update feed read now, and what it found.
 #[tauri::command]
 async fn check_update(app: tauri::AppHandle) -> Result<app_update::Asked, String> {
@@ -253,8 +277,8 @@ async fn dismiss_update(app: tauri::AppHandle, version: String) -> Result<(), St
 
 /// The banner's Update and restart. Returns only when it failed: on success the app restarts.
 #[tauri::command]
-async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
-    crate::install_app_update_now(app)
+async fn install_update(app: tauri::AppHandle, version: Option<String>) -> Result<(), String> {
+    crate::install_app_update_selected(app, version)
         .await
         .map_err(|problem| problem.said)
 }
@@ -565,6 +589,9 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             stop,
             intelligence,
             update_offer,
+            update_settings,
+            set_update_channel,
+            set_update_ui,
             check_update,
             dismiss_update,
             install_update,

@@ -64,6 +64,7 @@ pub mod telemetry;
 pub mod tray;
 pub mod troubleshooting;
 pub mod uninstall;
+pub mod update_channels;
 pub mod update_ready;
 pub mod upgrade;
 pub mod usage_data;

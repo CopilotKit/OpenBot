@@ -3111,6 +3111,18 @@
           "markdownDescription": "Enables the set_organization command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_update_channel command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-set-update-channel",
+          "markdownDescription": "Enables the set_update_channel command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_update_ui command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-set-update-ui",
+          "markdownDescription": "Enables the set_update_ui command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_usage_data command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:allow-set-usage-data",
@@ -3169,6 +3181,12 @@
           "type": "string",
           "const": "openbot-desktop:allow-update-offer",
           "markdownDescription": "Enables the update_offer command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the update_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-update-settings",
+          "markdownDescription": "Enables the update_settings command without any pre-configured scope."
         },
         {
           "description": "Enables the usage_data command without any pre-configured scope.",
@@ -3351,6 +3369,18 @@
           "markdownDescription": "Denies the set_organization command without any pre-configured scope."
         },
         {
+          "description": "Denies the set_update_channel command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-set-update-channel",
+          "markdownDescription": "Denies the set_update_channel command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_update_ui command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-set-update-ui",
+          "markdownDescription": "Denies the set_update_ui command without any pre-configured scope."
+        },
+        {
           "description": "Denies the set_usage_data command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:deny-set-usage-data",
@@ -3409,6 +3439,12 @@
           "type": "string",
           "const": "openbot-desktop:deny-update-offer",
           "markdownDescription": "Denies the update_offer command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the update_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-update-settings",
+          "markdownDescription": "Denies the update_settings command without any pre-configured scope."
         },
         {
           "description": "Denies the usage_data command without any pre-configured scope.",
