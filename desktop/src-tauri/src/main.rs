@@ -12923,6 +12923,9 @@ fn publish_connection_failure<R: tauri::Runtime>(
 /// up. Longer than the server takes to come back after its restart policy restarts it.
 const SERVER_GONE_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// How often the watcher asks a running OpenBot for a refused connection.
+const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
+
 /**
 Watch a running OpenBot for a connection it reports refused, and send the window back to setup to
 refresh it.
@@ -12954,9 +12957,12 @@ fn watch_connections<R: tauri::Runtime>(
         let mut setup_shown = false;
         // Whether the log has said, for this silence, that the server is up and left to finish.
         let mut busy_said = false;
+        // How long until the next ask: two seconds, or the wait a server over its limit gave.
+        let mut next_ask_after = WATCH_EVERY;
 
         loop {
-            std::thread::sleep(std::time::Duration::from_secs(2));
+            std::thread::sleep(next_ask_after);
+            next_ask_after = WATCH_EVERY;
             let shell = app.state::<Shell>();
             // Not this run's any more, or no run at all.
             if shell.generation.load(std::sync::atomic::Ordering::SeqCst) != generation
@@ -12972,7 +12978,8 @@ fn watch_connections<R: tauri::Runtime>(
                 continue;
             }
             let polled = desktop_connection::poll(&client, server_port, &token);
-            if polled.is_ok() {
+            // A 429 is the server answering, over its limit: not a silence.
+            if !matches!(polled, Err(desktop_connection::PollFailure::Failed(_))) {
                 if busy_said {
                     log::info!("[watch] OpenBot is answering again");
                 }
@@ -12991,6 +12998,14 @@ fn watch_connections<R: tauri::Runtime>(
                     }
                 }
                 Ok(None) => {}
+                // Asked again only after the wait it gave, never at the usual two seconds.
+                Err(desktop_connection::PollFailure::Busy(wait)) => {
+                    log::info!(
+                        "[watch] OpenBot is over its limit; asking again in {}s",
+                        wait.as_secs()
+                    );
+                    next_ask_after = wait.max(WATCH_EVERY);
+                }
                 Err(error) => {
                     if !poll_failed {
                         log::warn!("[watch] {error}");
