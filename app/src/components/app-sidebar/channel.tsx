@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/context-menu";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import { type Failure, failureSaid } from "@/lib/load-failure";
+import type { ConversationIcon } from "@/lib/settings/conversation-icons";
 import type { ConversationView } from "@/lib/settings/conversation-view";
 import type { MessageListEmphasis } from "@/lib/settings/message-list";
 import { useTypedReveal } from "@/lib/typed-reveal";
@@ -45,6 +46,7 @@ export const Channel = memo(function Channel({
   emphasis,
   view = "detailed",
   avatar = true,
+  icon = null,
   "data-slot": slot,
 }: {
   channelId: string;
@@ -65,6 +67,8 @@ export const Channel = memo(function Channel({
   view?: ConversationView;
   /** False under its Bot in the Bots panel: see `ChannelItemContent`. */
   avatar?: boolean;
+  /** The icon the person picked for this conversation: see `ChannelAvatar`. */
+  icon?: ConversationIcon | null;
   /** Names the row's link for tests, as under its Bot in the Bots panel. Draws nothing. */
   "data-slot"?: string;
 }) {
@@ -130,6 +134,7 @@ export const Channel = memo(function Channel({
               revealing={revealed.typing}
               view={view}
               avatar={avatar}
+              icon={icon}
             />
           </Link>
         </ContextMenuTrigger>

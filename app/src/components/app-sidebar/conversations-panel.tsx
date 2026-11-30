@@ -15,6 +15,7 @@ import {
   SidebarMenu,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { untitledLine } from "@/lib/channels/label";
 import {
   type ChannelSummary,
@@ -26,6 +27,10 @@ import {
 import { loadFailure } from "@/lib/load-failure";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { relativeTimeShort } from "@/lib/relative-time";
+import {
+  type ConversationIcon,
+  useConversationIcons,
+} from "@/lib/settings/conversation-icons";
 import {
   type ConversationView,
   useConversationView,
@@ -167,12 +172,15 @@ function ChannelRow({
   emphasis,
   view,
   delegating,
+  icon,
 }: {
   channel: ChannelSummary;
   animateOrder: boolean;
   emphasis: MessageListEmphasis;
   view: ConversationView;
   delegating: readonly string[];
+  /** The icon the person picked for this conversation, on this device. */
+  icon: ConversationIcon | null;
 }) {
   const shouldReduceMotion = useReducedMotion();
   // Whether this row is unread, as a boolean, for the same reason `Channel` computes `isOpen`
@@ -211,6 +219,7 @@ function ChannelRow({
         unread={unread}
         // A turn running, work the conversation waits on (a hop, a routine), or a task it handed out.
         busy={isWorking(channel, delegating)}
+        icon={icon}
       />
     </motion.div>
   );
@@ -234,6 +243,7 @@ function SearchResults({
   emphasis,
   view,
   delegating,
+  icons,
 }: {
   /** The search as it was when typing last paused, normalised. This is what is asked for. */
   term: string;
@@ -242,6 +252,7 @@ function SearchResults({
   emphasis: MessageListEmphasis;
   view: ConversationView;
   delegating: readonly string[];
+  icons: Record<string, ConversationIcon>;
 }) {
   const results = useInfiniteQuery(channelSearchInfiniteQueryOptions(term));
 
@@ -299,6 +310,7 @@ function SearchResults({
             animateOrder={false}
             channel={channel}
             delegating={delegating}
+            icon={icons[channel.id] ?? null}
           />
         ))}
       </AnimatePresence>
@@ -339,6 +351,9 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
   const channels = useInfiniteQuery(channelListQueryOptions());
   const delegating =
     useQuery(delegatingConversationsQueryOptions()).data ?? NONE_DELEGATING;
+  // Read once for every row: each person's icons, kept on this device only.
+  const { data: user } = useQuery(currentUserQueryOptions());
+  const icons = useConversationIcons(user?.id);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebounced(search, SEARCH_DEBOUNCE_MS);
   const scrollRoot = useRef<HTMLDivElement>(null);
@@ -434,6 +449,7 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
                   view={view}
                   emphasis={emphasis}
                   delegating={delegating}
+                  icons={icons}
                   settled={debouncedTerm === term}
                   term={debouncedTerm}
                 />
@@ -471,6 +487,7 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
                       animateOrder={animateOrder}
                       channel={channel}
                       delegating={delegating}
+                      icon={icons[channel.id] ?? null}
                     />
                   ))}
                 </AnimatePresence>

@@ -1,5 +1,6 @@
 import { IconPinFilled } from "@tabler/icons-react";
 import { ChannelAvatar } from "@/components/channels/avatar";
+import type { ConversationIcon } from "@/lib/settings/conversation-icons";
 import type { ConversationView } from "@/lib/settings/conversation-view";
 import type { MessageListEmphasis } from "@/lib/settings/message-list";
 
@@ -24,6 +25,7 @@ export function ChannelItemContent({
   revealing = false,
   view = "detailed",
   avatar = true,
+  icon = null,
 }: {
   participantIds: string[];
   name: string;
@@ -38,6 +40,8 @@ export function ChannelItemContent({
   view?: ConversationView;
   /** False where the row sits under its Bot already (the Bots panel), so the orb is not said twice. */
   avatar?: boolean;
+  /** The icon the person picked for this conversation, drawn in place of its orb. */
+  icon?: ConversationIcon | null;
 }) {
   const unreadDot = unread ? (
     <span
@@ -74,6 +78,7 @@ export function ChannelItemContent({
         {avatar ? (
           <div className="shrink-0">
             <ChannelAvatar
+              icon={icon}
               participantIds={participantIds}
               size={20}
               typing={busy}
@@ -108,6 +113,7 @@ export function ChannelItemContent({
     <div className="flex min-w-0 flex-1 items-center gap-2">
       <div className="shrink-0">
         <ChannelAvatar
+          icon={icon}
           participantIds={participantIds}
           size={32}
           typing={busy}
