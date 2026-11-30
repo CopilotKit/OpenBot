@@ -1142,8 +1142,10 @@ test("starts the server once PostgreSQL is healthy, because it migrates as it st
   const server = composeServices().server;
 
   expect(server.command).toBeUndefined();
+  // And once the artifacts bucket is made and versioned, which it checks as it starts.
   expect(server.depends_on).toEqual({
     postgres: { condition: "service_healthy" },
+    "object-storage-init": { condition: "service_completed_successfully" },
   });
 });
 
