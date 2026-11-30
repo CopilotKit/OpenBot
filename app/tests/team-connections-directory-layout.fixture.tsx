@@ -40,13 +40,19 @@ import {
   myConnectionPath,
   startResponse,
 } from "./connections-api";
+import {
+  MEMBERS_PATH,
+  membersResponse,
+  organizationMember,
+} from "./organizations-api";
 
 /**
  * OpenBot Cloud's Connections, the team edition, as a page of its own for
  * team-connections-directory-layout.test.tsx to bundle and load in a browser: the real Connections,
  * Browse apps and app pages, with this page playing the server. `?role=member` signs a member in
- * (an admin otherwise), `?theme=dark` draws it dark. Notion and Rootly are added; Slack, PostHog
- * and Linear are in the directory and not. What the page did is kept in order on `window.__events`.
+ * (an admin otherwise), `?theme=dark` draws it dark, and `?asked=<slug>` is a request this member
+ * filed for that app before, still waiting. Notion and Rootly are added; Slack, PostHog and Linear
+ * are in the directory and not. What the page did is kept in order on `window.__events`.
  */
 type Page = Window & { __events: string[] };
 const page = window as unknown as Page;
@@ -100,7 +106,30 @@ const added = (slug: string): TodayServer => ({
 });
 let servers = [added("notion"), added("rootly")];
 const connected = ["composio-notion"];
-let requests = [] as ReturnType<typeof appAccessRequest>[];
+/** A request this member filed before, for an app alone (`?asked=<slug>`), still waiting. */
+const askedBefore = params.get("asked");
+let requests = (
+  askedBefore
+    ? [
+        appAccessRequest({
+          id: `req_${askedBefore}`,
+          appKey: askedBefore,
+          appTitle:
+            DIRECTORY.find((app) => app.slug === askedBefore)?.name ?? "",
+          kind: "enable",
+          agentId: null,
+          botName: null,
+        }),
+      ]
+    : []
+) as ReturnType<typeof appAccessRequest>[];
+
+/** The organization's admins, owners first, whom a member's request goes to. */
+const MEMBERS = [
+  organizationMember("Sam Lee", "sam@northwind.test", "member"),
+  organizationMember("Ines Duarte", "ines@northwind.test", "admin"),
+  organizationMember("Priya Raman", "priya@northwind.test", "owner"),
+];
 
 const original = window.fetch.bind(window);
 window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -120,6 +149,7 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (path === ME_PATH)
     return meResponse({ user: { id: `usr_${role}`, role, name: role } });
   if (path === APPS_SETTING_PATH) return appsSettingResponse(lockedDown);
+  if (path === MEMBERS_PATH) return membersResponse(url.toString(), MEMBERS);
   if (method === "POST" && path === APPS_PATH) {
     const { directoryEntryId } = JSON.parse(String(init?.body)) as {
       directoryEntryId: string;

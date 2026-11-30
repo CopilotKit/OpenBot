@@ -926,6 +926,18 @@ export const ListBotAppsResponse = zod.object({
             .describe(
               "The person's own waiting request of that kind, or null.",
             ),
+          restrictedBy: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "Why a step on an app is an administrator's. bot_ownerless: nobody owns the Bot, as with a Bot shared with the whole organization, so only an administrator can give it apps. bot_not_yours: the Bot is somebody else's, so its owner or an administrator gives it apps. app_admins_only: an administrator kept the app to administrators. apps_locked_down: the organization's apps are locked down, so adding and giving apps are an administrator's. owner_apps_off: an administrator's rule, for the organization, a role or a team, stops this person giving apps to their own Bots. needs_admin_setup: the app needs something only an administrator can add, such as a key or an OAuth client. shared_account: the app uses the organization's shared account, which only an administrator connects or opens to more people. A later OpenBot may add reasons; read one you don't know as an administrator's step.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "Why only an administrator can take the next step, or null where the step is the person's own or nothing is needed. A client picks the sentence it shows from this.",
+            ),
         })
         .describe(
           "One app as it stands for the person asking, on one Bot. state is OpenBot's: a client draws it and never works it out from the other fields.",
@@ -1107,6 +1119,18 @@ export const GetBotAppResponse = zod
         zod.null(),
       ])
       .describe("The person's own waiting request of that kind, or null."),
+    restrictedBy: zod
+      .union([
+        zod
+          .string()
+          .describe(
+            "Why a step on an app is an administrator's. bot_ownerless: nobody owns the Bot, as with a Bot shared with the whole organization, so only an administrator can give it apps. bot_not_yours: the Bot is somebody else's, so its owner or an administrator gives it apps. app_admins_only: an administrator kept the app to administrators. apps_locked_down: the organization's apps are locked down, so adding and giving apps are an administrator's. owner_apps_off: an administrator's rule, for the organization, a role or a team, stops this person giving apps to their own Bots. needs_admin_setup: the app needs something only an administrator can add, such as a key or an OAuth client. shared_account: the app uses the organization's shared account, which only an administrator connects or opens to more people. A later OpenBot may add reasons; read one you don't know as an administrator's step.",
+          ),
+        zod.null(),
+      ])
+      .describe(
+        "Why only an administrator can take the next step, or null where the step is the person's own or nothing is needed. A client picks the sentence it shows from this.",
+      ),
   })
   .describe(
     "One app as it stands for the person asking, on one Bot. state is OpenBot's: a client draws it and never works it out from the other fields.",
@@ -1302,6 +1326,8 @@ export const ApproveBotAppBody = zod.object({
     ),
 });
 
+export const approveBotAppResponseAppAccessRequestNoteMax = 500;
+
 export const ApproveBotAppResponse = zod.object({
   appAccessRequest: zod
     .object({
@@ -1316,8 +1342,14 @@ export const ApproveBotAppResponse = zod.object({
       status: zod
         .string()
         .describe(
-          "Read only: waiting, approved, dismissed, or withdrawn by the person who asked. Answering a request is approveAppAccessRequest or dismissAppAccessRequest.",
+          "Read only: waiting, approved, dismissed, withdrawn by the person who asked, or superseded: closed by OpenBot because nothing is left for an administrator to do, such as an app somebody added since, or one the person can now add or give themselves. Answering a request is approveAppAccessRequest or dismissAppAccessRequest.",
         ),
+      note: zod
+        .string()
+        .max(approveBotAppResponseAppAccessRequestNoteMax)
+        .nullable()
+        .describe("What the person said they need the app for, or null."),
+      urgent: zod.boolean().describe("The person marked the request urgent."),
       botId: zod
         .string()
         .nullable()

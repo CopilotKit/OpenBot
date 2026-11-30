@@ -12,7 +12,6 @@ import { ChannelChat } from "@/components/channels/channel-chat";
 import { ConversationActions } from "@/components/channels/conversation-actions";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
-import { useAutoWatchScreen } from "@/components/computer/use-auto-watch-screen";
 import { useCardsFirst } from "@/components/computer/use-cards-first";
 import {
   DetailPanel,
@@ -21,6 +20,7 @@ import {
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
+import { agentQueryOptions } from "@/lib/agents/queries";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import {
@@ -33,6 +33,7 @@ import { useNoBotComputers } from "@/lib/deployment/queries";
 import { useConnectionLost } from "@/lib/desktop/connection-lost";
 import { loadFailure } from "@/lib/load-failure";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
+import { loadFirstScreen } from "@/lib/route-data";
 import { taskListQueryOptions } from "@/lib/tasks/queries";
 
 const chatSearchSchema = z.object({
@@ -55,7 +56,14 @@ const HEADING_ENTRANCE_OFFSET = "translateY(4px)";
 const SCREEN_PANEL_WIDTH = 360;
 
 export const Route = createFileRoute("/_authed/_app/channel/$channelId")({
+  staticData: { arrival: "conversation" },
   validateSearch: chatSearchSchema,
+  // Only the conversation itself, never its history, so a sidebar hover can't pull a thread's history. A gone
+  // conversation's error reaches the page's own notice, not the router's error screen.
+  loader: ({ context, params }) =>
+    loadFirstScreen(context.queryClient, [
+      channelQueryOptions(params.channelId),
+    ]),
   component: RouteComponent,
 });
 
@@ -92,13 +100,20 @@ function RouteComponent() {
   /** Channel routing currently supports one coworker. */
   const agentId = channel.data?.agentIds[0];
   const noComputers = useNoBotComputers() === true;
+  // Read with the conversation, as the deployment is: the Computer waits for the Bot to say which
+  // computer it works on (Bot.computer), and on a phone a sheet whose content arrives after it opened
+  // is drawn below the screen in WebKit.
+  useQuery({
+    ...agentQueryOptions(agentId ?? ""),
+    enabled: agentId !== undefined,
+  });
 
   useMarkOpenChannelRead(channelId);
 
   // Whether the Computer has room beside the conversation, or would be a sheet over it.
   const [computerFits, setComputerFits] = useState(false);
   // Over the conversation, a card waiting on the person closes the Computer and keeps it shut.
-  const { cardWaiting } = useCardsFirst({
+  useCardsFirst({
     botId: agentId,
     threadId: channel.data?.threadId,
     covers: !computerFits,
@@ -107,31 +122,16 @@ function RouteComponent() {
     computers: !noComputers,
   });
 
-  // Browser activity may auto-open the screen once per run unless this run was dismissed.
-  const autoWatch = useAutoWatchScreen({
-    botId: agentId,
-    watching: isWatching,
-    busy: isSettingsOpen,
-    covers: !computerFits && cardWaiting,
-    open: () =>
-      navigate({
-        search: (previous) => ({
-          ...previous,
-          settings: undefined,
-          watch: true,
-        }),
-      }),
-    close: () =>
-      navigate({ search: (previous) => ({ ...previous, watch: undefined }) }),
-  });
+  /*
+   * A Bot using its browser no longer opens the screen: the Computer button marks it
+   * (`ComputerChatControls`), and the person opens it to watch.
+   */
 
   // A command in the chat clicked opens the Computer on its terminal.
   useOpenComputerOnRequest(agentId, () => show("watch"));
 
   // Settings, watch and a task's details share one pane; opening one clears the others' URL flags.
   const show = (next: "settings" | "watch" | "details" | null) => {
-    // Dismissal applies only to the current browser-activity run.
-    if (next !== "watch" && isWatching) autoWatch.dismiss();
     return navigate({
       search: (previous) => ({
         ...previous,

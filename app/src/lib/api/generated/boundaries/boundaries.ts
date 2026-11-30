@@ -35,6 +35,7 @@ import type {
   ReplaceBoundariesHeaders,
   ReplayBoundariesHeaders,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   TranslateBoundaryHeaders,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
@@ -94,6 +95,7 @@ export const getGetBoundariesQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -133,6 +135,7 @@ export type GetBoundariesQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -142,6 +145,7 @@ export function useGetBoundaries<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -170,6 +174,7 @@ export function useGetBoundaries<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -198,6 +203,7 @@ export function useGetBoundaries<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -222,6 +228,7 @@ export function useGetBoundaries<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -303,6 +310,7 @@ export const getReplaceBoundariesMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | BoundariesNotSavedResponse
     | UnexpectedErrorResponse,
@@ -352,6 +360,7 @@ export type ReplaceBoundariesMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | BoundariesNotSavedResponse
   | UnexpectedErrorResponse;
@@ -371,6 +380,7 @@ export const useReplaceBoundaries = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | BoundariesNotSavedResponse
     | UnexpectedErrorResponse,
@@ -454,6 +464,7 @@ export const getTranslateBoundaryMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -504,6 +515,7 @@ export type TranslateBoundaryMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ModelFailedResponse
   | ModelNotConfiguredResponse
@@ -524,6 +536,7 @@ export const useTranslateBoundary = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -608,6 +621,7 @@ export const getReplayBoundariesMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | NoTrailToReplayResponse
     | UnexpectedErrorResponse,
@@ -657,6 +671,7 @@ export type ReplayBoundariesMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | NoTrailToReplayResponse
   | UnexpectedErrorResponse;
@@ -676,6 +691,7 @@ export const useReplayBoundaries = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | NoTrailToReplayResponse
     | UnexpectedErrorResponse,

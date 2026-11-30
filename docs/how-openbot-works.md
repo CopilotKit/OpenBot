@@ -111,6 +111,43 @@ of the conversation and out of memory.
 Apps and the computer both draw on the vault, and neither keeps secrets of its own. There is one
 place to look for a secret, to change it and to remove it.
 
+### Fill a sign-in from 1Password
+
+When a Bot asks you to sign in to a site, the sign-in form can fill your login from 1Password
+instead. Only OpenBot Desktop offers this. It uses the 1Password app on your computer, and it starts
+on Macs with Apple silicon running macOS 12 or later.
+
+Before the first fill, open 1Password and turn on Settings → Developer → Integrate with 1Password
+SDKs. Choose **Fill from 1Password** on the sign-in form. Then:
+
+1. OpenBot Desktop opens its own window. It names the site and the OpenBot that asks, and asks
+   which 1Password account to use. It asks 1Password nothing until you choose to continue there.
+2. OpenBot Desktop asks 1Password for the logins it holds for that site. 1Password asks you to
+   approve. If 1Password refuses, the window says so and what to do.
+3. You pick one login. Only logins saved for the same site are offered. A website you set to Never
+   autofill in 1Password is not offered.
+4. OpenBot Desktop asks you to confirm each fill.
+5. OpenBot Desktop fills the sign-in itself. The page never sees your password, only whether the
+   sign-in worked. If OpenBot Desktop sent the login but couldn't read the answer, the page says so.
+   Check the sign-in before you try again.
+
+OpenBot never saves a username or a password from 1Password, even when your Password manager is on.
+If you do not finish, nothing is filled.
+
+If several fills end without a fill in a short time, OpenBot Desktop pauses fills from 1Password.
+Only fills that you end count: you cancel, do not confirm, or do not answer in time. A fill that
+fails because OpenBot Desktop or 1Password could not do its part does not count. To start fills
+again, choose **Allow 1Password Fills Again** in the OpenBot Desktop menu. The pause also ends by
+itself after an hour.
+
+OpenBot Desktop keeps, on your computer, the name of the 1Password account you last continued
+with, so the window can suggest it next time.
+
+When you pick a login, you can choose to remember it for that site. If the sign-in works, OpenBot
+Desktop puts that login first next time you use the same 1Password account. It keeps only the
+account name and which vault and item you chose, never the password. You still confirm each fill.
+It remembers only while your Password manager is on, and **Forget** removes it.
+
 ## Two scopes, and a third for teams
 
 Each primitive can be set in two places, and nowhere else:

@@ -51,6 +51,34 @@ const ORGANIZATION = "/api/v2/organizations/default";
 
 const DESIGN_THREAD = "design-thread";
 const NOTES_THREAD = "notes-thread";
+const LONG_THREAD = "long-thread";
+
+/**
+ * The long conversation: 150 turns, whose stored history the server takes 4 seconds to read (the
+ * store builds a long history whole for every read) and whose replay comes slower than the join's
+ * deadline, as a long thread's does.
+ */
+const LONG_TURNS = 150;
+const LONG_READ_MS = 4_000;
+const LONG_REPLAY_MS = 6_000;
+const LONG_LAST_QUESTION = `Question number ${LONG_TURNS - 1} about the plan.`;
+const LONG_LAST_ANSWER = `Answer number ${LONG_TURNS - 1} to the question.`;
+function longStored() {
+  return Array.from({ length: LONG_TURNS }, (_, index) => [
+    {
+      id: `long-asked-${index}`,
+      role: "user",
+      content: `Question number ${index} about the plan.`,
+    },
+    {
+      id: `long-answer-${index}`,
+      role: "assistant",
+      content: `Answer number ${index} to the question.`,
+    },
+  ]).flat();
+}
+/** How many times the long conversation's history was read in the current test. */
+let longReads = 0;
 const RUN = "design-run";
 const QUESTION = "asked";
 const ANSWER = "answer";
@@ -155,6 +183,7 @@ const BOT = {
   visibility: "private" as const,
 };
 const NOTES_BOT = { ...BOT, id: "notes-bot", name: "Notes Bot" };
+const LONG_BOT = { ...BOT, id: "long-bot", name: "Long Bot" };
 
 let gatewayPort = 0;
 let server: ReturnType<typeof Bun.serve> | undefined;
@@ -274,6 +303,52 @@ function notes(send: (name: string, payload: unknown) => void) {
   send("stream_idle", { latestEventId: "notes-4" });
 }
 
+/** The long conversation's last turn, replayed once the replay's slow start is over. */
+async function long(
+  send: (name: string, payload: unknown) => void,
+  open: () => boolean,
+) {
+  await sleep(LONG_REPLAY_MS);
+  if (!open()) return;
+  const run = "long-run";
+  const last = LONG_TURNS - 1;
+  const longEvent = (seq: number, fields: Record<string, unknown>) => ({
+    ...fields,
+    threadId: LONG_THREAD,
+    runId: run,
+    run_id: run,
+    metadata: { cpki_event_id: `long-${seq}`, cpki_event_seq: seq },
+  });
+  for (const one of [
+    longEvent(0, { type: "RUN_STARTED" }),
+    longEvent(1, {
+      type: "TEXT_MESSAGE_START",
+      messageId: `long-answer-${last}`,
+      role: "assistant",
+    }),
+    longEvent(2, {
+      type: "TEXT_MESSAGE_CONTENT",
+      messageId: `long-answer-${last}`,
+      delta: LONG_LAST_ANSWER,
+    }),
+    longEvent(3, {
+      type: "TEXT_MESSAGE_END",
+      messageId: `long-answer-${last}`,
+    }),
+    longEvent(4, { type: "RUN_FINISHED" }),
+  ])
+    send("ag_ui_event", one);
+  send("replay_complete", { latestEventId: "long-4" });
+  send("stream_idle", { latestEventId: "long-4" });
+}
+
+/** The thread a Bot's conversation holds, by the Bot. */
+function threadOfBot(botId: string): string {
+  if (botId === "design-bot") return DESIGN_THREAD;
+  if (botId === "long-bot") return LONG_THREAD;
+  return NOTES_THREAD;
+}
+
 /** What the server answers: a status and a body, or nothing for an address it does not have. */
 function answer(path: string): { status?: number; json?: unknown } | undefined {
   if (path === "/api/copilotkit/info")
@@ -283,6 +358,7 @@ function answer(path: string): { status?: number; json?: unknown } | undefined {
         agents: {
           "design-bot": { description: "Fixture", capabilities: {} },
           "notes-bot": { description: "Fixture", capabilities: {} },
+          "long-bot": { description: "Fixture", capabilities: {} },
         },
         mode: "intelligence",
         intelligence: { wsUrl: `ws://127.0.0.1:${gatewayPort}/client` },
@@ -292,7 +368,7 @@ function answer(path: string): { status?: number; json?: unknown } | undefined {
   // Joining a thread: credentials for the gateway's socket and the thread's topic.
   const connect = path.match(/\/agent\/([^/]+)\/connect$/);
   if (connect) {
-    const threadId = connect[1] === "design-bot" ? DESIGN_THREAD : NOTES_THREAD;
+    const threadId = threadOfBot(connect[1]);
     return {
       json: {
         threadId,
@@ -309,7 +385,11 @@ function answer(path: string): { status?: number; json?: unknown } | undefined {
   const joinToken = path.match(/\/conversations\/([^/]+)\/join-tokens$/);
   if (joinToken) {
     const design = joinToken[1] === "design-conversation";
-    const threadId = design ? DESIGN_THREAD : NOTES_THREAD;
+    const threadId = design
+      ? DESIGN_THREAD
+      : joinToken[1] === "long-conversation"
+        ? LONG_THREAD
+        : NOTES_THREAD;
     return {
       status: 201,
       json: {
@@ -325,9 +405,19 @@ function answer(path: string): { status?: number; json?: unknown } | undefined {
     };
   }
   const bot = path.match(/\/bots\/([^/]+)$/);
-  if (bot) return { json: { bot: bot[1] === "notes-bot" ? NOTES_BOT : BOT } };
+  if (bot)
+    return {
+      json: {
+        bot:
+          bot[1] === "notes-bot"
+            ? NOTES_BOT
+            : bot[1] === "long-bot"
+              ? LONG_BOT
+              : BOT,
+      },
+    };
   if (path === `${ORGANIZATION}/bots`)
-    return { json: { bots: [BOT, NOTES_BOT], nextCursor: null } };
+    return { json: { bots: [BOT, NOTES_BOT, LONG_BOT], nextCursor: null } };
   if (/\/bots\/[^/]+\/grants$/.test(path)) return { json: botGrantsBody() };
   if (/\/bots\/[^/]+\/components$/.test(path))
     return { json: { components: [], nextCursor: null } };
@@ -370,10 +460,15 @@ function answer(path: string): { status?: number; json?: unknown } | undefined {
   if (/\/conversations\/[^/]+\/voice-sessions$/.test(path))
     return { json: { sessions: [], nextCursor: null } };
   const thread = path.match(/\/threads\/([^/]+)\/messages$/);
-  if (thread)
+  if (thread) {
+    const threadId = decodeURIComponent(thread[1]);
     return {
-      json: { messages: storedMessages(decodeURIComponent(thread[1])) },
+      json: {
+        messages:
+          threadId === LONG_THREAD ? longStored() : storedMessages(threadId),
+      },
     };
+  }
   return undefined;
 }
 
@@ -466,7 +561,7 @@ function reply(url: URL): Response {
     });
   if (path.startsWith("/files/")) {
     const font = join(
-      packageDir("@fontsource-variable/inter"),
+      packageDir("@fontsource-variable/figtree"),
       "files",
       path.split("/").pop() ?? "",
     );
@@ -500,6 +595,11 @@ beforeAll(async () => {
         return bun.upgrade(request, { data: { open: true } })
           ? undefined
           : new Response("upgrade failed", { status: 400 });
+      // The long conversation's history, read as slowly as the store reads a long one.
+      if (url.pathname.endsWith(`/threads/${LONG_THREAD}/messages`)) {
+        longReads += 1;
+        return sleep(LONG_READ_MS).then(() => reply(url));
+      }
       return reply(url);
     },
     websocket: {
@@ -527,6 +627,8 @@ beforeAll(async () => {
         if (topic === `thread:${DESIGN_THREAD}`)
           void design(send, () => socket.data.open);
         else if (topic === `thread:${NOTES_THREAD}`) notes(send);
+        else if (topic === `thread:${LONG_THREAD}`)
+          void long(send, () => socket.data.open);
       },
     },
   });
@@ -558,11 +660,12 @@ async function style(page: Page) {
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
 }
 
-/** The page opened on the design conversation. */
+/** The page opened on a conversation, the design one unless another is named. */
 async function open(
   engine: string,
   theme: "light" | "dark",
   window: { width: number; height: number },
+  conversation = "design-conversation",
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -572,7 +675,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  await page.goto(`${origin()}/channel/design-conversation?theme=${theme}`);
+  await page.goto(`${origin()}/channel/${conversation}?theme=${theme}`);
   return page;
 }
 
@@ -674,7 +777,12 @@ describe.skipIf(!asked)("switching conversations while a Bot answers", () => {
             expect(backAgain).toEqual(WHOLE_ONCE);
 
             // And opened again from nothing, as a reload or a new window does.
+            // The stored copy can be on screen before the page joins the thread again, so the
+            // join is waited for, and the answer read again once the replay has landed on it.
             await page.reload();
+            const joined = Date.now() + 15_000;
+            while (gateway.joins < 4 && Date.now() < joined) await sleep(100);
+            expect(gateway.joins).toBe(4);
             const reopened = await settled(page, 15_000);
             await shoot(page, "reopened", name);
             expect(reopened).toEqual(WHOLE_ONCE);
@@ -683,4 +791,46 @@ describe.skipIf(!asked)("switching conversations while a Bot answers", () => {
             await page.close();
           }
         }, 120_000);
+});
+
+/*
+ * A LONG CONVERSATION OPENS WITH ITS HISTORY, ASKED FOR ONCE. Seen on OpenBot Cloud: opening a long
+ * conversation was slow and only sometimes worked. Its stored history takes the store seconds to
+ * build, and every read of it was cut off at 1.5 seconds and asked again, five times on one opening,
+ * so it opened empty and said it couldn't load earlier messages unless one read happened to answer
+ * in time. Each of those reads was built whole by the store anyway.
+ */
+describe.skipIf(!asked)("opening a long conversation", () => {
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      test(`its history shows, read once, though the store takes seconds to read it, in ${engine}, ${theme}`, async () => {
+        longReads = 0;
+        const window = { width: 1280, height: 800 };
+        const page = await open(engine, theme, window, "long-conversation");
+        const name = `${engine}-${theme}-${window.width}`;
+        try {
+          // Still being read: the conversation says it is loading, not that it is empty.
+          await sleep(2_500);
+          await shoot(page, "long-loading", name);
+          expect(
+            await page.getByText("Couldn't load earlier messages").count(),
+          ).toBe(0);
+
+          await page
+            .getByText(LONG_LAST_ANSWER)
+            .waitFor({ timeout: LONG_READ_MS + 6_000 });
+          await page.getByText(LONG_LAST_QUESTION).waitFor();
+          // Past every try a read cut off at its deadline would have made, and the late replay.
+          await sleep(LONG_REPLAY_MS - LONG_READ_MS + 1_000);
+          await shoot(page, "long-opened", name);
+
+          expect(await page.getByText(LONG_LAST_ANSWER).count()).toBe(1);
+          expect(
+            await page.getByText("Couldn't load earlier messages").count(),
+          ).toBe(0);
+          expect(longReads).toBe(1);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
 });

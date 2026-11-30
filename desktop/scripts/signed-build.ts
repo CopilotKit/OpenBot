@@ -12,6 +12,12 @@
  *   no updater archive, so the updater key never signs one. The signing overlay is copied without
  *   its updater for that build.
  * - The Intelligence CLI is bundled whenever the tree can bundle one, as desktop-build.yml does.
+ * - A Mac or Windows build bundles the 1Password helper whenever the tree has its overlay, built
+ *   for the build's architecture and signed before the app is built. A Mac helper is always
+ *   signed: with the Developer ID, or ad hoc with a warning when APPLE_SIGNING_IDENTITY is empty.
+ *   A Windows helper is signed with Key Vault when WINDOWS_SIGNING=keyvault, and otherwise the
+ *   build says it is not signed. The helper is built for darwin/arm64, darwin/x64 and win32/x64,
+ *   and any other pair is refused before anything runs.
  * - A Mac build names its Rust target, so both architectures build on one Apple silicon runner:
  *   `x86_64-apple-darwin` for Intel, `aarch64-apple-darwin` for Apple silicon. The bundle is then
  *   under `src-tauri/target/<target>/release/bundle`. The CLI bundle and its Node runtime are
@@ -32,8 +38,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { isPrerelease } from "../../scripts/release-version";
+import { plan as helperPlan } from "./onepassword-helper";
 
 export type Platform = "darwin" | "win32";
 export type Arch = "arm64" | "x64";
@@ -59,6 +66,7 @@ export type Plan = {
 };
 
 export const CLI_OVERLAY = "src-tauri/tauri.bundled-cli.conf.json";
+export const HELPER_OVERLAY = "src-tauri/tauri.onepassword-helper.conf.json";
 export const PINNED_OVERLAY = "src-tauri/tauri.signed-pinned.conf.json";
 const BUILD_VERSION_OVERLAY = "src-tauri/tauri.build-version.conf.json";
 const UPDATER_KEYS = [
@@ -109,8 +117,25 @@ export function withoutUpdater(overlay: Json): Json {
 }
 
 /**
+ * The signing settings `main` reads from the job: the Developer ID a Mac build signs with
+ * (APPLE_SIGNING_IDENTITY, trimmed, so empty when unset or blank), and whether a Windows build
+ * signs the 1Password helper with Key Vault (WINDOWS_SIGNING=keyvault, exactly). Each applies to
+ * its own platform only.
+ */
+export function signingFromEnv(
+  platform: Platform,
+  env: Record<string, string | undefined>,
+): { signingIdentity: string; windowsSigning: boolean } {
+  return {
+    signingIdentity:
+      platform === "darwin" ? (env.APPLE_SIGNING_IDENTITY ?? "").trim() : "",
+    windowsSigning: platform === "win32" && env.WINDOWS_SIGNING === "keyvault",
+  };
+}
+
+/**
  * Decides how a signed installer is built, and prepares what that needs: the pinned manifest,
- * the overlay without its updater, and the bundled CLI.
+ * the overlay without its updater, the bundled CLI and the 1Password helper.
  */
 export function planSignedBuild(options: {
   desktop: string;
@@ -121,11 +146,35 @@ export function planSignedBuild(options: {
   workDir: string;
   bun: string;
   run: Runner;
-  /** The Developer ID a Mac build signs with. The bundled CLI's binaries are signed with it. */
+  /**
+   * The Developer ID a Mac build signs with. The bundled CLI's binaries and the 1Password helper are
+   * signed with it. Without one, or with one that is only whitespace, the helper is still signed,
+   * ad hoc, and the CLI is not.
+   */
   signingIdentity?: string;
+  /**
+   * Whether a Windows build signs the 1Password helper with Key Vault (sign-windows.ps1). Tauri's
+   * signCommand signs only what Tauri builds, not its resources.
+   */
+  windowsSigning?: boolean;
+  /** Where warnings go. Default: stderr. */
+  log?: (line: string) => void;
 }): Plan {
   const { desktop, platform, arch, overlay, repository, workDir, run } =
     options;
+  const log = options.log ?? ((line: string) => console.warn(line));
+  // A blank identity is no identity: codesign would look " " up in the keychain.
+  const signingIdentity = (options.signingIdentity ?? "").trim();
+  // The helper's build refuses a pair it is not built for (win32/arm64). Asked here, before any
+  // download or build, so such a run stops at once rather than after the CLI is bundled.
+  const helper = existsSync(join(desktop, HELPER_OVERLAY))
+    ? join(
+        desktop,
+        "src-tauri",
+        "onepassword-helper",
+        basename(helperPlan(platform, arch).output),
+      )
+    : null;
   const recordPath = join(desktop, "build-version.json");
   const record = readJson(recordPath);
   const version = String(record.version ?? "");
@@ -212,13 +261,13 @@ export function planSignedBuild(options: {
     // and timestamped, and Tauri signs none of its resources: Node ships with get-task-allow, and
     // npm installs native modules signed for the Mac App Store. Signed here, before the build pins
     // the runtime's digest, since signing rewrites the file.
-    if (platform === "darwin" && options.signingIdentity) {
+    if (platform === "darwin" && signingIdentity) {
       runChecked(
         run,
         [
           join(desktop, "scripts", "sign-cli-bundle.sh"),
           join(desktop, "src-tauri", "cli-bundle"),
-          options.signingIdentity,
+          signingIdentity,
           join(desktop, "src-tauri", "cli-bundle.entitlements.plist"),
         ],
         desktop,
@@ -226,6 +275,68 @@ export function planSignedBuild(options: {
     }
     plan.configs.push(CLI_OVERLAY);
     plan.env.OPENBOT_BUNDLED_CLI = "1";
+  }
+
+  // The 1Password helper, a resource like the CLI. A tree from before it existed has no overlay for
+  // it. onepassword-helper.ts builds it for this architecture, the Intel one cross-built on the
+  // Apple silicon runner, into src-tauri/onepassword-helper/ (its HELPER_OUTPUT, the same folder
+  // `helper` names). It is signed here, before the build pins its digest (build.rs), since signing
+  // rewrites the file: hardened runtime and the one entitlement that lets it load 1Password's own
+  // library, with the Developer ID and a secure timestamp when there is one. Without an identity
+  // it is signed ad hoc, as local-build.sh and desktop-build.yml sign it, never left unsigned or
+  // without the hardened runtime. On Windows, when WINDOWS_SIGNING=keyvault, it is signed with Key
+  // Vault by sign-windows.ps1, which reads its configuration from the job's environment and gets
+  // its own token through the job's az login.
+  if (helper) {
+    runChecked(
+      run,
+      [
+        options.bun,
+        join(desktop, "scripts", "onepassword-helper.ts"),
+        platform,
+        arch,
+      ],
+      desktop,
+    );
+    if (platform === "darwin") {
+      if (!signingIdentity) {
+        log(
+          "Warning: APPLE_SIGNING_IDENTITY is empty, so the 1Password helper is signed ad hoc, not with a Developer ID. Notarization refuses it.",
+        );
+      }
+      runChecked(
+        run,
+        [
+          join(desktop, "scripts", "sign-onepassword-helper.sh"),
+          helper,
+          signingIdentity || "-",
+          join(desktop, "src-tauri", "onepassword-helper.entitlements.plist"),
+        ],
+        desktop,
+      );
+    }
+    if (platform === "win32" && !options.windowsSigning) {
+      log(
+        "Warning: 1Password helper NOT signed: WINDOWS_SIGNING is not keyvault. verify-windows-signatures.ps1 refuses it.",
+      );
+    }
+    if (platform === "win32" && options.windowsSigning) {
+      runChecked(
+        run,
+        [
+          "pwsh",
+          "-NoProfile",
+          "-NonInteractive",
+          "-File",
+          join(desktop, "scripts", "sign-windows.ps1"),
+          "-Path",
+          helper,
+        ],
+        desktop,
+      );
+    }
+    plan.configs.push(HELPER_OVERLAY);
+    plan.env.OPENBOT_ONEPASSWORD_HELPER = "1";
   }
   return plan;
 }
@@ -296,8 +407,7 @@ function main(argv: string[]) {
     workDir: join(process.env.RUNNER_TEMP ?? tmpdir(), "signed-build"),
     bun,
     run: realRun,
-    signingIdentity:
-      platform === "darwin" ? (process.env.APPLE_SIGNING_IDENTITY ?? "") : "",
+    ...signingFromEnv(platform, process.env),
   });
   console.log(
     plan.pinned

@@ -55,6 +55,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -100,6 +102,8 @@ paths:
           $ref: './common.yaml#/components/responses/PersonForbidden'
         '404':
           $ref: './common.yaml#/components/responses/PersonNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -160,6 +164,8 @@ paths:
           $ref: './common.yaml#/components/responses/PersonNotFound'
         '409':
           $ref: '#/components/responses/PersonConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -220,6 +226,8 @@ paths:
           $ref: './common.yaml#/components/responses/PersonNotFound'
         '409':
           $ref: '#/components/responses/PersonConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -272,6 +280,8 @@ paths:
           $ref: './common.yaml#/components/responses/PersonNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -334,6 +344,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -384,6 +396,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -442,6 +456,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/PersonNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -505,6 +521,8 @@ paths:
           $ref: './common.yaml#/components/responses/PersonNotFound'
         '409':
           $ref: '#/components/responses/ServiceTermsConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -549,6 +567,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -602,6 +622,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -646,6 +668,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -699,6 +723,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -714,9 +740,10 @@ paths:
       description: >-
         Return one page of the API keys a person made, newest first. Never a
         key itself: start is its first characters, enough to tell keys apart.
-        Only the person themselves may list them, signed in to OpenBot rather
-        than with a key or an app's sign-in. A missing cursor starts at the
-        first page and nextCursor null ends the list.
+        Only the person themselves may list them, from the signed-in web app
+        or their local personal edition. API keys and app OAuth tokens can't
+        list keys. A missing cursor starts at the first page and nextCursor
+        null ends the list.
       security:
         - webSession: []
       parameters:
@@ -745,6 +772,8 @@ paths:
           $ref: '#/components/responses/SignedInOwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -760,9 +789,10 @@ paths:
         organization only: the one it was made in. In any other organization
         it is refused as if the organization did not exist. The key itself is in this answer and never again:
         OpenBot keeps only a hash of it. Only the person themselves may make
-        one, signed in to OpenBot: a key can never make another key, and
-        neither can an app's sign-in. A key ends when it expires, when it is
-        deleted, or when an administrator removes the person.
+        one, from the signed-in web app or their local personal edition.
+        API keys and app OAuth tokens can't make keys. A key ends when it
+        expires, when it is deleted, or when an administrator removes the
+        person.
       security:
         - webSession: []
       parameters:
@@ -807,6 +837,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -823,9 +855,9 @@ paths:
       operationId: deleteApiKey
       summary: Delete an API key
       description: >-
-        End an API key: from now on every request it signs is refused. Only
-        the person who made it may delete it, signed in to OpenBot. A key
-        already deleted is not found.
+        End an API key so it can no longer authenticate requests. Only the
+        person who made it may delete it, from the signed-in web app or their
+        local personal edition. A key already deleted is not found.
       security:
         - webSession: []
       parameters:
@@ -846,6 +878,8 @@ paths:
           $ref: '#/components/responses/ApiKeyNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -894,6 +928,8 @@ paths:
           $ref: '#/components/responses/SignedInOwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -934,6 +970,8 @@ paths:
           $ref: '#/components/responses/SessionNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -984,6 +1022,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1050,6 +1090,8 @@ paths:
           $ref: '#/components/responses/LinkProviderUnavailable'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1092,6 +1134,8 @@ paths:
           $ref: '#/components/responses/LinkedAccountNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1141,6 +1185,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1196,6 +1242,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1262,6 +1310,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdentityProviderConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1307,6 +1357,8 @@ paths:
           $ref: '#/components/responses/IdentityProviderNotFound'
         '409':
           $ref: '#/components/responses/IdentityProviderRemovalConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1360,6 +1412,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1438,6 +1492,8 @@ paths:
           $ref: '#/components/responses/CompanySignInProviderNotFound'
         '409':
           $ref: '#/components/responses/CompanySignInTicketConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1496,6 +1552,8 @@ paths:
           $ref: './common.yaml#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/AccountDeletionSignInOnly'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1573,6 +1631,8 @@ paths:
           $ref: '#/components/responses/AccountDeletionConflict'
         '422':
           $ref: '#/components/responses/AccountDeletionNotConfirmed'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1621,6 +1681,8 @@ paths:
           $ref: '#/components/responses/AccountDeletionSignInOnly'
         '409':
           $ref: '#/components/responses/AccountDeletionUnderWay'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -2808,9 +2870,9 @@ components:
                 traceId: trace_example
     SignedInOwnOnly:
       description: >-
-        The caller asked about somebody else's API keys or sessions, or signed
-        the request with an API key or an app's sign-in rather than signing
-        in to OpenBot.
+        The caller asked about somebody else's API keys or sessions, or
+        authenticated with an API key or app OAuth token. Only the person
+        themselves can make this request from OpenBot.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -3140,9 +3202,8 @@ components:
                 traceId: trace_example
     SignInUnavailable:
       description: >-
-        This deployment signs nobody in, as OpenBot Desktop runs for one
-        person, so it has no API keys, no sessions and no single sign-on to set
-        up.
+        This OpenBot signs nobody in, so it doesn't offer the API keys,
+        sign-in sessions or single sign-on this operation needs.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -3156,7 +3217,7 @@ components:
                 type: https://open.bot/errors/sign-in-unavailable
                 title: This OpenBot signs nobody in.
                 status: 503
-                detail: This OpenBot signs nobody in, so it has no API keys.
+                detail: This OpenBot signs nobody in, so it has no sessions.
                 code: SIGN_IN_UNAVAILABLE
                 category: dependency
                 retryable: false

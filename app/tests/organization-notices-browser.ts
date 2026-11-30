@@ -151,6 +151,45 @@ export class FakeServer {
     this.holdFromFirstRefusalMs = ms;
     this.movingUntil = Number.POSITIVE_INFINITY;
   }
+  /** Hold Northwind from now until `release`, however long the test takes to look at the hold. */
+  holdUntilReleased(): void {
+    this.holdFromFirstRefusalMs = undefined;
+    this.movingUntil = Number.POSITIVE_INFINITY;
+  }
+  /** End the hold: Northwind answers again from the next request. */
+  release(): void {
+    this.holdFromFirstRefusalMs = undefined;
+    this.movingUntil = 0;
+  }
+  /** How many requests the hold has refused, every address together. */
+  refusedInAll(): number {
+    let refused = 0;
+    for (const times of this.refusedForMove.values()) refused += times;
+    return refused;
+  }
+  /** Each wait for the hold's next refusal, called when it comes. */
+  private refusalWaiters: (() => void)[] = [];
+  /** Settles when the hold refuses its next request, from any address; fails after `ms` without one. */
+  nextRefusal(ms: number): Promise<void> {
+    const before = this.refusedInAll();
+    return new Promise((resolve, reject) => {
+      const waiter = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        this.refusalWaiters = this.refusalWaiters.filter(
+          (one) => one !== waiter,
+        );
+        reject(
+          new Error(
+            `Nothing was asked again within ${ms} ms of being refused ${before} times.`,
+          ),
+        );
+      }, ms);
+      this.refusalWaiters.push(waiter);
+    });
+  }
   /** How an address refuses somebody removed from Northwind; undefined while they are a member. */
   removed: "404" | "403" | undefined;
   /** Every organization the app asked the session to work in. */
@@ -203,6 +242,7 @@ export class FakeServer {
         this.holdFromFirstRefusalMs = undefined;
       }
       this.refusedForMove.set(rest, (this.refusedForMove.get(rest) ?? 0) + 1);
+      for (const waiter of this.refusalWaiters.splice(0)) waiter();
       return {
         status: 503,
         json: problemBody(503, this.holdSaid, "SERVICE_UNAVAILABLE"),
@@ -257,20 +297,25 @@ export class FakeServer {
           }),
         };
       // Only what the strip and the routine rows read of a Bot, as section-strip-routines answers it.
+      // Hidden Bots are asked for apart (`hidden=true`), and this person has none: a Bot answered in
+      // both lists would be grouped twice on the Routines page.
       case "/bots":
         return {
           status: 200,
           json: {
-            bots: [
-              {
-                id: "general-assistant",
-                name: "General Assistant",
-                title: "",
-                roleDescription: "",
-                avatarSeed: "General Assistant",
-                lastConversationAt: null,
-              },
-            ],
+            bots:
+              url.searchParams.get("hidden") === "true"
+                ? []
+                : [
+                    {
+                      id: "general-assistant",
+                      name: "General Assistant",
+                      title: "",
+                      roleDescription: "",
+                      avatarSeed: "General Assistant",
+                      lastConversationAt: null,
+                    },
+                  ],
             nextCursor: null,
           },
         };
@@ -583,12 +628,12 @@ export async function open(
   });
   sayIfLost(page, `${engine}, ${look.width}, ${look.theme}, opened at ${path}`);
   page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const where = new URL(route.request().url()).pathname;
     if (where === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, where.split("/").pop() ?? "");
+    const font = join(figtree, where.split("/").pop() ?? "");
     if (where.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (where.startsWith("/api/")) {

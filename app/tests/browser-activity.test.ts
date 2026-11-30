@@ -54,7 +54,6 @@ test("grouping keeps messages, other tools, and human assistance requests in the
     { kind: "text", id: "question", role: "user", text: "Check another page." },
     step("help", "computer_request_help"),
     step("secret", "computer_request_secret"),
-    step("shell", "computer_run_command"),
   ];
   for (const boundary of boundaries) {
     const grouped = groupToolSteps([step("one"), boundary, step("two")], drawn);
@@ -65,6 +64,18 @@ test("grouping keeps messages, other tools, and human assistance requests in the
     ]);
     expect(grouped[1]).toBe(boundary);
   }
+});
+
+test("a command and a workspace file step join the run of the Bot's work, though the app draws them", () => {
+  const items = [
+    step("one"),
+    step("shell", "computer_run_command"),
+    step("save", "computer_write_file"),
+    step("two"),
+  ];
+  expect(groupToolSteps(items, drawn)).toEqual([
+    { kind: "tools", id: "group:one", steps: items },
+  ]);
 });
 
 test("failed visits stay inspectable and unsafe or streaming URLs never become links", () => {

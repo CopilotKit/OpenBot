@@ -10,7 +10,7 @@ import { DeleteAccountSection } from "@/components/settings/delete-account";
 import { MessageListPreference } from "@/components/settings/message-list-preference";
 import { NameRow } from "@/components/settings/profile";
 import { StandingInstructionsRow } from "@/components/settings/standing-instructions";
-import { StarOnGitHubSection } from "@/components/settings/star-on-github";
+import { StarOnGitHubButton } from "@/components/settings/star-on-github";
 import { ThemeRow } from "@/components/settings/theme-row";
 import { UsageDataSection } from "@/components/settings/usage-data";
 import {
@@ -21,10 +21,35 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { companySignInQueryOptions } from "@/lib/auth/company-sign-in";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { formatHotkey, HOTKEYS } from "@/lib/hotkeys/hotkeys";
+import { loadFirstScreenAfter } from "@/lib/route-data";
+import { instructionsQueryOptions } from "@/lib/settings/queries";
 import { SkinPicker } from "@/skins/skin-picker";
 
 export const Route = createFileRoute("/_authed/settings/")({
+  /*
+   * Asks only for what the page would ask for: the company sign-in is skipped where the deployment
+   * signs people in itself, because `ensureQueryData` ignores the `enabled` the section sets and
+   * would send a read the page leaves out on purpose. Nothing under Settings guarantees the
+   * capabilities, so they are read here within the same short wait as the rest, and a failed or late read counts
+   * as unknown, as in the section.
+   */
+  loader: async ({ context }) => {
+    // A router built without the app's context, as some tests build, has nothing to warm.
+    if (!context.queryClient) return;
+    const { queryClient } = context;
+    await loadFirstScreenAfter(queryClient, {
+      deciding: [deploymentCapabilitiesQueryOptions()],
+      always: [instructionsQueryOptions()],
+      choose: () =>
+        queryClient.getQueryData(deploymentCapabilitiesQueryOptions().queryKey)
+          ?.hostedSignIn !== true
+          ? [companySignInQueryOptions()]
+          : [],
+    });
+  },
   component: RouteComponent,
 });
 
@@ -40,6 +65,8 @@ function RouteComponent() {
    */
   return (
     <PageShell
+      // OpenBot itself, not one of this person's settings, so beside the title, not in the list.
+      action={<StarOnGitHubButton />}
       description="Set your name, how OpenBot looks, and the instructions every Bot follows."
       title="General"
     >
@@ -98,8 +125,6 @@ function RouteComponent() {
           ))}
         </PageRows>
       </PageSection>
-      {/* OpenBot itself rather than this person's OpenBot. Gone when the deployment says so. */}
-      <StarOnGitHubSection />
       {/* Last, as GitHub and every settings page put it: deleting the account. */}
       <DeleteAccountSection />
     </PageShell>

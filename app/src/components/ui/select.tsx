@@ -99,8 +99,10 @@ function SelectContent({
           {...props}
         >
           <SelectScrollUpButton />
-          {/* Base UI's scroll arrows and keyboard navigation use the list as the scroller. */}
-          <SelectPrimitive.List className="min-h-0 overflow-x-hidden overflow-y-auto">
+          {/* The list scrolls, not the popup: Base UI scrolls the list once one is drawn, by its
+              arrows and its own handling. With the popup scrolling instead, a list cut short by the
+              room it had showed no working arrow, and the last option couldn't be reached. */}
+          <SelectPrimitive.List className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
             {children}
           </SelectPrimitive.List>
           <SelectScrollDownButton />

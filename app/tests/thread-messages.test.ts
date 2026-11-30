@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   readableTurns,
+  readShare,
   readThreadMessages,
 } from "../src/lib/copilot/thread-messages";
 
@@ -369,6 +370,57 @@ describe("thread history retrieval outcomes", () => {
       );
     },
   );
+
+  /*
+   * A long conversation's history takes the store seconds to build. Asked for again while it was on
+   * its way, it was built again from the start, once for every ask, and each ask was cut off at its
+   * deadline before it could answer.
+   */
+  test("a shared read is one request for everyone who asks while it is on its way, and outlasts a caller who stops waiting", async () => {
+    let requests = 0;
+    const answers: (() => void)[] = [];
+    // One open conversation's reads.
+    const share = readShare();
+    await withFetch(
+      async () => {
+        requests += 1;
+        await new Promise<void>((resolve) => answers.push(resolve));
+        return Response.json({
+          messages: [{ id: `m${requests}`, role: "user", content: "hi" }],
+        });
+      },
+      async () => {
+        const first = await readThreadMessages("long-thread", "agent-1", {
+          share,
+          deadlineMs: 20,
+        });
+        expect(first.availability).toBe("unavailable");
+
+        const second = readThreadMessages("long-thread", "agent-1", {
+          share,
+          deadlineMs: 5_000,
+        });
+        await Bun.sleep(10);
+        answers.shift()?.();
+        const read = await second;
+        expect(read.availability).toBe("ready");
+        expect(read.messages.map((message) => message.id)).toEqual(["m1"]);
+        expect(requests).toBe(1);
+
+        // Once it has answered, the next read asks again: what it found is not kept.
+        const third = readThreadMessages("long-thread", "agent-1", {
+          share,
+          deadlineMs: 5_000,
+        });
+        await Bun.sleep(10);
+        answers.shift()?.();
+        expect((await third).messages.map((message) => message.id)).toEqual([
+          "m2",
+        ]);
+        expect(requests).toBe(2);
+      },
+    );
+  });
 
   test("a readable empty response remains a valid empty history", async () => {
     await withFetch(

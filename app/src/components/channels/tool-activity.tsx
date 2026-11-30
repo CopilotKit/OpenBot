@@ -5,6 +5,7 @@ import {
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
+import { RECALL_EARLIER_RESULTS } from "@openbot/shared/recall-earlier-results";
 import { researchRoleOfTool } from "@openbot/shared/research";
 import {
   readSubagentResult,
@@ -16,27 +17,42 @@ import {
   connectorName,
   ownToolAttempt,
   ownToolFailedLabel,
+  ownToolLabel,
   readToolName,
 } from "@openbot/shared/tool-name";
 import {
+  IconFilePlus,
   IconFileText,
   IconFolder,
   IconPlug,
   IconSearch,
   IconSubtask,
+  IconTerminal2,
   IconTool,
   IconWorld,
 } from "@tabler/icons-react";
 import {
+  type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
 import { PendingApprovals } from "@/components/approvals/inline-approval";
+import {
+  commandCall,
+  commandStepWords,
+  STILL_STARTING_DETAIL,
+  TerminalBlock,
+} from "@/components/computer/terminal-block";
 import { settingsToolCardFor } from "@/components/settings-tools/settings-tool-card";
+import { useOverflows } from "@/hooks/use-overflows";
+import { readOutcome } from "@/lib/computers/activity";
+import { useActiveBotHolder, useDeclaredBotId } from "@/lib/copilot/active-bot";
 import { codingLook, foreignCodingCall } from "@/lib/copilot/coding-calls";
+import { reportComputerActivity } from "@/lib/copilot/computer-activity";
 import {
   type FolderNames,
   FolderNamesContext,
@@ -73,7 +89,7 @@ import {
 import type { VisibleChatItem } from "./chat-messages";
 import { codingOutcome, lookStep } from "./coding-tool-cards";
 import { ResearchResults } from "./research-results";
-import { SubtaskStep } from "./subtask-step";
+import { SubtaskLiveLine, SubtaskStep } from "./subtask-step";
 import { ToolLine } from "./tool-line";
 
 type ToolItem = Extract<VisibleChatItem, { kind: "tool" }>;
@@ -169,9 +185,29 @@ export function groupToolSteps(
   });
 }
 
+/**
+ * The work a Bot does on its computer behind the screen: commands, and the files in its workspace.
+ *
+ * FOLDED WITH THE REST OF ITS WORK, though the app draws each one. A Bot that ran three commands,
+ * read a file and saved another put five lines between the question and the answer, each its own
+ * fold. Beside other steps they are rows of the one line that holds them all ("Ran 3 commands and
+ * saved a file"), and a command's row opens to its terminal block as its own line did. The Computer
+ * panel beside the conversation still shows all of it as it happens.
+ *
+ * Keyed on the tool, so a connected AG-UI Bot's command folds exactly as a built-in one's does: they
+ * call the same tools. Sending a file is left out: the file is for the person, and stays in view.
+ */
+const COMPUTER_WORK: ReadonlySet<string> = new Set([
+  "computer_run_command",
+  "computer_list_files",
+  "computer_read_file",
+  "computer_write_file",
+]);
+
 function foldable(item: ToolItem, isDrawn: (name: string) => boolean): boolean {
   if (isBrowserStep(item)) return true;
   const name = item.toolCall.function.name;
+  if (COMPUTER_WORK.has(name)) return true;
   const args = item.toolCall.function.arguments;
   if (codingLook(name, args) !== null) return true;
   /*
@@ -317,6 +353,9 @@ type StepKind =
   | "file"
   | "pattern"
   | "directory"
+  // A command the Bot ran on its computer, and a file it saved there.
+  | "command"
+  | "saved"
   // Part of the work given to a subagent: a fresh run of the same Bot. See `SubtaskStep`.
   | "subtask";
 
@@ -350,6 +389,13 @@ export type StepDetails = {
    * session id) and its output was the provider's JSON.
    */
   sources?: ResearchSource[];
+  /**
+   * How many earlier results this step read back: one for a single reread, more once `foldRereads`
+   * has drawn a run of them as one row. Unset for every other step.
+   */
+  rereads?: number;
+  /** A command's terminal block, which its row opens to. See `commandCall`. */
+  terminal?: ReturnType<typeof commandCall>;
   /** A subtask's own facts, which its row reads to find and draw the steps it took. */
   subtask?: {
     toolCallId: string;
@@ -435,7 +481,12 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
   if (cutOffStep(step.result)) {
     // Read as the step it was while under way, then marked: what the Bot was told is not shown.
     const { result: _told, ...underWay } = step;
-    const { subtask: _subtask, ...details } = detailsOf(underWay, folders);
+    // Nor what a command printed: it has no answer, and its terminal would say it is still running.
+    const {
+      subtask: _subtask,
+      terminal: _terminal,
+      ...details
+    } = detailsOf(underWay, folders);
     return {
       ...details,
       // A subtask's own row reads its result; a cut-off one has none, so it is an ordinary step.
@@ -467,6 +518,7 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
 
   const name = step.toolCall.function.name;
   if (name === SUBAGENT_TOOL) return subtaskDetails(step, args);
+  if (COMPUTER_WORK.has(name)) return computerStepDetails(step, name, args);
   const look = codingLook(name, step.toolCall.function.arguments);
   if (look !== null) {
     // Running whenever it has no result: whether the turn still is, the step's status says.
@@ -527,6 +579,7 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
           ? ownToolAttempt(name)
           : null) ?? readToolName(name, outcome.pending).label,
       ...(folderSubject ? { detail: folderSubject } : {}),
+      ...(name === RECALL_EARLIER_RESULTS ? { rereads: 1 } : {}),
       pages: 0,
     };
 
@@ -628,6 +681,86 @@ function subtaskDetails(
   };
 }
 
+/**
+ * A command or a workspace file step, read as its own line reads it (`computer-tools.tsx`), so the
+ * row says what the line would have said. A command keeps its terminal block for the row to open
+ * to. A file step opens to nothing, as its line did: its path is named, never what it held.
+ */
+function computerStepDetails(
+  step: ToolItem,
+  name: string,
+  args: Record<string, unknown>,
+): StepDetails {
+  // No answer yet, or only the placeholder of a step held for the person.
+  const outcome = readOutcome(step.result);
+  const pending = outcome === null;
+  if (name === "computer_run_command") {
+    const terminal = commandCall(args.command, step.result, pending);
+    return {
+      id: step.id,
+      kind: "command",
+      ...commandStepWords(terminal.status),
+      ...(terminal.command ? { detail: terminal.command } : {}),
+      pending,
+      pages: 0,
+      inputs: [],
+      terminal,
+    };
+  }
+  const refused = outcome?.refused === true;
+  const starting = outcome?.ok === false && outcome.starting === true;
+  const failed = outcome?.ok === false && !refused && !starting;
+  const appends = name === "computer_write_file" && args.append === true;
+  const words = appends
+    ? {
+        doing: "Adding to a file",
+        did: "Added to a file",
+        tried: "Add to a file",
+      }
+    : {
+        doing: ownToolLabel(name, true) ?? "",
+        did: ownToolLabel(name) ?? "",
+        tried: ownToolAttempt(name) ?? "",
+      };
+  const label = pending
+    ? words.doing
+    : refused || failed
+      ? words.tried
+      : starting
+        ? `${words.tried}, not done yet`
+        : outcome?.doneByPerson === true
+          ? `${words.did}, done by you`
+          : words.did;
+  const path =
+    typeof args.path === "string" && args.path.trim()
+      ? args.path.trim()
+      : undefined;
+  // Beside "Blocked" or "Didn't work", why, in the person's words, after what it was aimed at.
+  const reason =
+    refused || failed
+      ? outcomeForPerson(String(outcome?.reason ?? ""))
+      : starting
+        ? STILL_STARTING_DETAIL
+        : "";
+  const detail = [path, reason].filter(Boolean).join(" · ");
+  return {
+    id: step.id,
+    kind:
+      name === "computer_write_file"
+        ? "saved"
+        : name === "computer_list_files"
+          ? "directory"
+          : "file",
+    label,
+    ...(detail ? { detail } : {}),
+    pending,
+    failed,
+    refused,
+    pages: 0,
+    inputs: [],
+  };
+}
+
 function joinPhrases(phrases: string[]): string {
   if (phrases.length <= 1) return phrases[0] ?? "";
   return `${phrases.slice(0, -1).join(", ")} and ${phrases.at(-1)}`;
@@ -647,6 +780,52 @@ function siteOf(href: string | undefined): string {
   } catch {
     return "";
   }
+}
+
+/** "reread an earlier result", "reread 12 earlier results", or the same while the last one runs. */
+function rereadsPhrase(count: number, running: boolean): string {
+  if (running)
+    return count === 1
+      ? "rereading an earlier result"
+      : "rereading earlier results";
+  return count === 1
+    ? "reread an earlier result"
+    : `reread ${count} earlier results`;
+}
+
+/**
+ * A run of rereads, drawn as one row: "Reread 12 earlier results".
+ *
+ * A Bot that lost track of a long task could reread earlier results dozens of times in a row, and
+ * each one was a line of its own reading "Reread an earlier result". A reread opens to nothing (what
+ * it read back was for the model), so the one row stands for all of them. Only rereads next to each
+ * other join: any other step between them ends the run. One that was blocked, didn't work or was cut
+ * off keeps its own row, so its status still reads beside it.
+ */
+export function foldRereads(steps: readonly StepDetails[]): StepDetails[] {
+  const folded: StepDetails[] = [];
+  const joins = (step: StepDetails) =>
+    step.rereads !== undefined &&
+    !step.failed &&
+    !step.refused &&
+    !step.interrupted;
+  for (const step of steps) {
+    const last = folded.at(-1);
+    if (!last || !joins(step) || !joins(last)) {
+      folded.push(step);
+      continue;
+    }
+    const count = (last.rereads ?? 1) + (step.rereads ?? 1);
+    const pending = last.pending || step.pending;
+    const phrase = rereadsPhrase(count, pending);
+    folded[folded.length - 1] = {
+      ...last,
+      label: phrase.charAt(0).toUpperCase() + phrase.slice(1),
+      pending,
+      rereads: count,
+    };
+  }
+  return folded;
 }
 
 /**
@@ -694,6 +873,12 @@ export function summarise(all: readonly StepDetails[]): string {
     );
   else if (browsed) phrases.push(`browsed ${plural(browsed, "page", "pages")}`);
   else if (browser.length) phrases.push("used the browser");
+  const commands = of("command").length;
+  if (commands)
+    phrases.push(commands === 1 ? "ran a command" : `ran ${commands} commands`);
+  const saved = of("saved").length;
+  if (saved)
+    phrases.push(saved === 1 ? "saved a file" : `saved ${saved} files`);
   const connectors = [
     ...new Set(of("connector").map((step) => step.connector ?? "")),
   ].filter(Boolean);
@@ -705,8 +890,10 @@ export function summarise(all: readonly StepDetails[]): string {
   const subtasks = of("subtask").length;
   if (subtasks)
     phrases.push(subtasks === 1 ? "ran a subtask" : `ran ${subtasks} subtasks`);
-  const tools = of("tool").length;
+  const rereads = steps.reduce((sum, step) => sum + (step.rereads ?? 0), 0);
+  const tools = of("tool").filter((step) => !step.rereads).length;
   if (tools) phrases.push(`used ${plural(tools, "tool", "tools")}`);
+  if (rereads) phrases.push(rereadsPhrase(rereads, false));
   const sentence = joinPhrases(phrases);
   return sentence.charAt(0).toUpperCase() + sentence.slice(1);
 }
@@ -720,6 +907,8 @@ const KIND_ICONS = {
   file: IconFileText,
   pattern: IconSearch,
   directory: IconFolder,
+  command: IconTerminal2,
+  saved: IconFilePlus,
   subtask: IconSubtask,
 } as const;
 
@@ -756,6 +945,25 @@ function IconStack({ kinds }: { kinds: StepKind[] }) {
       ))}
     </span>
   );
+}
+
+/** The kind of step a call the server ran is, as `stepDetails` names it: research, an app, or one of ours. */
+function serverStepKind(name: string): StepKind {
+  if (!name.startsWith("mcp__")) return "tool";
+  const [, server = "", ...rest] = name.split("__");
+  return researchRoleOfTool(server, rest.join("__")) ?? "connector";
+}
+
+/**
+ * The icon before a call the server ran, drawn on a line of its own: the one a folded line draws for
+ * that kind of step.
+ *
+ * A call between two things the Bot said is a line of its own, not a fold, and it was drawn with no
+ * icon, so a single "Read web pages" under a folded "Searched the web and read 2 pages" read as a
+ * different kind of thing. Bots that say a line between their steps leave many such single lines.
+ */
+export function ServerStepIcon({ name }: { name: string }) {
+  return <IconStack kinds={[serverStepKind(name)]} />;
 }
 
 export function StepStatus({
@@ -823,6 +1031,15 @@ export function StepRow({
         {step.reason ?? "Couldn't finish this step."}
       </p>
     ) : null;
+  // A command opens to its terminal block, as its own line does when it stands alone.
+  if (step.terminal)
+    return (
+      <li className="min-w-0">
+        <StepFold line={line}>
+          <CommandBlock {...step.terminal} />
+        </StepFold>
+      </li>
+    );
   // A browser step says everything it has in its line. Anything else opens to what it was given
   // and what came back, which no other place in the transcript shows.
   if (step.kind === "browser" || (!step.inputs.length && !step.output))
@@ -834,17 +1051,8 @@ export function StepRow({
     );
   return (
     <li className="min-w-0">
-      <details className="tool-line min-w-0">
-        <summary className="flex cursor-pointer list-none items-center gap-1.5">
-          <span
-            aria-hidden
-            className="tool-line-chevron shrink-0 text-xs text-muted-foreground transition-transform"
-          >
-            ▸
-          </span>
-          {line}
-        </summary>
-        <div className="mt-1.5 space-y-2 pl-5">
+      <StepFold line={line}>
+        <div className="space-y-2">
           {step.sources ? (
             <ResearchResults
               label={
@@ -871,9 +1079,39 @@ export function StepRow({
             <StepOutput output={step.output} verbatim={step.verbatim} />
           ) : null}
         </div>
-      </details>
+      </StepFold>
     </li>
   );
+}
+
+/** One step's line, which opens to what it holds. */
+function StepFold({
+  line,
+  children,
+}: {
+  line: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <details className="tool-line min-w-0">
+      <summary className="flex cursor-pointer list-none items-center gap-1.5">
+        <span
+          aria-hidden
+          className="tool-line-chevron shrink-0 text-xs text-muted-foreground transition-transform"
+        >
+          ▸
+        </span>
+        {line}
+      </summary>
+      <div className="mt-1.5 pl-5">{children}</div>
+    </details>
+  );
+}
+
+/** A command's terminal block, which clicks through to the live terminal of the Bot on screen. */
+function CommandBlock(props: NonNullable<StepDetails["terminal"]>) {
+  const bot = useActiveBotHolder();
+  return <TerminalBlock computerId={bot.current} {...props} />;
 }
 
 /**
@@ -889,15 +1127,12 @@ export function StepOutput({
   verbatim?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [long, setLong] = useState(false);
-  const measure = useCallback((element: HTMLDivElement | null) => {
-    if (element) setLong(element.scrollHeight > element.clientHeight + 1);
-  }, []);
+  const { ref, long } = useOverflows<HTMLDivElement>();
   return (
     <div className="rounded-md bg-muted/50 px-3 py-2">
       <div
         className={`relative ${open ? "" : "max-h-40 overflow-hidden"}`}
-        ref={measure}
+        ref={ref}
       >
         {verbatim ? (
           <pre className="font-mono whitespace-pre-wrap break-words">
@@ -930,6 +1165,75 @@ export function StepOutput({
   );
 }
 
+/**
+ * A Windows computer's step (desktop_*) runs on the server, so nothing in this browser reports it the way a
+ * browser computer's call does (`callComputer`). Said here, while it runs in the newest turn, so the
+ * conversation opens the computer panel on it as it does for the browser.
+ */
+export function useReportsDesktopActivity(
+  steps: readonly ToolItem[],
+  active: boolean,
+): void {
+  const botId = useDeclaredBotId();
+  const runningDesktopCall = active
+    ? steps.find(
+        (step) =>
+          step.result === undefined &&
+          step.toolCall.function.name.startsWith("desktop_"),
+      )?.toolCall.id
+    : undefined;
+  useEffect(() => {
+    if (runningDesktopCall && botId) reportComputerActivity(botId);
+  }, [runningDesktopCall, botId]);
+}
+
+/**
+ * The steps under way right now, one line each, under a folded line that holds them: a step of the
+ * Bot's own with what it is doing, and a subtask with what it was asked, the step it is on and how
+ * many it has taken (`SubtaskLiveLine`). Each shimmers, as a running step does.
+ */
+export function WorkingNow({ steps }: { steps: readonly StepDetails[] }) {
+  return (
+    <ol
+      aria-label="Working now"
+      className="space-y-1 pl-5 text-xs text-muted-foreground"
+    >
+      {steps.map((step) =>
+        step.kind === "subtask" ? (
+          <SubtaskLiveLine key={step.id} step={step} />
+        ) : (
+          <li className="flex min-w-0 items-center gap-2" key={step.id}>
+            <StepIcon kind={step.kind} />
+            <span className="shrink-0 text-foreground/80 tool-line-running">
+              {step.label}
+            </span>
+            {step.detail ? (
+              <span className="truncate">{step.detail}</span>
+            ) : null}
+          </li>
+        ),
+      )}
+    </ol>
+  );
+}
+
+/** The steps of `items` still under way, as `WorkingNow` draws them. */
+export function stepsUnderWay(
+  items: readonly TranscriptItem[],
+  folders: FolderNames,
+): StepDetails[] {
+  const details = stepDetailsIn(folders);
+  return items.flatMap((item) =>
+    item.kind === "tools"
+      ? foldRereads(item.steps.map(details)).filter(
+          (step) => step.pending && !step.interrupted,
+        )
+      : item.kind === "tool" && item.result === undefined
+        ? [details(item)]
+        : [],
+  );
+}
+
 export function ToolActivity({
   group,
   active,
@@ -940,8 +1244,10 @@ export function ToolActivity({
 }) {
   const folders = useContext(FolderNamesContext);
   const steps = group.steps.map(stepDetailsIn(folders));
+  // What the line opens to: a run of rereads is one row. See `foldRereads`.
+  const rows = foldRereads(steps);
   const running = active && steps.some((step) => step.pending);
-  const current = steps.find((step) => step.pending);
+  const current = rows.find((step) => step.pending);
   const working = steps.filter(
     (step) => step.pending && step.kind === "subtask",
   ).length;
@@ -955,6 +1261,16 @@ export function ToolActivity({
     interrupted ? `${interrupted} interrupted` : null,
   ].filter(Boolean);
   const kinds = [...new Set(steps.map((step) => step.kind))];
+  /*
+   * WHAT IS HAPPENING NOW, UNDER THE FOLDED LINE. FOUND ON OPENBOT CLOUD, in a phone's browser: a
+   * Bot gave each row of a table to a subtask, and for minutes the conversation showed one folded
+   * line and nothing moving, which reads the same as a Bot that has stopped. While the group works,
+   * each step under way is a line of its own beneath it: the Bot's own, and each subtask with what it
+   * was asked, the step it is on and how many it has taken. Opened, the group lists everything.
+   */
+  const live = running
+    ? rows.filter((step) => step.pending && !step.interrupted)
+    : [];
   // The folded line draws its own steps, so a waiting approval gets its card beside it, not inside.
   return (
     <>
@@ -962,6 +1278,7 @@ export function ToolActivity({
         bare
         icon={<IconStack kinds={kinds} />}
         openKey={group.id}
+        live={live.length ? <WorkingNow steps={live} /> : undefined}
         label={
           running && working
             ? working === 1
@@ -975,7 +1292,7 @@ export function ToolActivity({
         running={running}
       >
         <ol className="space-y-2 py-1">
-          {steps.map((step) => (
+          {rows.map((step) => (
             <StepRow key={step.id} step={step} active={active} />
           ))}
         </ol>

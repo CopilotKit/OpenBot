@@ -98,7 +98,7 @@ variable to change:
 | Requirement | Why |
 | --- | --- |
 | `OPENBOT_SINGLE_USER=true` | Nobody signs in. Single-user mode is still refused on a public address. |
-| No `GOOGLE_OAUTH_*`, `MICROSOFT_OAUTH_*`, `OKTA_OAUTH_*` or `OPENBOT_ORGANIZATION_AUTH_URL` | There is no sign-in to configure. |
+| No `GOOGLE_OAUTH_*`, `MICROSOFT_OAUTH_*`, `OKTA_OAUTH_*`, `APPLE_OAUTH_*` or `OPENBOT_ORGANIZATION_AUTH_URL` | There is no sign-in to configure. |
 | `AGENT_COMPUTER_URL` set, and no `COMPUTER_SUPERVISOR_URL` or `COMPUTER_SANDBOX_NAMESPACE` | One computer, shared by every Bot. |
 
 ## What is fixed
@@ -235,7 +235,7 @@ because the server reads no value saved for it here:
 
 | Admin page | In the personal edition |
 | --- | --- |
-| Routines | How check-ins went shows. The check-ins switch and daily limit are for a team. |
+| Routines | How check-ins went shows. The admin's check-ins switch and daily limit are for a team. Your own check-ins switch is in Settings → Notifications and works here. |
 | Automatic learning | For a team. You review what OpenBot learns on **Skills**. |
 | Apps | Works. The MCP server allowlist is for a team. |
 | Computers | Works. Idle computers and Network are for a team. |
