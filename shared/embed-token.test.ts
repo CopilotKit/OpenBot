@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { errors } from "jose";
 import {
+  __embedTokenInternals,
   claimsIssuer,
   EMBED_MAX_LIFETIME_SECONDS,
   type EmbedRefusalCode,
@@ -160,9 +162,34 @@ describe("verifyEmbedToken accepts", () => {
     expect((await verifyEmbedToken(token, settings())).organization).toBeNull();
   });
 
-  test("a missing jti as null", async () => {
-    const token = await signEmbedToken(es256, { jti: undefined });
-    expect((await verifyEmbedToken(token, settings())).jti).toBeNull();
+  test("an org with an empty id as no organization", async () => {
+    const token = await signEmbedToken(es256, { org: { id: "", name: "" } });
+    expect((await verifyEmbedToken(token, settings())).organization).toBeNull();
+  });
+
+  test("an org with a blank id as no organization", async () => {
+    const token = await signEmbedToken(es256, {
+      org: { id: "  ", name: "X" },
+    });
+    expect((await verifyEmbedToken(token, settings())).organization).toBeNull();
+  });
+
+  test("an aud array that contains the audience", async () => {
+    const token = await signEmbedToken(es256, {
+      aud: ["https://other.example", AUDIENCE],
+    });
+    expect((await verifyEmbedToken(token, settings())).subject).toBe(
+      "host-user-1",
+    );
+  });
+
+  test("an iat 60 s in the future, inside the clock skew", async () => {
+    const clock = frozen();
+    const token = await signEmbedToken(es256, {
+      iat: clock.seconds + 60,
+      exp: clock.seconds + 120,
+    });
+    await verifyEmbedToken(token, settings({ now: clock.now }));
   });
 });
 
@@ -212,12 +239,82 @@ describe("verifyEmbedToken refuses", () => {
     expect(codes(refused)).toEqual(["EMBED_TOO_LONG"]);
   });
 
-  for (const claim of ["sub", "exp", "iat", "email"]) {
+  for (const claim of ["sub", "exp", "iat", "jti", "email"]) {
     test(`a missing ${claim}, naming it`, async () => {
       const token = await signEmbedToken(es256, { [claim]: undefined });
       const refused = await refusal(verifyEmbedToken(token, settings()));
       expect(codes(refused)).toEqual(["EMBED_MISSING_CLAIM"]);
       expect(refused.problems[0]?.message).toContain(claim);
+    });
+  }
+
+  test("a non-string jti", async () => {
+    const token = await signEmbedToken(es256, { jti: 42 });
+    const refused = await refusal(verifyEmbedToken(token, settings()));
+    expect(codes(refused)).toEqual(["EMBED_INVALID"]);
+    expect(refused.problems[0]?.message).toContain("jti");
+  });
+
+  test("an iat in the future beyond the clock skew, even with a short lifetime", async () => {
+    const clock = frozen();
+    const iat = clock.seconds + 365 * 24 * 60 * 60;
+    const token = await signEmbedToken(es256, { iat, exp: iat + 300 });
+    const refused = await refusal(
+      verifyEmbedToken(token, settings({ now: clock.now })),
+    );
+    expect(codes(refused)).toEqual(["EMBED_INVALID"]);
+    expect(refused.problems[0]?.message).toContain(`iat is ${iat}`);
+    expect(refused.problems[0]?.message).toContain("in the future");
+  });
+
+  test("an iat 61 s in the future", async () => {
+    const clock = frozen();
+    const token = await signEmbedToken(es256, {
+      iat: clock.seconds + 61,
+      exp: clock.seconds + 120,
+    });
+    const refused = await refusal(
+      verifyEmbedToken(token, settings({ now: clock.now })),
+    );
+    expect(codes(refused)).toEqual(["EMBED_INVALID"]);
+  });
+
+  for (const claim of ["exp", "iat"]) {
+    test(`a string ${claim}`, async () => {
+      const now = Math.floor(Date.now() / 1000);
+      const value = claim === "exp" ? now + 60 : now;
+      const token = await signEmbedToken(es256, { [claim]: String(value) });
+      const refused = await refusal(verifyEmbedToken(token, settings()));
+      expect(codes(refused)).toEqual(["EMBED_INVALID"]);
+      expect(refused.problems[0]?.message).toBe(
+        `${claim} is "${value}", expected a number of seconds`,
+      );
+    });
+  }
+
+  test("an aud array that does not contain the audience", async () => {
+    const token = await signEmbedToken(es256, {
+      aud: ["https://x.example", "https://y.example"],
+    });
+    const refused = await refusal(verifyEmbedToken(token, settings()));
+    expect(codes(refused)).toEqual(["EMBED_WRONG_AUDIENCE"]);
+  });
+
+  for (const email of [
+    "not-an-email",
+    "@example.com",
+    "ada@",
+    "ada@@example.com",
+    "ada@exa mple.com",
+    "a da@example.com",
+  ]) {
+    test(`an email of ${JSON.stringify(email)}`, async () => {
+      const token = await signEmbedToken(es256, { email });
+      const refused = await refusal(verifyEmbedToken(token, settings()));
+      expect(codes(refused)).toEqual(["EMBED_MISSING_CLAIM"]);
+      expect(refused.problems[0]?.message).toBe(
+        "the email claim is not an email address",
+      );
     });
   }
 
@@ -241,6 +338,7 @@ describe("verifyEmbedToken refuses", () => {
         email: "ada@example.com",
         iat: now,
         exp: now + 60,
+        jti: "jti-1",
       },
     );
     const refused = await refusal(verifyEmbedToken(token, settings()));
@@ -259,6 +357,7 @@ describe("verifyEmbedToken refuses", () => {
         email: "ada@example.com",
         iat: now,
         exp: now + 60,
+        jti: "jti-1",
       },
       "c2lnbmF0dXJl",
     );
@@ -386,6 +485,65 @@ describe("verifyEmbedToken and the JWKS", () => {
       verifyEmbedToken(await signEmbedToken(key), settings({ keys })),
     );
     expect(codes(refused)).toEqual(["EMBED_KEYS_UNAVAILABLE"]);
+  });
+});
+
+describe("refusalFor maps errors the precheck normally stops first", () => {
+  const { refusalFor, KeyLookupFailed } = __embedTokenInternals;
+
+  test("JOSEAlgNotAllowed as EMBED_BAD_ALGORITHM", () => {
+    const refused = refusalFor(new errors.JOSEAlgNotAllowed("alg not allowed"));
+    expect(codes(refused)).toEqual(["EMBED_BAD_ALGORITHM"]);
+  });
+
+  test("JWKSNoMatchingKey as EMBED_UNKNOWN_KEY", () => {
+    const refused = refusalFor(
+      new KeyLookupFailed(new errors.JWKSNoMatchingKey()),
+    );
+    expect(codes(refused)).toEqual(["EMBED_UNKNOWN_KEY"]);
+    expect(refused.problems[0]?.message).toContain("no key");
+  });
+
+  test("JWKSMultipleMatchingKeys as EMBED_UNKNOWN_KEY", () => {
+    const refused = refusalFor(
+      new KeyLookupFailed(new errors.JWKSMultipleMatchingKeys()),
+    );
+    expect(codes(refused)).toEqual(["EMBED_UNKNOWN_KEY"]);
+    expect(refused.problems[0]?.message).toContain("more than one key");
+  });
+
+  test("JWKSTimeout as EMBED_KEYS_UNAVAILABLE", () => {
+    const refused = refusalFor(new KeyLookupFailed(new errors.JWKSTimeout()));
+    expect(codes(refused)).toEqual(["EMBED_KEYS_UNAVAILABLE"]);
+    expect(refused.problems[0]?.message).toContain("did not answer in time");
+  });
+
+  test("any other key lookup failure as EMBED_KEYS_UNAVAILABLE", () => {
+    const refused = refusalFor(new KeyLookupFailed(new Error("ECONNREFUSED")));
+    expect(codes(refused)).toEqual(["EMBED_KEYS_UNAVAILABLE"]);
+    expect(refused.problems[0]?.message).toContain("ECONNREFUSED");
+  });
+
+  test("a JOSE error thrown by the keys function, through verifyEmbedToken", async () => {
+    const refused = await refusal(
+      verifyEmbedToken(
+        await signEmbedToken(es256),
+        settings({
+          keys: () => {
+            throw new errors.JWKSTimeout();
+          },
+        }),
+      ),
+    );
+    expect(codes(refused)).toEqual(["EMBED_KEYS_UNAVAILABLE"]);
+  });
+
+  test("a missing claim from jwtVerify as EMBED_MISSING_CLAIM", () => {
+    const refused = refusalFor(
+      new errors.JWTClaimValidationFailed("missing jti", {}, "jti", "missing"),
+    );
+    expect(codes(refused)).toEqual(["EMBED_MISSING_CLAIM"]);
+    expect(refused.problems[0]?.message).toBe("the jti claim is missing");
   });
 });
 

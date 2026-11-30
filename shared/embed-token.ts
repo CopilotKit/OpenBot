@@ -2,8 +2,10 @@
  * The token a host application signs to say who is signed in to OpenBot inside it.
  *
  * One checker, read by the server that admits the person and by the command-line tool a host's
- * engineers run while wiring it up. Those two have to agree on every refusal, so the rules live
- * here once: a host that passes the tool is a host the server lets in.
+ * engineers run while wiring it up. Those two have to agree on every refusal about the token itself,
+ * so the rules live here once. A token that passes the tool can still be turned away at sign-in:
+ * the server additionally accepts each `jti` only once and applies its allowed email domains,
+ * revocations and organization rules.
  *
  * The unverified header and payload are inspected first and EVERY problem found is reported
  * together, so a host fixing a wrong `aud` is told about the expired `exp` in the same answer
@@ -64,7 +66,7 @@ export type EmbedClaims = {
   name: string;
   organization: { id: string; name: string } | null;
   role: "admin" | "member";
-  jti: string | null;
+  jti: string;
   expiresAt: Date;
 };
 
@@ -183,7 +185,7 @@ function precheck(
     });
   }
 
-  for (const claim of ["sub", "exp", "iat", emailClaim]) {
+  for (const claim of ["sub", "exp", "iat", "jti", emailClaim]) {
     const value = (payload as Record<string, unknown>)[claim];
     if (value === undefined || value === null || value === "") {
       problems.push({
@@ -191,6 +193,17 @@ function precheck(
         message: `the ${claim} claim is missing`,
       });
     }
+  }
+
+  if (
+    payload.jti !== undefined &&
+    payload.jti !== null &&
+    typeof payload.jti !== "string"
+  ) {
+    problems.push({
+      code: "EMBED_INVALID",
+      message: `jti is ${quoted(payload.jti)}, expected a string`,
+    });
   }
 
   const nowSeconds = Math.floor(currentDate.getTime() / 1000);
@@ -211,6 +224,12 @@ function precheck(
     problems.push({
       code: "EMBED_EXPIRED",
       message: `exp is ${exp}, ${nowSeconds - exp} s ago, more than the ${EMBED_CLOCK_SKEW_SECONDS} s allowed for clock skew`,
+    });
+  }
+  if (typeof iat === "number" && iat > nowSeconds + EMBED_CLOCK_SKEW_SECONDS) {
+    problems.push({
+      code: "EMBED_INVALID",
+      message: `iat is ${iat}, ${iat - nowSeconds} s in the future, more than the ${EMBED_CLOCK_SKEW_SECONDS} s allowed for clock skew`,
     });
   }
   if (
@@ -252,7 +271,7 @@ async function verifySignature(
       audience: settings.audience,
       algorithms: [...EMBED_ALGORITHMS],
       clockTolerance: EMBED_CLOCK_SKEW_SECONDS,
-      requiredClaims: ["exp", "sub", "iat"],
+      requiredClaims: ["exp", "sub", "iat", "jti"],
       currentDate,
     });
     return payload;
@@ -324,7 +343,7 @@ function toClaims(
   const names = settings.claims ?? {};
   const fields = payload as Record<string, unknown>;
   const email = fields[names.email ?? "email"];
-  if (typeof email !== "string" || email.trim() === "") {
+  if (typeof email !== "string" || !isEmailShaped(email.trim())) {
     throw refuse(
       "EMBED_MISSING_CLAIM",
       `the ${names.email ?? "email"} claim is not an email address`,
@@ -336,6 +355,7 @@ function toClaims(
   // Pre-checks and `requiredClaims` have already made these present; the types do not know it.
   const subject = String(payload.sub);
   const exp = Number(payload.exp);
+  const jti = String(payload.jti);
 
   return {
     issuer: settings.issuer,
@@ -347,7 +367,7 @@ function toClaims(
         : normalisedEmail,
     organization: organizationOf(fields[names.org ?? "org"]),
     role: role === "admin" ? "admin" : "member",
-    jti: typeof payload.jti === "string" ? payload.jti : null,
+    jti,
     expiresAt: new Date(exp * 1000),
   };
 }
@@ -356,5 +376,14 @@ function organizationOf(value: unknown): EmbedClaims["organization"] {
   if (typeof value !== "object" || value === null) return null;
   const { id, name } = value as Record<string, unknown>;
   if (typeof id !== "string" || typeof name !== "string") return null;
+  if (id.trim() === "") return null;
   return { id, name };
 }
+
+/** One `@` between a non-empty local part and a non-empty domain, and no whitespace. */
+function isEmailShaped(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+$/.test(value);
+}
+
+/** Internals exported for tests only; nothing outside the test file reads this. */
+export const __embedTokenInternals = { refusalFor, KeyLookupFailed };
