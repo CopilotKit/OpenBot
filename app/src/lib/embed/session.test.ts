@@ -94,3 +94,11 @@ test("a network failure means OpenBot is unavailable", async () => {
     code: "EMBED_UNAVAILABLE",
   });
 });
+
+test("renewing while not embedded is a refusal and sends nothing", async () => {
+  fakeFetch(() => new Response("{}", { status: 200 }));
+  expect(await renewEmbedSession()).toMatchObject({
+    code: "EMBED_HOST_NO_ASSERTION",
+  });
+  expect(posts).toHaveLength(0);
+});

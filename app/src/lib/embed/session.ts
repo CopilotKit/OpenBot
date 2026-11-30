@@ -15,20 +15,24 @@ export type EmbedRefusal = { code: string; message: string };
 
 const UNAVAILABLE: EmbedRefusal = {
   code: "EMBED_UNAVAILABLE",
-  message: "OpenBot could not be reached. Try again in a moment.",
+  message: "Couldn't reach OpenBot. Try again in a moment.",
 };
 
 let inFlight: Promise<"ok" | EmbedRefusal> | undefined;
 
 async function renew(): Promise<"ok" | EmbedRefusal> {
+  const noAssertion: EmbedRefusal = {
+    code: "EMBED_HOST_NO_ASSERTION",
+    message:
+      "Couldn't confirm who you are. Sign in to the app again, then try again.",
+  };
+  const config = embedConfig();
+  if (!config) return noAssertion;
   let assertion: string;
   try {
-    assertion = await embedConfig()!.getAssertion();
+    assertion = await config.getAssertion();
   } catch {
-    return {
-      code: "EMBED_HOST_NO_ASSERTION",
-      message: "The app OpenBot is embedded in did not say who you are.",
-    };
+    return noAssertion;
   }
   let response: Response;
   try {
