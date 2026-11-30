@@ -69,7 +69,6 @@ export function ConversationView({
   onStop,
   voiceCall,
   modelPicker,
-  routine,
   draftKey,
   composerOpening,
 }: {
@@ -168,8 +167,6 @@ export function ConversationView({
   voiceCall?: { active: boolean; supported: boolean; onStart(): void };
   /** The composer's model picker. See `Composer`. */
   modelPicker?: ReactNode;
-  /** The Bot and conversation for the composer's routine clock. See `Composer`. */
-  routine?: { agentId: string; channelId: string };
   /** Which conversation's unsent message the composer keeps. See `Composer`. */
   draftKey?: string;
   /**
@@ -635,7 +632,6 @@ export function ConversationView({
         <Composer
           key={composerOpening}
           modelPicker={modelPicker}
-          {...(routine ? { routine } : {})}
           {...(draftKey ? { draftKey } : {})}
           agents={agents}
           autoFocus={autoFocus}

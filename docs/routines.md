@@ -90,9 +90,7 @@ Three ways, and either of the first two writes a routine or a goal with the same
   - Only tell you is a check-in, with **How often** in place of Starts and Done when. It is offered
     only while an admin allows check-ins.
 
-  A Bot's own Routines page and the clock beside a conversation's message box open the same screen
-  with that Bot already chosen, and from the clock that conversation too
-  (`RoutineComposerButton`). If a goal is saved but its schedule is refused, the goal is paused, and
+  A Bot's own Routines page opens the same screen with that Bot already chosen. If a goal is saved but its schedule is refused, the goal is paused, and
   the screen says why its schedule was refused.
 - **Ask a Bot**, in a conversation: "every weekday at 9, post the standup notes here." Anything the
   form's schedules do not cover ("every other Tuesday") goes this way. The same Bot can list what is
