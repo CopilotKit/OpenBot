@@ -372,6 +372,27 @@ test("the sheet's hand-off wins over a flow handle; without sheet values, the re
   ).toBe(resumeUrlFor(origin, "h1"));
 });
 
+test("the sheet's hand-off wins over the page somebody was on; without sheet values, sign-in returns there", () => {
+  const origin = "https://openbot.example";
+  expect(
+    signInReturnUrlFor(origin, {
+      next: "/bots?tab=mine",
+      shell_challenge: CHALLENGE,
+      shell_platform: "ios",
+      shell_callback: "https",
+    }),
+  ).toBe(`${origin}${HANDOFF}`);
+  expect(signInReturnUrlFor(origin, { next: "/bots?tab=mine" })).toBe(
+    `${origin}/bots?tab=mine`,
+  );
+  // Malformed sheet values are ignored, and the page is still returned to.
+  expect(
+    signInReturnUrlFor(origin, { shell_challenge: "short", next: "/bots" }),
+  ).toBe(`${origin}/bots`);
+  // An address on another origin is no return address, with or without sheet values.
+  expect(signInReturnUrlFor(origin, { next: "//evil.example/x" })).toBe(origin);
+});
+
 test("a sign-in press with well-formed sheet values comes back to the hand-off", async () => {
   const asked: string[] = [];
   signInSpy = async (_provider, _start, callbackURL) => {
@@ -423,4 +444,26 @@ test("already signed in with sheet values: a document navigation to the hand-off
     validate({ flow_id: "h1", shell_challenge: "nope" }),
   );
   expect(asBefore.options.href).toBe("/api/plugins/arcade/verify?flow_id=h1");
+});
+
+test("already signed in with sheet values and a page to return to: the hand-off, not the page", async () => {
+  const validate = Route.options.validateSearch as (
+    s: unknown,
+  ) => ShellReturnSearch & { flow_id?: string; next?: string };
+  const onward = (await redirectFrom(
+    validate({
+      next: "/bots",
+      shell_challenge: CHALLENGE,
+      shell_platform: "ios",
+      shell_callback: "https",
+    }),
+  )) as { options: { href?: string; reloadDocument?: boolean } };
+  expect(onward.options.href).toBe(HANDOFF);
+  expect(onward.options.reloadDocument).toBe(true);
+  // Malformed sheet values: on to the page, as without them.
+  const toThePage = (await redirectFrom(
+    validate({ next: "/bots", shell_challenge: "nope" }),
+  )) as { options: { href?: string; reloadDocument?: boolean } };
+  expect(toThePage.options.href).toBe("/bots");
+  expect(toThePage.options.reloadDocument).toBeUndefined();
 });
