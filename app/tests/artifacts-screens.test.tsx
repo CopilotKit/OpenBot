@@ -330,8 +330,15 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
         "Document · v1",
       );
       await expect(cards.nth(1).textContent()).resolves.toContain(
-        "v2 · Added the risks",
+        "Document · v2",
       );
+      // What changed, in full, on its own line.
+      await cards
+        .nth(1)
+        .locator("[data-slot=artifact-card-note]", {
+          hasText: "Added the risks",
+        })
+        .waitFor();
       await cards
         .nth(1)
         .getByText("Updated since. v3 is the newest.")
@@ -403,7 +410,7 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
     try {
       await page.getByRole("button", { name: "Share" }).click();
       const dialog = page.getByRole("dialog");
-      await dialog.getByText(`${ARTIFACTS_HOST}/${PLAN_ID}`).waitFor();
+      await dialog.getByRole("button", { name: "Copy link" }).waitFor();
       await restyle(page);
       await shoot(page, "flow-share-dialog");
       const stored = () =>
@@ -420,40 +427,40 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
           };
         }, PLAN_ID);
 
-      await dialog
-        .getByRole("combobox", { name: "Who the link opens for" })
-        .click();
+      await dialog.getByRole("combobox", { name: "Who can open it" }).click();
       await page
         .getByRole("option", { name: "Everyone in the organization" })
         .click();
       await dialog
-        .getByText("Anyone in the organization with the link can view it.")
+        .getByText("Everyone in the organization can view it.")
         .waitFor();
 
       // Priya asked for access: shared with her as she asked.
-      await dialog.getByRole("button", { name: "Share", exact: true }).click();
       await dialog
-        .getByRole("combobox", { name: "What Priya Nair can do" })
+        .getByRole("button", { name: "Share with Priya Nair" })
+        .click();
+      await dialog
+        .getByRole("combobox", { name: "Role for Priya Nair" })
         .waitFor();
 
       await dialog
-        .getByRole("combobox", { name: "What Sam Ortiz can do" })
+        .getByRole("combobox", { name: "Role for Sam Ortiz" })
         .click();
       await page.getByRole("option", { name: "Viewer" }).click();
 
       await dialog.getByRole("combobox", { name: "Add a team" }).click();
       await page.getByRole("option", { name: "Finance" }).click();
-      await dialog.getByText("12 people").waitFor();
+      await dialog.getByText("Team, 12 people").waitFor();
 
       await dialog
-        .getByRole("textbox", { name: "Email address" })
+        .getByRole("textbox", { name: "Email address to invite" })
         .fill("jo@partner.example");
       await dialog.getByRole("button", { name: "Invite", exact: true }).click();
-      await dialog.getByText("jo@partner.example").waitFor();
+      await dialog.getByText("jo@partner.example").first().waitFor();
 
       await dialog.getByRole("button", { name: "Remove Sam Ortiz" }).click();
       await dialog
-        .getByRole("combobox", { name: "What Sam Ortiz can do" })
+        .getByRole("combobox", { name: "Role for Sam Ortiz" })
         .waitFor({ state: "detached" });
 
       expect(await stored()).toEqual({
@@ -483,23 +490,21 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
     try {
       await page.getByRole("button", { name: "Share" }).click();
       const dialog = page.getByRole("dialog");
-      await dialog
-        .getByText("An admin turned off links anyone can open")
-        .waitFor();
+      await dialog.getByText("An admin turned off public links.").waitFor();
       await restyle(page);
       await dialog
         .getByText(
-          "An admin turned off inviting people outside the organization.",
+          "An admin turned off invitations to people outside the organization.",
         )
         .waitFor();
       expect(
-        await dialog.getByRole("textbox", { name: "Email address" }).count(),
+        await dialog
+          .getByRole("textbox", { name: "Email address to invite" })
+          .count(),
       ).toBe(0);
       // The invitation sent before is still listed, to be taken back.
       await dialog.getByText("alex@partner.example").waitFor();
-      await dialog
-        .getByRole("combobox", { name: "Who the link opens for" })
-        .click();
+      await dialog.getByRole("combobox", { name: "Who can open it" }).click();
       const anyone = page.getByRole("option", { name: "Anyone with the link" });
       expect(await anyone.getAttribute("aria-disabled")).toBe("true");
       await page.keyboard.press("Escape");
@@ -601,6 +606,11 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
       await page
         .getByRole("textbox", { name: "Search artifacts" })
         .fill("plan");
+      // The search reaches the address after its pause, then narrows the list. Waited for in that
+      // order: "Shared with me" left one tile on screen a moment ago, which isn't the search's.
+      await page.waitForFunction(
+        () => new URL(window.location.href).searchParams.get("q") === "plan",
+      );
       await page.waitForFunction(
         () =>
           document.querySelectorAll("[data-slot=artifact-tile]").length === 1,
@@ -785,7 +795,7 @@ const SCREENS: Screen[] = [
     ready: panelReady,
     press: async (page) => {
       await page.getByRole("button", { name: "Share" }).click();
-      await page.getByRole("dialog").getByText("Asked for access").waitFor();
+      await page.getByRole("dialog").getByText("Asking for access").waitFor();
     },
   },
   {
@@ -796,16 +806,16 @@ const SCREENS: Screen[] = [
     press: async (page) => {
       await page.getByRole("button", { name: "Share" }).click();
       const dialog = page.getByRole("dialog");
-      await dialog.getByText("Asked for access").waitFor();
+      await dialog.getByText("Asking for access").waitFor();
       // The dialog is drawn with classes of its own, styled before anything in it is pressed.
       await restyle(page);
       await dialog
-        .getByRole("textbox", { name: "Email address" })
+        .getByRole("textbox", { name: "Email address to invite" })
         .fill("jo@partner.example");
       await dialog.getByRole("button", { name: "Invite", exact: true }).click();
-      await dialog.getByText("Send them this link yourself.").waitFor();
+      await dialog.getByText(/Send them this link yourself/).waitFor();
       await dialog
-        .getByText("Send them this link yourself.")
+        .getByText(/Send them this link yourself/)
         .scrollIntoViewIfNeeded();
     },
   },

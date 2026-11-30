@@ -28,7 +28,10 @@ export function ArtifactPreview({
   version,
   title,
   files,
+  mode = "view",
 }: {
+  /** `thumbnail`: the kinds' own small still picture, for a card or a list. */
+  mode?: "view" | "thumbnail";
   artifactId?: string;
   kind: string;
   content: unknown;
@@ -46,18 +49,20 @@ export function ArtifactPreview({
     if (!parsed.ok) return <SourceView files={files} />;
     const org = organizationId();
     return (
-      <ArtifactKindView
-        {...({
-          kind: typed,
-          content: parsed.content,
-          mode: "view",
-        } as ArtifactKindViewProps)}
-        resolveAsset={
-          artifactId
-            ? (sha256) => getDownloadArtifactAssetUrl(org, artifactId, sha256)
-            : undefined
-        }
-      />
+      <div className="min-w-0" data-slot={`artifact-${typed}`}>
+        <ArtifactKindView
+          {...({
+            kind: typed,
+            content: parsed.content,
+            mode,
+          } as ArtifactKindViewProps)}
+          resolveAsset={
+            artifactId
+              ? (sha256) => getDownloadArtifactAssetUrl(org, artifactId, sha256)
+              : undefined
+          }
+        />
+      </div>
     );
   }
   switch (kind) {

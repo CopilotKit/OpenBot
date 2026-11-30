@@ -73,14 +73,16 @@ export function ArtifactGlimpse({
       ref={ref}
     >
       {!page && content ? (
+        // The kinds' own thumbnail: the artifact drawn at a page's width and scaled to the box.
         <div
-          className="pointer-events-none w-[200%] origin-top-left scale-50 select-none"
+          className="pointer-events-none select-none [&_[data-mode=thumbnail]]:rounded-none [&_[data-mode=thumbnail]]:ring-0"
           inert
         >
           <ArtifactPreview
             content={content.content}
             files={sourceFiles(kind, content.content)}
             kind={kind}
+            mode="thumbnail"
             title={title}
             version={content.version.number}
           />
