@@ -116,7 +116,7 @@ export const ThemeOverride = z
       "Colours used only in dark mode, over `colors`",
     ),
     fontFamily: FontFamily.optional().describe(
-      'Body font stack, e.g. "Georgia, serif". Fonts must be installed on the viewer\'s device; Inter is used otherwise',
+      'Body font stack, e.g. "Georgia, serif". Fonts must be installed on the viewer\'s device; Figtree is used otherwise',
     ),
     headingFontFamily: FontFamily.optional().describe(
       "Font stack for titles and headings. Defaults to fontFamily",

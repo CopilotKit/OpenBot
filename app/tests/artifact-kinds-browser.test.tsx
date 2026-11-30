@@ -161,10 +161,10 @@ async function open(
         contentType: "text/html",
         body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><link rel="stylesheet" href="/fixture.css"></head><body><div id="root"></div><script type="module" src="/fixture.js"></script></body></html>`,
       });
-    // Inter, as the app's stylesheet asks for it.
+    // Figtree, as the app's stylesheet asks for it.
     if (path.startsWith("/files/")) {
       const font = join(
-        dirname(packageStylesheet("@fontsource-variable/inter")),
+        dirname(packageStylesheet("@fontsource-variable/figtree")),
         path,
       );
       if (existsSync(font))

@@ -58,7 +58,7 @@ export function mermaidTheme(element: Element) {
   const primary = read("--primary", "#0f172a");
   const accent = read("--accent", "#e2e8f0");
   const fontFamily =
-    getComputedStyle(element).fontFamily || "Inter, sans-serif";
+    getComputedStyle(element).fontFamily || "Figtree, sans-serif";
   return {
     background: card,
     // Flat, as everything in the page is.
