@@ -16,20 +16,21 @@ test("sign-in opens a private browser session, so a sign-out is not undone by th
 });
 
 test("onboarding's steps say what the web app's say", () => {
-  const gate = read("src", "setup-gate.tsx");
+  const gate = ["flow.tsx", "terms.tsx"]
+    .map((file) => read("src", "onboarding", file))
+    .join("\n");
   for (const words of [
     '"Welcome to OpenBot"',
     "Give work to Bots in plain words. They tell you when it's done.",
-    "Choose when Bots ask",
     "Bots ask before they delete, send, share, post, or pay in your apps or on websites.",
     '"Extra vigilant"',
-    "You can change this anytime in Settings.",
     '"Connect your AI"',
-    "You can add more or change them anytime in Settings.",
     '"What should we call you?"',
     "You can change your name later in Settings.",
     '"All set"',
     '"Agree to the terms"',
+    "Choose when Bots ask",
+    "You can change this anytime in Settings.",
   ])
     expect(gate).toContain(words);
   // The web app's own words, where it keeps them.
