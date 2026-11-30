@@ -8,6 +8,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **Going back to a conversation replays only what is new.** Each visit to a conversation joined
+  its thread with nothing to go on, and the gateway replayed every run of it from the start, about
+  42 KB a run. The app now keeps each conversation's agent while you are elsewhere (the 20 opened
+  most recently, in memory only), and going back joins the thread from where it left off, so only
+  what happened since is sent. A conversation whose Bot was still working when you left joins as
+  before. Signing out or switching organization lets every kept agent go.
+
 - **A conversation opened again reads only what is new.** It used to read its whole history on
   every visit. It now asks for what follows the turns it already has, from the start of its newest
   turn, and keeps the rest. This needs a CopilotKit Intelligence and a CopilotKit runtime that

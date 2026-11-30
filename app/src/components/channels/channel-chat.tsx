@@ -3,7 +3,6 @@ import {
   type Attachment,
   CopilotChatConfigurationProvider,
   UseAgentUpdate,
-  useAgent,
   useCopilotKit,
 } from "@copilotkit/react-core/v2";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -58,6 +57,7 @@ import {
   carryingOnAfterApproval,
   leftAnswers,
 } from "@/lib/approvals";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import { runEndedIn } from "@/lib/channels/mark-read";
@@ -111,6 +111,7 @@ import {
 } from "@/lib/copilot/carried-turn";
 import { ConversationProvider } from "@/lib/copilot/conversation";
 import { afterMs, joinWithin } from "@/lib/copilot/join-thread";
+import { heardRuns, useKeptAgent } from "@/lib/copilot/kept-agents";
 import {
   keepTranscript,
   keptTranscript,
@@ -710,10 +711,16 @@ export function ChannelChat({
     (profile) => profile.id === runtimeAgentId,
   );
   const localAgentId = channelAgentId(channel.id);
-  const { agent, isReady } = useAgent({
+  /*
+   * The agent this conversation had the last time it was open, so its join resumes the thread from
+   * where it left off and is sent only what is new (`kept-agents.ts`).
+   */
+  const { agent, isReady } = useKeptAgent({
     agentId: localAgentId,
     runtimeAgentId,
     threadId: channel.threadId,
+    person: queryClient.getQueryData(currentUserQueryOptions().queryKey)?.id,
+    busyElsewhere: () => turnsGoingAway(channel.id) > 0,
     updates: [
       UseAgentUpdate.OnMessagesChanged,
       UseAgentUpdate.OnRunStatusChanged,
@@ -954,6 +961,13 @@ export function ChannelChat({
     const version = ++historyReadVersion.current;
     // Before the connect: it is handed the subscribers the agent has when it starts.
     const lastRun = followLastRun(agent);
+    /*
+     * An agent kept from the last time this conversation was open resumes the thread, and is sent
+     * only what it has not had: a join that brings no run says nothing of how the last one ended.
+     * The agent heard that run itself, whenever it was, so that is asked instead.
+     */
+    const story = () =>
+      lastRun.runId() === null ? (heardRuns(agent) ?? lastRun) : lastRun;
     setReplaying(true);
     /*
      * THE STORED HISTORY IS ASKED FOR WITH THE JOIN, NOT AFTER IT, so a conversation shows what it
@@ -1077,7 +1091,7 @@ export function ChannelChat({
         unanswered.current = true;
       } finally {
         stopKept();
-        keptRunId = lastRun.runId();
+        keptRunId = story().runId();
         lastRun.stop();
         joinOver = true;
         // The stored copy stays up until the history below is on the agent: see `earlyHistory`.
@@ -1119,7 +1133,7 @@ export function ChannelChat({
        * that finished: one ended at the deadline may stop short of the run that answered. Not over
        * a turn already waiting to go, which clears it the moment it starts.
        */
-      const failed = joined === "connected" ? lastRun.failure() : null;
+      const failed = joined === "connected" ? story().failure() : null;
       if (failed !== null && current && turnsRef.current === 0) {
         const code = lastRun.failureCode();
         setRunError(
