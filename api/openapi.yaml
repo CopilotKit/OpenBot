@@ -133,6 +133,8 @@ tags:
     description: The browsers a person turned notifications on in, which their Bots send push notifications to through each browser's own push service, and the key a browser subscribes with.
   - name: Moving to OpenBot Cloud
     description: 'Moving what a person has in an OpenBot on their own computer to an organization on OpenBot Cloud: exporting it there as a bundle, importing the bundle on Cloud, and checking that everything arrived before anything is removed. Connections to apps never carry their sign-in, and a model key moves only when the person chooses, sealed to the import.'
+  - name: Artifact exports
+    description: 'Turning one version of an artifact into a real file to open elsewhere: a document as PDF, Word or Markdown, a deck as PowerPoint, PDF or pictures, a dashboard as PDF or a picture, a sheet as Excel or CSV, a diagram as SVG, a picture or PDF, and a page as one HTML file, PDF or a picture.'
 paths:
   /api/v2/organizations/{organizationId}/reactions:
     parameters:
@@ -24612,6 +24614,180 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/exports:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ExportArtifactId'
+    post:
+      tags:
+        - Artifact exports
+      operationId: createArtifactExport
+      summary: Turn a version of an artifact into a file
+      description: |-
+        Start making a file of one version of the artifact, in a format its kind takes: a document as pdf, docx or markdown; slides as pptx, pdf or png (a .zip with one picture per slide); a dashboard as pdf or png; a sheet as xlsx or csv (a .zip with one file per tab when it has more than one); a diagram as svg, png or pdf; a page as html (one self-contained file), pdf or png. version defaults to the artifact's current version.
+
+        PowerPoint, Word and Excel files are native: a deck's text, tables and charts are PowerPoint's own and stay editable, a sheet keeps its column types, frozen header and formulas, and every such file is opened again and checked before it is offered. PDF and PNG are drawn the way OpenBot shows the artifact. Pictures an artifact links from the web are not fetched for a file; pictures stored with the artifact are.
+
+        The file is made in the background: read getArtifactExport until its status is ready, then downloadArtifactExport. A version never changes, so the same version and format is made once and answered ready at once after that. One that failed, or that an earlier OpenBot made, is made again. Anybody who can open the artifact can export it. The file is kept with the artifact and removed with it.
+      security:
+        - webSession: []
+        - appOAuth:
+            - artifacts:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateArtifactExportRequest'
+            examples:
+              deck:
+                $ref: '#/components/examples/CreateArtifactExportExample'
+      responses:
+        '202':
+          description: 'The export: preparing while the file is made, or ready when that version was already exported to that format.'
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            Location:
+              description: The export's address, to read with getArtifactExport.
+              schema:
+                type: string
+              example: /api/v2/organizations/default/artifacts/q7JvXh2cR0aW9mBkTn4sLe/exports/v3-pptx
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactExport'
+              example:
+                id: v3-pptx
+                artifactId: q7JvXh2cR0aW9mBkTn4sLe
+                version: 3
+                format: pptx
+                status: preparing
+                createdAt: '2026-11-30T14:02:11Z'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ExportArtifactNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '422':
+          $ref: '#/components/responses/ArtifactExportFormatUnsupported'
+        '429':
+          $ref: '#/components/responses/ArtifactExportsBusy'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ArtifactExportsUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/exports/{exportId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ExportArtifactId'
+      - $ref: '#/components/parameters/ArtifactExportId'
+    get:
+      tags:
+        - Artifact exports
+      operationId: getArtifactExport
+      summary: Read an artifact export
+      description: 'Return where an export stands: preparing, ready (with the file''s name, type, size and SHA-256) or failed (with a sentence saying why; createArtifactExport makes it again). Anybody who can open the artifact can read its exports; anybody else is answered 404.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - artifacts:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The export.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactExport'
+              examples:
+                preparing:
+                  $ref: '#/components/examples/ArtifactExportPreparingExample'
+                ready:
+                  $ref: '#/components/examples/ArtifactExportReadyExample'
+                failed:
+                  $ref: '#/components/examples/ArtifactExportFailedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ArtifactExportNotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ArtifactExportsUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/exports/{exportId}/file:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ExportArtifactId'
+      - $ref: '#/components/parameters/ArtifactExportId'
+    get:
+      tags:
+        - Artifact exports
+      operationId: downloadArtifactExport
+      summary: Download an artifact export's file
+      description: 'Return a ready export''s file, streamed as bytes, as an attachment named after the artifact (Content-Disposition) with the extension of its format: .pptx, .docx, .xlsx, .pdf, .png, .svg, .html, .md, .csv, or .zip for a deck''s slides as pictures or a sheet''s tabs as CSV. The export''s mediaType says what the file is. The ETag is the file''s SHA-256. Anybody who can open the artifact can download it.'
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - artifacts:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The file.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            Content-Disposition:
+              $ref: '#/components/headers/ArtifactExportDisposition'
+            ETag:
+              $ref: '#/components/headers/ArtifactExportETag'
+            X-Content-Type-Options:
+              description: The browser keeps to the media type given.
+              schema:
+                type: string
+                const: nosniff
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+              example: '%PDF-1.7'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ArtifactExportNotFound'
+        '409':
+          $ref: '#/components/responses/ArtifactExportNotReady'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ArtifactExportsUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
 components:
   securitySchemes:
     webSession:
@@ -24732,6 +24908,8 @@ components:
             exports:write: Start and remove the signed-in person's exports for moving to OpenBot Cloud.
             imports:read: Read the signed-in person's imports into OpenBot Cloud and check what arrived.
             imports:write: Start an import into OpenBot Cloud as the signed-in person, upload its bundle and import it.
+            artifacts:read: Read the artifacts the signed-in person can open, their versions and the files they use.
+            artifacts:write: Create, save, edit, restore, duplicate, rename, pin and delete artifacts as the signed-in person.
     apiKey:
       type: http
       scheme: bearer
@@ -25552,6 +25730,28 @@ components:
         type: string
         format: uuid
       example: 6d0f2a4b-8c1e-4f3a-9b5d-7e2c4a6f8b10
+    ExportArtifactId:
+      name: artifactId
+      in: path
+      required: true
+      description: 'The artifact''s id: 128 random bits in URL-safe base64. Never names the title and never counts up.'
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 64
+        pattern: ^[A-Za-z0-9_-]+$
+      example: q7JvXh2cR0aW9mBkTn4sLe
+    ArtifactExportId:
+      name: exportId
+      in: path
+      required: true
+      description: 'The export''s id: the version and the format, such as v3-pptx, as createArtifactExport answered it.'
+      schema:
+        type: string
+        minLength: 4
+        maxLength: 32
+        pattern: ^v[1-9][0-9]{0,6}-[a-z]{2,10}$
+      example: v3-pptx
   headers:
     PrivateNoStore:
       description: A Bot is private to the caller.
@@ -25575,6 +25775,16 @@ components:
       schema:
         type: string
         const: bytes
+    ArtifactExportDisposition:
+      description: attachment, with the file's name made from the artifact's title, in plain ASCII (filename) and in full (filename*, RFC 6266 and RFC 8187).
+      schema:
+        type: string
+      example: attachment; filename="Q3 review.pptx"; filename*=UTF-8''Q3%20review.pptx
+    ArtifactExportETag:
+      description: The file's SHA-256 in hex, quoted.
+      schema:
+        type: string
+      example: '"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"'
   schemas:
     BotVisibility:
       type: string
@@ -43627,6 +43837,109 @@ components:
       properties:
         webPushSubscription:
           $ref: '#/components/schemas/WebPushSubscription'
+    ArtifactExportFormat:
+      type: string
+      description: 'The file to make. document: pdf, docx, markdown. slides: pptx, pdf, png. dashboard: pdf, png. sheet: xlsx, csv. diagram: svg, png, pdf. page: html, pdf, png.'
+      enum:
+        - pdf
+        - docx
+        - markdown
+        - pptx
+        - png
+        - xlsx
+        - csv
+        - svg
+        - html
+    CreateArtifactExportRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - format
+      properties:
+        format:
+          $ref: '#/components/schemas/ArtifactExportFormat'
+        version:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+          description: The version to export. Leave out for the current version.
+    ArtifactExportFormatAnswer:
+      type: string
+      description: The file's format, as the server answers it (see ArtifactExportFormat). A later OpenBot may add a format; show one you don't know by its file name.
+      x-extensible-enum:
+        - pdf
+        - docx
+        - markdown
+        - pptx
+        - png
+        - xlsx
+        - csv
+        - svg
+        - html
+    ArtifactExportStatus:
+      type: string
+      description: 'preparing: the file is being made. ready: it can be downloaded. failed: it couldn''t be made; error says why, and asking again makes it again. A later OpenBot may add a status; read one you don''t know as preparing.'
+      x-extensible-enum:
+        - preparing
+        - ready
+        - failed
+    ArtifactExport:
+      type: object
+      required:
+        - id
+        - artifactId
+        - version
+        - format
+        - status
+        - createdAt
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The version and the format, such as v3-pptx.
+        artifactId:
+          type: string
+          minLength: 1
+        version:
+          type: integer
+          minimum: 1
+          description: The version the file is made from.
+        format:
+          $ref: '#/components/schemas/ArtifactExportFormatAnswer'
+        status:
+          $ref: '#/components/schemas/ArtifactExportStatus'
+        createdAt:
+          type: string
+          format: date-time
+          description: When the file was asked for.
+        finishedAt:
+          type: string
+          format: date-time
+          description: When the file was ready, or failed.
+        fileName:
+          type: string
+          minLength: 1
+          description: The name the file downloads as, from the artifact's title, such as "Q3 review.pptx". Once ready.
+        mediaType:
+          type: string
+          minLength: 1
+          description: The file's media type, once ready.
+        bytes:
+          type: integer
+          minimum: 0
+          description: The file's size, once ready.
+        sha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+          description: The file's SHA-256 in hex, once ready.
+        files:
+          type: integer
+          minimum: 1
+          description: How many files a .zip holds (one per slide, or one per tab), once ready. Absent for a single file.
+        error:
+          type: string
+          minLength: 1
+          description: Why it failed, in a sentence a person reads. Only when failed.
   responses:
     InvalidRequest:
       description: A parameter is malformed.
@@ -50940,6 +51253,170 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    ExportArtifactNotFound:
+      description: The organization, the artifact or the version does not exist, or the caller can't open the artifact.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            artifact:
+              value:
+                type: https://open.bot/errors/artifact-not-found
+                title: Artifact not found.
+                status: 404
+                detail: Couldn't find that artifact.
+                code: ARTIFACT_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            version:
+              value:
+                type: https://open.bot/errors/artifact-version-not-found
+                title: Version not found.
+                status: 404
+                detail: This artifact has no version 7.
+                code: ARTIFACT_VERSION_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ArtifactExportFormatUnsupported:
+      description: The artifact's kind doesn't export to that format.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            format:
+              value:
+                type: https://open.bot/errors/artifact-export-format-unsupported
+                title: This artifact doesn't export to that format.
+                status: 422
+                detail: A sheet exports as xlsx or csv, not pptx.
+                code: ARTIFACT_EXPORT_FORMAT_UNSUPPORTED
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ArtifactExportsBusy:
+      description: This OpenBot is making as many files as it can at once. Retry-After says when to ask again.
+      headers:
+        Retry-After:
+          description: Seconds to wait before asking again.
+          schema:
+            type: integer
+            minimum: 1
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            busy:
+              value:
+                type: https://open.bot/errors/artifact-exports-busy
+                title: Too many files are being made.
+                status: 429
+                detail: OpenBot is making other files just now. Try again in a minute.
+                code: ARTIFACT_EXPORTS_BUSY
+                category: rate_limit
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+    ArtifactExportsUnavailable:
+      description: This OpenBot has no artifact store set up, or it can't be reached just now.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notSetUp:
+              value:
+                type: https://open.bot/errors/artifacts-unavailable
+                title: Artifacts aren't available.
+                status: 503
+                detail: This OpenBot has no place to keep artifacts yet. Ask an admin to set up artifact storage.
+                code: ARTIFACTS_UNAVAILABLE
+                category: dependency
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ArtifactExportNotFound:
+      description: The artifact or the export does not exist, or the caller can't open the artifact.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            export:
+              value:
+                type: https://open.bot/errors/artifact-export-not-found
+                title: Export not found.
+                status: 404
+                detail: This artifact hasn't been exported to that format. Export it first.
+                code: ARTIFACT_EXPORT_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            artifact:
+              value:
+                type: https://open.bot/errors/artifact-not-found
+                title: Artifact not found.
+                status: 404
+                detail: Couldn't find that artifact.
+                code: ARTIFACT_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ArtifactExportNotReady:
+      description: The file is still being made, or making it failed.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            preparing:
+              value:
+                type: https://open.bot/errors/artifact-export-not-ready
+                title: The file isn't ready.
+                status: 409
+                detail: The file is still being made. Try again in a moment.
+                code: ARTIFACT_EXPORT_NOT_READY
+                category: conflict
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+            failed:
+              value:
+                type: https://open.bot/errors/artifact-export-not-ready
+                title: The file isn't ready.
+                status: 409
+                detail: The file couldn't be made. Export it again.
+                code: ARTIFACT_EXPORT_NOT_READY
+                category: conflict
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
   examples:
     ReactionPageLast:
       summary: Every reaction in a conversation, on one page.
@@ -56084,3 +56561,41 @@ components:
         webPushSubscription:
           id: 6d0f2a4b-8c1e-4f3a-9b5d-7e2c4a6f8b10
           createdAt: '2026-11-26T18:04:12.000Z'
+    CreateArtifactExportExample:
+      summary: The current version of a deck, as PowerPoint
+      value:
+        format: pptx
+    ArtifactExportPreparingExample:
+      summary: Being made
+      value:
+        id: v3-pptx
+        artifactId: q7JvXh2cR0aW9mBkTn4sLe
+        version: 3
+        format: pptx
+        status: preparing
+        createdAt: '2026-11-30T14:02:11Z'
+    ArtifactExportReadyExample:
+      summary: Ready to download
+      value:
+        id: v3-pptx
+        artifactId: q7JvXh2cR0aW9mBkTn4sLe
+        version: 3
+        format: pptx
+        status: ready
+        createdAt: '2026-11-30T14:02:11Z'
+        finishedAt: '2026-11-30T14:02:15Z'
+        fileName: Q3 review.pptx
+        mediaType: application/vnd.openxmlformats-officedocument.presentationml.presentation
+        bytes: 184320
+        sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+    ArtifactExportFailedExample:
+      summary: Couldn't be made
+      value:
+        id: v3-pdf
+        artifactId: q7JvXh2cR0aW9mBkTn4sLe
+        version: 3
+        format: pdf
+        status: failed
+        createdAt: '2026-11-30T14:02:11Z'
+        finishedAt: '2026-11-30T14:03:11Z'
+        error: The PDF took too long to draw. Export it again.

@@ -175,6 +175,7 @@ tags:
   - { name: CopilotKit management, description: "Connecting a self-hosted OpenBot to CopilotKit's management service, which keeps it up to date in the company's own cluster through an agent installed there. Only the administrators of the organization `default` manage it, and only on the team edition a company runs itself." }
   - { name: Web push, description: "The browsers a person turned notifications on in, which their Bots send push notifications to through each browser's own push service, and the key a browser subscribes with." }
   - { name: Moving to OpenBot Cloud, description: "Moving what a person has in an OpenBot on their own computer to an organization on OpenBot Cloud: exporting it there as a bundle, importing the bundle on Cloud, and checking that everything arrived before anything is removed. Connections to apps never carry their sign-in, and a model key moves only when the person chooses, sealed to the import." }
+  - { name: Artifact exports, description: "Turning one version of an artifact into a real file to open elsewhere: a document as PDF, Word or Markdown, a deck as PowerPoint, PDF or pictures, a dashboard as PDF or a picture, a sheet as Excel or CSV, a diagram as SVG, a picture or PDF, and a page as one HTML file, PDF or a picture." }
 paths:
   /api/v2/organizations/{organizationId}/reactions: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reactions' }
   /api/v2/organizations/{organizationId}/bots: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots' }
@@ -573,6 +574,9 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/conversations/{conversationId}/approvals: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1conversations~1{conversationId}~1approvals' }
   /api/v2/organizations/{organizationId}/web-push-key: { $ref: './web-push.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1web-push-key' }
   /api/v2/organizations/{organizationId}/people/{personId}/web-push-subscriptions/{subscriptionId}: { $ref: './web-push.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1web-push-subscriptions~1{subscriptionId}' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/exports: { $ref: './artifact-exports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1exports' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/exports/{exportId}: { $ref: './artifact-exports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1exports~1{exportId}' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/exports/{exportId}/file: { $ref: './artifact-exports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1exports~1{exportId}~1file' }
 components:
   securitySchemes:
     webSession:
@@ -750,6 +754,8 @@ components:
             exports:write: Start and remove the signed-in person's exports for moving to OpenBot Cloud.
             imports:read: Read the signed-in person's imports into OpenBot Cloud and check what arrived.
             imports:write: Start an import into OpenBot Cloud as the signed-in person, upload its bundle and import it.
+            artifacts:read: Read the artifacts the signed-in person can open, their versions and the files they use.
+            artifacts:write: Create, save, edit, restore, duplicate, rename, pin and delete artifacts as the signed-in person.
     apiKey:
       type: http
       scheme: bearer
