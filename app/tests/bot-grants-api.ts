@@ -129,6 +129,10 @@ export function botAppBody(access: AppAccess) {
     connectedAt: access.connectedAt,
     requestKind: access.requestKind,
     pendingRequest: access.request,
+    // Left out where the test plays an OpenBot from before the server said why.
+    ...(access.restrictedBy !== undefined
+      ? { restrictedBy: access.restrictedBy }
+      : {}),
   };
 }
 
@@ -175,6 +179,8 @@ export function appAccessRequest(
     resolvedAt: null,
     resolvedBy: null,
     actions: [],
+    note: null,
+    urgent: false,
     ...overrides,
   };
 }
@@ -196,6 +202,8 @@ export function appAccessRequestBody(request: AppAccessRequest) {
     resolvedAt: request.resolvedAt,
     resolvedBy: request.resolvedBy,
     actions: request.actions,
+    note: request.note,
+    urgent: request.urgent,
   };
 }
 

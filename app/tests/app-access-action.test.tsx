@@ -253,12 +253,12 @@ const COPY: [string, Partial<AppAccess>, RegExp][] = [
   [
     "shared_not_connected",
     { state: "shared_not_connected" },
-    /Your organisation's Gmail account isn't connected yet\. Only an admin can connect it\./,
+    /Your organization's Gmail account isn't connected yet\. Only an admin can connect it\./,
   ],
   [
     "shared_not_approved",
     { state: "shared_not_approved" },
-    /^This Bot reaches more people than an admin approved for your organisation's Gmail account\. Only an admin can approve it\.$/,
+    /^This Bot reaches more people than an admin approved for your organization's Gmail account\. Only an admin can approve it\.$/,
   ],
   [
     "disabled, never switched on",
@@ -701,6 +701,9 @@ test.each([
     fireEvent.click(
       await view.findByRole("button", { name: "Request access to Gmail" }),
     );
+    fireEvent.click(
+      await view.findByRole("button", { name: "Send request for Gmail" }),
+    );
     await waitFor(() =>
       expect(sent.find((call) => call.method === "POST")).toEqual({
         method: "POST",
@@ -764,6 +767,9 @@ test.each([
       name: "Request access to Gmail",
     });
     fireEvent.click(press);
+    fireEvent.click(
+      await view.findByRole("button", { name: "Send request for Gmail" }),
+    );
     await waitFor(() =>
       expect(sent.find((call) => call.method === "POST")).toEqual({
         method: "POST",
@@ -831,6 +837,9 @@ test("the server's refusal of a request is drawn beside the button", async () =>
   fireEvent.click(
     await view.findByRole("button", { name: "Request access to Gmail" }),
   );
+  fireEvent.click(
+    await view.findByRole("button", { name: "Send request for Gmail" }),
+  );
   expect((await view.findByRole("alert")).textContent).toBe(
     "Gmail is ready to use.",
   );
@@ -840,7 +849,7 @@ test("a state with no request to file offers none, rather than a button the serv
   const { view } = mounted(
     appAccess({ state: "shared_not_connected", requestKind: null }),
   );
-  await view.findByText(/organisation's Gmail account/);
+  await view.findByText(/organization's Gmail account/);
   expect(view.queryByRole("button")).toBeNull();
 });
 
@@ -852,6 +861,10 @@ test("the focus follows the press: Request access hands it to Withdraw, and With
   });
   ask.focus();
   fireEvent.click(ask);
+  // The note opens with the focus in it, and Send request files it.
+  const note = await view.findByRole("textbox", { name: "Note for the admin" });
+  await waitFor(() => expect(document.activeElement).toBe(note));
+  fireEvent.click(view.getByRole("button", { name: "Send request for Gmail" }));
   await waitFor(() =>
     expect(sent.some((call) => call.method === "POST")).toBe(true),
   );

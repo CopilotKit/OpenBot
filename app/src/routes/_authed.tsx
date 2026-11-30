@@ -1,8 +1,8 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { BotLookProvider } from "../components/agents/bot-look";
+import { BeingDeletedGate } from "../components/auth/being-deleted-page";
 import { HeldOutGate } from "../components/auth/company-sign-in-page";
-import { PendingDeletionGate } from "../components/auth/pending-deletion-page";
 import { WebPushKeeper } from "../components/delivery/web-push-keeper";
 import { OpenFromApp } from "../components/desktop/open-from-app";
 import { TeamFeaturesDialog } from "../components/edition/team-features-dialog";
@@ -12,8 +12,8 @@ import { NewOrganizationDialog } from "../components/organizations/new-organizat
 import { OrganizationBoundary } from "../components/organizations/organization-boundary";
 import { CardNeededDialog } from "../components/plan/card-needed-dialog";
 import { ResumeAccountDeletion } from "../components/settings/delete-account";
-import { showPendingDeletion } from "../lib/account-deletion/pending";
-import { scheduledDeletion } from "../lib/account-deletion/queries";
+import { showBeingDeleted } from "../lib/account-deletion/being-deleted";
+import { deletionUnfinished } from "../lib/account-deletion/queries";
 import { aiConnectionRequired } from "../lib/ai-connection/queries";
 import {
   connectedThroughDesktop,
@@ -24,13 +24,17 @@ import {
   refusedForNotBeingItsApp,
   signedInUser,
 } from "../lib/auth/queries";
+import { signInReturnPath } from "../lib/auth/resume";
 import { forgetSignedIn, rememberSignedIn } from "../lib/auth/was-signed-in";
 import { CopilotProvider } from "../lib/copilot/provider";
 import { ReportedErrorComponent } from "../lib/error-reporting";
 import { AppHotkeys } from "../lib/hotkeys/app-hotkeys";
 import { standingInWhileLoadingAgain } from "../lib/load-again";
 import { onboardingDestination } from "../lib/onboarding/destination";
-import { rememberInvitationLink } from "../lib/organizations/invitation-link";
+import {
+  invitationIn,
+  rememberInvitationLink,
+} from "../lib/organizations/invitation-link";
 import { learnShortenedToolNames } from "../lib/plugins/tool-names";
 import { serviceTermsRequired } from "../lib/service-terms/queries";
 import { SkinAccountSync } from "../skins/account-sync";
@@ -60,16 +64,25 @@ export const Route = createFileRoute("/_authed")({
           await signOutThroughDesktop().catch(() => undefined);
         }
       }
-      throw redirect({ to: "/sign" });
+      /*
+       * The page they opened goes with them (`?next=`, path and query), and sign-in brings them
+       * back to it: a link from OpenBot Desktop's Settings, an email or a shared conversation lands
+       * where it points, not on home. An invitation's link is the exception, as it has its own way
+       * back above; carrying both would hand them on to it twice.
+       */
+      const next = invitationIn(location.pathname)
+        ? undefined
+        : signInReturnPath(location.href);
+      throw redirect({ to: "/sign", search: next ? { next } : {} });
     }
     /*
      * The questions the gates below decide on go out together, so the wait is the slowest one and
-     * not the sum of them. They are decided in the order they always were: a scheduled deletion,
+     * not the sum of them. They are decided in the order they always were: an unfinished deletion,
      * terms, onboarding, the AI connection, then the shortened tool names. A question an earlier gate
      * never reads, because it returned or redirected, must not become an unhandled rejection, so each
      * keeps a handler on a side reference; a failure is still thrown where its gate awaits it.
      */
-    const scheduled = scheduledDeletion(context.queryClient);
+    const unfinished = deletionUnfinished(context.queryClient);
     const terms = serviceTermsRequired(context.queryClient);
     const ai =
       location.pathname !== "/onboarding" && !needsOnboarding(user)
@@ -80,18 +93,18 @@ export const Route = createFileRoute("/_authed")({
     ai?.catch(() => undefined);
     toolNames.catch(() => undefined);
     /*
-     * An account scheduled to be deleted, before everything else: the app is only the page that
-     * says when and offers to cancel (`PendingDeletionGate`). A server that refuses every other
-     * request for it is found out the same way, by the first refusal (lib/error-reporting.tsx).
-     * Asked alongside the others, its refusals of them are answered by the handlers above.
+     * An account still being deleted (a deletion that stopped partway), before everything else: the
+     * app is only the page that says so and offers to finish it (`BeingDeletedGate`). A server that
+     * refuses every other request for it is found out the same way, by the first refusal
+     * (lib/error-reporting.tsx). Asked alongside the others, its refusals of them are answered by
+     * the handlers above.
      */
-    const deletion = await scheduled;
-    if (deletion) {
+    if (await unfinished) {
       // Showing the page is the visit's to do, not a hover's. The page is drawn without the frame, so
       // a flag left from an earlier visit would draw the frame first on every load.
       if (!preload) {
         forgetSignedIn();
-        showPendingDeletion({ deleteAfter: deletion.deleteAfter });
+        showBeingDeleted();
       }
       return;
     }
@@ -172,13 +185,13 @@ export const Route = createFileRoute("/_authed")({
   // Mounted INSIDE the authed boundary, not at the root: the runtime endpoint requires a session, so
   // a provider above the sign-in gate would open a run for a visitor who has not signed in yet.
   component: () => (
-    // The pending page in place of all of it, from the moment the account is scheduled to be deleted.
-    <PendingDeletionGate>
+    // The being-deleted page in place of all of it, from the moment the account is found to be being deleted.
+    <BeingDeletedGate>
       {/* The held page in place of all of it, the moment the organization holds the person out while it is open. */}
       <HeldOutGate>
         <AuthedApp />
       </HeldOutGate>
-    </PendingDeletionGate>
+    </BeingDeletedGate>
   ),
 });
 

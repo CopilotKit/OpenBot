@@ -111,6 +111,7 @@ export function AttachmentLightbox({
   filename,
   url,
   trigger,
+  rounded,
 }: {
   children: React.ReactNode;
   filename?: string;
@@ -121,6 +122,11 @@ export function AttachmentLightbox({
    * is fetched only once somebody opens it.
    */
   trigger?: React.ReactElement;
+  /**
+   * The thumbnail's corners, when they are not its own: a picture that fills a card to its edges
+   * takes the card's corners, so it is square where it meets the caption under it.
+   */
+  rounded?: string;
 }) {
   const label = filename ?? "Attachment";
   /*
@@ -139,7 +145,7 @@ export function AttachmentLightbox({
         className={
           trigger
             ? undefined
-            : "block cursor-zoom-in overflow-hidden rounded-xl"
+            : `block cursor-zoom-in overflow-hidden ${rounded ?? "rounded-xl"}`
         }
         render={
           trigger ?? <button aria-label={`Open ${label}`} type="button" />

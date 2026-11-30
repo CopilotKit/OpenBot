@@ -105,6 +105,7 @@ test("only the caller's own organizations, invitations and account deletion sit 
   expect(Object.keys(spec().paths)).toContain(
     "/api/v2/people/me/account-deletion",
   );
+  // Deprecated (nothing to cancel any more), and still answered for apps from 1.2.1 to 1.2.3.
   expect(Object.keys(spec().paths)).toContain(
     "/api/v2/people/me/account-deletion/cancel",
   );

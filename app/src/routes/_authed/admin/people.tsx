@@ -56,6 +56,7 @@ export const Route = createFileRoute("/_authed/admin/people")({
 /** What each provider is called, since the id it registers under is not a name. */
 const PROVIDER_NAMES: Record<string, string> = {
   google: "Google",
+  apple: "Apple",
   microsoft: "Microsoft",
   okta: "Okta",
 };

@@ -39,6 +39,7 @@ import type {
   OrganizationNotFoundResponse,
   ServerErrorResponse,
   TooManyPendingRequestsResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -122,6 +123,7 @@ export const getListAppAccessRequestsQueryOptions = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -171,6 +173,7 @@ export type ListAppAccessRequestsQueryError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -180,6 +183,7 @@ export function useListAppAccessRequests<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -213,6 +217,7 @@ export function useListAppAccessRequests<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -246,6 +251,7 @@ export function useListAppAccessRequests<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -275,6 +281,7 @@ export function useListAppAccessRequests<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -313,7 +320,7 @@ export const getCreateAppAccessRequestUrl = (organizationId: string) => {
 };
 
 /**
- * Ask an administrator to make an app usable on a Bot. OpenBot decides what is asked for from the app's state: turning it on, giving it to the Bot, or connecting its shared account. Leave botId out to ask for an app nobody has added yet, for everyone in the organization: the request is to turn it on, and its botId is null. With actions, the request is to give the Bot those actions of the app, including a Bot that already has some of the app, and its kind is grant. Asking again answers the same request while it is waiting, with any new actions added to it. A person may have 20 requests waiting at once. Recorded on the audit trail. Anybody who can use the Bot may ask, and anybody signed in may ask for an app alone. Asking is how a person gets an app while the organization's apps are locked down (getAppsSetting); while they're open a person adds and connects an app themselves (createApp, approveBotApp), so there is nothing to ask for.
+ * Ask an administrator to make an app usable on a Bot. OpenBot decides what is asked for from the app's state: turning it on, giving it to the Bot, or connecting its shared account. Leave botId out to ask for an app nobody has added yet, for everyone in the organization: the request is to turn it on, and its botId is null. With actions, the request is to give the Bot those actions of the app, including a Bot that already has some of the app, and its kind is grant. Asking again answers the same request while it is waiting, with any new actions added to it, and its note and urgent set again. note and urgent are for the administrator who answers. A person may have 20 requests waiting at once. Recorded on the audit trail. Anybody who can use the Bot may ask, and anybody signed in may ask for an app alone. Asking is how a person gets an app while the organization's apps are locked down (getAppsSetting); while they're open a person adds and connects an app themselves (createApp, approveBotApp), and asks only for what stays an administrator's, such as giving an app to a Bot nobody owns (the app's restrictedBy says why). A waiting request is closed as superseded once nothing is left for an administrator to do.
  * @summary Ask an administrator for an app
  */
 export const createAppAccessRequest = async (
@@ -521,6 +528,7 @@ export const getDeleteAppAccessRequestMutationOptions = <
     | UnauthenticatedResponse
     | AppAccessRequestNotFoundResponse
     | AppAccessRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -573,6 +581,7 @@ export type DeleteAppAccessRequestMutationError =
   | UnauthenticatedResponse
   | AppAccessRequestNotFoundResponse
   | AppAccessRequestConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteAppAccessRequestMutationVariables = {
@@ -590,6 +599,7 @@ export const useDeleteAppAccessRequest = <
     | UnauthenticatedResponse
     | AppAccessRequestNotFoundResponse
     | AppAccessRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -679,6 +689,7 @@ export const getApproveAppAccessRequestMutationOptions = <
     | AdminOnlyResponse
     | AppAccessRequestNotFoundResponse
     | AppAccessRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -737,6 +748,7 @@ export type ApproveAppAccessRequestMutationError =
   | AdminOnlyResponse
   | AppAccessRequestNotFoundResponse
   | AppAccessRequestConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | AppDirectoryUnavailableResponse
@@ -758,6 +770,7 @@ export const useApproveAppAccessRequest = <
     | AdminOnlyResponse
     | AppAccessRequestNotFoundResponse
     | AppAccessRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -843,6 +856,7 @@ export const getDismissAppAccessRequestMutationOptions = <
     | AdminOnlyResponse
     | AppAccessRequestNotFoundResponse
     | AppAccessRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -896,6 +910,7 @@ export type DismissAppAccessRequestMutationError =
   | AdminOnlyResponse
   | AppAccessRequestNotFoundResponse
   | AppAccessRequestConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DismissAppAccessRequestMutationVariables = {
@@ -914,6 +929,7 @@ export const useDismissAppAccessRequest = <
     | AdminOnlyResponse
     | AppAccessRequestNotFoundResponse
     | AppAccessRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

@@ -45,6 +45,8 @@ paths:
           $ref: '#/components/responses/BrowserForbidden'
         '404':
           $ref: './common.yaml#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '504':
@@ -113,6 +115,8 @@ paths:
           $ref: './common.yaml#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/BrowserRequestNotJson'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '502':
@@ -184,6 +188,8 @@ paths:
           $ref: './common.yaml#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/BrowserRequestNotJson'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '502':
@@ -340,6 +346,8 @@ paths:
           $ref: './common.yaml#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/BrowserRequestNotJson'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '502':
@@ -395,6 +403,8 @@ paths:
           $ref: './common.yaml#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/BrowserConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '502':
@@ -448,6 +458,8 @@ paths:
           $ref: '#/components/responses/BrowserForbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         default:
@@ -570,6 +582,8 @@ paths:
           $ref: './common.yaml#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/BrowserRequestNotJson'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '502':
@@ -640,6 +654,8 @@ paths:
           $ref: './common.yaml#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/BrowserRequestNotJson'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '502':
@@ -791,6 +807,8 @@ paths:
           $ref: './common.yaml#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/BrowserRequestNotJson'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '502':
@@ -1433,7 +1451,9 @@ components:
                 traceId: trace_example
     BrowserTooManyConnections:
       description: >-
-        Too many Recorder connections were asked for at once.
+        Too many Recorder connections were asked for at once. Or the caller
+        is asking too fast for the limit every signed-in operation has
+        (TooManyRequests), answered with RATE_LIMITED and Retry-After.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'

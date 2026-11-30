@@ -8,6 +8,29 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **The Theme menu shows Light, Dark and System in a short window.** With little room above and
+  below the Theme setting, as in a small or zoomed-in window, the menu cut off Dark. It now moves
+  up or down to show all three, and scrolls when the window is too short for them.
+- **Text in Figtree, in every app.** The web app, OpenBot Desktop and the browser extension set
+  their text in Figtree instead of Inter, at the same sizes. Figtree has Latin letters only:
+  Cyrillic, Greek and other scripts are drawn in the computer's own face.
+- **Deleting your account deletes it straight away.** There is no 14-day wait and nothing to cancel.
+  An app from 1.2.1 to 1.2.3 can still delete an account with Delete now. Its Delete in 14 days is
+  refused with "Update OpenBot to delete your account. Deleting is now immediate." and deletes
+  nothing.
+- **Deprecated.** Each still works, answers with `Deprecation` and `Sunset` headers, and is
+  removed no earlier than its sunset, and only once nothing uses it.
+  - `POST /api/v2/people/me/account-deletion/cancel`: Sunset 2027-11-30. There is nothing to
+    cancel: it always answers 409 `ACCOUNT_DELETION_UNDER_WAY`. Kept for apps from 1.2.1 to 1.2.3.
+- **OpenBot Desktop's restart screens look like the rest of setup.** Starting OpenBot, an update
+  this computer has no room for, OpenBot stopped, and OpenBot needing a newer version of the app
+  were one column, so the window changed shape when an update stopped. Now each has the sidebar:
+  what OpenBot is doing (Updating OpenBot or Starting OpenBot) over its steps, and the page beside
+  it. A running update starts at the top of the page, not partway down, and a screen that stopped
+  leads with what to do.
+- **Home's background now reaches the top of the page.** The soft glow and rings of dots behind
+  the message box stopped about 80px down, with a hard edge under a plain band. Now they run to the
+  top, behind the sidebar button.
 - **Moving your Bots into the organization you work in starts one move, however often you press
   it.** The bar that says your Bots are in another of your organizations offered Move them to it
   again after a reload while a move was still running, and a quick second press could start another
@@ -15,6 +38,18 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   while a move runs. A move that is still running when the page opens shows as moving, with a
   spinner, until it finishes, and nothing new starts. Once the Bots are here the bar goes, and it
   stays gone after a reload.
+- **An app that needs an admin says why, and who to ask.** On a Bot nobody owns, such as the
+  assistant an organization shares with everyone in it, the card in a conversation and the Bot's
+  Apps page now say "This is a shared Bot. Apps given to it reach everyone who uses it, so an admin
+  gives them.", name the admins, and point to your own Bot where that's the way on. The other
+  reasons a step is an admin's (somebody else's Bot, an app kept to admins, apps locked down, an
+  admin's rule on giving apps to your own Bots) each get their own sentence, and a refusal that
+  says the step is an admin's names them too. Admins are named on Connections, Browse apps and Add
+  custom MCP wherever they send you to one. With apps open, a request still waiting no longer hides
+  adding the app yourself: Connect stays beside Requested. Request access now opens a short note
+  and how urgent it is for the admin, who reads both on the request in Admin, Apps, Requests. The
+  Bots list and a Bot's page say which Bot is yours and which is shared with everyone in the
+  organization. The shared-account sentences spell "organization" as the rest of OpenBot does.
 - **The Computer no longer opens by itself while a Bot browses.** It opened beside the
   conversation, or over it on a narrow window, as soon as a Bot used its browser, during the first
   task too, and took the conversation away from whoever was reading it. Now the Computer button

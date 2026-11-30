@@ -14,6 +14,7 @@
  */
 import {
   AiBrain01Icon,
+  AiImageIcon,
   Alert02Icon,
   AlertDiamondIcon,
   AppWindowIcon,
@@ -109,6 +110,7 @@ import {
   Home01Icon,
   IdIcon,
   Image01Icon,
+  ImageOffIcon,
   InboxIcon,
   InformationCircleIcon,
   Key01Icon,
@@ -517,6 +519,8 @@ export const IconNotes = defineIcon("notes", Note01Icon);
 export const IconPalette = defineIcon("palette", PaintBoardIcon);
 export const IconPencil = defineIcon("pencil", PencilEdit02Icon);
 export const IconPhoto = defineIcon("photo", Image01Icon);
+export const IconPhotoAi = defineIcon("photo-ai", AiImageIcon);
+export const IconPhotoOff = defineIcon("photo-off", ImageOffIcon);
 export const IconPin = defineIcon("pin", PinIcon);
 export const IconPinFilled = defineIcon("pin-filled", PinIcon, {
   filled: true,
