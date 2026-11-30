@@ -8,6 +8,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **OpenBot Desktop counts a connection from its first screen, and the engine setup measured.**
+  While you share usage data, signing in to OpenBot Cloud or connecting to your company's OpenBot
+  from the first screen says it started, then completed, failed or was cancelled, with how long it
+  took, and never the address. Quitting after such a connection no longer counts as setup
+  abandoned. Setup on this computer says once what it measured of the engine it
+  runs on (CPUs, memory and free disk against what setup needs), not only when the engine is too
+  small ([desktop/TELEMETRY.md](desktop/TELEMETRY.md)).
 - **The Theme menu shows Light, Dark and System in a short window.** With little room above and
   below the Theme setting, as in a small or zoomed-in window, the menu cut off Dark. It now moves
   up or down to show all three, and scrolls when the window is too short for them.
