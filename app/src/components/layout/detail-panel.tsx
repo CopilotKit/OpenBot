@@ -15,9 +15,8 @@ import { EASE_OUT } from "@/lib/motion";
  * content is laid out once and the pane reveals it.
  *
  * A SHEET COVERS THE MAIN PANE, so whatever there is waiting on the person (`waiting`, an approval
- * card) is drawn at the top of the sheet as well. A Bot's screen opens itself while the Bot works,
- * and on a narrow window that sheet used to hide the approval the Bot then stopped for, until the
- * person thought to close it. Beside the main pane it is already in view, and is not repeated.
+ * card) is drawn at the top of the sheet as well. On a narrow window, a person watching a Bot's
+ * screen there could not see the approval the Bot then stopped for, until they thought to close it. Beside the main pane it is already in view, and is not repeated.
  *
  * A caller that opens a detail by itself can tell whether it would be a sheet over the main pane
  * (`detailFitsBeside`, `onRoomChange`), so it can give way to what the main pane asks of the person.

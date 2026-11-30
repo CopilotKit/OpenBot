@@ -1903,8 +1903,9 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           (localStarting || installingAfresh
             ? // No time of its own: the card under it says how long is left, from how long each
               // part takes. "This usually takes a minute or two" sat over "About 3 minutes left"
-              // on Windows G, and the start took four.
-              "OpenBot is getting ready and opens by itself."
+              // on Windows G, and the start took four. It says everything runs here, so the wait has a
+              // reason, in the setup screens' plain words: never "backend" (`TECHNICAL` in the tests).
+              "Everything OpenBot needs runs on your computer. OpenBot opens by itself when it's ready."
             : roomShort
               ? resourcesShortSaid(roomShort)
               : "Your installation and saved connections are ready to reopen.")
