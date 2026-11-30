@@ -28462,6 +28462,27 @@ components:
         defaultEffort:
           type: string
           description: The effort it thinks at when none is sent, when its provider says.
+    ImageModelOption:
+      type: object
+      description: One model a Bot can make pictures with (the generate_image tool). Never one of the models a Bot runs on.
+      required:
+        - id
+        - label
+        - vendor
+        - edits
+      properties:
+        id:
+          type: string
+          description: What a call sends upstream, such as gpt-image-2.
+        label:
+          type: string
+          description: What a person reads, such as GPT Image 2.
+        vendor:
+          type: string
+          description: Who makes it, as a brand id such as openai or google, in the same words as ModelOption's vendor.
+        edits:
+          type: boolean
+          description: Whether it takes a picture in as well as a prompt, so it can change an earlier picture or one the person attached.
     ModelCatalogue:
       type: object
       description: The models Bots can run on, and which one a run uses by default.
@@ -28473,6 +28494,8 @@ components:
         - models
         - choosable
         - listed
+        - imageModels
+        - imageModel
       properties:
         provider:
           type: string
@@ -28516,6 +28539,16 @@ components:
           description: 'Every AI connection the person''s runs can use, each with its own models, the default first: their own connections where they have any, the organization''s otherwise. The fields above describe the default connection. Absent from an OpenBot older than several connections; a client then offers the models above.'
           items:
             $ref: '#/components/schemas/ModelCatalogueConnection'
+        imageModels:
+          type: array
+          description: 'The models Bots can make pictures with now, across the organization''s AI connections: each one a connection lists, says it outputs images, and is reached by a way of calling OpenBot has proven. Newest first. Empty when none can, and then no Bot is offered generate_image.'
+          items:
+            $ref: '#/components/schemas/ImageModelOption'
+        imageModel:
+          type:
+            - string
+            - 'null'
+          description: The id of the image model OpenBot uses when the person names none. Always one of imageModels. Null when imageModels is empty.
     ModelChoice:
       type: object
       description: 'The model and thinking effort a person chose for one conversation. Null model: the default model. Null effort: none is sent, so the model thinks on its own default.'
@@ -51712,6 +51745,16 @@ components:
             vendor: openai
         choosable: true
         listed: true
+        imageModels:
+          - id: gpt-image-2
+            label: GPT Image 2
+            vendor: openai
+            edits: true
+          - id: gemini-3.1-flash-image
+            label: Nano Banana 2
+            vendor: google
+            edits: true
+        imageModel: gpt-image-2
     ModelChoiceExample:
       summary: A model and effort chosen.
       value:
@@ -52059,6 +52102,8 @@ components:
                 label: Claude Sonnet 5.5
                 vendor: anthropic
             listed: true
+        imageModels: []
+        imageModel: null
     ModelChoiceOnConnectionExample:
       summary: A model chosen on a connection that isn't the default, which can't run now.
       value:

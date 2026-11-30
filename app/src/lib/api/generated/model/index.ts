@@ -885,6 +885,7 @@ export * from "./identityProviderProtocol";
 export * from "./identityProviderRemovalConflictResponse";
 export * from "./identityProviderResponse";
 export * from "./identityProviderText";
+export * from "./imageModelOption";
 export * from "./import";
 export * from "./importBundleRefusedResponse";
 export * from "./importConflictResponse";
