@@ -95,10 +95,14 @@ channels:
     description: >-
       What changed in the signed-in person's conversations, as it happens: a
       new message, a Bot starting or finishing work, a rename, a pin, a
-      removal. One socket per signed-in person and tab. The server only ever
-      sends; anything a client sends is ignored. Nothing is replayed: on
-      opening the socket, and again on a resync message, a client reads its
-      conversations afresh over REST.
+      removal. And, on a socket opened with the capability data-changed, what
+      else changed that the person sees, as a hint to read it again
+      (dataChanged): their approvals, what needs them, the Bots, a Bot's
+      Activity, the routines, and a Bot's computer. One socket per signed-in
+      person and tab. The server only ever sends; anything a client sends is
+      ignored. Nothing is replayed: on opening the socket, and again on a
+      resync message, a client reads its conversations afresh over REST, and
+      whatever else it shows.
     servers:
       - $ref: "#/servers/openbot"
     parameters:
@@ -118,13 +122,18 @@ channels:
                 OpenBot-Capabilities header lists them on a request: lowercase
                 tokens separated by spaces. A browser can't set a header on a
                 WebSocket, so it is sent here. Optional: a socket opened
-                without it is sent what every release reads.
+                without it is sent what every release reads. The tokens this
+                socket reads: conversation-work-turn, a conversation's work
+                can name the person's own turn (ConversationWork); and
+                data-changed, the socket is sent dataChanged.
         bindingVersion: 0.1.0
     messages:
       conversationActivity:
         $ref: "#/components/messages/ConversationActivity"
       conversationResync:
         $ref: "#/components/messages/ConversationResync"
+      dataChanged:
+        $ref: "#/components/messages/DataChanged"
   botScreen:
     address: /api/v2/organizations/{organizationId}/computers/{botId}/screen
     title: A Bot's screen
@@ -557,6 +566,7 @@ operations:
     messages:
       - $ref: "#/channels/conversationEvents/messages/conversationActivity"
       - $ref: "#/channels/conversationEvents/messages/conversationResync"
+      - $ref: "#/channels/conversationEvents/messages/dataChanged"
   sendBotScreen:
     action: send
     title: Show a Bot's screen
@@ -897,6 +907,14 @@ components:
       summary: One conversation changed.
       payload:
         $ref: "#/components/schemas/ConversationActivity"
+    DataChanged:
+      name: dataChanged
+      title: Data changed
+      summary: >-
+        Something the person sees outside their conversations changed. Read
+        it again.
+      payload:
+        $ref: "#/components/schemas/DataChanged"
     ConversationResync:
       name: conversationResync
       title: Resync
@@ -1301,6 +1319,71 @@ components:
           type: string
           format: date-time
           description: When the work started. For a turn, when the server took it on.
+    DataChanged:
+      type: object
+      description: >-
+        Something the person sees outside their conversations changed: a hint
+        to read it again over REST, never the data itself, so a missed one
+        costs only freshness, and a resync covers it. It names no
+        conversation: a client tells it from a conversation's activity by
+        `changed`, and from a resync by having no `resync`. Sent to the people
+        who see what changed, in the organization it changed in, and only on
+        a socket opened with the capability data-changed: releases up to
+        v0.0.7 read every message on this socket as a conversation's
+        activity. At most one a second to a socket: the first at once, and
+        whatever changes in the rest of that second in one more when it is
+        up, its kinds added together. A client reads again only what it
+        shows, and may read once for several messages that come close
+        together.
+      required:
+        - changed
+        - organizationId
+      properties:
+        changed:
+          type: array
+          minItems: 1
+          description: >-
+            What changed. `approvals`: the person's approval inbox, its
+            approvals or its questions (listApprovals, listQuestions).
+            `needsYou`: what waits on the person, their check-in items and
+            their tasks (listCheckInItems, listTasks). `bots`: a Bot was
+            made, changed, removed, published, paused or resumed, or the
+            person hid it, pinned it or changed how it may reach them
+            (listBots, getBot, getBotLifecycle). `activity`: what a Bot is
+            doing for the person changed, when a piece of its work (a
+            follow-up, a routine or a goal and their runs, a hop to another
+            Bot, a wait on the person) is scheduled, changed, handed over,
+            stopped or finished (getBotActivity); never for each message or
+            step of a turn. `routines`: a routine was made, changed or
+            removed, or one of its runs started or ended (listRoutines,
+            listRoutineRuns). `computers`: a Bot's computer changed hands
+            or is changing them (the Bot, or a person, has control; a
+            request for a person; the Bot asking a person to type a secret),
+            or it started, woke or went to sleep (getComputerControl, and
+            the botScreen channel, which a viewer may open again). A client
+            reads a value it doesn't know as nothing it shows, and ignores
+            it.
+          items:
+            type: string
+            x-extensible-enum:
+              - approvals
+              - needsYou
+              - bots
+              - activity
+              - routines
+              - computers
+        organizationId:
+          type: string
+          description: >-
+            The organization it changed in, which is the one the socket was
+            opened in. A client ignores a message for an organization other
+            than the one it shows.
+        botId:
+          type: string
+          description: >-
+            The Bot it is about, when it is about one: a client showing
+            another Bot need not read again. Absent when it is about several,
+            or none.
     ConversationResync:
       type: object
       required:
