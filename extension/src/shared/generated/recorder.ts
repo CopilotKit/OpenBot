@@ -303,6 +303,8 @@ export interface Problem {
   traceId: string;
   /** The switch an administrator can turn on for this person, when the refusal is for want of one (isolatedComputers). */
   capability?: string;
+  /** On a refusal of a step on an app that only an administrator can take, why it is theirs, as an app's restrictedBy names it (for example bot_ownerless). code stays the refusal's own; this says which rule refused it, so a client can pick its sentence and name the administrators. A later OpenBot may add reasons; read one you don't know as an administrator's step. */
+  restrictedBy?: string;
   /** What is wrong, item by item, when a refusal has more than one reason: each entry names the item and says what is wrong with it. */
   problems?: ProblemProblemsItem[];
   /** On CLIENT_UPDATE_REQUIRED, the app the OpenBot-Client header named that is older than this OpenBot serves. A later OpenBot may name another app; read one you don't know as other. */

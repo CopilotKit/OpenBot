@@ -105,6 +105,7 @@ export * from "./appOwnerGrants";
 export * from "./appPage";
 export * from "./appProblem";
 export * from "./appRemovalForbiddenResponse";
+export * from "./appRestriction";
 export * from "./approval";
 export * from "./approvalAction";
 export * from "./approvalActionKind";
