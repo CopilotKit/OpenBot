@@ -4587,7 +4587,7 @@ test("Quit shows Shutting down with each part's row as it starts and ends", asyn
     rowStatus(view, "Stopping OpenBot's services").getByText("Failed"),
   ).toBeTruthy();
   expect(view.getByRole("status").textContent).toBe(
-    "Part of it could not be stopped. OpenBot says what happened the next time it opens.",
+    "Part of it couldn't be stopped. OpenBot will tell you what happened the next time it opens.",
   );
   // The window only shows; it never asks anything of the native side while it quits.
   expect(invokeCalls.slice(callsBefore)).toEqual([]);
@@ -4618,7 +4618,7 @@ test("a window sent to the Shutting down page catches up, then follows the rows"
     ).toBeTruthy(),
   );
   expect(view.getByRole("status").textContent).toBe(
-    "OpenBot is stopping what it started on this computer, then it closes.",
+    "OpenBot is stopping everything it runs on this computer. Then it closes.",
   );
   await emitQuit({
     seq: 4,
