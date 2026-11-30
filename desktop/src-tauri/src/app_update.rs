@@ -203,7 +203,7 @@ pub fn newer_on_channel(
                     || (release(&version) == release(current) && !current.pre.is_empty()))
         }
         crate::update_channels::Channel::Nightly | crate::update_channels::Channel::Dev => {
-            internal(&version) && version > *current
+            internal(&version) && version.cmp_precedence(current).is_gt()
         }
     };
     if !newer {
@@ -1681,5 +1681,16 @@ mod controller_tests {
             offered_against_with_preview(&Version::parse("2.0.0").unwrap(), true, true),
             None
         );
+    }
+    #[test]
+    fn preview_build_metadata_alone_does_not_offer_an_update() {
+        let current = Version::parse("2.0.0-internal.42.gabc+1").unwrap();
+        let body = serde_json::to_vec(&serde_json::json!({"version":"2.0.0-internal.42.gabc+2","platforms":{"darwin-aarch64":{"url":"https://updates.example/app.tar.gz","signature":"signed"}}})).unwrap();
+        for channel in [Channel::Nightly, Channel::Dev] {
+            assert_eq!(
+                newer_on_channel(&current, &body, "darwin-aarch64", channel).unwrap(),
+                None
+            );
+        }
     }
 }
