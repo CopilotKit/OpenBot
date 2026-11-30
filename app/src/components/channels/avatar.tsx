@@ -142,16 +142,34 @@ function OrbFace({
 /**
  * An emoji in the orb's place, at the orb's size. Hidden like the orb: the row names the
  * conversation, and the emoji is a mark for the eye.
+ *
+ * Drawn as SVG text with its em box's middle (`dominant-baseline: central`) on the square's middle.
+ * As HTML text it was placed by the line box, from the app font's ascent and descent and a
+ * fractional half-leading that each browser rounds its own way, and in a 20px row it sat as much
+ * as 1.6px high next to the title. `size-full` keeps it the avatar's size where a row sizes icons
+ * (`[&_svg:not([class*='size-'])]:size-4`).
  */
 function EmojiFace({ emoji, size }: { emoji: string; size: number }) {
   return (
-    <span
+    <svg
       aria-hidden="true"
-      className="flex shrink-0 items-center justify-center leading-none"
-      style={{ height: size, width: size, fontSize: Math.round(size * 0.75) }}
+      className="size-full shrink-0"
+      data-emoji=""
+      height={size}
+      viewBox="0 0 100 100"
+      width={size}
     >
-      {emoji}
-    </span>
+      <text
+        dominantBaseline="central"
+        fill="currentColor"
+        fontSize={75}
+        textAnchor="middle"
+        x={50}
+        y={50}
+      >
+        {emoji}
+      </text>
+    </svg>
   );
 }
 

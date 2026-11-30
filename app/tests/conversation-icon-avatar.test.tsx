@@ -105,7 +105,36 @@ test("a color is ignored where Bots are faces", () => {
     <ChannelAvatar icon={{ emoji: "🔥" }} participantIds={["knowledge"]} />,
   );
   expect(emoji.container.textContent).toBe("🔥");
-  expect(emoji.container.querySelector("svg")).toBeNull();
+  // No face behind it: the only drawing is the emoji's own.
+  expect(emoji.container.querySelector("svg:not([data-emoji])")).toBeNull();
+});
+
+/*
+ * The emoji's middle is the square's middle at every size, by construction: the browser's line
+ * box no longer places it, so neither the app font's metrics nor rounding move it up or down.
+ * Measured in the workbench, it is within half a pixel of the middle of a 20px and a 32px square.
+ */
+test.each([20, 32])("centers the emoji in a %ipx square", (size) => {
+  const view = renderAs(
+    "orb",
+    <ChannelAvatar
+      icon={{ emoji: "🔥" }}
+      participantIds={["knowledge"]}
+      size={size}
+    />,
+  );
+  const svg = view.container.querySelector<SVGElement>("svg[data-emoji]");
+  expect(svg?.getAttribute("width")).toBe(String(size));
+  expect(svg?.getAttribute("height")).toBe(String(size));
+  expect(svg?.getAttribute("viewBox")).toBe("0 0 100 100");
+  // Sized by the avatar, not by a row's icon size.
+  expect(svg?.getAttribute("class")).toContain("size-full");
+  const text = svg?.querySelector("text");
+  expect(text?.getAttribute("x")).toBe("50");
+  expect(text?.getAttribute("y")).toBe("50");
+  expect(text?.getAttribute("text-anchor")).toBe("middle");
+  expect(text?.getAttribute("dominant-baseline")).toBe("central");
+  expect(text?.textContent).toBe("🔥");
 });
 
 test("keeps the working badge", () => {
