@@ -6,11 +6,11 @@ import type { ReactNode } from "react";
 import { type BotLook, BotLookProvider } from "@/components/agents/bot-look";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { ORB_PALETTES, orbPalette } from "@/lib/orb-palette";
+import { CONVERSATION_ICON_PALETTES, orbPalette } from "@/lib/orb-palette";
 import { settleReactWork } from "./settle-react-work";
 
 /*
- * A conversation's own icon, as its row in the sidebar draws it: the Bot's orb, the orb in a palette
+ * A conversation's own icon, as its row in the sidebar draws it: the Bot's orb, the orb in a color
  * the person picked, or an emoji in place of the orb.
  */
 
@@ -49,14 +49,16 @@ test("draws the Bot's orb by default", () => {
   expect(orb.style.getPropertyValue("--c1")).toBe(orbPalette("knowledge").c1);
 });
 
-test("draws the orb in the chosen palette", () => {
+test("draws the orb in the chosen color, from the icon colors", () => {
   const view = renderAs(
     "orb",
-    <ChannelAvatar icon={{ palette: 4 }} participantIds={["knowledge"]} />,
+    <ChannelAvatar icon={{ palette: 11 }} participantIds={["knowledge"]} />,
   );
   const [orb, ...rest] = orbs(view.container);
   expect(rest).toHaveLength(0);
-  expect(orb.style.getPropertyValue("--c1")).toBe(ORB_PALETTES[4].c1);
+  expect(orb.style.getPropertyValue("--c1")).toBe(
+    CONVERSATION_ICON_PALETTES[11].c1,
+  );
 });
 
 test("draws an emoji in place of the orb", () => {
@@ -84,10 +86,12 @@ test("an icon replaces a group's orbs", () => {
   );
   const drawn = orbs(palette.container);
   expect(drawn).toHaveLength(1);
-  expect(drawn[0].style.getPropertyValue("--c1")).toBe(ORB_PALETTES[1].c1);
+  expect(drawn[0].style.getPropertyValue("--c1")).toBe(
+    CONVERSATION_ICON_PALETTES[1].c1,
+  );
 });
 
-test("a palette is ignored where Bots are faces", () => {
+test("a color is ignored where Bots are faces", () => {
   const palette = renderAs(
     "face",
     <ChannelAvatar icon={{ palette: 1 }} participantIds={["knowledge"]} />,

@@ -92,7 +92,11 @@ function draw(leave: () => Promise<unknown> = async () => {}) {
   } as never);
   return render(
     <QueryClientProvider client={client}>
-      <ConversationActions channelId="c1" leave={leave} />
+      <ConversationActions
+        botIds={["knowledge"]}
+        channelId="c1"
+        leave={leave}
+      />
     </QueryClientProvider>,
   );
 }

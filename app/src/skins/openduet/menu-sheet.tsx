@@ -53,6 +53,7 @@ import { appConfig } from "@/lib/generated/application-config";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
 import { relativeTime } from "@/lib/relative-time";
+import { useConversationIcons } from "@/lib/settings/conversation-icons";
 import { useMessageListEmphasis } from "@/lib/settings/message-list";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -390,6 +391,9 @@ function ConversationRow({
   const emphasis = useMessageListEmphasis();
   const navigate = useNavigate();
   const bots = useQuery(agentListQueryOptions());
+  const { data: user } = useQuery(currentUserQueryOptions());
+  // The icon the person picked for this conversation, drawn as OpenBot's own sidebar draws it.
+  const icon = useConversationIcons(user?.id)[channel.id] ?? null;
   // Each Bot's own avatar, drawn from its seed as OpenBot's Bot pages draw it.
   const seeds = channel.agentIds.map(
     (id) => bots.data?.find((bot) => bot.id === id)?.avatarSeed ?? id,
@@ -426,7 +430,12 @@ function ConversationRow({
             to={group ? "/group/$channelId" : "/channel/$channelId"}
           >
             <span className="shrink-0">
-              <ChannelAvatar participantIds={seeds} size={28} typing={busy} />
+              <ChannelAvatar
+                icon={icon}
+                participantIds={seeds}
+                size={28}
+                typing={busy}
+              />
             </span>
             <RowText line={line} name={name} strong={unread} />
             {channel.pinned ? (

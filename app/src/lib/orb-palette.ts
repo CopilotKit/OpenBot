@@ -29,6 +29,37 @@ export const ORB_PALETTES: readonly OrbColors[] = [
   { bg: BG, c1: "#8dc1f1", c2: "#23d5a2", c3: "#189370", c4: "#85ecce" },
 ];
 
+/**
+ * The colors a person can give a conversation's icon in their sidebar (`ConversationIcon`), by
+ * name. Each is one hue, so the twelve read as different colors even at 20px, where the Bot
+ * palettes above, all inside one family, look alike.
+ *
+ * Separate from `ORB_PALETTES` on purpose: a Bot's color is its seed's hash modulo that list's
+ * length, so adding these there would recolor every Bot. This list is a contract of its own from now
+ * on: a stored icon keeps its index here, so reordering or inserting would recolor people's icons.
+ * Add only at the end.
+ *
+ * A knowing exception to the scheme's "mostly neutral" rule, for this one control: the person asked
+ * for clearly different colors to tell their conversations apart. Values are c1 highlight, c2 main,
+ * c3 deep and c4 pale.
+ */
+export const CONVERSATION_ICON_PALETTES: readonly (OrbColors & {
+  name: string;
+})[] = [
+  { name: "Red", bg: BG, c1: "#ff8a8a", c2: "#f04444", c3: "#b91c1c", c4: "#ffc2c2" },
+  { name: "Orange", bg: BG, c1: "#ffb26b", c2: "#f97316", c3: "#c2410c", c4: "#ffd8b0" },
+  { name: "Amber", bg: BG, c1: "#ffd166", c2: "#f5a524", c3: "#b7791f", c4: "#ffe8a8" },
+  { name: "Lime", bg: BG, c1: "#c6f36b", c2: "#84cc16", c3: "#4d7c0f", c4: "#e2f9b0" },
+  { name: "Green", bg: BG, c1: "#6ee7a0", c2: "#22c55e", c3: "#15803d", c4: "#b6f2cc" },
+  { name: "Mint", bg: BG, c1: "#85ecce", c2: "#23d5a2", c3: "#189370", c4: "#c2f5e6" },
+  { name: "Teal", bg: BG, c1: "#5eead4", c2: "#14b8a6", c3: "#0f766e", c4: "#b3f5ea" },
+  { name: "Sky", bg: BG, c1: "#7dd3fc", c2: "#0ea5e9", c3: "#0369a1", c4: "#c2e9fd" },
+  { name: "Blue", bg: BG, c1: "#93b4ff", c2: "#3b6cf6", c3: "#1e40af", c4: "#c9d8ff" },
+  { name: "Violet", bg: BG, c1: "#c4a8ff", c2: "#8b5cf6", c3: "#5b21b6", c4: "#e2d4ff" },
+  { name: "Pink", bg: BG, c1: "#f9a8d4", c2: "#ec4899", c3: "#be185d", c4: "#fcd3ea" },
+  { name: "Graphite", bg: BG, c1: "#cbd5e1", c2: "#64748b", c3: "#334155", c4: "#e2e8f0" },
+];
+
 const FNV_OFFSET = 0x811c9dc5;
 const FNV_PRIME = 0x01000193;
 

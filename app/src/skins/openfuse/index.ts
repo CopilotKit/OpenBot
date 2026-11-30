@@ -18,6 +18,8 @@ export const openfuse: Skin = {
   description:
     "One Bot at the centre of a phone-shaped column, with five tabs.",
   Frame: OpenFuseFrame,
+  // Its conversation list draws each conversation's avatar, and so the icon picked for it.
+  conversationIcons: true,
   screens: {
     activity: ActivityScreen,
     ideas: IdeasScreen,

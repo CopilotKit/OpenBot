@@ -12,6 +12,7 @@ import {
   EMOJIBASE_FILES,
   EMOJIBASE_URL,
   EMOJIBASE_VERSION,
+  emojibaseHeaders,
 } from "./src/lib/emoji-data";
 
 /*
@@ -147,18 +148,9 @@ export function emojiData(): Plugin {
   return {
     name: "openbot-emoji-data",
     configureServer(server) {
-      server.middlewares.use((request, response, next) => {
-        const requestPath = (request.url ?? "/").split("?")[0];
-        // Under the path the app is served at: `/`, or the workbench's `/__app/`.
-        const file = EMOJIBASE_FILES.find(
-          (name) =>
-            requestPath ===
-            `${server.config.base}${EMOJIBASE_URL.slice(1)}/${name}`,
-        );
-        if (!file) return next();
-        response.setHeader("content-type", "application/json");
-        response.end(readFileSync(path.join(source, file)));
-      });
+      server.middlewares.use((request, response, next) =>
+        answerEmojiData(server.config.base, source, request, response, next),
+      );
     },
     generateBundle() {
       for (const file of EMOJIBASE_FILES) {
@@ -170,6 +162,44 @@ export function emojiData(): Plugin {
       }
     },
   };
+}
+
+/**
+ * The dev server's answer for one of emojibase's files under `base` (the path the app is served
+ * at: `/`, or the workbench's `/__app/`), read from `source`, with the headers `serve.ts` sends
+ * (`emojibaseHeaders`). Only GET and HEAD, and HEAD with no body: frimousse asks with a HEAD to
+ * compare the ETag. Anything else is passed on.
+ */
+export function answerEmojiData(
+  base: string,
+  source: string,
+  request: IncomingMessage,
+  response: ServerResponse,
+  next: () => void,
+): void {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    next();
+    return;
+  }
+  const requestPath = (request.url ?? "/").split("?")[0];
+  const file = EMOJIBASE_FILES.find(
+    (name) => requestPath === `${base}${EMOJIBASE_URL.slice(1)}/${name}`,
+  );
+  const headers = file
+    ? emojibaseHeaders(`${EMOJIBASE_VERSION}/${file}`)
+    : null;
+  if (!file || !headers) {
+    next();
+    return;
+  }
+  for (const [name, value] of Object.entries(headers)) {
+    response.setHeader(name, value);
+  }
+  if (request.method === "HEAD") {
+    response.end();
+    return;
+  }
+  response.end(readFileSync(path.join(source, file)));
 }
 
 const serving = {

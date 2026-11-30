@@ -33,6 +33,7 @@ import { onboardingDestination } from "../lib/onboarding/destination";
 import { rememberInvitationLink } from "../lib/organizations/invitation-link";
 import { learnShortenedToolNames } from "../lib/plugins/tool-names";
 import { serviceTermsRequired } from "../lib/service-terms/queries";
+import { ConversationIconsShownProvider } from "../lib/settings/conversation-icons";
 import { SkinAccountSync } from "../skins/account-sync";
 import { useActiveSkin } from "../skins/registry";
 
@@ -217,11 +218,17 @@ function AuthedApp() {
   );
 }
 
-/** Bots are drawn the way the active skin asks for, on every authed page and in every dialog over one. */
+/**
+ * Bots are drawn the way the active skin asks for, on every authed page and in every dialog over one,
+ * and the conversation's Icon control is offered only where the skin's list draws the icon.
+ */
 function SkinBotLook({ children }: { children: ReactNode }) {
+  const skin = useActiveSkin();
   return (
-    <BotLookProvider value={useActiveSkin().botLook ?? "face"}>
-      {children}
+    <BotLookProvider value={skin.botLook ?? "face"}>
+      <ConversationIconsShownProvider value={skin.conversationIcons ?? false}>
+        {children}
+      </ConversationIconsShownProvider>
     </BotLookProvider>
   );
 }

@@ -30,9 +30,12 @@ import { failureSaid } from "@/lib/load-failure";
  */
 export function ConversationActions({
   channelId,
+  botIds,
   leave,
 }: {
   channelId: string;
+  /** The conversation's Bots, from its own read, for the icon's preview. */
+  botIds: string[];
   leave: () => Promise<unknown>;
 }) {
   const queryClient = useQueryClient();
@@ -59,7 +62,7 @@ export function ConversationActions({
         This conversation
       </h2>
       <div className="flex flex-col gap-2">
-        <ConversationIconPicker channelId={channelId} />
+        <ConversationIconPicker botIds={botIds} channelId={channelId} />
         {/* The heading names the conversation, so the labels drop it; screen readers still hear it. */}
         <Button
           aria-label={pinned ? "Unpin conversation" : "Pin conversation"}

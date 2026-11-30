@@ -12,13 +12,19 @@ import {
   within,
 } from "@testing-library/react";
 import { type BotLook, BotLookProvider } from "@/components/agents/bot-look";
-import { ConversationIconPicker } from "@/components/channels/conversation-icon-picker";
+import {
+  ConversationIconPicker,
+  currentIconSaid,
+} from "@/components/channels/conversation-icon-picker";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import type { ChannelSummary } from "@/lib/channels/queries";
 import { EMOJIBASE_URL } from "@/lib/emoji-data";
-import { ORB_PALETTES, orbPalette } from "@/lib/orb-palette";
-import { conversationIconsKey } from "@/lib/settings/conversation-icons";
+import { CONVERSATION_ICON_PALETTES, orbPalette } from "@/lib/orb-palette";
+import {
+  ConversationIconsShownProvider,
+  conversationIconsKey,
+} from "@/lib/settings/conversation-icons";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
 
@@ -101,13 +107,13 @@ function summary(id: string): ChannelSummary {
 /** What the browser asked for, by path. */
 const asked: string[] = [];
 
-function serving() {
+function serving(listed: string[] = ["c1"]) {
   asked.length = 0;
   global.fetch = (async (input: RequestInfo | URL) => {
     const path = String(input).split("?")[0];
     asked.push(path);
     if (path === CONVERSATIONS_PATH)
-      return Response.json(conversationPage([summary("c1")]));
+      return Response.json(conversationPage(listed.map(summary)));
     if (path === `${EMOJIBASE_URL}/en/data.json`)
       return new Response(DATA, {
         headers: { "content-type": "application/json" },
@@ -120,8 +126,14 @@ function serving() {
   }) as unknown as typeof fetch;
 }
 
-function draw(look: BotLook = "orb") {
-  serving();
+function draw(
+  look: BotLook = "orb",
+  {
+    listed = ["c1"],
+    shown = true,
+  }: { listed?: string[]; shown?: boolean } = {},
+) {
+  serving(listed);
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -136,7 +148,9 @@ function draw(look: BotLook = "orb") {
   return render(
     <QueryClientProvider client={client}>
       <BotLookProvider value={look}>
-        <ConversationIconPicker channelId="c1" />
+        <ConversationIconsShownProvider value={shown}>
+          <ConversationIconPicker botIds={["knowledge"]} channelId="c1" />
+        </ConversationIconsShownProvider>
       </BotLookProvider>
     </QueryClientProvider>,
   );
@@ -165,29 +179,56 @@ test("shows the Bot's orb and no Reset by default", async () => {
   expect(previewOrb(tile)?.style.getPropertyValue("--c1")).toBe(
     orbPalette("knowledge").c1,
   );
-  expect(view.queryByRole("button", { name: "Reset" })).toBeNull();
-  expect(view.getAllByRole("button", { name: /^Color \d of 8$/ })).toHaveLength(
-    8,
-  );
-  for (const swatch of view.getAllByRole("button", { name: /^Color/ })) {
+  expect(view.queryByRole("button", { name: "Reset icon" })).toBeNull();
+  for (const swatch of swatches(view)) {
     expect(swatch.getAttribute("aria-pressed")).toBe("false");
+  }
+});
+
+/** The color swatches, by the names the colors have. */
+function swatches(view: ReturnType<typeof draw>) {
+  return CONVERSATION_ICON_PALETTES.map(({ name }) =>
+    view.getByRole("button", { name }),
+  );
+}
+
+test("names each color, and marks the chosen one apart from focus", () => {
+  const view = draw();
+  expect(
+    swatches(view).map((swatch) => swatch.getAttribute("aria-label")),
+  ).toEqual([
+    "Red",
+    "Orange",
+    "Amber",
+    "Lime",
+    "Green",
+    "Mint",
+    "Teal",
+    "Sky",
+    "Blue",
+    "Violet",
+    "Pink",
+    "Graphite",
+  ]);
+  // The ring is for focus: chosen is the neutral border.
+  for (const swatch of swatches(view)) {
+    expect(swatch.className).toContain("aria-pressed:border-primary");
+    expect(swatch.className).not.toMatch(/aria-pressed:ring/);
   }
 });
 
 test("picking a color colors the tile and offers Reset", async () => {
   const view = draw();
-  fireEvent.click(view.getByRole("button", { name: "Color 5 of 8" }));
+  fireEvent.click(view.getByRole("button", { name: "Green" }));
 
   expect(
-    view
-      .getByRole("button", { name: "Color 5 of 8" })
-      .getAttribute("aria-pressed"),
+    view.getByRole("button", { name: "Green" }).getAttribute("aria-pressed"),
   ).toBe("true");
   const tile = await preview(view.container);
   expect(previewOrb(tile)?.style.getPropertyValue("--c1")).toBe(
-    ORB_PALETTES[4].c1,
+    CONVERSATION_ICON_PALETTES[4].c1,
   );
-  expect(view.getByRole("button", { name: "Reset" })).toBeTruthy();
+  expect(view.getByRole("button", { name: "Reset icon" })).toBeTruthy();
   expect(JSON.parse(stored() ?? "{}")).toEqual({ c1: { palette: 4 } });
 });
 
@@ -210,7 +251,7 @@ test("picking an emoji replaces the color", async () => {
   const tile = await preview(view.container);
   await waitFor(() => expect(tile.textContent).toBe("😀"));
   expect(previewOrb(tile)).toBeNull();
-  for (const swatch of view.getAllByRole("button", { name: /^Color/ })) {
+  for (const swatch of swatches(view)) {
     expect(swatch.getAttribute("aria-pressed")).toBe("false");
   }
   expect(JSON.parse(stored() ?? "{}")).toEqual({ c1: { emoji: "😀" } });
@@ -235,7 +276,7 @@ test("keeps the emoji you used last, for you", async () => {
   );
   await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
 
-  fireEvent.click(view.getByRole("button", { name: "Color 2 of 8" }));
+  fireEvent.click(view.getByRole("button", { name: "Orange" }));
   fireEvent.click(view.getByRole("button", { name: "Choose emoji" }));
   const again = await view.findByRole("dialog");
   const recent = within(again).getByRole("group", { name: "Recently used" });
@@ -254,20 +295,71 @@ test("Reset brings the orb back", async () => {
   const tile = await preview(view.container);
   expect(tile.textContent).toBe("🔥");
 
-  fireEvent.click(view.getByRole("button", { name: "Reset" }));
+  fireEvent.click(view.getByRole("button", { name: "Reset icon" }));
 
   await waitFor(() =>
     expect(previewOrb(tile)?.style.getPropertyValue("--c1")).toBe(
       orbPalette("knowledge").c1,
     ),
   );
-  expect(view.queryByRole("button", { name: "Reset" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Reset icon" })).toBeNull();
   expect(JSON.parse(stored() ?? "{}")).toEqual({});
 });
 
 test("offers no colors where Bots are faces", async () => {
   const view = draw("face");
   await preview(view.container);
-  expect(view.queryAllByRole("button", { name: /^Color/ })).toHaveLength(0);
+  for (const { name } of CONVERSATION_ICON_PALETTES) {
+    expect(view.queryByRole("button", { name })).toBeNull();
+  }
   expect(view.getByRole("button", { name: "Choose emoji" })).toBeTruthy();
+});
+
+test("is not offered where the conversation list draws no icon", () => {
+  const view = draw("face", { shown: false });
+  expect(view.queryByRole("group", { name: "Icon" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Choose emoji" })).toBeNull();
+});
+
+test("shows the preview when the conversation isn't in the loaded list", async () => {
+  const view = draw("orb", { listed: [] });
+  const tile = await preview(view.container);
+  expect(previewOrb(tile)?.style.getPropertyValue("--c1")).toBe(
+    orbPalette("knowledge").c1,
+  );
+});
+
+test("says what the icon is now, to a screen reader", async () => {
+  const view = draw();
+  const group = view.getByRole("group", { name: "Icon" });
+  const said = () => {
+    const id = group.getAttribute("aria-describedby") ?? "";
+    return document.getElementById(id)?.textContent;
+  };
+  expect(said()).toBe("Showing the Bot's orb.");
+  expect(
+    view
+      .getByRole("button", { name: "Choose emoji" })
+      .getAttribute("aria-describedby"),
+  ).toBe(group.getAttribute("aria-describedby"));
+
+  fireEvent.click(view.getByRole("button", { name: "Sky" }));
+  await waitFor(() => expect(said()).toBe("Showing the Bot's orb in sky."));
+
+  fireEvent.click(view.getByRole("button", { name: "Reset icon" }));
+  await waitFor(() => expect(said()).toBe("Showing the Bot's orb."));
+});
+
+test("says an emoji, a color and a face", () => {
+  expect(currentIconSaid({ emoji: "🔥" }, true, false)).toBe(
+    "Showing the 🔥 emoji.",
+  );
+  expect(currentIconSaid({ palette: 0 }, true, false)).toBe(
+    "Showing the Bot's orb in red.",
+  );
+  // A color shows only on an orb.
+  expect(currentIconSaid({ palette: 0 }, false, false)).toBe(
+    "Showing the Bot's face.",
+  );
+  expect(currentIconSaid(null, true, true)).toBe("Showing the Bots' orbs.");
 });

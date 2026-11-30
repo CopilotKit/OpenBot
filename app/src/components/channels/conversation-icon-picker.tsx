@@ -1,5 +1,5 @@
 import { IconMoodSmile } from "@tabler/icons-react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   defaultEmojiDataResolver,
   type EmojiDataResolver,
@@ -18,42 +18,46 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { channelListQueryOptions } from "@/lib/channels/queries";
 import { EMOJIBASE_ADDRESS } from "@/lib/emoji-data";
-import { ORB_PALETTES } from "@/lib/orb-palette";
-import { useConversationIcon } from "@/lib/settings/conversation-icons";
+import { CONVERSATION_ICON_PALETTES } from "@/lib/orb-palette";
+import {
+  type ConversationIcon,
+  useConversationIcon,
+  useConversationIconsShown,
+} from "@/lib/settings/conversation-icons";
 import { ChannelAvatar } from "./avatar";
 
-const NO_BOTS: string[] = [];
-
-/** Each palette by its index in `ORB_PALETTES`, which is what is kept: they never reorder. */
-const PALETTES = [...ORB_PALETTES.keys()];
-
 /**
- * The Icon control in a conversation's panel: what its row in the sidebar shows, on this device and
- * for this person only. The Bot's orb (no icon), the orb in one of the orb palettes, or an emoji.
+ * The Icon control in a conversation's panel: what its row in the conversation list shows, on this
+ * device and for this person only. The Bot's orb (no icon), the orb in one of the icon colors
+ * (`CONVERSATION_ICON_PALETTES`), or an emoji.
  *
- * The preview is the sidebar row's own avatar, from the same list the sidebar reads, so it shows the
- * conversation's Bots as the row does. Where Bots are drawn as faces there is no orb to color, so
- * the palettes are not offered; an emoji still is.
+ * Offered only where the list on screen draws the icon (`useConversationIconsShown`): a skin whose
+ * list draws no avatar would keep a choice nobody sees.
+ *
+ * The preview is the row's own avatar, drawn from `botIds`, the conversation's Bots as the page
+ * already has them, so it shows even when the conversation is not in the list's loaded pages. Where
+ * Bots are drawn as faces there is no orb to color, so the colors are not offered; an emoji still is.
  */
-export function ConversationIconPicker({ channelId }: { channelId: string }) {
+export function ConversationIconPicker({
+  channelId,
+  botIds,
+}: {
+  channelId: string;
+  botIds: string[];
+}) {
+  const shown = useConversationIconsShown();
   const { data: user } = useQuery(currentUserQueryOptions());
   const [icon, setIcon] = useConversationIcon(user?.id, channelId);
   const orbs = useBotLook() === "orb";
-  const botIds =
-    useInfiniteQuery({
-      ...channelListQueryOptions(),
-      select: (data) =>
-        data.pages
-          .flatMap((page) => page.channels)
-          .find((candidate) => candidate.id === channelId)?.agentIds,
-    }).data ?? NO_BOTS;
   const [choosing, setChoosing] = useState(false);
   // Read once the person is known; kept here after a pick, so it holds even when storage refuses.
   const [picked, setPicked] = useState<string[] | null>(null);
   const recent = picked ?? readRecentEmoji(user?.id);
   const titleId = useId();
+  const currentId = useId();
+
+  if (!shown) return null;
 
   const pickEmoji = (emoji: string) => {
     setIcon({ emoji });
@@ -62,9 +66,13 @@ export function ConversationIconPicker({ channelId }: { channelId: string }) {
   };
 
   return (
-    <fieldset aria-labelledby={titleId} className="grid min-w-0 gap-2">
+    <fieldset
+      aria-describedby={currentId}
+      aria-labelledby={titleId}
+      className="grid min-w-0 gap-2"
+    >
       <div className="flex items-center gap-3">
-        {/* The row beside it says what it is; the preview is for the eye, as the row's avatar is. */}
+        {/* For the eye, as the row's avatar is; what it shows is said in words below. */}
         <span
           aria-hidden="true"
           className="flex size-8 shrink-0"
@@ -79,32 +87,40 @@ export function ConversationIconPicker({ channelId }: { channelId: string }) {
             Icon
           </span>
           <span className="text-xs text-muted-foreground">
-            Only you see it, in your sidebar on this device.
+            Only you see it, in your conversation list on this device.
+          </span>
+          <span className="sr-only" id={currentId}>
+            {currentIconSaid(icon, orbs, botIds.length > 1)}
           </span>
         </div>
         {icon ? (
-          <Button onClick={() => setIcon(null)} size="sm" variant="ghost">
+          <Button
+            aria-label="Reset icon"
+            onClick={() => setIcon(null)}
+            size="sm"
+            variant="ghost"
+          >
             Reset
           </Button>
         ) : null}
       </div>
       {orbs ? (
-        <div className="flex flex-wrap gap-1">
-          {PALETTES.map((palette) => {
+        <div className="grid w-fit grid-cols-6 gap-1">
+          {CONVERSATION_ICON_PALETTES.map((colors, palette) => {
             const pressed =
               icon !== null && "palette" in icon && icon.palette === palette;
             return (
               <Button
-                aria-label={`Color ${palette + 1} of ${ORB_PALETTES.length}`}
+                aria-label={colors.name}
                 aria-pressed={pressed}
-                className="rounded-full aria-pressed:ring-2 aria-pressed:ring-ring"
-                key={palette}
+                className="rounded-full aria-pressed:border-primary"
+                key={colors.name}
                 onClick={() => setIcon({ palette })}
                 size="icon-sm"
                 variant="ghost"
               >
                 <span aria-hidden="true" className="contents">
-                  <BotOrb name="" palette={palette} seed="" size={20} />
+                  <BotOrb colors={colors} name="" seed="" size={20} />
                 </span>
               </Button>
             );
@@ -113,6 +129,7 @@ export function ConversationIconPicker({ channelId }: { channelId: string }) {
       ) : null}
       <Popover onOpenChange={setChoosing} open={choosing}>
         <PopoverTrigger
+          aria-describedby={currentId}
           render={<Button className="w-full text-sm!" variant="outline" />}
         >
           <IconMoodSmile />
@@ -125,6 +142,24 @@ export function ConversationIconPicker({ channelId }: { channelId: string }) {
       </Popover>
     </fieldset>
   );
+}
+
+/**
+ * What the conversation's row shows now, in words, for a screen reader: the preview shows it only to
+ * the eye. A color shows only where Bots are orbs, as `ChannelAvatar` draws it.
+ */
+export function currentIconSaid(
+  icon: ConversationIcon | null,
+  orbs: boolean,
+  group: boolean,
+): string {
+  if (icon && "emoji" in icon) return `Showing the ${icon.emoji} emoji.`;
+  const color =
+    icon && orbs ? CONVERSATION_ICON_PALETTES[icon.palette]?.name : undefined;
+  if (color) return `Showing the Bot's orb in ${color.toLowerCase()}.`;
+  if (!orbs)
+    return group ? "Showing the Bots' faces." : "Showing the Bot's face.";
+  return group ? "Showing the Bots' orbs." : "Showing the Bot's orb.";
 }
 
 /**

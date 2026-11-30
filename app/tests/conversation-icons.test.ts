@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, cleanup, renderHook } from "@testing-library/react";
+import { CONVERSATION_ICON_PALETTES } from "@/lib/orb-palette";
 import {
   conversationIconsKey,
+  isIconEmoji,
   readConversationIcons,
   useConversationIcon,
   useConversationIcons,
@@ -10,7 +12,7 @@ import {
 import { settleReactWork } from "./settle-react-work";
 
 /*
- * A person can give a conversation its own icon in their sidebar: an orb palette or an emoji. It is
+ * A person can give a conversation its own icon in their sidebar: an icon color or an emoji. It is
  * kept in this browser only, for each signed-in person, and anything stored that can't be read
  * counts as the Bot's own orb.
  */
@@ -39,13 +41,20 @@ test("ignores entries it can't read", () => {
   expect(readConversationIcons('[{"palette":1}]')).toEqual({});
   expect(
     readConversationIcons(
-      '{"a":{"palette":8},"b":{"palette":-1},"c":{"palette":1.5},"d":{"emoji":""},"e":[1],"f":{"palette":2,"emoji":"x"}}',
+      '{"a":{"palette":12},"b":{"palette":-1},"c":{"palette":1.5},"d":{"emoji":""},"e":[1],"f":{"palette":2,"emoji":"x"}}',
     ),
   ).toEqual({});
   // One bad entry doesn't cost the good ones.
   expect(
     readConversationIcons('{"a":{"palette":"2"},"b":{"palette":7}}'),
   ).toEqual({ b: { palette: 7 } });
+  // Every icon color reads back, and none past the last.
+  const last = CONVERSATION_ICON_PALETTES.length - 1;
+  expect(
+    readConversationIcons(
+      `{"last":{"palette":${last}},"past":{"palette":${last + 1}}}`,
+    ),
+  ).toEqual({ last: { palette: last } });
 
   // A row whose stored icon is junk shows the Bot's orb, and nothing throws.
   window.localStorage.setItem(
@@ -54,6 +63,32 @@ test("ignores entries it can't read", () => {
   );
   const { result } = renderHook(() => useConversationIcon("junk", "c1"));
   expect(result.current[0]).toBeNull();
+});
+
+test("reads an emoji, a flag, a keycap and a joined emoji, and no other text", () => {
+  for (const emoji of ["🔥", "❤️", "👩‍💻", "👍🏽", "🇫🇷", "1️⃣"]) {
+    expect(isIconEmoji(emoji)).toBe(true);
+  }
+  for (const junk of ["x", "hello", "42", "<b>", " ", "→", ""]) {
+    expect(isIconEmoji(junk)).toBe(false);
+  }
+  expect(
+    readConversationIcons(
+      '{"a":{"emoji":"x"},"b":{"emoji":"hello"},"c":{"emoji":"🇯🇵"},"d":{"emoji":"🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥"}}',
+    ),
+  ).toEqual({ c: { emoji: "🇯🇵" } });
+});
+
+test("a conversation id is only ever a key", () => {
+  const icons = readConversationIcons(
+    '{"__proto__":{"emoji":"🔥"},"constructor":{"palette":1}}',
+  );
+  expect(Object.getPrototypeOf(icons)).toBeNull();
+  expect(Object.keys(icons).sort()).toEqual(["__proto__", "constructor"]);
+  expect(icons.constructor as unknown).toEqual({ palette: 1 });
+  expect(Object.getOwnPropertyDescriptor(icons, "__proto__")?.value).toEqual({
+    emoji: "🔥",
+  });
 });
 
 test("sets, replaces and clears an icon", () => {

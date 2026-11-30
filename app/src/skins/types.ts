@@ -30,6 +30,12 @@ export type Skin = {
    */
   botLook?: "orb" | "face";
   /**
+   * Whether this skin's conversation list draws the icon a person picks for a conversation (its
+   * `ChannelAvatar` gets `icon` from `useConversationIcons`). Where it doesn't, the Icon control is
+   * not offered in the conversation's panel: the choice would show nowhere. Absent, it isn't drawn.
+   */
+  conversationIcons?: boolean;
+  /**
    * Screens only this skin has, served at `/s/<key>`. They draw OpenBot's existing data; a skin
    * adds no endpoint. A key the active skin does not have goes home.
    */

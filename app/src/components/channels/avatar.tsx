@@ -4,6 +4,7 @@ import { memo, type ReactNode } from "react";
 import { useBotLook } from "@/components/agents/bot-look";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { CONVERSATION_ICON_PALETTES, type OrbColors } from "@/lib/orb-palette";
 import type { ConversationIcon } from "@/lib/settings/conversation-icons";
 import { cn } from "@/lib/utils";
 
@@ -24,8 +25,8 @@ import { cn } from "@/lib/utils";
  *
  * `icon` is what the person picked for this conversation (`useConversationIcons`), and it stands for
  * the whole conversation, so it replaces a group's faces too: an emoji in their place, or the first
- * Bot's orb in the picked palette. A palette needs an orb to color, so where Bots are faces it is
- * ignored. Pass the object from the icons map as it is: it keeps its identity, and this stays memo.
+ * Bot's orb in the picked color (`CONVERSATION_ICON_PALETTES`). A color needs an orb to color, so
+ * where Bots are faces it is ignored. Pass the object from the icons map as it is: it keeps its identity, and this stays memo.
  */
 export const ChannelAvatar = memo(function ChannelAvatar({
   participantIds,
@@ -44,7 +45,11 @@ export const ChannelAvatar = memo(function ChannelAvatar({
     icon && "emoji" in icon ? (
       <EmojiFace emoji={icon.emoji} size={size} />
     ) : icon && orbs ? (
-      <OrbFace id={participantIds[0]} palette={icon.palette} size={size} />
+      <OrbFace
+        colors={CONVERSATION_ICON_PALETTES[icon.palette]}
+        id={participantIds[0]}
+        size={size}
+      />
     ) : participantIds.length === 1 ? (
       face(participantIds[0], size)
     ) : (
@@ -112,11 +117,11 @@ function orbFace(id: string, size: number) {
 function OrbFace({
   id,
   size,
-  palette,
+  colors,
 }: {
   id: string;
   size: number;
-  palette?: number;
+  colors?: OrbColors;
 }) {
   const { data: bot } = useQuery({
     ...agentListQueryOptions(),
@@ -126,7 +131,7 @@ function OrbFace({
     <span aria-hidden="true" className="contents">
       <BotOrb
         name={bot?.name ?? ""}
-        palette={palette}
+        colors={colors}
         seed={bot?.avatarSeed ?? id}
         size={size}
       />

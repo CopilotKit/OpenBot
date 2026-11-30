@@ -14,6 +14,7 @@ const openbot: Skin = {
   name: appConfig.brand.productName,
   description: "The standard look, with your conversations in a sidebar.",
   botLook: "orb",
+  conversationIcons: true,
 };
 
 /** Keyed by every id in `SKIN_IDS`, so a skin cannot be listed without being registered. */

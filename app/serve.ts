@@ -18,6 +18,7 @@ import { DICTATION_HTTP_IDLE_SECONDS } from "@openbot/shared/dictation";
 import { listenPort } from "@openbot/shared/listen-port";
 import { appListenHosts } from "@openbot/shared/this-machine";
 import { file, type ServerWebSocket } from "bun";
+import { emojibaseHeaders } from "./src/lib/emoji-data";
 
 /**
  * The API's addresses that wait on a provider, and so need longer than the default before an idle
@@ -77,12 +78,21 @@ export function isClientRoute(pathname: string): boolean {
 /** The service worker's script (public/sw.js), at the root so its scope is the whole app. */
 export const SERVICE_WORKER_PATH = "/sw.js";
 
+/** Where the emoji picker's data is served (src/lib/emoji-data.ts). */
+const EMOJIBASE_PREFIX = "/emojibase/";
+
 /**
  * The headers a file is served with beyond the type its extension names: the service worker's
  * script as JavaScript and never answered from a cache without asking, so a new release's worker
- * replaces the old one at once. Every other file, none.
+ * replaces the old one at once. The emoji picker's data with an ETag and kept for a year, since
+ * its address names its version (`emojibaseHeaders`). Every other file, none.
  */
 export function servedHeaders(pathname: string): HeadersInit | undefined {
+  if (pathname.startsWith(EMOJIBASE_PREFIX)) {
+    return (
+      emojibaseHeaders(pathname.slice(EMOJIBASE_PREFIX.length)) ?? undefined
+    );
+  }
   if (pathname !== SERVICE_WORKER_PATH) return undefined;
   return {
     "content-type": "text/javascript; charset=utf-8",

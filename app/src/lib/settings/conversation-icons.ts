@@ -1,9 +1,14 @@
-import { useCallback, useSyncExternalStore } from "react";
-import { ORB_PALETTES } from "@/lib/orb-palette";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useSyncExternalStore,
+} from "react";
+import { CONVERSATION_ICON_PALETTES } from "@/lib/orb-palette";
 
 /**
- * The icon a person gave a conversation in their sidebar: the Bot's orb in one of the orb palettes,
- * by its index in `ORB_PALETTES`, or an emoji in place of the orb. No icon (`null`) is the Bot's own
+ * The icon a person gave a conversation in their sidebar: the Bot's orb in one of the icon colors,
+ * by its index in `CONVERSATION_ICON_PALETTES`, or an emoji in place of the orb. No icon (`null`) is the Bot's own
  * orb. Only this browser keeps it, for each person signed in here: it is not saved to the account,
  * and nobody else sees it.
  */
@@ -20,6 +25,19 @@ export function conversationIconsKey(userId: string): string {
 
 const MAX_EMOJI_LENGTH = 16;
 
+/**
+ * Text that is an emoji: it holds a pictograph (😀, ❤️, 👩‍💻), a regional indicator, which is what
+ * a flag (🇫🇷) is made of, or the keycap mark (1️⃣). Letters, digits and other text are not an icon.
+ */
+const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}|⃣/u;
+
+/** Whether `text` can be a conversation's icon: one emoji, as the picker gives it. */
+export function isIconEmoji(text: string): boolean {
+  return (
+    text.length > 0 && [...text].length <= MAX_EMOJI_LENGTH && EMOJI.test(text)
+  );
+}
+
 function readIcon(value: unknown): ConversationIcon | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return null;
@@ -31,17 +49,13 @@ function readIcon(value: unknown): ConversationIcon | null {
     return typeof palette === "number" &&
       Number.isInteger(palette) &&
       palette >= 0 &&
-      palette < ORB_PALETTES.length
+      palette < CONVERSATION_ICON_PALETTES.length
       ? { palette }
       : null;
   }
   if ("emoji" in value) {
     const { emoji } = value;
-    return typeof emoji === "string" &&
-      emoji.length > 0 &&
-      [...emoji].length <= MAX_EMOJI_LENGTH
-      ? { emoji }
-      : null;
+    return typeof emoji === "string" && isIconEmoji(emoji) ? { emoji } : null;
   }
   return null;
 }
@@ -63,7 +77,8 @@ export function readConversationIcons(
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     return {};
   }
-  const icons: ConversationIcons = {};
+  // No prototype, so a conversation id such as "__proto__" or "constructor" is only a key.
+  const icons: ConversationIcons = Object.create(null);
   for (const [conversationId, value] of Object.entries(parsed)) {
     const icon = readIcon(value);
     if (icon) icons[conversationId] = icon;
@@ -118,6 +133,22 @@ function subscribe(listener: () => void) {
 }
 
 /**
+ * Whether the conversation list on screen draws the icon a person picks: OpenBot's own sidebar does,
+ * and so does a skin whose list draws each conversation's avatar (`Skin.conversationIcons`). Where
+ * it doesn't, the Icon control is not offered, since the choice would show nowhere. Set once, from
+ * the active skin, beside how Bots are drawn (`_authed.tsx`). Without a provider, as in a component
+ * test, OpenBot's own sidebar: shown.
+ */
+const ConversationIconsShownContext = createContext(true);
+
+export const ConversationIconsShownProvider =
+  ConversationIconsShownContext.Provider;
+
+export function useConversationIconsShown(): boolean {
+  return useContext(ConversationIconsShownContext);
+}
+
+/**
  * Every icon a person gave their conversations, by conversation id, for the sidebar list. The same
  * object until one of them changes. No icons while nobody is signed in.
  */
@@ -143,7 +174,10 @@ export function useConversationIcon(
   const change = useCallback(
     (next: ConversationIcon | null) => {
       if (!userId) return;
-      const icons = { ...stored(userId) };
+      const icons: ConversationIcons = Object.assign(
+        Object.create(null),
+        stored(userId),
+      );
       if (next) icons[conversationId] = next;
       else delete icons[conversationId];
       try {

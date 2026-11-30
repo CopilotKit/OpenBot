@@ -43,6 +43,7 @@ import { appConfig } from "@/lib/generated/application-config";
 import { loadFailureText, unavailableSaid } from "@/lib/load-failure";
 import { useNavigationItems } from "@/lib/navigation";
 import { relativeTime } from "@/lib/relative-time";
+import { useConversationIcons } from "@/lib/settings/conversation-icons";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import { useFuse } from "./context";
@@ -223,6 +224,9 @@ function ConversationRow({
   onOpen: () => void;
 }) {
   const agents = useQuery(agentListQueryOptions());
+  const { data: user } = useQuery(currentUserQueryOptions());
+  // The icon the person picked for this conversation, drawn as OpenBot's own sidebar draws it.
+  const icon = useConversationIcons(user?.id)[channel.id] ?? null;
   const navigate = useNavigate();
   const openId = useParams({
     strict: false,
@@ -261,6 +265,7 @@ function ConversationRow({
         {/* The same faces OpenBot's own conversation list draws: the Bot, or the group's Bots. */}
         <span className="mt-0.5 shrink-0">
           <ChannelAvatar
+            icon={icon}
             participantIds={channel.agentIds}
             size={24}
             typing={busy}

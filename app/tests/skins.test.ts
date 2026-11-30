@@ -23,6 +23,42 @@ describe("skin frames", () => {
   });
 });
 
+/*
+ * A conversation's Icon control is offered only where the icon shows: in a skin whose conversation
+ * list draws each conversation's avatar, and passes it the icon the person picked.
+ */
+describe("conversation icons", () => {
+  const lists: Record<string, string> = {
+    openbot: "../src/components/app-sidebar/channel-item-content.tsx",
+    openduet: "../src/skins/openduet/menu-sheet.tsx",
+    openfuse: "../src/skins/openfuse/menu-sheet.tsx",
+    opendots: "../src/skins/opendots/sidebar.tsx",
+  };
+
+  test("every skin's conversation list is checked here", () => {
+    expect(Object.keys(lists).sort()).toEqual([...SKIN_IDS].sort());
+  });
+
+  test("a skin offers the icon exactly when its list draws it", () => {
+    for (const id of SKIN_IDS) {
+      const source = read(lists[id]);
+      const avatars = source.match(/<ChannelAvatar\b[^>]*>/g) ?? [];
+      const drawn =
+        avatars.length > 0 && avatars.every((tag) => /\bicon=\{/.test(tag));
+      expect({ id, offered: SKINS[id].conversationIcons ?? false }).toEqual({
+        id,
+        offered: drawn,
+      });
+    }
+  });
+
+  test("OpenDots, whose list draws no avatar, doesn't offer it", () => {
+    expect(SKINS.opendots.conversationIcons ?? false).toBe(false);
+    for (const id of ["openbot", "openduet", "openfuse"] as const)
+      expect(SKINS[id].conversationIcons).toBe(true);
+  });
+});
+
 describe("skin preference", () => {
   test("a stored skin is used only when OpenBot ships it", () => {
     for (const id of SKIN_IDS) expect(parseStoredSkin(id)).toBe(id);
