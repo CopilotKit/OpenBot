@@ -62,7 +62,7 @@ import {
   personalAiConnectionQueryOptions,
 } from "@/lib/ai-connection/queries";
 import { desktopShell } from "@/lib/desktop/shell";
-import { failureSaid } from "@/lib/load-failure";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { connectionImages, connectionImagesWords } from "@/lib/models/images";
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { queryClient } from "@/query-client";
@@ -577,7 +577,10 @@ function ImagesRow({ provider }: { provider: string }) {
       <ItemActions className="min-w-0">
         {catalogue.error ? (
           <span className="truncate text-destructive text-sm" role="alert">
-            Couldn't check. Try again in a moment.
+            {loadFailure(
+              catalogue.error,
+              "Couldn't check. Try again in a moment.",
+            )}
           </span>
         ) : (
           <span className="truncate text-muted-foreground text-sm">{said}</span>
