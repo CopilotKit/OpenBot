@@ -23,6 +23,7 @@ import {
   ORGANIZATION_HEADER,
   type OrganizationChoices,
 } from "../organization";
+import { reportOrganizationChosen } from "../organization-chosen";
 import { reportOrganizationGone } from "../organization-gone";
 import { clientHeaders } from "../release";
 import { reportRenewalNeedsClick } from "../renewal";
@@ -228,7 +229,13 @@ export async function organizationChoices(): Promise<OrganizationChoices> {
 export async function chooseOrganization(
   id: string,
 ): Promise<OrganizationChoices> {
-  return organizations.choose(id, (await authClient.getAccessToken()) ?? "");
+  const chosen = await organizations.choose(
+    id,
+    (await authClient.getAccessToken()) ?? "",
+  );
+  // What every screen holds is the other organization's: each reads again, now (../organization-chosen.ts).
+  reportOrganizationChosen();
+  return chosen;
 }
 
 /** The person asking, as the API addresses them in its `people/{personId}` operations. */
