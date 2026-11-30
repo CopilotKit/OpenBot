@@ -25,6 +25,7 @@ import type {
   RoutedMessage,
   SendConversationMessageRequest,
   SentConversationMessage,
+  ThreadMessagePage,
   Transcription,
   TranscriptionUpload,
   UpdateConversationRequest,
@@ -189,6 +190,22 @@ export const getGetConversationThreadResponseMock =
     threadId: "6f3d6b1f-6f10-8a53-9d51-5f0d6c0e2f1a",
     known: true,
     liveThreadId: "2b503bf7-514a-8c4e-b132-3ca9b729ffeb",
+  });
+
+export const getListConversationThreadMessagesResponseMock =
+  (): ThreadMessagePage => ({
+    messages: [
+      { id: "msg-1", role: "user", content: "What's on my calendar tomorrow?" },
+      {
+        id: "msg-2",
+        role: "assistant",
+        content:
+          "Two meetings: the design review at 10 and a call with Northwind at 3.",
+      },
+    ],
+    continues: false,
+    cursor: "eyJ2IjoxLCJuIjoyfQ",
+    nextCursor: null,
   });
 
 export const getCreateTranscriptionResponseMock = (): Transcription => ({
@@ -898,6 +915,36 @@ export const getGetConversationThreadMockHandler = (
   );
 };
 
+export const getListConversationThreadMessagesMockHandler = (
+  overrideResponse?:
+    | ThreadMessagePage
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; threadId: string }>
+        >[0],
+      ) => Promise<ThreadMessagePage> | ThreadMessagePage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; threadId: string }>(
+    "*/api/v2/organizations/:organizationId/conversation-threads/:threadId/messages",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; threadId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListConversationThreadMessagesResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getCreateTranscriptionMockHandler = (
   overrideResponse?:
     | Transcription
@@ -991,6 +1038,7 @@ export const getConversationsMock = () => [
   getDeleteAttachmentMockHandler(),
   getCreateConversationThreadMockHandler(),
   getGetConversationThreadMockHandler(),
+  getListConversationThreadMessagesMockHandler(),
   getCreateTranscriptionMockHandler(),
   getGetConversationRunMockHandler(),
 ];

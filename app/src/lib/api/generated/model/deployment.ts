@@ -24,6 +24,8 @@ export interface Deployment {
   voice: boolean;
   /** Whether conversations are kept between restarts. */
   durableHistory: boolean;
+  /** Whether a thread can be read through listConversationThreadMessages, whose cursor asks for only what was added since an earlier read. Absent or false, a thread is read whole through the runtime. */
+  threadMessageCursors?: boolean;
   /** The social sign-ins offered, by id. */
   authProviders: DeploymentAuthProvidersItem[];
   /** Whether people sign in through OpenBot by CopilotKit's own sign-in, with their account there. The sign-in starts at /api/auth/hosted/sign-in. Absent or false, people sign in only the ways authProviders and ssoConfigured say. */

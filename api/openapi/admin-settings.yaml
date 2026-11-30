@@ -1363,6 +1363,12 @@ components:
         durableHistory:
           type: boolean
           description: Whether conversations are kept between restarts.
+        threadMessageCursors:
+          type: boolean
+          description: >-
+            Whether a thread can be read through listConversationThreadMessages,
+            whose cursor asks for only what was added since an earlier read.
+            Absent or false, a thread is read whole through the runtime.
         authProviders:
           type: array
           description: The social sign-ins offered, by id.

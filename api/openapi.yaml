@@ -4542,6 +4542,59 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversation-threads/{threadId}/messages:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationThreadId'
+    get:
+      tags:
+        - Conversations
+      operationId: listConversationThreadMessages
+      summary: Read what a thread holds, or only what is new in it
+      description: Return the messages the caller's thread holds, oldest first, as the Bots' runs stored them. Without a cursor the list starts at the thread's first message. Every page answers a cursor that stands for the thread up to its last message; nextCursor is that cursor while more messages follow, and null on the last page. Kept and given back later, the last page's cursor asks for only what was added after it, so an app that holds a thread already reads only what is new. When a message the cursor stands for has changed or gone since, the list starts again at the thread's first message and continues is false. The thread is read whole on the server either way; only what is answered is shorter.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/ThreadMessagesLimit'
+        - $ref: '#/components/parameters/ThreadMessagesCursor'
+      responses:
+        '200':
+          description: One page of the thread's messages.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ThreadMessagePage'
+              examples:
+                whole:
+                  $ref: '#/components/examples/ThreadMessagePageWhole'
+                new:
+                  $ref: '#/components/examples/ThreadMessagePageNew'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ThreadNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '502':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/tasks:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -25961,6 +26014,24 @@ components:
         type: string
         format: uuid
       example: 6f3d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a
+    ThreadMessagesLimit:
+      name: limit
+      in: query
+      description: Most messages in one page. A thread is usually read whole, so left out a page holds as many as it may.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 10000
+        default: 10000
+    ThreadMessagesCursor:
+      name: cursor
+      in: query
+      description: 'A cursor this operation answered for the same thread: an earlier page''s nextCursor, to read the next page, or the last page''s cursor, to read only what was added after it. A cursor made for another thread, another organization or another person is refused.'
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 4096
+        pattern: ^[A-Za-z0-9_-]+$
     TaskId:
       name: taskId
       in: path
@@ -27929,6 +28000,9 @@ components:
         durableHistory:
           type: boolean
           description: Whether conversations are kept between restarts.
+        threadMessageCursors:
+          type: boolean
+          description: Whether a thread can be read through listConversationThreadMessages, whose cursor asks for only what was added since an earlier read. Absent or false, a thread is read whole through the runtime.
         authProviders:
           type: array
           description: The social sign-ins offered, by id.
@@ -30703,6 +30777,48 @@ components:
         liveThreadId:
           type: string
           description: The id that live updates about this thread carry. Compare an incoming update with this one, and use threadId everywhere else. It is threadId itself in the organization default. Left out by a server that names threads one way only, where it is threadId.
+    StoredThreadMessage:
+      type: object
+      description: 'One message as a Bot''s run stored it in the thread: an AG-UI message, in the dialect the run wrote it. Its role and its other fields are the run''s, so read it as AG-UI describes a message and expect roles and fields this does not name.'
+      required:
+        - id
+        - role
+      additionalProperties: true
+      properties:
+        id:
+          type: string
+          description: The message's id.
+        role:
+          type: string
+          description: Who it is from, as AG-UI names roles (user, assistant, tool, and others).
+    ThreadMessagePage:
+      type: object
+      required:
+        - messages
+        - continues
+        - cursor
+        - nextCursor
+      properties:
+        messages:
+          type: array
+          description: The thread's messages on this page, oldest first.
+          items:
+            $ref: '#/components/schemas/StoredThreadMessage'
+        continues:
+          type: boolean
+          description: 'True when these messages follow on from the cursor that was given: the thread still holds everything that cursor stands for, as it was. False when no cursor was given, or when a message it stands for has changed or gone, and these messages start at the thread''s first. Drop what was held for the thread and start again from these.'
+        cursor:
+          type: string
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Stands for the thread up to the last message this page holds, or up to where the given cursor stood when the page holds none. Give it back as cursor to read only what is added after it.
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
     TaskStatus:
       type: string
       x-extensible-enum:
@@ -46304,6 +46420,27 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    ThreadNotFound:
+      description: 'The caller has no thread by that id: nothing has been said in it yet, it was removed, it is somebody else''s, or the organization does not exist.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/thread-not-found
+                title: Thread not found.
+                status: 404
+                detail: Couldn't find that conversation.
+                code: THREAD_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     TaskNotFound:
       description: The task does not exist or is another person's, or the organization does not exist.
       headers:
@@ -52966,6 +53103,32 @@ components:
         threadId: 6f3d6b1f-6f10-8a53-9d51-5f0d6c0e2f1a
         known: true
         liveThreadId: 2b503bf7-514a-8c4e-b132-3ca9b729ffeb
+    ThreadMessagePageWhole:
+      summary: 'A thread read whole: a question and its answer.'
+      value:
+        messages:
+          - id: msg-1
+            role: user
+            content: What's on my calendar tomorrow?
+          - id: msg-2
+            role: assistant
+            content: 'Two meetings: the design review at 10 and a call with Northwind at 3.'
+        continues: false
+        cursor: eyJ2IjoxLCJuIjoyfQ
+        nextCursor: null
+    ThreadMessagePageNew:
+      summary: Only what was added after a kept cursor.
+      value:
+        messages:
+          - id: msg-3
+            role: user
+            content: Move the Northwind call to 4.
+          - id: msg-4
+            role: assistant
+            content: Done. The Northwind call is at 4 tomorrow.
+        continues: true
+        cursor: eyJ2IjoxLCJuIjo0fQ
+        nextCursor: null
     TaskPageExample:
       summary: One task, ready to read.
       value:

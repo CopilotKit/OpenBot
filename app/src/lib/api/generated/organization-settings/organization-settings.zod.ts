@@ -68,6 +68,12 @@ export const GetDeploymentResponse = zod
     durableHistory: zod
       .boolean()
       .describe("Whether conversations are kept between restarts."),
+    threadMessageCursors: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a thread can be read through listConversationThreadMessages, whose cursor asks for only what was added since an earlier read. Absent or false, a thread is read whole through the runtime.",
+      ),
     authProviders: zod
       .array(zod.enum(["google", "microsoft", "okta", "apple"]))
       .describe("The social sign-ins offered, by id."),

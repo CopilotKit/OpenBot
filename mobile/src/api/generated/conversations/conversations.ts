@@ -20,6 +20,7 @@ import type {
   DeleteConversationParams,
   ListConversationMembersParams,
   ListConversationMessagesParams,
+  ListConversationThreadMessagesParams,
   ListConversationsParams,
   ListRefusedTurnsParams,
   RefusedTurnPage,
@@ -27,6 +28,7 @@ import type {
   RoutedMessage,
   SendConversationMessageRequest,
   SentConversationMessage,
+  ThreadMessagePage,
   Transcription,
   TranscriptionUpload,
   UpdateConversationRequest,
@@ -808,6 +810,45 @@ export const getConversationThread = async (
 ): Promise<ConversationThreadStatus> => {
   return apiRequest<ConversationThreadStatus>(
     getGetConversationThreadUrl(organizationId, threadId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListConversationThreadMessagesUrl = (
+  organizationId: string,
+  threadId: string,
+  params?: ListConversationThreadMessagesParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversation-threads/${encodeURIComponent(String(threadId))}/messages?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversation-threads/${encodeURIComponent(String(threadId))}/messages`;
+};
+
+/**
+ * Return the messages the caller's thread holds, oldest first, as the Bots' runs stored them. Without a cursor the list starts at the thread's first message. Every page answers a cursor that stands for the thread up to its last message; nextCursor is that cursor while more messages follow, and null on the last page. Kept and given back later, the last page's cursor asks for only what was added after it, so an app that holds a thread already reads only what is new. When a message the cursor stands for has changed or gone since, the list starts again at the thread's first message and continues is false. The thread is read whole on the server either way; only what is answered is shorter.
+ * @summary Read what a thread holds, or only what is new in it
+ */
+export const listConversationThreadMessages = async (
+  organizationId: string,
+  threadId: string,
+  params?: ListConversationThreadMessagesParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ThreadMessagePage> => {
+  return apiRequest<ThreadMessagePage>(
+    getListConversationThreadMessagesUrl(organizationId, threadId, params),
     {
       ...options,
       method: "GET",

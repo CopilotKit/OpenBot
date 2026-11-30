@@ -1555,6 +1555,99 @@ export const GetConversationThreadResponse = zod.object({
 });
 
 /**
+ * Return the messages the caller's thread holds, oldest first, as the Bots' runs stored them. Without a cursor the list starts at the thread's first message. Every page answers a cursor that stands for the thread up to its last message; nextCursor is that cursor while more messages follow, and null on the last page. Kept and given back later, the last page's cursor asks for only what was added after it, so an app that holds a thread already reads only what is new. When a message the cursor stands for has changed or gone since, the list starts again at the thread's first message and continues is false. The thread is read whole on the server either way; only what is answered is shorter.
+ * @summary Read what a thread holds, or only what is new in it
+ */
+
+export const ListConversationThreadMessagesParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  threadId: zod.uuid().describe("The thread's id."),
+});
+
+export const listConversationThreadMessagesQueryLimitDefault = 10000;
+export const listConversationThreadMessagesQueryLimitMax = 10000;
+
+export const listConversationThreadMessagesQueryCursorMax = 4096;
+
+export const listConversationThreadMessagesQueryCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListConversationThreadMessagesQueryParams = zod.object({
+  limit: zod
+    .int()
+    .min(1)
+    .max(listConversationThreadMessagesQueryLimitMax)
+    .default(listConversationThreadMessagesQueryLimitDefault)
+    .describe(
+      "Most messages in one page. A thread is usually read whole, so left out a page holds as many as it may.",
+    ),
+  cursor: zod
+    .string()
+    .min(1)
+    .max(listConversationThreadMessagesQueryCursorMax)
+    .regex(listConversationThreadMessagesQueryCursorRegExp)
+    .optional()
+    .describe(
+      "A cursor this operation answered for the same thread: an earlier page's nextCursor, to read the next page, or the last page's cursor, to read only what was added after it. A cursor made for another thread, another organization or another person is refused.",
+    ),
+});
+
+export const listConversationThreadMessagesResponseCursorMax = 4096;
+
+export const listConversationThreadMessagesResponseCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+export const listConversationThreadMessagesResponseNextCursorMax = 4096;
+
+export const listConversationThreadMessagesResponseNextCursorRegExp =
+  new RegExp("^[A-Za-z0-9_-]+$");
+
+export const ListConversationThreadMessagesResponse = zod.object({
+  messages: zod
+    .array(
+      zod
+        .looseObject({
+          id: zod.string().describe("The message's id."),
+          role: zod
+            .string()
+            .describe(
+              "Who it is from, as AG-UI names roles (user, assistant, tool, and others).",
+            ),
+        })
+        .describe(
+          "One message as a Bot's run stored it in the thread: an AG-UI message, in the dialect the run wrote it. Its role and its other fields are the run's, so read it as AG-UI describes a message and expect roles and fields this does not name.",
+        ),
+    )
+    .describe("The thread's messages on this page, oldest first."),
+  continues: zod
+    .boolean()
+    .describe(
+      "True when these messages follow on from the cursor that was given: the thread still holds everything that cursor stands for, as it was. False when no cursor was given, or when a message it stands for has changed or gone, and these messages start at the thread's first. Drop what was held for the thread and start again from these.",
+    ),
+  cursor: zod
+    .string()
+    .max(listConversationThreadMessagesResponseCursorMax)
+    .regex(listConversationThreadMessagesResponseCursorRegExp)
+    .describe(
+      "Stands for the thread up to the last message this page holds, or up to where the given cursor stood when the page holds none. Give it back as cursor to read only what is added after it.",
+    ),
+  nextCursor: zod
+    .string()
+    .max(listConversationThreadMessagesResponseNextCursorMax)
+    .regex(listConversationThreadMessagesResponseNextCursorRegExp)
+    .nullable()
+    .describe(
+      "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
+    ),
+});
+
+/**
  * Transcribe a short recording of the caller speaking, for dictating a message. The recording is WebM, MP4 or WAV audio under 10 MiB, and is not kept. One recording at a time for each person.
  * @summary Turn a recording into text
  */

@@ -53,6 +53,7 @@ import type {
   InvalidRequestResponse,
   ListConversationMembersParams,
   ListConversationMessagesParams,
+  ListConversationThreadMessagesParams,
   ListConversationsParams,
   ListRefusedTurnsParams,
   LiveChannelsUnavailableResponse,
@@ -74,6 +75,8 @@ import type {
   ServerErrorResponse,
   ServiceUnavailableResponse,
   SignalConversationBusyHeaders,
+  ThreadMessagePage,
+  ThreadNotFoundResponse,
   TooManyRequestsResponse,
   Transcription,
   TranscriptionUpload,
@@ -4141,6 +4144,276 @@ export function useGetConversationThread<
   const queryOptions = getGetConversationThreadQueryOptions(
     organizationId,
     threadId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getListConversationThreadMessagesUrl = (
+  organizationId: string,
+  threadId: string,
+  params?: ListConversationThreadMessagesParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversation-threads/${encodeURIComponent(String(threadId))}/messages?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversation-threads/${encodeURIComponent(String(threadId))}/messages`;
+};
+
+/**
+ * Return the messages the caller's thread holds, oldest first, as the Bots' runs stored them. Without a cursor the list starts at the thread's first message. Every page answers a cursor that stands for the thread up to its last message; nextCursor is that cursor while more messages follow, and null on the last page. Kept and given back later, the last page's cursor asks for only what was added after it, so an app that holds a thread already reads only what is new. When a message the cursor stands for has changed or gone since, the list starts again at the thread's first message and continues is false. The thread is read whole on the server either way; only what is answered is shorter.
+ * @summary Read what a thread holds, or only what is new in it
+ */
+export const listConversationThreadMessages = async (
+  organizationId: string,
+  threadId: string,
+  params?: ListConversationThreadMessagesParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ThreadMessagePage> => {
+  return apiRequest<ThreadMessagePage>(
+    getListConversationThreadMessagesUrl(organizationId, threadId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListConversationThreadMessagesQueryKey = (
+  organizationId: string,
+  threadId: string,
+  params?: ListConversationThreadMessagesParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/conversation-threads/${threadId}/messages`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListConversationThreadMessagesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listConversationThreadMessages>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ThreadNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  threadId: string,
+  params?: ListConversationThreadMessagesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationThreadMessages>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListConversationThreadMessagesQueryKey(organizationId, threadId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listConversationThreadMessages>>
+  > = ({ signal }) =>
+    listConversationThreadMessages(organizationId, threadId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      threadId !== null &&
+      threadId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listConversationThreadMessages>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ListConversationThreadMessagesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listConversationThreadMessages>>
+>;
+export type ListConversationThreadMessagesQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ThreadNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | ServiceUnavailableResponse
+  | UnexpectedErrorResponse;
+
+export function useListConversationThreadMessages<
+  TData = Awaited<ReturnType<typeof listConversationThreadMessages>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ThreadNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  threadId: string,
+  params: undefined | ListConversationThreadMessagesParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationThreadMessages>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listConversationThreadMessages>>,
+          TError,
+          Awaited<ReturnType<typeof listConversationThreadMessages>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListConversationThreadMessages<
+  TData = Awaited<ReturnType<typeof listConversationThreadMessages>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ThreadNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  threadId: string,
+  params?: ListConversationThreadMessagesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationThreadMessages>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listConversationThreadMessages>>,
+          TError,
+          Awaited<ReturnType<typeof listConversationThreadMessages>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListConversationThreadMessages<
+  TData = Awaited<ReturnType<typeof listConversationThreadMessages>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ThreadNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  threadId: string,
+  params?: ListConversationThreadMessagesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationThreadMessages>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read what a thread holds, or only what is new in it
+ */
+
+export function useListConversationThreadMessages<
+  TData = Awaited<ReturnType<typeof listConversationThreadMessages>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ThreadNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  threadId: string,
+  params?: ListConversationThreadMessagesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationThreadMessages>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getListConversationThreadMessagesQueryOptions(
+    organizationId,
+    threadId,
+    params,
     options,
   );
 
