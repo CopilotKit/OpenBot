@@ -1,0 +1,685 @@
+/**
+ * The artifact tools: what every Bot is offered to make, change, find, export and share artifacts.
+ *
+ * ONE SET FOR EVERY BOT. A Bot OpenBot runs and a Bot somebody connects over plain AG-UI are offered
+ * exactly these tools, with these names, descriptions and arguments, and both are answered by the
+ * server in the run, so a stock AG-UI agent that knows nothing about OpenBot makes the same artifacts
+ * a built-in Bot makes, and the person sees the same cards. Nothing here is private to OpenBot's own
+ * engines.
+ *
+ * The names and the argument schemas are the server's and the app's: the server answers them, and the
+ * app draws a card for each one from its arguments and its answer (`readArtifactAnswer`). Change them
+ * together.
+ *
+ * WRITES NAME THE VERSION THEY WERE MADE ON. Every tool that changes an artifact takes `if_version`,
+ * the version the Bot last read, and the store refuses a write built on an older one. The Bot is told
+ * the current version in the answer (`conflict`), reads it, and makes its change again on top. A
+ * Bot's edit never silently overwrites a person's.
+ *
+ * EDITS ARE EXACT. `artifact_edit` replaces exact pieces of text, each of which must appear exactly
+ * once, and applies all of them or none. A piece that matches nothing, or more than once, refuses the
+ * whole edit and says which one and how many times it matched: Claude's own artifacts once reported
+ * an edit that changed nothing as done.
+ */
+import { z } from "zod";
+
+export const ARTIFACT_CREATE_TOOL = "artifact_create";
+export const ARTIFACT_EDIT_TOOL = "artifact_edit";
+export const ARTIFACT_REWRITE_TOOL = "artifact_rewrite";
+export const ARTIFACT_PATCH_TOOL = "artifact_patch";
+export const ARTIFACT_READ_TOOL = "artifact_read";
+export const ARTIFACT_LIST_TOOL = "artifact_list";
+export const ARTIFACT_VERSIONS_TOOL = "artifact_versions";
+export const ARTIFACT_RESTORE_TOOL = "artifact_restore";
+export const ARTIFACT_EXPORT_TOOL = "artifact_export";
+export const ARTIFACT_SHARE_TOOL = "artifact_share";
+
+/** Every artifact tool, in the order a Bot is offered them. */
+export const ARTIFACT_TOOLS = [
+  ARTIFACT_CREATE_TOOL,
+  ARTIFACT_EDIT_TOOL,
+  ARTIFACT_REWRITE_TOOL,
+  ARTIFACT_PATCH_TOOL,
+  ARTIFACT_READ_TOOL,
+  ARTIFACT_LIST_TOOL,
+  ARTIFACT_VERSIONS_TOOL,
+  ARTIFACT_RESTORE_TOOL,
+  ARTIFACT_EXPORT_TOOL,
+  ARTIFACT_SHARE_TOOL,
+] as const;
+
+export type ArtifactToolName = (typeof ARTIFACT_TOOLS)[number];
+
+const ARTIFACT_TOOL_NAMES: ReadonlySet<string> = new Set(ARTIFACT_TOOLS);
+
+/** Whether a tool call is one of the artifact tools. */
+export function isArtifactTool(name: string): name is ArtifactToolName {
+  return ARTIFACT_TOOL_NAMES.has(name);
+}
+
+/** The tools that write a new version, each of which names the version it was made on. */
+export const ARTIFACT_WRITE_TOOLS: ReadonlySet<ArtifactToolName> = new Set([
+  ARTIFACT_EDIT_TOOL,
+  ARTIFACT_REWRITE_TOOL,
+  ARTIFACT_PATCH_TOOL,
+  ARTIFACT_RESTORE_TOOL,
+]);
+
+/** What an artifact is. The API's `ArtifactKind` (api/openapi/artifacts.yaml). */
+export const ARTIFACT_KIND_NAMES = [
+  "document",
+  "slides",
+  "dashboard",
+  "sheet",
+  "diagram",
+  "page",
+] as const;
+
+export type ArtifactKindName = (typeof ARTIFACT_KIND_NAMES)[number];
+
+/** Who can open an artifact besides the people it is shared with. The API's `ArtifactVisibility`. */
+export const ARTIFACT_VISIBILITIES = [
+  "private",
+  "organization",
+  "public",
+] as const;
+
+export type ArtifactVisibilityName = (typeof ARTIFACT_VISIBILITIES)[number];
+
+/** What an artifact can be exported as. Which ones a kind takes is the export's to say. */
+export const ARTIFACT_EXPORT_FORMATS = [
+  "pdf",
+  "png",
+  "docx",
+  "pptx",
+  "xlsx",
+  "csv",
+  "md",
+  "html",
+] as const;
+
+export type ArtifactExportFormat = (typeof ARTIFACT_EXPORT_FORMATS)[number];
+
+/**
+ * The shape of each kind's content, said to the model in the `content` argument's description.
+ *
+ * An open object in the schema rather than one union of every kind's schema, as the API's
+ * `ArtifactContent` is: the server checks content against its kind before anything is saved and
+ * answers with what was wrong, and one union of six kinds' schemas would go to the model on every
+ * step of every run, a few thousand tokens for a tool most turns never call.
+ */
+const CONTENT_SHAPES = [
+  "The artifact's content, as its kind's own JSON document:",
+  'document: {"markdown": "..."}, Markdown with headings.',
+  'slides: {"slides": [{"layout": "title" | "title-body" | "two-column" | "section" | "image" | "chart" | "table" | "quote" | "blank", "blocks": [...], "notes"?: "..."}], "theme"?: {...}}, where each block is {"type": "title" | "text" | "bullets" | "image" | "chart" | "table" | "quote" | "html", ...}.',
+  'dashboard: {"datasets": {"<name>": {"columns": [{"key": "...", "label": "...", "type"?: "number" | "text" | "date" | "currency" | "percent"}], "rows": [[...], ...]}}, "widgets": [{"id": "...", "type": "metric" | "bar" | "line" | "area" | "pie" | "table" | "text" | "progress", "dataset"?: "<name>", "fields"?: [...], "title"?: "...", "span"?: 1-4}], "theme"?: {...}}.',
+  'sheet: {"sheets": [{"name": "...", "columns": [{"key": "...", "label": "...", "type"?: ...}], "rows": [[...], ...]}]}.',
+  'diagram: {"format": "mermaid" | "svg", "source": "..."}.',
+  'page: {"files": {"<path>": "<source>"}, "entry": "<path>", "packages"?: {"<npm name>": "<exact version>"}}, an HTML or React page compiled into one file.',
+  'theme, where a kind takes one, is {"colors"?: {...}, "fontFamily"?: "...", "radius"?: "..."} over OpenBot\'s own design.',
+].join(" ");
+
+/**
+ * The `content` argument. Named on its own so the one place the kinds' schemas could replace the open
+ * object is here.
+ */
+export const artifactContentParameter = z
+  .record(z.string(), z.unknown())
+  .describe(CONTENT_SHAPES);
+
+const artifactId = z
+  .string()
+  .min(1)
+  .max(64)
+  .describe("The artifact's id, as an earlier artifact answer gave it.");
+
+const ifVersion = z
+  .number()
+  .int()
+  .min(1)
+  .describe(
+    "The version you last read or wrote, from the answer that gave it to you. If the artifact has moved on since, nothing is changed and you are told the current version.",
+  );
+
+const note = z
+  .string()
+  .max(500)
+  .optional()
+  .describe("What changed in this version, in a few words.");
+
+export const artifactCreateParameters = z.object({
+  kind: z
+    .enum(ARTIFACT_KIND_NAMES)
+    .describe(
+      "What it is. Prefer a typed kind: document for prose, slides for a deck, dashboard for figures and charts, sheet for rows and columns, diagram for a flow or a structure. Use page only for something interactive, or a look the typed kinds can't give.",
+    ),
+  title: z.string().min(1).max(200).describe("What it is called."),
+  content: artifactContentParameter,
+});
+
+export const artifactEditParameters = z.object({
+  id: artifactId,
+  if_version: ifVersion,
+  edits: z
+    .array(
+      z.object({
+        old: z
+          .string()
+          .min(1)
+          .describe(
+            "Text that appears exactly once in the artifact, character for character, with enough around it to be unique.",
+          ),
+        new: z.string().describe("What replaces it. Empty removes it."),
+      }),
+    )
+    .min(1)
+    .max(100)
+    .describe(
+      "Applied in order, all or none. The text is a document's Markdown, a diagram's source or a page's file; for slides, a dashboard or a sheet it is the content as JSON with two-space indents, as artifact_read gives it.",
+    ),
+  file: z
+    .string()
+    .min(1)
+    .max(500)
+    .optional()
+    .describe("For a page, which file to edit. The page's entry when absent."),
+  note,
+});
+
+export const artifactRewriteParameters = z.object({
+  id: artifactId,
+  if_version: ifVersion,
+  content: artifactContentParameter,
+  note,
+});
+
+export const artifactPatchParameters = z.object({
+  id: artifactId,
+  if_version: ifVersion,
+  operations: z
+    .array(
+      z.object({
+        op: z.enum(["add", "remove", "replace", "move", "copy", "test"]),
+        path: z
+          .string()
+          .max(2000)
+          .describe(
+            "A JSON Pointer into the content, such as /slides/2/blocks/0/text or /datasets/sales/rows/-.",
+          ),
+        from: z
+          .string()
+          .max(2000)
+          .optional()
+          .describe("For move and copy, the JSON Pointer to take from."),
+        value: z
+          .unknown()
+          .optional()
+          .describe("For add, replace and test, the value."),
+      }),
+    )
+    .min(1)
+    .max(1000)
+    .describe(
+      "JSON Patch (RFC 6902) operations, applied in order, all or none.",
+    ),
+  note,
+});
+
+export const artifactReadParameters = z.object({
+  id: artifactId,
+  version: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe("An earlier version to read. The current one when absent."),
+});
+
+export const artifactListParameters = z.object({
+  search: z
+    .string()
+    .max(200)
+    .optional()
+    .describe("Part of an artifact's title."),
+  kind: z.enum(ARTIFACT_KIND_NAMES).optional(),
+  limit: z.number().int().min(1).max(50).optional(),
+});
+
+export const artifactVersionsParameters = z.object({ id: artifactId });
+
+export const artifactRestoreParameters = z.object({
+  id: artifactId,
+  version: z
+    .number()
+    .int()
+    .min(1)
+    .describe("The earlier version to bring back."),
+  if_version: ifVersion.describe(
+    "The artifact's current version, as you last read it, so a restore never undoes a change you haven't seen.",
+  ),
+  note,
+});
+
+export const artifactExportParameters = z.object({
+  id: artifactId,
+  format: z
+    .enum(ARTIFACT_EXPORT_FORMATS)
+    .describe(
+      "The file to make: pdf or png for any kind; docx or md for a document; pptx for slides; xlsx or csv for a sheet or a dashboard's data; html for a page.",
+    ),
+  version: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe("An earlier version to export. The current one when absent."),
+});
+
+const shareRole = z.enum(["viewer", "editor"]);
+
+export const artifactShareParameters = z.object({
+  id: artifactId,
+  visibility: z
+    .enum(ARTIFACT_VISIBILITIES)
+    .optional()
+    .describe(
+      "Who can open it besides the people it is shared with: private (only them), organization (everybody in the organization), or public (anybody with its link). Unchanged when absent.",
+    ),
+  add: z
+    .array(
+      z.object({
+        who: z
+          .string()
+          .min(1)
+          .max(320)
+          .describe(
+            "A person's email address, or the name of a team in the organization. Someone outside the organization is sent an invitation by email.",
+          ),
+        role: shareRole.describe(
+          "viewer can open it; editor can also change it.",
+        ),
+      }),
+    )
+    .max(50)
+    .optional()
+    .describe("People and teams to share it with."),
+  remove: z
+    .array(z.string().min(1).max(320))
+    .max(50)
+    .optional()
+    .describe(
+      "Email addresses or team names to take off it. Their access ends at once.",
+    ),
+});
+
+/**
+ * How OpenBot asks before a Bot changes who can open an artifact: the approval gate's tool ref, which
+ * the server asks under and the approval card names (`approvalPhrase` in tool-name.ts).
+ */
+export const ARTIFACT_SHARE_TOOL_REF = "openbot/artifact_share";
+
+/**
+ * What the approval card asks, from the share's arguments and the artifact it names (`target.artifact`):
+ * "share “Q4 launch plan” with anyone who has the link", "make “Q4 launch plan” private",
+ * "share “Q4 launch plan” with sam@example.com and 2 others".
+ */
+export function artifactShareAsk(args: unknown, target: unknown): string {
+  const given = (args && typeof args === "object" ? args : {}) as {
+    visibility?: unknown;
+    add?: unknown;
+    remove?: unknown;
+  };
+  const artifact =
+    target && typeof target === "object"
+      ? (target as { artifact?: { title?: unknown } }).artifact
+      : undefined;
+  const title =
+    typeof artifact?.title === "string" && artifact.title.trim()
+      ? `“${artifact.title.trim()}”`
+      : "an artifact";
+  const added = Array.isArray(given.add)
+    ? given.add.flatMap((entry) =>
+        entry &&
+        typeof entry === "object" &&
+        typeof (entry as { who?: unknown }).who === "string"
+          ? [(entry as { who: string }).who.trim()]
+          : [],
+      )
+    : [];
+  const removed = Array.isArray(given.remove) ? given.remove.length : 0;
+  const visibility =
+    typeof given.visibility === "string" ? given.visibility : undefined;
+  const changes = [visibility, added.length > 0, removed > 0].filter(
+    Boolean,
+  ).length;
+  if (changes > 1) return `change who can open ${title}`;
+  if (visibility === "public")
+    return `share ${title} with anyone who has the link`;
+  if (visibility === "organization")
+    return `share ${title} with your organization`;
+  if (visibility === "private") return `make ${title} private`;
+  if (added.length === 1) return `share ${title} with ${added[0]}`;
+  if (added.length > 1)
+    return `share ${title} with ${added[0]} and ${added.length - 1} ${added.length === 2 ? "other" : "others"}`;
+  if (removed > 0) return `take people off ${title}`;
+  return `change who can open ${title}`;
+}
+
+/** Every tool's description, written for the model. */
+export const ARTIFACT_TOOL_DESCRIPTIONS: Record<ArtifactToolName, string> = {
+  [ARTIFACT_CREATE_TOOL]:
+    "Make an artifact: a document, deck, dashboard, sheet, diagram or page the person can open beside the conversation, keep, edit and share, with its own link and version history. Use it for substantial work they will want to keep, reuse or share, not for short answers. Make one artifact per piece of work and change it afterwards rather than making another. It is private to the person you work for until it is shared. Answers with its id, its version (1) and its link.",
+  [ARTIFACT_EDIT_TOOL]:
+    "Change part of an artifact by replacing exact pieces of text. Best for small changes: a sentence, a figure, a heading, a few lines. Each old text must appear exactly once; if one matches nothing or more than once, nothing is changed and you are told which one and how many times it matched, so read the artifact again and send a piece that is unique. Answers with the new version and the link.",
+  [ARTIFACT_REWRITE_TOOL]:
+    "Replace an artifact's whole content with new content of the same kind, as a new version. Use it only when most of the artifact changes; for a small change use artifact_edit or artifact_patch. Answers with the new version and the link.",
+  [ARTIFACT_PATCH_TOOL]:
+    "Change values inside a deck, dashboard or sheet with JSON Patch, without sending the rest: retitle a slide, add a row, change a widget's chart type. Applies all or none; an operation that can't apply changes nothing and you are told which one. Answers with the new version and the link.",
+  [ARTIFACT_READ_TOOL]:
+    "Read an artifact's content and its current version, or an earlier version's content. Read before you change an artifact you did not just write, and again whenever you are told it has moved on.",
+  [ARTIFACT_LIST_TOOL]:
+    "Find the artifacts the person can open, most recently changed first, by part of a title or by kind. Use it when they refer to something made earlier that is not in this conversation.",
+  [ARTIFACT_VERSIONS_TOOL]:
+    "List an artifact's versions, newest first, with who made each one (the person, a Bot for them, or a connected Bot), what changed and when.",
+  [ARTIFACT_RESTORE_TOOL]:
+    "Bring back an earlier version of an artifact. It becomes a new version on top, and nothing is lost: restoring version 2 of an artifact at version 5 makes version 6, a copy of 2. Answers with the new version and the link.",
+  [ARTIFACT_EXPORT_TOOL]:
+    "Turn an artifact into a real file the person can download, such as a .pptx, .docx, .xlsx or .pdf, and put it in this conversation. Use it only when the person asks for a file; otherwise the artifact itself is the result. Answers with the file.",
+  [ARTIFACT_SHARE_TOOL]:
+    "Change who can open an artifact: make it visible to the organization or to anyone with its link, or back to private, and share it with people or teams as viewers or editors, or take them off. OpenBot asks the person before anything changes, so don't ask them first. Answers with who can open it now.",
+};
+
+/** The parameters of every tool, by name. */
+export const ARTIFACT_TOOL_PARAMETERS = {
+  [ARTIFACT_CREATE_TOOL]: artifactCreateParameters,
+  [ARTIFACT_EDIT_TOOL]: artifactEditParameters,
+  [ARTIFACT_REWRITE_TOOL]: artifactRewriteParameters,
+  [ARTIFACT_PATCH_TOOL]: artifactPatchParameters,
+  [ARTIFACT_READ_TOOL]: artifactReadParameters,
+  [ARTIFACT_LIST_TOOL]: artifactListParameters,
+  [ARTIFACT_VERSIONS_TOOL]: artifactVersionsParameters,
+  [ARTIFACT_RESTORE_TOOL]: artifactRestoreParameters,
+  [ARTIFACT_EXPORT_TOOL]: artifactExportParameters,
+  [ARTIFACT_SHARE_TOOL]: artifactShareParameters,
+} as const satisfies Record<ArtifactToolName, z.ZodType>;
+
+/* ------------------------------------------------------------------------------------------------
+ * Answers. Every answer is one JSON object, `{ ok: true, ... }` or `{ ok: false, ... }`, which the
+ * model reads and the app draws a card from. A refusal is an answer, never a thrown error, so the
+ * Bot can act on it and the person sees what happened.
+ * --------------------------------------------------------------------------------------------- */
+
+/** Who made a version. The API's `ArtifactAuthorKind`. */
+export type ArtifactAuthorKindName = "person" | "bot" | "connected-bot";
+
+/** One artifact, as every answer names it. */
+export type ArtifactRef = {
+  id: string;
+  title: string;
+  kind: string;
+  /** The version this answer is about: the one just written, read or exported. */
+  version: number;
+  /** The artifact's link, for the person and for the Bot to give them. */
+  url: string;
+  visibility: string;
+};
+
+export type ArtifactVersionEntry = {
+  version: number;
+  author: { kind: string; name: string | null; onBehalfOf?: string | null };
+  note: string | null;
+  createdAt: string;
+  restoredFrom?: number | null;
+  current: boolean;
+};
+
+export type ArtifactExportedFile = {
+  attachmentId: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  /** The stored form every message uses, `/api/attachments/<id>`. */
+  url: string;
+};
+
+export type ArtifactShareEntry = {
+  who: string;
+  role: "viewer" | "editor";
+  /** member: someone in the organization; team: a team; invited: an email invitation. */
+  kind: "member" | "team" | "invited";
+};
+
+export type ArtifactAnswer =
+  /** create, edit, rewrite, patch, restore: the artifact and the version written. */
+  | { ok: true; artifact: ArtifactRef; restoredFrom?: number }
+  /** read: the artifact, the version read and its content. */
+  | {
+      ok: true;
+      artifact: ArtifactRef;
+      currentVersion: number;
+      content: unknown;
+    }
+  /** list */
+  | { ok: true; artifacts: ArtifactRef[] }
+  /** versions */
+  | { ok: true; artifact: ArtifactRef; versions: ArtifactVersionEntry[] }
+  /** export: the artifact and the file made from it. */
+  | { ok: true; artifact: ArtifactRef; file: ArtifactExportedFile }
+  /** share: who can open it now. */
+  | {
+      ok: true;
+      artifact: ArtifactRef;
+      shared: { visibility: string; people: ArtifactShareEntry[] };
+    }
+  | ArtifactRefusal;
+
+export type ArtifactRefusal = {
+  ok: false;
+  /** What the Bot is told: what went wrong and what to do next. */
+  reason: string;
+  /** The write was built on an older version: this is the current one. */
+  conflict?: { currentVersion: number };
+  /** An edit that could not apply: which one, from 0, and how many times its old text matched. */
+  failedEdit?: { index: number; matches: number };
+  /** A JSON Patch operation that could not apply, from 0, or null when the result was not valid. */
+  failedOperation?: { index: number | null };
+  /** The person declined, or OpenBot's policy refused it. */
+  refused?: true;
+  /** The artifact, where the refusal is about one the Bot can open. */
+  artifact?: ArtifactRef;
+};
+
+/**
+ * An answer as an object, from whichever form it arrives in: the object, its JSON, or its JSON
+ * written as a JSON string again. The built-in runtime hands a tool's text answer on as a JSON string
+ * (`"{\"ok\":true,...}"`), and a connected Bot's run hands it on as it was, so the same answer
+ * reaches the app both ways and must read the same.
+ */
+function parsedObject(
+  text: unknown,
+  depth = 0,
+): Record<string, unknown> | null {
+  if (typeof text === "object" && text !== null && !Array.isArray(text))
+    return text as Record<string, unknown>;
+  if (typeof text !== "string" || depth > 1) return null;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === "string"
+      ? parsedObject(parsed, depth + 1)
+      : typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One artifact as an answer names it, or null when the value is not one. */
+export function readArtifactRef(value: unknown): ArtifactRef | null {
+  const ref = parsedObject(value);
+  if (
+    !ref ||
+    typeof ref.id !== "string" ||
+    !ref.id ||
+    typeof ref.title !== "string" ||
+    typeof ref.kind !== "string" ||
+    typeof ref.version !== "number" ||
+    !Number.isInteger(ref.version) ||
+    ref.version < 1 ||
+    typeof ref.url !== "string" ||
+    typeof ref.visibility !== "string"
+  )
+    return null;
+  return {
+    id: ref.id,
+    title: ref.title,
+    kind: ref.kind,
+    version: ref.version,
+    url: ref.url,
+    visibility: ref.visibility,
+  };
+}
+
+/**
+ * An artifact tool's answer, read back from what the server answered, or null for anything that is
+ * not one (an error the run gave instead, a call still on its way).
+ */
+export function readArtifactAnswer(text: unknown): ArtifactAnswer | null {
+  const answer = parsedObject(text);
+  if (!answer || typeof answer.ok !== "boolean") return null;
+  if (answer.ok === false) {
+    if (typeof answer.reason !== "string") return null;
+    const refusal: ArtifactRefusal = { ok: false, reason: answer.reason };
+    const conflict = parsedObject(answer.conflict);
+    if (conflict && typeof conflict.currentVersion === "number")
+      refusal.conflict = { currentVersion: conflict.currentVersion };
+    const failedEdit = parsedObject(answer.failedEdit);
+    if (
+      failedEdit &&
+      typeof failedEdit.index === "number" &&
+      typeof failedEdit.matches === "number"
+    )
+      refusal.failedEdit = {
+        index: failedEdit.index,
+        matches: failedEdit.matches,
+      };
+    const failedOperation = parsedObject(answer.failedOperation);
+    if (
+      failedOperation &&
+      (typeof failedOperation.index === "number" ||
+        failedOperation.index === null)
+    )
+      refusal.failedOperation = { index: failedOperation.index };
+    if (answer.refused === true) refusal.refused = true;
+    const artifact = readArtifactRef(answer.artifact);
+    if (artifact) refusal.artifact = artifact;
+    return refusal;
+  }
+  if (Array.isArray(answer.artifacts)) {
+    return {
+      ok: true,
+      artifacts: answer.artifacts
+        .map(readArtifactRef)
+        .filter((ref): ref is ArtifactRef => ref !== null),
+    };
+  }
+  const artifact = readArtifactRef(answer.artifact);
+  if (!artifact) return null;
+  if (Array.isArray(answer.versions)) {
+    return {
+      ok: true,
+      artifact,
+      versions: answer.versions.flatMap((entry): ArtifactVersionEntry[] => {
+        const version = parsedObject(entry);
+        const author = parsedObject(version?.author);
+        if (
+          !version ||
+          typeof version.version !== "number" ||
+          typeof version.createdAt !== "string" ||
+          !author ||
+          typeof author.kind !== "string"
+        )
+          return [];
+        return [
+          {
+            version: version.version,
+            author: {
+              kind: author.kind,
+              name: typeof author.name === "string" ? author.name : null,
+              ...(typeof author.onBehalfOf === "string"
+                ? { onBehalfOf: author.onBehalfOf }
+                : {}),
+            },
+            note: typeof version.note === "string" ? version.note : null,
+            createdAt: version.createdAt,
+            ...(typeof version.restoredFrom === "number"
+              ? { restoredFrom: version.restoredFrom }
+              : {}),
+            current: version.current === true,
+          },
+        ];
+      }),
+    };
+  }
+  const file = parsedObject(answer.file);
+  if (file) {
+    if (
+      typeof file.attachmentId !== "string" ||
+      typeof file.name !== "string" ||
+      typeof file.mimeType !== "string" ||
+      typeof file.sizeBytes !== "number" ||
+      typeof file.url !== "string"
+    )
+      return null;
+    return {
+      ok: true,
+      artifact,
+      file: {
+        attachmentId: file.attachmentId,
+        name: file.name,
+        mimeType: file.mimeType,
+        sizeBytes: file.sizeBytes,
+        url: file.url,
+      },
+    };
+  }
+  const shared = parsedObject(answer.shared);
+  if (shared) {
+    if (typeof shared.visibility !== "string" || !Array.isArray(shared.people))
+      return null;
+    return {
+      ok: true,
+      artifact,
+      shared: {
+        visibility: shared.visibility,
+        people: shared.people.flatMap((entry): ArtifactShareEntry[] => {
+          const person = parsedObject(entry);
+          if (
+            !person ||
+            typeof person.who !== "string" ||
+            (person.role !== "viewer" && person.role !== "editor") ||
+            (person.kind !== "member" &&
+              person.kind !== "team" &&
+              person.kind !== "invited")
+          )
+            return [];
+          return [{ who: person.who, role: person.role, kind: person.kind }];
+        }),
+      },
+    };
+  }
+  if ("content" in answer && typeof answer.currentVersion === "number")
+    return {
+      ok: true,
+      artifact,
+      currentVersion: answer.currentVersion,
+      content: answer.content,
+    };
+  return {
+    ok: true,
+    artifact,
+    ...(typeof answer.restoredFrom === "number"
+      ? { restoredFrom: answer.restoredFrom }
+      : {}),
+  };
+}
