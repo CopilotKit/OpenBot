@@ -17,10 +17,11 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import { MotionConfig, motion, useReducedMotion } from "motion/react";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { CustomAgentCta } from "@/components/agents/custom-agent-cta";
 import { HarnessMark } from "@/components/agents/harness-mark";
 import AgentOrb from "@/components/agents/orb/agent-orb";
+import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { RoutinesAppHint } from "@/components/routines/routines-app-hint";
@@ -79,6 +80,9 @@ import {
   failureSaid,
   loadFailure,
 } from "@/lib/load-failure";
+import { canChoose } from "@/lib/models/connections";
+import { botDefaultFor, type ModelPick, shownPick } from "@/lib/models/effort";
+import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { useOrganizationAudience } from "@/lib/organizations/queries";
 import { type PluginServer, pluginKeys } from "@/lib/plugins/queries";
 import { cn } from "@/lib/utils";
@@ -223,6 +227,12 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
   const isolationAllowed = mine?.capabilities.isolatedComputers !== false;
   /** Shared with the person's own computer unless they tick it. */
   const [isolated, setIsolated] = useState(false);
+  /*
+   * The Bot's default model, for a Bot that runs here: none until the person picks one, so a Bot
+   * made without touching it is made as before, on the deployment's default.
+   */
+  const { data: catalogue } = useQuery(modelCatalogueQueryOptions());
+  const [defaultPick, setDefaultPick] = useState<ModelPick>();
   const [step, setStep] = useState<Step>("about");
   const [direction, setDirection] = useState(1);
   const [name, setName] = useState("");
@@ -339,6 +349,10 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
       // that runs here is made on. None for an agent somebody already runs, since nobody said what
       // is behind its address.
       ...(framework ? { harness: framework } : {}),
+      // Only a Bot that runs here takes OpenBot's model; an agent somebody runs picks its own.
+      ...(!managed && defaultPick
+        ? { defaultModel: botDefaultFor(defaultPick, catalogue) }
+        : {}),
     });
     /*
      * The ticked apps, given once the Bot exists. A refusal is not a failed create: the Bot is made,
@@ -512,6 +526,30 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
                   }}
                   onVisibility={setVisibility}
                   visibility={visibility}
+                  modelField={
+                    builtInAvailable && canChoose(catalogue) ? (
+                      <Field>
+                        <FieldLabel>
+                          Default model
+                          <span className="font-normal text-muted-foreground">
+                            Optional
+                          </span>
+                        </FieldLabel>
+                        <ModelPicker
+                          catalogue={catalogue}
+                          // Leaving for Settings would lose everything typed here.
+                          connectMore={false}
+                          onChange={setDefaultPick}
+                          showValue
+                          value={defaultPick ?? shownPick(null, catalogue)}
+                        />
+                        <FieldDescription>
+                          New conversations with this Bot start on this model.
+                          You can change it later in its Setup.
+                        </FieldDescription>
+                      </Field>
+                    ) : null
+                  }
                 />
                 {!builtInAvailable && (
                   <p className="mt-3 text-sm text-muted-foreground">
@@ -715,7 +753,10 @@ function AboutStep({
   onName,
   onInstructions,
   onVisibility,
+  modelField,
 }: {
+  /** The Default model field, for a Bot that runs here and has models to choose from. */
+  modelField?: ReactNode;
   name: string;
   nameError?: string;
   instructions: string;
@@ -772,6 +813,7 @@ function AboutStep({
           value={instructions}
         />
       </Field>
+      {modelField}
       {personal ? (
         <BusinessComputerLink />
       ) : (
