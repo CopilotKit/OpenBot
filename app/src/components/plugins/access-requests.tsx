@@ -204,7 +204,14 @@ function AccessRequestRow({
   return (
     <Item
       aria-current={marked ? "true" : undefined}
-      className={cn(marked && "bg-muted/50")}
+      /*
+       * The fill is the mark, and the focus's sign too: the row is focused only by arriving, never by
+       * Tab, so the keyboard ring drawn round it on arrival read as a second, louder highlight.
+       */
+      className={cn(
+        marked &&
+          "bg-muted focus-visible:border-transparent focus-visible:ring-0",
+      )}
       data-marked={marked || undefined}
       data-request={request.id}
       ref={row}
