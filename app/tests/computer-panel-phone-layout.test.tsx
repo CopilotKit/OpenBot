@@ -19,7 +19,9 @@ import { test } from "./renderer-crash";
  * opened itself, and on a narrow window it opens as a sheet over the whole conversation. The Bot
  * then stopped and asked the person to take over ("The Bot needs you", with Take control), and that
  * card sat in the conversation under the sheet, where the person could neither see it nor press it.
- * The Computer still opens itself while the Bot browses; a card that waits on the person closes it.
+ * The Computer no longer opens itself while the Bot browses: its button shows that the Bot is using
+ * it, and the person opens it. It still opens itself for what only it can show (the masked box for a
+ * password), and a card that waits on the person closes it on a narrow window.
  *
  * The real conversation route is drawn in the app's frame, bundled from the fixture beside this
  * file, with the app's stylesheet, against a real HTTP server on this machine that answers at the
@@ -478,9 +480,20 @@ const fits = (page: Page) =>
 describe.skipIf(!asked)("a Bot asking something of the person", () => {
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const) {
-      test(`while the Bot browses, on a phone: the Computer still opens itself, in ${engine}, ${theme}`, async () => {
+      test(`while the Bot browses, on a phone: the Computer stays shut and its button says it is in use, in ${engine}, ${theme}`, async () => {
         const page = await asking("nothing", engine, theme, PHONE);
         try {
+          // The button marks the Bot using its computer, and nothing covers the conversation.
+          const computer = page.getByRole("button", { name: "Open Computer" });
+          // Drawn inside the button, so not a role of its own to a screen reader: found by its label.
+          const inUse = computer.locator('[aria-label="In use"]');
+          await inUse.waitFor({ state: "attached", timeout: 20_000 });
+          // It arrived after the page was styled, so style what it draws with, then it is seen.
+          await style(page);
+          expect(await inUse.isVisible()).toBe(true);
+          expect(await page.getByRole("dialog").count()).toBe(0);
+          // Opened by the person, it is the sheet it was.
+          await computer.click();
           const sheet = page.getByRole("dialog", { name: "Computer" });
           await sheet
             .getByRole("region", { name: "Computer sidebar" })
