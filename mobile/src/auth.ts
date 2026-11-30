@@ -247,12 +247,17 @@ async function whoIsSignedIn(token: string): Promise<SignedInPerson | null> {
   };
 }
 
-/** Read again who is signed in. Unreachable, the person stays as they were, and the error says why. */
-async function readSession(): Promise<void> {
+/**
+ * Read again who is signed in. Unreachable, the person stays as they were, and the error says why. After a fresh
+ * sign-in (`fresh`), the organization the person last picked on this phone is let go before anybody reads it: they work
+ * in the one they picked as they signed in, which their new token is in.
+ */
+async function readSession({ fresh = false } = {}): Promise<void> {
   try {
     const token = await getAccessToken();
     const person = token ? await whoIsSignedIn(token) : null;
     if (!person) await forget();
+    else if (fresh) await organizationStore.forget(person.id).catch(() => {});
     publish({
       data: person ? { user: person } : null,
       isPending: false,
@@ -336,7 +341,7 @@ export async function signIn(
   if (replaced && replaced !== answer.grant.refreshToken)
     void revoke(found.revocationEndpoint, [[replaced, "refresh_token"]]);
   publish({ ...state, isPending: true });
-  await readSession();
+  await readSession({ fresh: true });
   if (!state.data) throw state.error ?? new SignInError(NOT_FINISHED);
   return true;
 }
@@ -384,7 +389,7 @@ export const authClient = {
   /** Who is signed in. Pending until the phone has asked OpenBot once. */
   useSession() {
     const current = useSyncExternalStore(subscribe, snapshot, snapshot);
-    return { ...current, refetch: readSession };
+    return { ...current, refetch: () => readSession() };
   },
   getAccessToken,
   refreshAfterRefusal,
@@ -409,7 +414,8 @@ export const openInSystemBrowser = openWith(WebBrowser.openAuthSessionAsync);
 
 /**
  * Where each person's pick of organization is kept on this phone (../organization.ts): beside the sign-in, one place
- * for each OpenBot and each person on it, so a phone people share opens in each one's own pick.
+ * for each OpenBot and each person on it, so a phone people share opens in each one's own pick. A fresh sign-in lets
+ * the person's pick go (`readSession`), so they land in the organization they picked as they signed in.
  */
 const pickedOrganization = (person: string) =>
   `openbot-${endpoint.host}-organization-${person}`.replace(
@@ -420,6 +426,7 @@ export const organizationStore: OrganizationStore = {
   read: (person) => SecureStore.getItemAsync(pickedOrganization(person)),
   write: (person, id) =>
     SecureStore.setItemAsync(pickedOrganization(person), id),
+  forget: (person) => SecureStore.deleteItemAsync(pickedOrganization(person)),
 };
 
 /**

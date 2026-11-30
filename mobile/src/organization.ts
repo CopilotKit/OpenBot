@@ -1,12 +1,13 @@
 /**
  * The organization the signed-in person is working in, read once per sign-in.
  *
- * A person can belong to several organizations, and picks the one they work in on the phone (the switcher on Home).
- * Their pick is kept on the phone, so it is still theirs after the app is opened again. Until they pick, it is the
- * server's answer: the active one in the list of their own, else the one they joined first. A pick that is no longer
- * in their list (they left it, it was deleted, or somebody else signed in on this phone) is not used. Every request the
- * API addresses by organization goes to it, and every request names it (`OpenBot-Organization`). It imports nothing,
- * so it can be tested without a phone.
+ * A person can belong to several organizations, and picks the one they work in as they sign in, or later on the phone
+ * (the switcher on Home). A pick on the phone is kept there, so it is still theirs after the app is opened again, until
+ * they sign in afresh: then it is let go (../auth.ts), and they work in the one they picked as they signed in. Until
+ * they pick on the phone, it is the server's answer: the active one in the list of their own (the one their token was
+ * signed in to), else the one they joined first. A pick that is no longer in their list (they left it, it was deleted,
+ * or somebody else signed in on this phone) is not used. Every request the API addresses by organization goes to it,
+ * and every request names it (`OpenBot-Organization`). It imports nothing, so it can be tested without a phone.
  */
 
 export type ListedOrganization = {
@@ -47,17 +48,20 @@ export const ORGANIZATION_HEADER = "OpenBot-Organization";
 
 /**
  * Where each person's pick is kept on the phone, by who they are (`person`, their account's id): a phone shared by
- * several people opens in each one's own pick. Reading may answer null: nothing picked yet.
+ * several people opens in each one's own pick. Reading may answer null: nothing picked yet. `forget` lets a person's
+ * pick go, on a fresh sign-in.
  */
 export type OrganizationStore = {
   read(person: string): Promise<string | null>;
   write(person: string, id: string): Promise<void>;
+  forget(person: string): Promise<void>;
 };
 
 /** A phone that keeps nothing: the server's answer every time. */
 const NOTHING_KEPT: OrganizationStore = {
   read: async () => null,
   write: async () => {},
+  forget: async () => {},
 };
 
 /** The one the person is working in: the one they picked, while it is theirs, else the active one, else the first. */

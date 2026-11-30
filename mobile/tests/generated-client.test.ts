@@ -445,6 +445,9 @@ mock.module("../src/auth", () => ({
     write: async (person: string, id: string) => {
       secure.set(person, id);
     },
+    forget: async (person: string) => {
+      secure.delete(person);
+    },
   },
 }));
 mock.module("expo-crypto", () => ({
