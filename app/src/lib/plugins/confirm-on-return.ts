@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { appSetupQueryOptions } from "@/lib/apps/queries";
+import { appSetupQueryOptions, appsQueryOptions } from "@/lib/apps/queries";
 import { desktopShell } from "@/lib/desktop/shell";
+import { fromDirectory } from "./provider-vocabulary";
 import { pluginKeys } from "./queries";
 
 /** The consents waiting for the window to be back in front, by app key, with how each is confirmed. */
@@ -39,14 +40,32 @@ export function confirmOnReturn(
 
 async function confirmPending(): Promise<void> {
   const queryClient = client;
-  const confirms = [...pending.values()];
+  const waiting = [...pending.entries()];
   pending.clear();
   client = null;
-  if (!queryClient || confirms.length === 0) return;
+  if (!queryClient || waiting.length === 0) return;
   const setup = await queryClient
     .fetchQuery(appSetupQueryOptions())
     .catch(() => null);
   if (setup?.authorizesPerAction) return;
+  /*
+   * ONLY AN APP FROM THE DIRECTORY IS CONFIRMED. Its account is held by the service that signed the
+   * person in, so the window asks that service whether it is there. An app OpenBot signs the person
+   * in to itself (a catalogue app, or a server added by its address) is recorded by OpenBot's own
+   * sign-in page before the person is even back, and there is nothing to confirm: asking was refused
+   * as "That app doesn't connect this way." after every one of those sign-ins, though each had
+   * connected. Where the list of apps can't be read, every consent is confirmed, as before.
+   */
+  const apps = await queryClient
+    .fetchQuery(appsQueryOptions())
+    .catch(() => null);
+  const confirms = waiting
+    .filter(
+      ([serverId]) =>
+        apps === null ||
+        apps.some((app) => app.id === serverId && fromDirectory(app)),
+    )
+    .map(([, ask]) => ask);
   // A refusal is not the window's to report: the lists read again say whether it is connected.
   await Promise.allSettled(confirms.map((ask) => ask()));
   await queryClient.invalidateQueries({ queryKey: pluginKeys.all });

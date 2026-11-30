@@ -7,6 +7,7 @@ import {
   listTaskTurns,
 } from "@/lib/api/generated/tasks/tasks";
 import { organizationId } from "@/lib/api/request";
+import { ClientError } from "@/lib/client";
 
 /*
  * The person's tasks: what Start makes of an item a Bot's check-in found. Each runs in a conversation
@@ -178,20 +179,49 @@ export const delegatingConversationsQueryOptions = () =>
   queryOptions({ ...taskListQueryOptions(), select: workingOrigins });
 
 /**
+ * Whether a refusal says this OpenBot has no such task for the person: the task's own not-found,
+ * never the organization's (a 404 `ORGANIZATION_NOT_FOUND`, which the query client answers for the
+ * whole app).
+ */
+export function taskNotFound(error: unknown): boolean {
+  return (
+    error instanceof ClientError &&
+    error.status === 404 &&
+    error.code === "NOT_FOUND"
+  );
+}
+
+/**
  * One task, as its card in the conversation that asked for it reads it: kept live while it works or
  * waits on the person, and left alone once it is done or couldn't finish.
+ *
+ * NULL IS AN ANSWER: THIS OPENBOT HAS NO SUCH TASK. A conversation can name a task that is not here:
+ * a conversation moved from another OpenBot carries its messages, and with them the cards of tasks
+ * that stayed behind. Read as a failure, such a task was asked for again by every card that drew it,
+ * on every mount and on every work event in any conversation, and its card said Working for ever.
+ * Answered as null it is asked once, never read again (`staleTime`), and its cards draw nothing.
  */
 export const taskQueryOptions = (id: string) =>
   queryOptions({
     queryKey: taskKeys.one(id),
-    queryFn: async (): Promise<BotTask> =>
-      botTaskOf(
-        (
-          await getTask(organizationId(), id, {
-            fallback: "Couldn't load this task",
-          })
-        ).task,
-      ),
+    queryFn: async (): Promise<BotTask | null> => {
+      try {
+        return botTaskOf(
+          (
+            await getTask(organizationId(), id, {
+              fallback: "Couldn't load this task",
+            })
+          ).task,
+        );
+      } catch (error) {
+        if (taskNotFound(error)) return null;
+        throw error;
+      }
+    },
+    staleTime: (query) =>
+      query.state.status === "success" && query.state.data === null
+        ? Number.POSITIVE_INFINITY
+        : 0,
     refetchInterval: (query) =>
       query.state.data && moving(query.state.data.status) ? LIVE_MS : false,
   });

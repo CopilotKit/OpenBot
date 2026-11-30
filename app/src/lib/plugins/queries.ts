@@ -115,6 +115,9 @@ export function grantedPluginsOf(grants: readonly BotGrant[]): GrantedPlugins {
 export const pluginKeys = {
   all: ["plugins"] as const,
   forAgent: (agentId: string) => ["plugins", "for-agent", agentId] as const,
+  /** Under {@link pluginKeys.forAgent}, so anything that refreshes a Bot's grants refreshes these. */
+  skillsForAgent: (agentId: string) =>
+    ["plugins", "for-agent", agentId, { kind: "skill" }] as const,
   connections: () => ["plugins", "connections"] as const,
   sharedConnection: (serverId: string) =>
     ["plugins", "shared-connection", serverId] as const,
@@ -377,13 +380,34 @@ export function connectionSiblingsQueryOptions(serverId: string) {
 }
 
 /**
- * Polled grant snapshot for what the active Bot should be offered; call-time checks still enforce.
+ * How long a Bot's grants, once read, are taken as they stand: coming back to the window within this
+ * asks nothing, and after it asks once.
+ */
+const GRANTS_FRESH_MS = 60_000;
+
+/**
+ * NOT POLLED. A Bot's grants change when somebody changes them, and every write that does
+ * (giving or taking an app, a skill, a Bot made) invalidates `pluginKeys.all`. Otherwise they are
+ * read when a screen first needs them and again when the person comes back to the window.
+ *
+ * It was polled every 15 seconds, every page of it. With the home page reading every Bot's grants,
+ * one browser in an organization of 29 to 47 Bots holding ~2,000 grants each asked 750 to 850
+ * times a minute while it sat there, and slowed OpenBot Cloud for everybody (2026-11-30).
+ */
+const NOT_POLLED = {
+  staleTime: GRANTS_FRESH_MS,
+  refetchOnWindowFocus: true,
+} as const;
+
+/**
+ * Everything one Bot holds now: its apps' actions and its skills, for its own page. Call-time
+ * checks still enforce what it may use. Not polled ({@link NOT_POLLED}).
  */
 export function agentPluginsQueryOptions(agentId: string) {
   return queryOptions({
     queryKey: pluginKeys.forAgent(agentId),
     enabled: agentId.length > 0,
-    refetchInterval: 15_000,
+    ...NOT_POLLED,
     queryFn: async ({ signal }): Promise<GrantedPlugins> => {
       const options = { signal, fallback: "Couldn't load this Bot's apps." };
       // Every grant the Bot holds, page after page, so a Bot given a whole large app is read whole.
@@ -397,6 +421,39 @@ export function agentPluginsQueryOptions(agentId: string) {
         return { items: page.grants, nextCursor: page.nextCursor };
       });
       return grantedPluginsOf(grants);
+    },
+  });
+}
+
+/** One skill a Bot holds, as a `/` command is drawn from it. */
+export type BotSkill = GrantedPlugins["skills"][number];
+
+/**
+ * The skills one Bot holds, and nothing else it was given: what a composer's `/` menu and a run's
+ * offer read.
+ *
+ * ASKED BY KIND. The home page reads this for every Bot in the roster. Read through
+ * {@link agentPluginsQueryOptions} it fetched every grant of every Bot (a Bot given a few large apps
+ * whole holds ~2,000 actions, twenty pages) to find a handful of skills. `kind=skill` answers just
+ * the skills, almost always on one page. Not polled ({@link NOT_POLLED}).
+ */
+export function agentSkillsQueryOptions(agentId: string) {
+  return queryOptions({
+    queryKey: pluginKeys.skillsForAgent(agentId),
+    enabled: agentId.length > 0,
+    ...NOT_POLLED,
+    queryFn: async ({ signal }): Promise<BotSkill[]> => {
+      const options = { signal, fallback: "Couldn't load this Bot's skills." };
+      const grants = await everyPage(async (cursor) => {
+        const page = await listBotGrants(
+          organizationId(),
+          agentId,
+          { kind: "skill", limit: 100, ...(cursor ? { cursor } : {}) },
+          options,
+        );
+        return { items: page.grants, nextCursor: page.nextCursor };
+      });
+      return grantedPluginsOf(grants).skills;
     },
   });
 }

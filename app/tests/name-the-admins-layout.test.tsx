@@ -231,6 +231,9 @@ describe.skipIf(!asked)("the admins, named where a member reads them", () => {
             await card
               .getByRole("button", { name: "Request access to Gmail" })
               .click();
+            await card
+              .getByRole("button", { name: "Send request for Gmail" })
+              .click();
             await card.getByText(SENT, { exact: true }).waitFor({
               timeout: 15_000,
             });
@@ -258,6 +261,9 @@ describe.skipIf(!asked)("the admins, named where a member reads them", () => {
 
             await row
               .getByRole("button", { name: "Request access to Gmail" })
+              .click();
+            await row
+              .getByRole("button", { name: "Send request for Gmail" })
               .click();
             await row.getByText(SENT, { exact: true }).waitFor({
               timeout: 15_000,

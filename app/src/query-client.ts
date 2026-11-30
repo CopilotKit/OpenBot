@@ -11,9 +11,9 @@ import {
   type QueryObserverOptions,
 } from "@tanstack/react-query";
 import {
-  pendingDeletionRefusal,
-  showPendingDeletion,
-} from "@/lib/account-deletion/pending";
+  beingDeletedRefusal,
+  showBeingDeleted,
+} from "@/lib/account-deletion/being-deleted";
 import {
   HELD_OUT_NOW,
   heldOutBySso,
@@ -155,7 +155,7 @@ class OpenBotQueryClient extends QueryClient {
           if (
             inNoOrganization(error) ||
             heldOutBySso(error) ||
-            pendingDeletionRefusal(error) ||
+            beingDeletedRefusal(error) ||
             refusedInOrganization(error) ||
             askAgainAfterMs(error) !== undefined
           )
@@ -180,11 +180,11 @@ function holdOutWhenRefusedForIt(error: unknown): void {
 }
 
 /**
- * A refusal because the person's account is scheduled to be deleted, from any read or write while
- * the app is open: the app gives way to the pending page at once (lib/account-deletion/pending.ts).
+ * A refusal because the person's account is being deleted, from any read or write while the app is
+ * open: the app gives way to the being-deleted page at once (lib/account-deletion/being-deleted.ts).
  */
-function showPendingWhenRefusedForIt(error: unknown): void {
-  if (pendingDeletionRefusal(error)) showPendingDeletion();
+function showBeingDeletedWhenRefusedForIt(error: unknown): void {
+  if (beingDeletedRefusal(error)) showBeingDeleted();
 }
 
 /** Any read in the cache, as its events hand it over. */
@@ -249,7 +249,7 @@ export const queryClient = new OpenBotQueryClient({
   queryCache: new QueryCache({
     onError: (error, query) => {
       holdOutWhenRefusedForIt(error);
-      showPendingWhenRefusedForIt(error);
+      showBeingDeletedWhenRefusedForIt(error);
       askAgainWhenTold(error, query);
       askWhetherStillMemberWhenRefused(error, query.queryKey);
     },
@@ -257,7 +257,7 @@ export const queryClient = new OpenBotQueryClient({
   mutationCache: new MutationCache({
     onError: (error) => {
       holdOutWhenRefusedForIt(error);
-      showPendingWhenRefusedForIt(error);
+      showBeingDeletedWhenRefusedForIt(error);
       askWhetherStillMemberWhenRefused(error, undefined);
     },
   }),
