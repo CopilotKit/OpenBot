@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { relativeTime } from "@/lib/relative-time";
 import type { RoutineRecord, RoutineRunRecord } from "@/lib/routines/queries";
+import { runSourceLabel } from "@/lib/routines/run-source";
 import { cn } from "@/lib/utils";
 import { useRoutineRuns } from "./use-routine-runs";
 import { failureSaid } from "@/lib/load-failure";
@@ -173,12 +174,7 @@ export function RoutineRuns({ routine }: { routine: RoutineRecord }) {
               </span>
             ) : null}
             <span className="text-muted-foreground">
-              {run.source === "run_now"
-                ? "Run now"
-                : run.source === "trigger"
-                  ? "Triggered"
-                  : "Scheduled"}{" "}
-              · {relativeTime(run.startedAt)}
+              {runSourceLabel(run.source)} · {relativeTime(run.startedAt)}
             </span>
             {routine.conversation.gone ? null : (
               <Link

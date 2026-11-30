@@ -171,6 +171,29 @@ test("Run now says it started and links to the conversation the Bot posts in", a
   await view.findByText("A conversation");
 });
 
+test("the run a person started reads Manual under Runs, and only the button says Run now", async () => {
+  serving();
+  const view = draw();
+  const user = userEvent.setup({ document });
+  await user.click(await view.findByRole("button", { name: RUN_BUTTON }));
+
+  // The run the press started, as its row under Runs says it.
+  const runs = (await view.findByRole("heading", { name: "Runs" })).closest(
+    "section",
+  ) as HTMLElement;
+  expect(runs).toBeTruthy();
+  await within(runs).findByText(/^Manual · /);
+  expect(runs.textContent).not.toContain("Run now");
+
+  // Run now is still the button's word, and nothing else on the page says it.
+  const button = view.getByRole("button", { name: RUN_BUTTON });
+  expect(within(button).getByText("Run now")).toBeTruthy();
+  const saying = view
+    .getAllByText(/Run now/)
+    .filter((element) => !button.contains(element));
+  expect(saying).toEqual([]);
+});
+
 test("while the server is asked, the row says it is starting and can't be pressed again", async () => {
   let release = () => {};
   const hold = new Promise<void>((resolve) => {
