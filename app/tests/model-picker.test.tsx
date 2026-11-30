@@ -83,6 +83,10 @@ let saved: Record<string, ConversationModel> = {};
 let writes: ({ channelId: string } & ConversationModel)[] = [];
 /** What the server offers now: an admin narrowing the allowlist changes it under an open tab. */
 let offered: ModelCatalogue = catalogue;
+/** Whether this person may connect an AI provider themselves (OpenBot Cloud's own AI). */
+let mayConnect = false;
+/** Every read of who may connect a provider, the person's own and the organization's. */
+let connectionReads: string[] = [];
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
@@ -91,6 +95,16 @@ beforeAll(() => {
       const url = new URL(String(input), "http://localhost/");
       if (catalogueView(url) === "offered")
         return Response.json(catalogueBody(offered));
+      if (url.pathname.endsWith("/ai-connection"))
+        connectionReads.push(url.pathname);
+      if (url.pathname.endsWith("/people/me/ai-connection"))
+        return mayConnect
+          ? Response.json({
+              available: true,
+              required: false,
+              uses: "organization",
+            })
+          : Response.json({ error: "not served" }, { status: 404 });
       const channelId = modelChoiceConversation(url.pathname);
       if (!channelId)
         return Response.json({ error: "not served" }, { status: 404 });
@@ -135,6 +149,8 @@ afterEach(() => {
   writes = [];
   pendingWrite = undefined;
   offered = catalogue;
+  mayConnect = false;
+  connectionReads = [];
 });
 afterAll(async () => {
   await settleReactWork();
@@ -828,4 +844,59 @@ test("picking a model that takes no effort closes the popup", async () => {
   await user.click(within(popup).getByRole("option", { name: "GPT-4o" }));
   await waitFor(() => expect(writes).toHaveLength(1));
   await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+});
+
+test("someone who can connect a provider gets Connect more providers beside the search, to Settings → AI providers", async () => {
+  mayConnect = true;
+  const { popup } = await openPicker(/GPT-5\.5/);
+  const link = await within(popup).findByRole("link", {
+    name: "Connect more providers",
+  });
+  expect(link.getAttribute("href")).toBe("/settings/providers");
+});
+
+test("someone who can't connect one sees no plus", async () => {
+  const { popup } = await openPicker(/GPT-5\.5/);
+  await waitFor(() =>
+    expect(queryClient.isFetching({ queryKey: ["ai-connection"] })).toBe(0),
+  );
+  expect(
+    within(popup).queryByRole("link", { name: "Connect more providers" }),
+  ).toBeNull();
+});
+
+test("on its efforts alone the picker shows no plus, and the arrows never land on it", async () => {
+  mayConnect = true;
+  const { popup, user, view } = await openPicker(/GPT-5\.5/);
+  await within(popup).findByRole("link", { name: "Connect more providers" });
+  // From the search, an arrow moves among the models, never onto the plus.
+  await user.keyboard("{ArrowDown}");
+  const highlighted = popup.querySelector("[data-highlighted]");
+  expect(highlighted?.getAttribute("role")).toBe("option");
+  expect(document.activeElement?.getAttribute("placeholder")).toBe(
+    "Search models",
+  );
+  // On a model that thinks, the popup is its efforts alone, and has no plus.
+  await user.click(within(popup).getByRole("option", { name: "GPT-6 Sol" }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  const open = view.getByRole("dialog");
+  expect(within(open).queryByRole("group", { name: "Models" })).toBeNull();
+  expect(
+    within(open).queryByRole("link", { name: "Connect more providers" }),
+  ).toBeNull();
+});
+
+test("a closed picker asks nothing about connecting providers; opening it does", async () => {
+  mayConnect = true;
+  const view = render(<Conversation />, { wrapper });
+  const trigger = await view.findByRole("combobox", { name: /GPT-5\.5/ });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  expect(connectionReads).toEqual([]);
+  const user = userEvent.setup({ document });
+  await user.click(trigger);
+  const popup = await view.findByRole("dialog");
+  await within(popup).findByRole("link", { name: "Connect more providers" });
+  expect(connectionReads.length).toBeGreaterThan(0);
 });

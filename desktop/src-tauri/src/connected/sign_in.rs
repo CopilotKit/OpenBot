@@ -169,6 +169,9 @@ struct Live {
     expires: Instant,
     /// When a refused access token last led to a refresh (`REFUSED_REFRESH_EVERY`).
     refreshed_after_refusal: Option<Instant>,
+    /// Until when the OpenBot asked not to be asked for a refresh again (429 and its
+    /// `Retry-After`, `rate_limited`). Until then a refresh is not asked for: the answer is `busy`.
+    busy_until: Option<Instant>,
     ended: bool,
 }
 
@@ -192,6 +195,9 @@ enum Refused {
     Transport(String),
     /// The OpenBot answered no: its status and its OAuth error code.
     Answer { status: u16, error: String },
+    /// The OpenBot answered 429: over its limit for now, and asked again after this long. It
+    /// said nothing about the grant, so the sign-in is as good as it was.
+    Busy(Duration),
 }
 
 impl Refused {
@@ -199,6 +205,9 @@ impl Refused {
         match self {
             Refused::Transport(error) => format!("{what}: {error}"),
             Refused::Answer { status, error } => format!("{what} answered {status} {error}"),
+            Refused::Busy(wait) => {
+                format!("{what} answered 429; retry after {}s", wait.as_secs())
+            }
         }
     }
 }
@@ -293,6 +302,7 @@ fn finish(
         Refused::Transport(_) => {
             Kind::Unreachable.problem(&host, refused.detail("the token exchange"))
         }
+        Refused::Busy(_) => Kind::Busy.problem(&host, refused.detail("the token exchange")),
         Refused::Answer { .. } => failed(refused.detail("the token exchange")),
     })?;
     let Some(refresh) = granted.refresh else {
@@ -310,6 +320,7 @@ fn finish(
             refresh,
             expires: Instant::now() + Duration::from_secs(granted.expires_in),
             refreshed_after_refusal: None,
+            busy_until: None,
             ended: false,
         }),
         refreshing: OneAtATime::default(),
@@ -352,6 +363,7 @@ pub fn resume(address: &str, metadata: &Metadata, store: Store) -> Result<Sessio
             // Already over, so the first use refreshes.
             expires: Instant::now(),
             refreshed_after_refusal: None,
+            busy_until: None,
             ended: false,
         }),
         refreshing: OneAtATime::default(),
@@ -488,6 +500,14 @@ impl Session {
     /// One refresh, with `OneAtATime` held by the caller: the new tokens kept, or the sign-in ended
     /// when the OpenBot refuses it. The client's own timeout is the most it waits.
     fn refresh(&self, after_refusal: bool) -> Result<String, Problem> {
+        // Not asked again before the OpenBot said to: every request the window makes would
+        // otherwise ask for a refresh while it is over its limit.
+        if let Some(wait) = self.busy_for() {
+            return Err(Kind::Busy.problem(
+                &self.host,
+                format!("the refresh is asked again in {}s", wait.as_secs().max(1)),
+            ));
+        }
         let old = self.live.lock().unwrap().refresh.clone();
         let granted = token_request(
             &self.token_endpoint,
@@ -501,6 +521,19 @@ impl Session {
             Ok(granted) => granted,
             Err(Refused::Transport(error)) => {
                 return Err(Kind::Unreachable.problem(&self.host, format!("the refresh: {error}")))
+            }
+            // Over its limit: it answered, and said nothing about the sign-in, which is kept.
+            // Asked again after the wait it gave, and said as busy, never as out of reach.
+            Err(Refused::Busy(wait)) => {
+                self.live.lock().unwrap().busy_until = Some(Instant::now() + wait);
+                log::info!(
+                    "[connect] {} is over its limit; the refresh is asked again in {}s",
+                    self.host,
+                    wait.as_secs()
+                );
+                return Err(
+                    Kind::Busy.problem(&self.host, Refused::Busy(wait).detail("the refresh"))
+                );
             }
             // Only the OpenBot saying the grant itself is dead (RFC 6749 §5.2) ends the sign-in.
             Err(Refused::Answer { status, error })
@@ -519,7 +552,7 @@ impl Session {
                 log::info!("[connect] the sign-in to {} has ended", self.host);
                 return Err(self.ended(refused.detail("the refresh")));
             }
-            // Rate limited, forbidden, a gateway, a redirect, an unreadable body: the OpenBot did
+            // Forbidden, a gateway, a redirect, an unreadable body: the OpenBot did
             // not say the sign-in is dead, so it is kept and the stored token is left as it is.
             Err(refused) => {
                 log::warn!(
@@ -544,10 +577,22 @@ impl Session {
         live.access = granted.access.clone();
         live.refresh = refresh;
         live.expires = Instant::now() + Duration::from_secs(granted.expires_in);
+        live.busy_until = None;
         if after_refusal {
             live.refreshed_after_refusal = Some(Instant::now());
         }
         Ok(granted.access)
+    }
+
+    /// How much longer the OpenBot asked not to be asked for a refresh (`Kind::Busy`), when it
+    /// still is that long.
+    pub fn busy_for(&self) -> Option<Duration> {
+        self.live
+            .lock()
+            .unwrap()
+            .busy_until
+            .map(|until| until.saturating_duration_since(Instant::now()))
+            .filter(|left| !left.is_zero())
     }
 
     /// The access token in hand, when it can be used as it is.
@@ -575,6 +620,7 @@ impl Session {
     - 401 or 403: the person signed in, and that OpenBot does not let this sign-in in on the app's
       screens (`access-refused`). Updating OpenBot is not the way on, so it is not `too-old`.
     - 404: its release does not serve that address (`too-old`).
+    - 429: it is over its limit for now (`busy`), and the person tries again.
     - Anything else that is not a success: `sign-in-failed`.
     */
     fn serves_the_app(&self) -> Result<(), Problem> {
@@ -596,6 +642,7 @@ impl Session {
             200..=299 => Ok(()),
             401 | 403 => Err(Kind::AccessRefused.problem(&self.host, said())),
             404 => Err(Kind::TooOld.problem(&self.host, said())),
+            429 => Err(Kind::Busy.problem(&self.host, said())),
             status => Err(Kind::SignInFailed.problem(
                 &self.host,
                 format!("GET /api/copilotkit/info answered {status}"),
@@ -759,6 +806,9 @@ fn token_request(endpoint: &str, form: &[(&str, &str)]) -> Result<Granted, Refus
         .send()
         .map_err(|error| Refused::Transport(transport(error)))?;
     let status = answered.status();
+    if crate::rate_limited::is(status.as_u16()) {
+        return Err(Refused::Busy(crate::rate_limited::wait(answered.headers())));
+    }
     let body: serde_json::Value = answered.json().unwrap_or(serde_json::Value::Null);
     let text = |name: &str| {
         body.get(name)
@@ -1615,15 +1665,19 @@ mod tests {
                 "refresh answered {status} {error:?}: {:?}",
                 kind_of(&problem)
             );
-            assert_eq!(
-                kind_of(&problem),
-                Some(Kind::Unreachable),
-                "{status} {error:?}"
-            );
+            // Over its limit is busy, never out of reach (`rate_limited`).
+            let expected = if status == 429 {
+                Kind::Busy
+            } else {
+                Kind::Unreachable
+            };
+            assert_eq!(kind_of(&problem), Some(expected), "{status} {error:?}");
             assert!(!session.live.lock().unwrap().ended, "{status} {error:?}");
             assert_eq!(store.get(&address).unwrap(), kept, "{status} {error:?}");
 
             openbot.token_endpoint_answers(None);
+            // A 429 is asked again only once its Retry-After is over: here, as if it were.
+            session.live.lock().unwrap().busy_until = None;
             let access = session.access().expect("the OpenBot answers again");
             assert!(openbot.honours(&access));
             assert_ne!(store.get(&address).unwrap(), kept);
@@ -1643,7 +1697,12 @@ mod tests {
             session.live.lock().unwrap().expires = Instant::now();
             openbot.token_endpoint_answers(Some((status, Some("invalid_grant"))));
             let problem = session.access().expect_err("not granted");
-            assert_eq!(kind_of(&problem), Some(Kind::Unreachable), "{status}");
+            let expected = if status == 429 {
+                Kind::Busy
+            } else {
+                Kind::Unreachable
+            };
+            assert_eq!(kind_of(&problem), Some(expected), "{status}");
             assert!(!session.live.lock().unwrap().ended, "{status}");
             assert_eq!(store.get(&address).unwrap(), kept, "{status}");
         }
