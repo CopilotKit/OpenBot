@@ -52,6 +52,7 @@ from claude_agent_sdk import (
 )
 from claude_agent_sdk.types import StreamEvent
 
+from .progress import ProgressLines
 from .replay import (
     INTERRUPT_SECONDS,
     RESULT_CHARS,
@@ -988,11 +989,14 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
         # Claude Code's own recovery from a broken model stream, passed on as one reply. See
         # `_OneReply`.
         reply = _OneReply()
+        # A progress update the model wrote as a thinking block, said as text. See progress.py.
+        progress = ProgressLines(lambda: getattr(self._turns.get(thread_id), "model", None))
 
         async def repaired():
             async for sent in message_stream:
-                for message in reply.feed(sent):
-                    yield message
+                for shown in progress.feed(sent):
+                    for message in reply.feed(shown):
+                        yield message
 
         # Preserve upstream text, reasoning, state, tool and snapshot translation,
         # but do not abandon the SDK stream when a client tool is emitted.

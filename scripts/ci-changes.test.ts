@@ -668,6 +668,44 @@ describe("the rules name the jobs the workflows run", () => {
     }
   });
 
+  test("ci.yml: the WebKit list fits a fork's 4-core runner and keeps the larger runners' settings", () => {
+    // On a fork's standard runner, eight workers timed tests out and crashed WebKit's renderer on
+    // every outside pull request that touched the app. There it runs two at a time with more time
+    // per test; on the 16-core runners it stays at eight, 5 seconds and 30 minutes.
+    const parsed = Bun.YAML.parse(
+      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+    ) as {
+      jobs: Record<
+        string,
+        {
+          "runs-on"?: string;
+          "timeout-minutes"?: string | number;
+          env?: Record<string, string>;
+          steps?: { run?: string }[];
+        }
+      >;
+    };
+    const job = parsed.jobs["app-browser-webkit"];
+    const fork =
+      "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository";
+    expect(job?.["runs-on"]).toBe(
+      `\${{ ${fork} && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}`,
+    );
+    expect(job?.env?.TEST_WORKERS).toBe(`\${{ ${fork} && '2' || '8' }}`);
+    expect(job?.env?.TEST_TIMEOUT_MS).toBe(
+      `\${{ ${fork} && '15000' || '5000' }}`,
+    );
+    expect(String(job?.["timeout-minutes"])).toBe(
+      `\${{ ${fork} && 60 || 30 }}`,
+    );
+    const list = (job?.steps ?? [])
+      .map((step) => step.run ?? "")
+      .find((run) => /\bbun test --parallel\b/.test(run));
+    expect(list).toContain(
+      'bun test --parallel="$TEST_WORKERS" --timeout="$TEST_TIMEOUT_MS" ',
+    );
+  });
+
   test("desktop.yml: core, each platform the shared build makes, and the live tests beside them", () => {
     const names = jobNames("desktop.yml");
     expect(names).toContain("core");
