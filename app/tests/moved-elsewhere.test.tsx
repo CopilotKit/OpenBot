@@ -882,8 +882,7 @@ describe.skipIf(!asked)("moving the Bots to where the person works", () => {
           await moving.waitFor();
           await shoot(page, "running", engine, theme);
           await page.reload();
-          await page.getByRole("heading", { name: "Home" }).waitFor();
-          await page.waitForTimeout(800);
+          await bar.getByText(BAR, { exact: true }).waitFor();
           // Shot before anything is asserted, so a run against the earlier page keeps its picture.
           await shoot(page, "running-reloaded", engine, theme);
           await moving.waitFor({ timeout: 5_000 });
@@ -927,8 +926,8 @@ describe.skipIf(!asked)("moving the Bots to where the person works", () => {
           const bar = page.getByRole("complementary", {
             name: "Your moved Bots",
           });
-          await page.getByRole("heading", { name: "Home" }).waitFor();
-          await page.waitForTimeout(800);
+          await bar.getByText(BAR, { exact: true }).waitFor();
+          // Shot before anything is asserted, so a run against the earlier page keeps its picture.
           await shoot(page, "already-running", engine, theme);
           const moving = bar.getByRole("button", {
             name: "Moving them to Acme…",
