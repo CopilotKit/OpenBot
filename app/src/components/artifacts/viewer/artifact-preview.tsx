@@ -1,0 +1,83 @@
+import type { ReactNode } from "react";
+import type { SourceFile } from "@/lib/artifacts/source";
+import { BotMarkdown } from "@/lib/markdown";
+import {
+  DashboardPreview,
+  DiagramPreview,
+  DocumentPreview,
+  SheetPreview,
+  SlidesPreview,
+} from "./kind-previews";
+import { PageFrame } from "./page-frame";
+
+/**
+ * One version of an artifact, drawn as what it is: a typed kind with OpenBot's own components, a
+ * page in its sandbox. A kind this app doesn't know yet (from a newer server) is shown as its source,
+ * which is always readable.
+ */
+export function ArtifactPreview({
+  kind,
+  content,
+  link,
+  version,
+  title,
+  files,
+}: {
+  kind: string;
+  content: unknown;
+  link: string;
+  version: number;
+  title: string;
+  /** The version's source, for a kind with no renderer. */
+  files: readonly SourceFile[];
+}): ReactNode {
+  switch (kind) {
+    case "document":
+      return <DocumentPreview content={content} />;
+    case "slides":
+      return <SlidesPreview content={content} />;
+    case "dashboard":
+      return <DashboardPreview content={content} />;
+    case "sheet":
+      return <SheetPreview content={content} />;
+    case "diagram":
+      return <DiagramPreview content={content} />;
+    case "page":
+      return <PageFrame link={link} title={title} version={version} />;
+    default:
+      return <SourceView files={files} />;
+  }
+}
+
+/** A fence longer than any run of backticks in the text, so the code can't close it early. */
+function fenced(file: SourceFile): string {
+  const longest = Math.max(
+    2,
+    ...(file.text.match(/`+/g) ?? []).map((run) => run.length),
+  );
+  const fence = "`".repeat(longest + 1);
+  return `${fence}${file.language}\n${file.text}\n${fence}`;
+}
+
+/**
+ * What a version is written in, file by file, in the conversation's own code blocks: the same
+ * highlighting and Copy button a Bot's code has in a reply.
+ */
+export function SourceView({ files }: { files: readonly SourceFile[] }) {
+  return (
+    <div className="flex flex-col gap-4 p-4" data-slot="artifact-source">
+      {files.map((file) => (
+        <section aria-label={file.name} key={file.name} className="min-w-0">
+          {files.length > 1 ? (
+            <h3 className="mb-1.5 font-mono text-muted-foreground text-xs">
+              {file.name}
+            </h3>
+          ) : null}
+          <div className="min-w-0 text-sm">
+            <BotMarkdown>{fenced(file)}</BotMarkdown>
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}

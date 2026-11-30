@@ -1,0 +1,139 @@
+import { IconAlertTriangle, IconArrowUpRight } from "@tabler/icons-react";
+import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useEffect } from "react";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import type { ArtifactSnapshot } from "@/lib/artifacts/card";
+import { noteArtifactVersion } from "@/lib/artifacts/live";
+import { artifactQueryOptions } from "@/lib/artifacts/queries";
+import { kindName } from "@/lib/artifacts/words";
+import { ClientError } from "@/lib/client";
+import { queryClient } from "@/query-client";
+import { ArtifactGlimpse } from "./artifact-glimpse";
+import { KindIcon } from "./kind-icon";
+
+/**
+ * An artifact a Bot made or changed, as it sits in the conversation: what it is, which version this
+ * turn made, a glimpse of it, and Open.
+ *
+ * PINNED TO ITS VERSION. Drawn from the tool's result alone (`artifactSnapshotOf`), so a reopened
+ * conversation draws the version that turn made, not what the artifact has become since; Open opens
+ * the viewer on that version, with the newest one step away. When the artifact has moved on, the card
+ * says so.
+ *
+ * Drawn for the narrow chat column: the glimpse across the top, the name and Open under it. The
+ * glimpse opens the artifact too.
+ *
+ * Registered against the artifact tools' results, the same for a built-in Bot and a connected one:
+ * the card reads the result, never who called the tool.
+ */
+export function ArtifactCard({
+  artifact,
+  onOpen,
+}: {
+  artifact: ArtifactSnapshot;
+  /** What Open does. By default, the viewer opens in the panel beside the conversation. */
+  onOpen?: (artifact: ArtifactSnapshot) => void;
+}) {
+  const navigate = useNavigate();
+  const record = useQuery(artifactQueryOptions(artifact.id));
+
+  // A card naming a newer version than the app has seen: an open viewer and the lists catch up.
+  useEffect(() => {
+    noteArtifactVersion(queryClient, {
+      artifactId: artifact.id,
+      version: artifact.version,
+    });
+  }, [artifact.id, artifact.version]);
+
+  const open = () => {
+    if (onOpen) return onOpen(artifact);
+    void navigate({
+      to: ".",
+      search: (previous: Record<string, unknown>) => ({
+        ...previous,
+        artifact: artifact.id,
+        artifactVersion: artifact.version,
+        settings: undefined,
+        watch: undefined,
+        details: undefined,
+      }),
+    } as never);
+  };
+
+  const gone =
+    record.error instanceof ClientError &&
+    (record.error.status === 404 || record.error.status === 403);
+  const title = record.data?.title ?? artifact.title;
+  const newer =
+    record.data && record.data.latestVersion > artifact.version
+      ? record.data.latestVersion
+      : null;
+
+  if (gone)
+    return (
+      <div
+        className="my-2 flex w-full max-w-md items-center gap-3 rounded-xl border border-border border-dashed p-3 text-muted-foreground"
+        data-slot="artifact-card"
+        role="note"
+      >
+        <IconAlertTriangle aria-hidden className="size-5 shrink-0" />
+        <p className="min-w-0 text-sm">
+          “{artifact.title}” was deleted, or it isn't shared with you any more.
+        </p>
+      </div>
+    );
+
+  return (
+    <Card
+      className="my-2 w-full max-w-md overflow-hidden rounded-xl transition-colors hover:border-ring"
+      data-slot="artifact-card"
+    >
+      <button
+        aria-label={`Open ${title}, version ${artifact.version}`}
+        className="block w-full cursor-pointer text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        onClick={open}
+        tabIndex={-1}
+        type="button"
+      >
+        <ArtifactGlimpse
+          artifactId={artifact.id}
+          excerpt={artifact.excerpt}
+          kind={artifact.kind}
+          link={record.data?.link ?? ""}
+          title={title}
+          version={artifact.version}
+        />
+      </button>
+      <div className="flex items-center gap-3 border-border border-t p-3">
+        <span className="grid size-9 shrink-0 place-items-center rounded-md bg-background text-muted-foreground ring-1 ring-border">
+          <KindIcon className="size-4" kind={artifact.kind} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium text-sm" title={title}>
+            {title}
+          </p>
+          <p className="truncate text-muted-foreground text-xs">
+            {kindName(artifact.kind)} · v{artifact.version}
+            {artifact.note ? ` · ${artifact.note}` : null}
+          </p>
+          {newer ? (
+            <p className="truncate text-muted-foreground text-xs">
+              Updated since. v{newer} is the newest.
+            </p>
+          ) : null}
+        </div>
+        <Button
+          aria-label={`Open ${title}`}
+          onClick={open}
+          size="sm"
+          variant="outline"
+        >
+          Open
+          <IconArrowUpRight data-icon="inline-end" />
+        </Button>
+      </div>
+    </Card>
+  );
+}
