@@ -207,16 +207,9 @@ test("publication invokes cryptographic archive verification and propagates refu
   expect(called).toContain("/signed/archive");
 });
 
-test("one main SHA publishes both channels without replacing either immutable release", () => {
+test("one main SHA has channel-distinct feed versions and artifact URLs", () => {
   const dev = fixture("dev");
   const nightly = fixture("nightly");
-  const immutable = new Map<string, string>();
-  for (const candidate of [dev, nightly]) {
-    expect(immutable.has(candidate.releaseTag)).toBe(false);
-    immutable.set(candidate.releaseTag, JSON.stringify(candidate));
-  }
-  const originalDev = immutable.get(dev.releaseTag);
-  const originalNightly = immutable.get(nightly.releaseTag);
   const devPublished = buildPreviewFeed(dev);
   const nightlyPublished = buildPreviewFeed(nightly);
   expect(devPublished.feed.preview.sourceSha).toBe(
@@ -232,8 +225,6 @@ test("one main SHA publishes both channels without replacing either immutable re
   expect(
     buildPreviewFeed({ ...nightly, current: nightlyPublished.feed }).unchanged,
   ).toBe(true);
-  expect(immutable.get(dev.releaseTag)).toBe(originalDev);
-  expect(immutable.get(nightly.releaseTag)).toBe(originalNightly);
   expect(() =>
     buildPreviewFeed({ ...nightly, releaseTag: dev.releaseTag }),
   ).toThrow();

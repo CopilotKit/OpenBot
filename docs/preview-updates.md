@@ -45,7 +45,7 @@ Nightly uses rank `0`; Dev uses rank `1`. For example, Dev at the same commit is
 
 The example is illustrative. The full source commit must agree with the version's short commit and the actual immutable release tag.
 
-Each published preview belongs to its own immutable tag, `v<version>`. Its desktop artifacts, source archive, `container-images.json`, `release-manifest.json`, `preview-candidate.json`, and signed `latest.json` belong to that release. Release metadata must describe that exact commit and channel. The release manifest retains the existing compatibility and migration contract. This foundation does not weaken `release-policy.json` or generate new compatibility claims.
+Each published preview belongs to its own immutable tag, `v<version>`. Its desktop artifacts, source archive, `container-images.json`, `release-manifest.json`, `preview-candidate.json`, and `latest.json` updater feed containing signed-artifact entries belong to that release. Release metadata must describe that exact commit and channel. The release manifest retains the existing compatibility and migration contract. This foundation does not weaken `release-policy.json` or generate new compatibility claims.
 
 The mutable channel pointers are separate GitHub prereleases:
 
