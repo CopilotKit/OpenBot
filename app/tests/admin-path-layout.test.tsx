@@ -44,6 +44,11 @@ const WIDTHS = [1000, 390];
 const SHARED =
   "This is a shared Bot. Apps given to it reach everyone who uses it, so an admin gives them: Priya Raman (priya@northwind.test) or Ines Duarte (ines@northwind.test). Add it to your own Bot instead.";
 const SENT = "Sent to Priya Raman and Ines Duarte.";
+/** A Bot's Apps tab: what its section says, and what it says to a member on a shared Bot. */
+const APPS_TAB =
+  "Review the apps this Bot can use, and check which are ready for you. It can't use apps outside this list.";
+const SHARED_APPS_TAB =
+  "This is a shared Bot. Apps given to it reach everyone who uses it, so an admin gives them: Priya Raman (priya@northwind.test) or Ines Duarte (ines@northwind.test). Add apps to your own Bot instead.";
 const NOTE = "To pull this week's video stats for the launch report.";
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
@@ -238,6 +243,17 @@ function noteOffset(card: Locator) {
   });
 }
 
+/** The text of `line` once it reads `want`, or what it reads after a few seconds of not. */
+async function textOnceSettled(line: Locator, want: string): Promise<string> {
+  let text = "";
+  for (let tries = 0; tries < 40; tries++) {
+    text = await line.innerText();
+    if (text === want) return text;
+    await new Promise((done) => setTimeout(done, 250));
+  }
+  return text;
+}
+
 const events = (page: Page) =>
   page.evaluate(() => (window as unknown as { __events: string[] }).__events);
 
@@ -393,6 +409,48 @@ describe.skipIf(!asked)("this app needs an admin", () => {
           expect(await fits(row)).toEqual({ inside: true, sideways: false });
         } finally {
           await page.close();
+        }
+      }, 90_000);
+
+      /*
+       * FOUND IN THE FUSED END-TO-END RUN. A shared Bot that already holds apps drew no word of
+       * being shared on its Apps tab: only the empty state and a not-given app's row said it. The
+       * section's own description says it now, to a member, with the admins named.
+       */
+      test(`a shared Bot's Apps tab that holds apps says it is shared, to a member only, in ${name}`, async () => {
+        for (const [path, said] of [
+          ["/bot?bot=everyday", SHARED_APPS_TAB],
+          ["/bot?bot=everyday&role=admin", APPS_TAB],
+          ["/bot?bot=mine", APPS_TAB],
+        ] as const) {
+          const page = await open(engine, width, path);
+          try {
+            const section = page.locator("section", {
+              has: page.getByRole("heading", { name: "Apps it can use" }),
+            });
+            await section
+              .locator('[data-app="notion"], [data-app="composio-gmail"]')
+              .first()
+              .waitFor({ timeout: 15_000 });
+            // Once the admins are read, where they are.
+            const text = await textOnceSettled(
+              section.locator(":scope > p").first(),
+              said,
+            );
+            if (path === "/bot?bot=everyday") {
+              await style(page);
+              await shoot(page, "apps-tab-shared-with-apps", name);
+            }
+            expect(text).toBe(said);
+            if (path === "/bot?bot=everyday") {
+              expect(await fits(section)).toEqual({
+                inside: true,
+                sideways: false,
+              });
+            }
+          } finally {
+            await page.close();
+          }
         }
       }, 90_000);
 

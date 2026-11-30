@@ -190,8 +190,19 @@ const gmail: AppAccess = appAccess({
   restrictedBy: null,
 });
 
+/* Notion, which an admin gave the shared Bot and the member can use: ready, nothing to ask. */
+const notion: AppAccess = appAccess({
+  key: "notion",
+  displayName: "Notion",
+  source: "catalogue",
+  connect: "oauth",
+  state: "ready",
+  connectedAt: "2026-11-20T09:00:00.000Z",
+  restrictedBy: null,
+});
+
 const appsOf = (botId: string): AppAccess[] =>
-  botId === EVERYDAY ? [tikhub] : [gmail];
+  botId === EVERYDAY ? [notion, tikhub] : [gmail];
 
 const BOT_FOR_CASE = cardCase === "own" ? MINE : EVERYDAY;
 const APP_FOR_CASE = cardCase === "own" ? GMAIL : TIKHUB;

@@ -461,9 +461,17 @@ function Granted({
   return (
     <PageSection
       description={
-        kind === "apps"
-          ? "Review the apps this Bot can use, and check which are ready for you. It can't use apps outside this list."
-          : "These are the skills this Bot can use. It can't use skills outside this list."
+        kind !== "apps"
+          ? "These are the skills this Bot can use. It can't use skills outside this list."
+          : ownerless && !admin && count > 0
+            ? /*
+               * A Bot nobody owns, to a member: whose it is and why only an admin gives it apps,
+               * said as its card and rows say it, with the admins named. FOUND IN THE END-TO-END
+               * RUN: a shared Bot that already held apps said none of it here. With none, its empty
+               * state says it instead.
+               */
+              `${withAdmins(SHARED_BOT_APPS, admins)} Add apps to your own Bot instead.`
+            : "Review the apps this Bot can use, and check which are ready for you. It can't use apps outside this list."
       }
       title={kind === "apps" ? "Apps it can use" : "Skills it has"}
     >
