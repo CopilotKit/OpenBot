@@ -833,7 +833,7 @@ describe("start.sh one computer each", () => {
       stderr: "",
     });
     expect(result.dockerLog).toContain(
-      "compose up -d --build postgres agent-computer agent-langgraph-agui",
+      "compose up -d --build postgres object-storage agent-computer agent-langgraph-agui",
     );
     expect(result.dockerLog).not.toContain("supervisor");
   });
@@ -854,7 +854,7 @@ describe("start.sh one computer each", () => {
 
       expect(result.exitCode).toBe(0);
       expect(result.dockerLog).toContain(
-        "compose up -d --build postgres supervisor agent-computer agent-langgraph-agui",
+        "compose up -d --build postgres object-storage supervisor agent-computer agent-langgraph-agui",
       );
     }
     // Two whole starts, one after the other.
@@ -929,7 +929,7 @@ describe("start.sh and the managed Bot", () => {
       stderr: "",
     });
     expect(result.dockerLog).toContain(
-      "compose up -d --build postgres supervisor agent-computer agent-langgraph-agui agent-langgraph-ts",
+      "compose up -d --build postgres object-storage supervisor agent-computer agent-langgraph-agui agent-langgraph-ts",
     );
     expect(result.dockerLog).not.toMatch(
       /agent-bot|agent-langgraph(?!-agui|-ts)/,
@@ -974,12 +974,12 @@ describe("start.sh and the TypeScript LangGraph engine", () => {
     [
       "the team edition",
       {},
-      "compose up -d --build postgres supervisor agent-computer agent-langgraph-agui agent-langgraph-ts tool=",
+      "compose up -d --build postgres object-storage supervisor agent-computer agent-langgraph-agui agent-langgraph-ts tool=",
     ],
     [
       "the personal edition",
       { OPENBOT_EDITION: "personal", OPENBOT_ONE_COMPUTER_EACH: "false" },
-      "compose up -d --build postgres agent-computer agent-langgraph-ts tool=",
+      "compose up -d --build postgres object-storage agent-computer agent-langgraph-ts tool=",
     ],
   ])(
     "%s starts it and points the server at it",
@@ -1055,6 +1055,33 @@ describe("start.sh and the work the server does itself", () => {
   });
 
   /**
+   * The server is started with `--no-deps`, so the artifacts bucket set-up docker-compose.yml makes
+   * it wait for is not run for it. The start runs it itself, to its end, after the store is up and
+   * before the server starts, because the server checks the bucket is versioned as it starts.
+   */
+  test("sets up the artifacts bucket after the store is up and before the server starts", async () => {
+    const result = await runStart();
+
+    expect({ exitCode: result.exitCode, stderr: result.stderr }).toEqual({
+      exitCode: 0,
+      stderr: "",
+    });
+    const calls = result.dockerLog.trim().split("\n");
+    const services = calls.findIndex((call) =>
+      call.startsWith("compose up -d --build postgres object-storage "),
+    );
+    const bucket = calls.findIndex((call) =>
+      call.startsWith("compose run --rm object-storage-init"),
+    );
+    const server = calls.findIndex((call) =>
+      call.startsWith("compose up -d --no-deps server"),
+    );
+    expect(services).toBeGreaterThanOrEqual(0);
+    expect(bucket).toBeGreaterThan(services);
+    expect(server).toBeGreaterThan(bucket);
+  });
+
+  /**
    * A checkout started before this had a `worker` container. Nothing starts that service now, as
    * docker-compose.yml says on its `x-openbot-scheduled-work` line, so the container would be left
    * running beside a server that does the same work. It is removed, found by this checkout's own
@@ -1120,7 +1147,7 @@ describe("start.sh and the OpenBot images", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.dockerLog).toContain(
-      "compose up -d --build postgres supervisor agent-computer agent-langgraph-agui agent-langgraph-ts tool=http://server:3001/api/agent-tools/call network=openbot_default tag=",
+      "compose up -d --build postgres object-storage supervisor agent-computer agent-langgraph-agui agent-langgraph-ts tool=http://server:3001/api/agent-tools/call network=openbot_default tag=",
     );
   });
 

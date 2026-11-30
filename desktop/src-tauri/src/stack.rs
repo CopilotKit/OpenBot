@@ -1,7 +1,8 @@
 //! Raising the stack: the Compose services.
 //!
-//! Compose runs all of OpenBot: postgres, the supervisor, `agent-computer`, the Bots, and the
-//! published image's `server` under the `openbot` profile. The server applies its own migrations
+//! Compose runs all of OpenBot: postgres, the versioned artifacts store (`object-storage`), the
+//! supervisor, `agent-computer`, the Bots, and the published image's `server` under the `openbot`
+//! profile. The server applies its own migrations
 //! when it starts and does the scheduled work itself, which this release's Compose file says on
 //! one line (`SCHEDULED_WORK_MARKER`). An installation whose Compose file is an earlier release's
 //! has no such line, and its one-shot `migrate` and its `worker` are in use: it is run as that
@@ -46,6 +47,21 @@ const WORKER: &str = "worker";
 /// depends on it there, so `up` runs it to completion first. Named only to list and pull its image.
 const MIGRATE: &str = "migrate";
 
+/// Where artifacts are kept: the local S3-compatible store, with versioning on, that `server` is
+/// pointed at. Raised with the services above wherever the installation's Compose file defines it
+/// (`installation_defines`): an installation whose file is an earlier release's has none, and
+/// Compose refuses a command that names a service its file does not define.
+const OBJECT_STORAGE: &str = "object-storage";
+
+/// The one-shot service that makes the artifacts bucket and switches its versioning on. Like
+/// `migrate`, never raised by name: `server` depends on it, so `up` runs it to completion first,
+/// on every start. Named only to list and pull its image, and it is meant to exit.
+const OBJECT_STORAGE_INIT: &str = "object-storage-init";
+
+/// The services that run to completion rather than stay up, so a stopped container of one is not
+/// a service that failed.
+const RUN_TO_COMPLETION: [&str; 2] = [MIGRATE, OBJECT_STORAGE_INIT];
+
 /// The Compose profile `server` sits behind (and `worker`, where a file defines it), so a plain
 /// `docker compose up` in a source checkout never starts a second one. Named on every command
 /// rather than only on `up`, so `down` stops them and `config` describes them.
@@ -85,11 +101,25 @@ fn installation_uses(folder: &Path, service: &str) -> bool {
     })
 }
 
-/// The services Start raises for the installation in `root`: [`SERVICES`], the `worker` its own
-/// Compose file uses, if it does (`installation_uses`), the Bot the person picked, and the engine of
-/// the plan the installation runs on, if it does (`plan_engine`).
+/// Whether the Compose file of the installation laid out in `folder` defines `service`. A file
+/// that cannot be read defines nothing.
+fn installation_defines(folder: &Path, service: &str) -> bool {
+    std::fs::read_to_string(folder.join("docker-compose.yml")).is_ok_and(|text| {
+        compose_service_names(&text)
+            .iter()
+            .any(|name| name == service)
+    })
+}
+
+/// The services Start raises for the installation in `root`: [`SERVICES`], the artifacts store
+/// where its Compose file defines one (`OBJECT_STORAGE`), the `worker` its own Compose file uses,
+/// if it does (`installation_uses`), the Bot the person picked, and the engine of the plan the
+/// installation runs on, if it does (`plan_engine`).
 pub fn selected_services(root: &Path, harness: bool) -> Vec<&'static str> {
     let mut services = SERVICES.to_vec();
+    if installation_defines(root, OBJECT_STORAGE) {
+        services.push(OBJECT_STORAGE);
+    }
     if installation_uses(root, WORKER) {
         services.push(WORKER);
     }
@@ -125,12 +155,16 @@ pub fn plan_engine(root: &Path) -> Option<Alone> {
         .then_some(alone)
 }
 
-/// [`selected_services`] and the one-shot `migrate`, where the file uses it: every service whose
-/// image the installation needs on the computer before Start.
+/// [`selected_services`] and the one-shot services, `migrate` where the file uses it and the
+/// artifacts bucket's where it defines it: every service whose image the installation needs on the
+/// computer before Start.
 fn services_with_images(folder: &Path, harness: bool) -> Vec<&'static str> {
     let mut services = selected_services(folder, harness);
     if installation_uses(folder, MIGRATE) {
         services.push(MIGRATE);
+    }
+    if installation_defines(folder, OBJECT_STORAGE_INIT) {
+        services.push(OBJECT_STORAGE_INIT);
     }
     services
 }
@@ -4094,8 +4128,9 @@ pub fn services_that_exited_among(
         if !state.trim().eq_ignore_ascii_case("exited") {
             continue;
         }
-        // `migrate` is meant to exit: it is run to completion, not raised.
-        if service == "migrate" {
+        // `migrate` and the artifacts bucket's set-up are meant to exit: each is run to
+        // completion, not raised. One that failed fails the `up` that ran it.
+        if RUN_TO_COMPLETION.contains(&service) {
             continue;
         }
         if requested_services.is_some_and(|requested| !requested.contains(service)) {
@@ -5993,12 +6028,16 @@ mod tests {
                 "agent-computer": {"volumes": [
                     {"type": "volume", "source": "agent-profiles", "target": "/profiles"},
                     {"type": "volume", "source": "agent-workspace", "target": "/workspace"}
+                ]},
+                "object-storage": {"volumes": [
+                    {"type": "volume", "source": "artifacts-data", "target": "/data"}
                 ]}
             },
             "volumes": {
                 "postgres-data": {"name": "openbot_postgres-data"},
                 "agent-profiles": {"name": "openbot_agent-profiles"},
                 "agent-workspace": {"name": "openbot_agent-workspace"},
+                "artifacts-data": {"name": "openbot_artifacts-data"},
                 "spire-server-data": {"name": "openbot_spire-server-data"},
                 "unlabeled": {"name": "openbot_unlabeled"},
                 "foreign": {"name": "openbot_foreign"},
@@ -6014,6 +6053,7 @@ mod tests {
                 "unrelated",
                 "openbot_agent-profiles",
                 "openbot_agent-workspace",
+                "openbot_artifacts-data",
                 "openbot_unlabeled",
                 "openbot_foreign",
                 "shared-cache",
@@ -6058,6 +6098,10 @@ mod tests {
             "openbot_agent-workspace",
             compose("openbot", "agent-workspace"),
         );
+        inspect(
+            "openbot_artifacts-data",
+            compose("openbot", "artifacts-data"),
+        );
         inspect("openbot_unlabeled", serde_json::json!({}));
         inspect("openbot_foreign", compose("another-project", "foreign"));
         inspect(
@@ -6080,11 +6124,14 @@ mod tests {
         inspect("other-profile-knowledge", supervisor("knowledge", "other"));
     }
 
-    const OWNED_LEFTOVERS: [&str; 4] = [
+    /// Every one of these a reset and an uninstall remove, the artifacts store's volume among them:
+    /// a new installation must never find the previous one's artifacts.
+    const OWNED_LEFTOVERS: [&str; 5] = [
         "openbot-profile-general-assistant",
         "openbot-workspace-general-assistant",
         "openbot_agent-profiles",
         "openbot_agent-workspace",
+        "openbot_artifacts-data",
     ];
 
     #[test]
@@ -6125,6 +6172,7 @@ mod tests {
             [
                 "openbot_agent-profiles",
                 "openbot_agent-workspace",
+                "openbot_artifacts-data",
                 "other-profile-knowledge"
             ]
         );
@@ -6384,6 +6432,7 @@ mod tests {
                     "volume rm openbot-workspace-general-assistant",
                     "volume rm openbot_agent-profiles",
                     "volume rm openbot_agent-workspace",
+                    "volume rm openbot_artifacts-data",
                 ]
             );
             assert!(!log.contains("--force") && !log.contains("prune") && !log.contains("down"));
@@ -7884,6 +7933,12 @@ fn main() {
                     if waits_on_migrate && raised.iter().any(|name| name == "server") {
                         raised.push("migrate".to_string());
                     }
+                    // And the artifacts bucket's set-up, the dependency this release's `server`
+                    // waits on, which `up` runs to completion first.
+                    let waits_on_bucket = file.contains("      object-storage-init:\n        condition: service_completed_successfully");
+                    if waits_on_bucket && raised.iter().any(|name| name == "server") {
+                        raised.push("object-storage-init".to_string());
+                    }
                     for service in raised {
                         if !containers.iter().any(|(_, project, made)| project == "openbot-desktop" && *made == service) {
                             containers.push((format!("{service}-1"), "openbot-desktop".to_string(), service));
@@ -8176,6 +8231,12 @@ fn main() {
             print!("agent-computer\tUp\nmigrate\tExited\nserver\tExited\n");
         }
         ("mixed", args) if args == "compose logs --tail 3 server" => {
+            print!("line one\nlast reason\n");
+        }
+        ("object-storage-exits", args) if args.starts_with("compose ps ") => {
+            print!("postgres\tUp\nobject-storage-init\tExited\nobject-storage\tExited\nserver\tUp\n");
+        }
+        ("object-storage-exits", args) if args == "compose logs --tail 3 object-storage" => {
             print!("line one\nlast reason\n");
         }
         _ => {
@@ -9999,6 +10060,63 @@ fn main() {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    /**
+    The artifacts store is raised with the stack, its bucket's one-shot set-up is pulled and run to
+    completion (never raised by name, never read as a service that stopped), and an installation
+    whose Compose file is an earlier release's is asked for neither.
+
+    Artifacts are kept in that store and never in Postgres, so a Start that raised the server
+    without it would leave the server pointed at a store that is not there.
+    */
+    #[test]
+    fn the_artifacts_store_is_raised_and_its_bucket_set_up_where_the_file_defines_them() {
+        let root = temp_root("object-storage-services");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("docker-compose.yml"), THIS_RELEASES_COMPOSE).unwrap();
+        for harness in [true, false] {
+            let raised = selected_services(&root, harness);
+            assert!(raised.contains(&OBJECT_STORAGE), "{raised:?}");
+            assert!(!raised.contains(&OBJECT_STORAGE_INIT), "{raised:?}");
+            let pulled = services_with_images(&root, harness);
+            assert!(pulled.contains(&OBJECT_STORAGE), "{pulled:?}");
+            assert!(pulled.contains(&OBJECT_STORAGE_INIT), "{pulled:?}");
+        }
+        assert!(RUN_TO_COMPLETION.contains(&OBJECT_STORAGE_INIT));
+        assert!(!RUN_TO_COMPLETION.contains(&OBJECT_STORAGE));
+        for (release, compose) in RELEASED_COMPOSES {
+            std::fs::write(root.join("docker-compose.yml"), compose).unwrap();
+            for service in [OBJECT_STORAGE, OBJECT_STORAGE_INIT] {
+                assert!(
+                    !services_with_images(&root, true).contains(&service),
+                    "{release} has no {service}"
+                );
+            }
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The bucket's set-up exits once it has made the bucket and switched versioning on. That is
+    /// what it is for, so Start's check for services that stopped passes over it, as it does
+    /// `migrate`; the store itself stopping is still a failure.
+    #[test]
+    fn the_bucket_set_up_exiting_is_not_a_service_that_stopped() {
+        if crate::test_support::isolated_process(
+            "stack::tests::the_bucket_set_up_exiting_is_not_a_service_that_stopped",
+        ) {
+            return;
+        }
+        let _fixture = PathFixture::with_fake_engine("object-storage-exits");
+        let root = temp_root("object-storage-exits");
+        std::fs::create_dir_all(&root).unwrap();
+        let dead = services_that_exited(&Address::new(crate::engine::Engine::Docker, None), &root)
+            .expect("service inspection should succeed");
+        assert_eq!(
+            dead,
+            vec![("object-storage".to_string(), "last reason".to_string())]
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     /// Stop has to name both profiles, or what sits behind them keeps running: the one Bot the
     /// person picked, and OpenBot's own server and worker.
     #[test]
@@ -10497,6 +10615,142 @@ fn main() {
         assert_eq!(
             std::fs::read_to_string(root.join("docker-compose.yml")).unwrap(),
             source
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /**
+    The artifacts store as Desktop starts it: this release's Compose file, run through the command
+    Start raises the stack with, with the credentials Start mints. The store and its bucket's set-up
+    sit on `data` alone and publish nothing, the set-up makes the bucket and switches versioning on,
+    the server waits for it and is pointed at it with exactly the settings the server reads, and the
+    store's volume is one a reset and an uninstall claim (`ordinary_project_volume`).
+
+    With `OPENBOT_RENDERED_COMPOSE` set, the rendered file is written there too, for running the
+    stack on a machine with an engine.
+    */
+    #[test]
+    #[ignore = "requires Docker Compose; configuration only, no running engine needed"]
+    fn the_artifacts_store_renders_as_desktop_starts_it() {
+        let root = temp_root("object-storage-compose");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join("docker-compose.yml"),
+            include_str!("../../../docker-compose.yml"),
+        )
+        .unwrap();
+        let secrets: Secrets = crate::env::MINTED
+            .iter()
+            .map(|key| ((*key).to_owned(), crate::env::minted(key)))
+            .collect();
+        let access = secrets[crate::env::OBJECT_STORAGE_ACCESS_KEY].clone();
+        let secret = secrets[crate::env::OBJECT_STORAGE_SECRET_KEY].clone();
+        let rendered = |format: &str| {
+            let mut command = compose_start_command(
+                &Address::new(crate::engine::Engine::Docker, None),
+                &root,
+                &secrets,
+                "linux",
+            )
+            .unwrap();
+            let output = command
+                .args(["--profile", "openbot", "config", "--format", format])
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            output.stdout
+        };
+        let config: serde_json::Value = serde_json::from_slice(&rendered("json")).unwrap();
+        if let Some(path) = std::env::var_os("OPENBOT_RENDERED_COMPOSE") {
+            std::fs::write(path, rendered("yaml")).unwrap();
+        }
+        let services = &config["services"];
+
+        let store = &services[OBJECT_STORAGE];
+        assert!(store["image"]
+            .as_str()
+            .unwrap()
+            .starts_with("ghcr.io/copilotkit/intelligence/local-object-storage@sha256:"));
+        assert_eq!(store["environment"]["MINIO_ROOT_USER"], access.as_str());
+        assert_eq!(store["environment"]["MINIO_ROOT_PASSWORD"], secret.as_str());
+        assert_eq!(store["networks"].as_object().unwrap().len(), 1);
+        assert!(store["networks"].get("data").is_some());
+        assert!(store.get("ports").is_none(), "{store}");
+        let mount = &store["volumes"][0];
+        assert_eq!(mount["source"], "artifacts-data");
+        assert_eq!(mount["target"], "/data");
+
+        let init = &services[OBJECT_STORAGE_INIT];
+        assert!(init["image"]
+            .as_str()
+            .unwrap()
+            .starts_with("ghcr.io/copilotkit/intelligence/local-object-storage-init@sha256:"));
+        let script = init["command"][0].as_str().unwrap();
+        assert!(script.contains("mc mb --ignore-existing local/openbot-artifacts"));
+        assert!(script.contains("mc version enable local/openbot-artifacts"));
+        assert_eq!(
+            init["depends_on"][OBJECT_STORAGE]["condition"],
+            "service_healthy"
+        );
+        assert_eq!(
+            init["environment"]["OBJECT_STORAGE_ACCESS_KEY"],
+            access.as_str()
+        );
+        assert!(init.get("ports").is_none());
+        assert!(init["networks"].get("default").is_none());
+
+        let server = &services["server"];
+        assert_eq!(
+            server["depends_on"][OBJECT_STORAGE_INIT]["condition"],
+            "service_completed_successfully"
+        );
+        let environment = &server["environment"];
+        for (name, value) in [
+            ("ARTIFACTS_STORE", "s3"),
+            ("ARTIFACTS_BUCKET", "openbot-artifacts"),
+            ("ARTIFACTS_PREFIX", "openbot/"),
+            ("ARTIFACTS_ENDPOINT", "http://object-storage:9000"),
+            ("ARTIFACTS_REGION", "us-east-1"),
+            ("ARTIFACTS_FORCE_PATH_STYLE", "true"),
+            ("ARTIFACTS_ACCESS_KEY_ID", access.as_str()),
+            ("ARTIFACTS_SECRET_ACCESS_KEY", secret.as_str()),
+        ] {
+            assert_eq!(environment[name], value, "{name}");
+        }
+        // The artifacts store reads its own keys only: none under the files store's S3 names.
+        for absent in [
+            "ARTIFACTS_PUBLIC_HOST",
+            "S3_BUCKET",
+            "FILES_STORE",
+            "S3_ACCESS_KEY_ID",
+            "S3_SECRET_ACCESS_KEY",
+        ] {
+            assert!(environment.get(absent).is_none(), "{absent}");
+        }
+        // No service a Bot's shell runs in is given the store's keys.
+        for (name, service) in services.as_object().unwrap() {
+            if [OBJECT_STORAGE, OBJECT_STORAGE_INIT, "server"].contains(&name.as_str()) {
+                continue;
+            }
+            let given = service["environment"].to_string();
+            assert!(
+                !given.contains(&secret) && !given.contains("S3_ACCESS_KEY_ID"),
+                "{name}"
+            );
+        }
+
+        let project = config["name"].as_str().unwrap();
+        assert_eq!(
+            ordinary_project_volume(
+                project,
+                "artifacts-data",
+                &config["volumes"]["artifacts-data"]
+            ),
+            Some(format!("{project}_artifacts-data").as_str())
         );
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -11240,7 +11494,7 @@ fn main() {
             installed_services_root(&path, "this-release", THIS_RELEASES_COMPOSE, "");
         assert_eq!(
             selected_services(&root, false),
-            ["postgres", "agent-computer", "server"]
+            ["postgres", "agent-computer", "server", "object-storage"]
         );
 
         let log = every_command_for(&docker, &root, &record);
@@ -11260,13 +11514,25 @@ fn main() {
                 );
             }
         }
+        // The artifacts store is raised with the rest; its bucket's set-up is listed and pulled,
+        // and runs as the dependency `up` completes before `server`.
         assert_eq!(
-            commands_ending(&log, "postgres agent-computer server agent-harness"),
+            commands_ending(
+                &log,
+                "postgres agent-computer server object-storage agent-harness object-storage-init"
+            ),
             [
-                "compose --profile harness config --images postgres agent-computer server agent-harness",
-                "compose --profile harness pull --policy missing --include-deps postgres agent-computer server agent-harness",
-                "compose --profile harness up -d --no-build --pull never postgres agent-computer server agent-harness",
+                "compose --profile harness config --images postgres agent-computer server object-storage agent-harness object-storage-init",
+                "compose --profile harness pull --policy missing --include-deps postgres agent-computer server object-storage agent-harness object-storage-init",
             ],
+            "{log}"
+        );
+        assert_eq!(
+            commands_ending(
+                &log,
+                "postgres agent-computer server object-storage agent-harness"
+            ),
+            ["compose --profile harness up -d --no-build --pull never postgres agent-computer server object-storage agent-harness"],
             "{log}"
         );
         assert_eq!(
@@ -11503,13 +11769,14 @@ fn main() {
             let ran = crate::upgrade::run(&root, &mut steps);
             assert!(matches!(ran, crate::upgrade::Ran::Kept(_)), "{ran:?}");
 
-            // The new version was tried under its own file: asked for no `migrate` or `worker`.
+            // The new version was tried under its own file: asked for no `migrate` or `worker`,
+            // and for the artifacts store its file defines.
             let commands = engine_commands(&record);
             assert!(
                 commands.contains(
-                    &"compose config --images postgres agent-computer server".to_string()
+                    &"compose config --images postgres agent-computer server object-storage object-storage-init".to_string()
                 ) && commands.contains(
-                    &"compose up -d --no-build --pull never postgres agent-computer server"
+                    &"compose up -d --no-build --pull never postgres agent-computer server object-storage"
                         .to_string()
                 ),
                 "{commands:#?}"
@@ -11557,7 +11824,13 @@ fn main() {
             );
             assert_eq!(
                 fixture_services(&root),
-                ["postgres", "agent-computer", "server"]
+                [
+                    "postgres",
+                    "agent-computer",
+                    "server",
+                    "object-storage",
+                    "object-storage-init"
+                ]
             );
 
             // The next Start.
@@ -11599,7 +11872,10 @@ fn main() {
             std::fs::write(root.join("docker-compose.yml"), THIS_RELEASES_COMPOSE).unwrap();
 
             let services = up(&docker, &root, false, &Secrets::new()).unwrap();
-            assert_eq!(services, ["postgres", "agent-computer", "server"]);
+            assert_eq!(
+                services,
+                ["postgres", "agent-computer", "server", "object-storage"]
+            );
             assert_eq!(
                 std::fs::read_to_string(root.join(".fixture-containers")).unwrap(),
                 "server-1\topenbot-desktop\tserver\n\
@@ -11619,7 +11895,7 @@ fn main() {
                 "rm --force migrate-1",
                 "ps --all --quiet --filter label=com.docker.compose.project=openbot-desktop --filter label=com.docker.compose.service=worker",
                 "rm --force worker-1",
-                "compose up -d --no-build --pull never postgres agent-computer server",
+                "compose up -d --no-build --pull never postgres agent-computer server object-storage",
             ],
             "{log}"
         );
