@@ -4800,6 +4800,31 @@ function withDockerQuit() {
   return docker;
 }
 
+/**
+ * The Starting screen says why there is a wait: everything OpenBot needs runs on this computer. In
+ * setup's plain words, so never "backend" (`TECHNICAL`), and with no time of its own: the card
+ * under it says how long is left.
+ */
+test("the Starting screen says everything OpenBot needs runs on this computer", async () => {
+  setupConnectedLocalStack(
+    "/tmp/local-eval-starting-words",
+    localStatus("ready", "valid"),
+  );
+  // Docker Desktop quit holds the start on the Starting screen until it answers.
+  const docker = withDockerQuit();
+  const view = await renderApp();
+  await view.findByRole("heading", { name: "Starting OpenBot" });
+  expect(
+    view.getByText(
+      "Everything OpenBot needs runs on your computer. OpenBot opens by itself when it's ready.",
+    ),
+  ).toBeTruthy();
+  expect(view.container.textContent).not.toMatch(/\bback ?end\b/i);
+  await emitDockerSettled(true, "Docker Desktop is running.");
+  await act(async () => docker.wake.resolve(null));
+  await view.findByRole("heading", { name: "OpenBot is running" });
+});
+
 test("relaunch with Docker Desktop quit opens it, says so, and starts once it answers", async () => {
   // Live Mac check of #1295: after a reboot Docker Desktop was not running. The relaunch went
   // straight to the CLI, which answered "docker-unavailable", and stopped at "Waiting for the back
