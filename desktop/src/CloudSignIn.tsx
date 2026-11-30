@@ -1,4 +1,4 @@
-import { IconBolt, IconMoon, IconWorld } from "@tabler/icons-react";
+import { IconBolt, IconMoon, IconRobot, IconWorld } from "@tabler/icons-react";
 import { useEffect } from "react";
 import type { Connecting } from "./ConnectToOpenBot";
 import { ExternalLink } from "./ExternalLink";
@@ -66,10 +66,6 @@ export function cloudHost(address = cloudWebAddress()): string {
 
 /** The button that signs in. */
 export const SIGN_IN_TO_CLOUD = "Sign in to OpenBot Cloud";
-
-/** What happens when the person signs in: the browser, then straight back to this app. */
-export const CLOUD_HAND_OFF =
-  "You'll sign in or create an account in your browser, then come straight back here.";
 
 /**
  * The first screen's lower half when OpenBot Cloud is picked: what it is, and the sign-in. This app
@@ -156,10 +152,8 @@ export function CloudSignIn({
                 )}
               </div>
             )}
-            {phase === "checking" ? (
+            {phase === "checking" && (
               <StatusLine>Reaching OpenBot Cloud…</StatusLine>
-            ) : (
-              <p className="footnote">{CLOUD_HAND_OFF}</p>
             )}
           </>
         )}
@@ -190,6 +184,15 @@ export function CloudSignIn({
           <span className="cloud-perk-title">Nothing to install</span>
           <span className="cloud-perk-line">
             OpenBot runs in our cloud, not on this computer.
+          </span>
+        </li>
+        <li>
+          <span className="cloud-perk-icon" aria-hidden="true">
+            <IconRobot stroke={1.75} />
+          </span>
+          <span className="cloud-perk-title">Bring any agent</span>
+          <span className="cloud-perk-line">
+            Connect your Bots to agents that run anywhere.
           </span>
         </li>
       </ul>

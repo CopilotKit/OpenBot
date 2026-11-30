@@ -579,7 +579,7 @@ main:has(> .sheet.welcome.page-first) .rail .tile.with-marks > .cloud-marks {
 
 .cloud-perks {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   margin: 16px 0 0;
   padding: 0;
@@ -587,10 +587,16 @@ main:has(> .sheet.welcome.page-first) .rail .tile.with-marks > .cloud-marks {
 }
 
 .sheet.welcome .cloud-perks li {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 14px;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  grid-template-areas:
+    "icon title"
+    "icon line";
+  grid-template-rows: auto 1fr;
+  column-gap: 12px;
+  row-gap: 2px;
+  align-items: start;
+  padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: var(--r-card);
 }
@@ -683,6 +689,10 @@ main:has(> .sheet.welcome.page-first) .rail .tile.with-marks > .cloud-marks {
   background: color-mix(in oklab, oklch(68% 0.21 350) 14%, var(--card));
 }
 
+.cloud-perks li:nth-child(4) .cloud-perk-icon {
+  background: color-mix(in oklab, oklch(72% 0.19 325) 14%, var(--card));
+}
+
 /* Sign in to OpenBot Cloud: the hero's one action, large. */
 .sheet.welcome .cloud-hero .row button:not(.quiet) {
   min-height: 60px;
@@ -691,4 +701,17 @@ main:has(> .sheet.welcome.page-first) .rail .tile.with-marks > .cloud-marks {
   font-size: 19px;
   font-weight: 600;
   letter-spacing: -0.01em;
+}
+
+.sheet.welcome .cloud-perks .cloud-perk-icon {
+  grid-area: icon;
+  margin: 0;
+}
+
+.cloud-perk-title {
+  grid-area: title;
+}
+
+.cloud-perk-line {
+  grid-area: line;
 }

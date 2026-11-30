@@ -1934,11 +1934,8 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
         "The same Bots and conversations here and at my.open.bot.",
       ),
     ).toBeTruthy();
-    expect(
-      view.getByText(
-        "You'll sign in or create an account in your browser, then come straight back here.",
-      ),
-    ).toBeTruthy();
+    // No line about the browser: the button says what it does.
+    expect(view.queryByText(/come straight back here/)).toBeNull();
     const signIn = view.getByRole("button", {
       name: "Sign in to OpenBot Cloud",
     });
