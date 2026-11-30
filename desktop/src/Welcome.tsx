@@ -226,9 +226,12 @@ export function Welcome({
     setBusinessWay(null);
     if (hosting === "connect") void connecting.leave();
   };
-  // Back from the address: the choices again, with what the screen first picks picked.
+  // Back from the address: the choices again. With Cloud on, the address is OpenBot for Business's,
+  // so Back is to its page; otherwise what the screen first picks is picked.
   const back = () => {
-    if (firstPick) {
+    if (cloudOn) {
+      pick("business");
+    } else if (firstPick) {
       setPicked(firstPick);
       setBusinessWay(null);
     } else {
@@ -304,7 +307,7 @@ export function Welcome({
           // Main's order: the way to connect to a company's OpenBot, then OpenBot
           // (Self-Contained) last of all, never the way back from anywhere.
           <>
-            {connectAside}
+            {!cloudOn && connectAside}
             {!resumes && startDownloads && (
               <EarlyDownloadsLine firstScreen quiet />
             )}
@@ -333,14 +336,17 @@ export function Welcome({
                 <span className="tile-summary">Get started in seconds.</span>
               </label>
               <label
-                className={rowClass(shown === "business", "tile with-marks")}
+                className={rowClass(
+                  shown === "business" || shown === "connect",
+                  "tile with-marks",
+                )}
               >
                 <input
                   type="radio"
                   name="hosting"
                   className="tile-input"
                   value="business"
-                  checked={shown === "business"}
+                  checked={shown === "business" || shown === "connect"}
                   disabled={held}
                   onChange={() => pick("business")}
                 />
@@ -420,7 +426,13 @@ export function Welcome({
             <CloudSignIn connecting={signingIn} focus={pickedNow} />
           </div>
         ) : shown === "business" ? (
-          <BusinessBooker key={way} way={way} head={pageHead} place="welcome" />
+          <BusinessBooker
+            key={way}
+            way={way}
+            head={pageHead}
+            place="welcome"
+            onConnect={cloudOn ? connectToIt : undefined}
+          />
         ) : (
           <SelfContained
             startDownloads={startDownloads}

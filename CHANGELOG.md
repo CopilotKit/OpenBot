@@ -24,13 +24,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   data.", and Self-Contained says it needs more memory, disk and CPU, for a single user. The page
   beside them says the rest. Their order is unchanged.
 - **The page beside the first setup screen's rows is laid out again, and OpenBot for Business
-  offers its setup guide.** Each page starts at the top, with the heading and its line, then what
-  matters and the way on, with no wide gaps. OpenBot Cloud says what it gives in three short lines
-  above Sign in. OpenBot for Business offers two ways on side by side: set it up yourself, with
-  the setup guide your coding agent reads
-  ([open.bot/resources/enterprise-agent-guide](https://open.bot/resources/enterprise-agent-guide)),
-  or talk to us and book a demo, which still opens the calendar in the window. Self-Contained shows
-  its four needs with their icons, and Install with how long setup takes beside it.
+  offers its setup guide and its calendar.** Each page starts at the top, with no wide gaps. OpenBot
+  Cloud opens on a card with the orb, "Ready in seconds" and Sign in, then three short perks.
+  OpenBot for Business offers the setup guide a coding agent reads
+  ([open.bot/resources/enterprise-agent-guide](https://open.bot/resources/enterprise-agent-guide))
+  and, with Cloud on, Connect to it for a company's own OpenBot, which is no longer under the rows.
+  Book a demo's calendar is in the page, with no step to open it. Self-Contained shows its four
+  needs with their icons, and Install with how long setup takes beside it.
 
 ## 1.2.3
 

@@ -982,14 +982,12 @@ describe.skipIf(!asked)("the first screen at the window's default size", () => {
           await page.screenshot({ path: `${shots}/welcome-on-${theme}.png` });
         }
         /*
-         * OpenBot for Business picked: its page, the way it runs, Book a demo and what it adds, all
-         * of it inside the page with no scrollbar. Book a demo opens the booking step, its heading
-         * at the top and focused, and the calendar held to the room left, still with no scrollbar.
+         * OpenBot for Business picked: its page, the clouds it runs on, its two ways on (the setup
+         * guide and Connect to it) in view at once, then Book a demo with the calendar inline. The
+         * page scrolls to the calendar; nothing runs sideways, and the sidebar never scrolls.
          */
         await page.getByRole("radio", { name: /^VPC/ }).click();
-        await page
-          .getByRole("button", { name: "Book a demo", exact: true })
-          .waitFor();
+        await page.locator('iframe[title="Booking calendar"]').waitFor();
         await page.waitForTimeout(200);
         if (shots)
           await page.screenshot({
@@ -997,88 +995,39 @@ describe.skipIf(!asked)("the first screen at the window's default size", () => {
           });
         const business = await page.evaluate(() => {
           const card = document.querySelector("main > .sheet") as HTMLElement;
-          const view = card.getBoundingClientRect();
-          const book = [...card.querySelectorAll("button")]
-            .find((button) => button.textContent === "Book a demo")
-            ?.getBoundingClientRect();
-          const more = card
-            .querySelector(".business-all")
-            ?.getBoundingClientRect();
-          return {
-            overflow: card.scrollHeight - card.clientHeight <= 0,
-            book: !!book && book.bottom <= view.bottom,
-            more: !!more && more.bottom <= view.bottom,
-            marks: card.querySelectorAll(".cloud-mark").length,
-            calendar: !!card.querySelector('iframe[title="Booking calendar"]'),
-          };
-        });
-        // Wider artifact radio rows leave a narrower detail column. Features may scroll;
-        // the primary booking action stays visible and all feature copy remains present.
-        expect(business.book).toBe(true);
-        expect(business.marks).toBe(4);
-        expect(business.calendar).toBe(false);
-        expect(
-          await page.getByText("And tons more…", { exact: true }).count(),
-        ).toBe(1);
-        await page
-          .getByRole("button", { name: "Book a demo", exact: true })
-          .click();
-        await page
-          .locator(
-            '.booking-calendar[data-ready] iframe[title="Booking calendar"]',
-          )
-          .waitFor();
-        await page.waitForTimeout(200);
-        if (shots)
-          await page.screenshot({
-            path: `${shots}/welcome-on-business-booker-${theme}.png`,
-          });
-        const booker = await page.evaluate(() => {
-          const card = document.querySelector(
-            "main > .rail + .sheet",
-          ) as HTMLElement;
           const rail = document.querySelector("main > .rail") as HTMLElement;
           const view = card.getBoundingClientRect();
-          const frame = document
-            .querySelector('iframe[title="Booking calendar"]')
-            ?.getBoundingClientRect();
-          const heading = document
-            .querySelector("#book-a-demo-title")
-            ?.getBoundingClientRect();
+          const inView = (element: Element | null | undefined) => {
+            const box = element?.getBoundingClientRect();
+            return !!box && box.top >= view.top && box.bottom <= view.bottom;
+          };
           return {
-            page: document.documentElement.scrollHeight <= window.innerHeight,
-            overflow: card.scrollHeight - card.clientHeight <= 0,
             sideways: card.scrollWidth - card.clientWidth <= 0,
-            focused: document.activeElement?.id === "book-a-demo-title",
-            heading: !!heading && heading.top >= view.top,
-            // The calendar fills its reserved surface below the heading.
-            calendar:
-              !!frame &&
-              !!heading &&
-              frame.top >= heading.bottom &&
-              frame.bottom <= view.bottom &&
-              frame.height > 400,
-            features: !!document.querySelector(".business-features"),
-            // The sidebar never scrolls: only the page does, when anything does.
+            guide: inView(
+              [...card.querySelectorAll("a")].find((link) =>
+                link.textContent?.startsWith("Open the setup guide"),
+              ),
+            ),
+            connect: inView(
+              [...card.querySelectorAll("button")].find(
+                (button) => button.textContent === "Connect to it",
+              ),
+            ),
+            marks: card.querySelectorAll(".cloud-mark").length,
+            calendar: !!card.querySelector(
+              '.book-a-demo iframe[title="Booking calendar"]',
+            ),
             railScrolls: rail.scrollHeight > rail.clientHeight + 1,
           };
         });
-        expect(booker).toEqual({
-          page: true,
-          overflow: true,
+        expect(business).toEqual({
           sideways: true,
-          focused: true,
-          heading: true,
+          guide: true,
+          connect: true,
+          marks: 4,
           calendar: true,
-          features: false,
           railScrolls: false,
         });
-        // Back: the features again.
-        await page.getByRole("button", { name: "Back", exact: true }).click();
-        await page.locator(".business-features").waitFor();
-        expect(
-          await page.locator('iframe[title="Booking calendar"]').count(),
-        ).toBe(0);
         // Self-Contained opened at the foot: what this computer needs and Install, still without a
         // scrollbar.
         await page
@@ -1098,7 +1047,9 @@ describe.skipIf(!asked)("the first screen at the window's default size", () => {
           await page.screenshot({
             path: `${shots}/welcome-on-self-contained-${theme}.png`,
           });
-        // Connect to it: the address and Connect, still without a scrollbar.
+        // Connect to it, from OpenBot for Business's page: the address and Connect, still without
+        // a scrollbar.
+        await page.getByRole("radio", { name: /^VPC/ }).click();
         await page.getByRole("button", { name: "Connect to it" }).click();
         await page
           .getByLabel("Your company's OpenBot address", { exact: true })
@@ -1111,11 +1062,13 @@ describe.skipIf(!asked)("the first screen at the window's default size", () => {
             const card = document.querySelector("main > .sheet") as HTMLElement;
             return {
               overflow: card.scrollHeight - card.clientHeight <= 0,
-              // Nothing looks picked: no row, and no shaded Self-Contained.
-              chosen: document.querySelectorAll(".chosen").length,
+              // VPC / Self-Hosted stays the row picked: the address is its.
+              chosen: [...document.querySelectorAll(".chosen .tile-name")].map(
+                (name) => name.textContent,
+              ),
             };
           }),
-        ).toEqual({ overflow: true, chosen: 0 });
+        ).toEqual({ overflow: true, chosen: ["VPC / Self-Hosted"] });
         if (shots)
           await page.screenshot({
             path: `${shots}/welcome-on-connect-${theme}.png`,
@@ -1137,9 +1090,8 @@ describe.skipIf(!asked)("the first screen at the window's default size", () => {
     [1000, 760],
     [720, 560],
   ] as const) {
-    test(`at ${width}x${height}, OpenBot for Business shows each way's page and books a demo as its own step, and no address field`, async () => {
+    test(`at ${width}x${height}, OpenBot for Business shows each way's page with the setup guide and the calendar inline, and no address field`, async () => {
       const page = await browser.newPage({ viewport: { width, height } });
-      const roomy = width === 1000;
       try {
         await routeCalendar(page);
         await open(page);
@@ -1155,8 +1107,10 @@ describe.skipIf(!asked)("the first screen at the window's default size", () => {
           page.evaluate(() => {
             const card = document.querySelector("main > .sheet") as HTMLElement;
             const view = card.getBoundingClientRect();
-            const book = [...card.querySelectorAll("button")]
-              .find((button) => button.textContent === "Book a demo")
+            const guide = [...card.querySelectorAll("a")]
+              .find((link) =>
+                link.textContent?.startsWith("Open the setup guide"),
+              )
               ?.getBoundingClientRect();
             const wider = [...card.querySelectorAll("*")].filter(
               (element) =>
@@ -1164,26 +1118,15 @@ describe.skipIf(!asked)("the first screen at the window's default size", () => {
             );
             return {
               page: document.documentElement.scrollHeight <= window.innerHeight,
-              cardScrolls: card.scrollHeight > card.clientHeight + 1,
               sideways: card.scrollWidth - card.clientWidth,
               wider: wider.map((element) => element.className),
-              book: !!book && book.bottom <= view.bottom,
+              guide: !!guide && guide.bottom <= view.bottom,
               marks: card.querySelectorAll(".cloud-mark").length,
-              way: card.querySelector("#business-way")?.textContent,
+              way: card.querySelector("#business-way")?.textContent ?? null,
               rows: card.querySelectorAll(".business-row").length,
-              // From the rows' top hairline to the full list's last line, and whether that is in view.
-              ...(() => {
-                const rows = card
-                  .querySelector(".business-features")
-                  ?.getBoundingClientRect();
-                const all = card
-                  .querySelector(".business-all")
-                  ?.getBoundingClientRect();
-                return {
-                  features: rows && all ? Math.round(all.bottom - rows.top) : 0,
-                  inView: !!all && all.bottom <= view.bottom,
-                };
-              })(),
+              calendar: !!card.querySelector(
+                '.book-a-demo iframe[title="Booking calendar"]',
+              ),
             };
           });
         await pick("own-cloud");
@@ -1191,40 +1134,19 @@ describe.skipIf(!asked)("the first screen at the window's default size", () => {
         await pick("cloud");
         const cloud = await shape();
         for (const [seen, way, marks] of [
-          [
-            selfHosted,
-            "Run it in your own VPC on AWS, Azure or GCP, or on-prem.",
-            4,
-          ],
+          [selfHosted, null, 4],
           [cloud, "We run OpenBot for you on OpenBot Cloud.", 0],
         ] as const) {
           expect(seen.page).toBe(true);
-          if (!roomy) expect(seen.cardScrolls).toBe(true);
           expect(seen.sideways).toBeLessThanOrEqual(0);
           expect(seen.wider).toEqual([]);
-          expect(seen.book).toBe(true);
+          // The setup guide is in view without scrolling, at either size.
+          expect(seen.guide).toBe(true);
           expect(seen.way).toBe(way);
           expect(seen.marks).toBe(marks);
           expect(seen.rows).toBe(3);
+          expect(seen.calendar).toBe(true);
         }
-        // The artifact's wider radio column gives the feature copy a narrower, scrollable pane.
-        // Its primary action remains immediately reachable, and the last feature stays reachable.
-        await page.evaluate(() =>
-          document
-            .querySelector(".business-all")
-            ?.lastElementChild?.scrollIntoView({ block: "nearest" }),
-        );
-        expect(
-          await page.evaluate(() => {
-            const last = document
-              .querySelector(".business-all")
-              ?.lastElementChild?.getBoundingClientRect();
-            const card = document
-              .querySelector("main > .sheet")!
-              .getBoundingClientRect();
-            return !!last && last.top >= card.top && last.bottom <= card.bottom;
-          }),
-        ).toBe(true);
         expect(
           await page
             .getByLabel("Your company's OpenBot address", { exact: true })
@@ -1235,16 +1157,8 @@ describe.skipIf(!asked)("the first screen at the window's default size", () => {
             .getByRole("button", { name: "Connect", exact: true })
             .count(),
         ).toBe(0);
-        expect(
-          await page.getByText("A full audit trail, with export").count(),
-        ).toBe(1);
-        expect(
-          await page.locator('iframe[title="Booking calendar"]').count(),
-        ).toBe(0);
-        // The booking step.
-        await page
-          .getByRole("button", { name: "Book a demo", exact: true })
-          .click();
+        // The calendar, once Calendly says its height, is that tall in the page, which scrolls to
+        // it; nothing runs sideways.
         await page
           .locator(
             '.booking-calendar[data-ready] iframe[title="Booking calendar"]',
@@ -1258,22 +1172,14 @@ describe.skipIf(!asked)("the first screen at the window's default size", () => {
           ) as HTMLElement;
           return {
             page: document.documentElement.scrollHeight <= window.innerHeight,
-            cardScrolls: card.scrollHeight > card.clientHeight + 1,
             sideways: card.scrollWidth - card.clientWidth,
-            frame: frame.getBoundingClientRect().height,
-            focused: document.activeElement?.id === "book-a-demo-title",
+            frame: Math.round(frame.getBoundingClientRect().height),
           };
         });
         expect(booking.page).toBe(true);
         expect(booking.sideways).toBeLessThanOrEqual(0);
-        expect(booking.focused).toBe(true);
-        // The full reported frame is scaled into the remaining height; no outer scroll.
-        expect(booking.cardScrolls).toBe(false);
-        expect(booking.frame).toBeGreaterThan(roomy ? 400 : 220);
-        expect(booking.frame).toBeLessThan(height);
-        // Back to the features, and the way to connect is still under the rows.
-        await page.getByRole("button", { name: "Back", exact: true }).click();
-        await page.locator(".business-features").waitFor();
+        expect(booking.frame).toBe(660);
+        // With Cloud off, the way to connect is still under the rows.
         await page.getByRole("button", { name: "Connect to it" }).click();
         await page
           .getByLabel("Your company's OpenBot address", { exact: true })
@@ -1385,29 +1291,26 @@ describe.skipIf(!asked)("approved layout: Cloud hosting narrow", () => {
           .getByRole("radio", { name: /^OpenBot \(Self-Contained\)/ })
           .click();
         await check(".welcome .row button");
+        await page.getByRole("radio", { name: /^VPC/ }).click();
+        await page.locator('iframe[title="Booking calendar"]').waitFor();
+        await check(".business-path a.button-link");
         await page.getByRole("button", { name: "Connect to it" }).click();
         await page
           .getByLabel("Your company's OpenBot address", { exact: true })
           .waitFor();
         await check(".connect-to-openbot input");
         await page.getByRole("button", { name: "Back", exact: true }).click();
-        await page.getByRole("radio", { name: /^VPC/ }).click();
-        await page
-          .getByRole("button", { name: "Book a demo", exact: true })
-          .click();
         await page.locator('iframe[title="Booking calendar"]').waitFor();
-        await check(".booking-back");
         expect(
           await page.evaluate(() => {
-            const frame = document
-              .querySelector<HTMLIFrameElement>(
-                'iframe[title="Booking calendar"]',
-              )!
-              .getBoundingClientRect();
+            // The calendar is in the page, which scrolls to it: its top comes into view.
+            const element = document.querySelector<HTMLIFrameElement>(
+              'iframe[title="Booking calendar"]',
+            )!;
+            element.scrollIntoView({ block: "start" });
+            const frame = element.getBoundingClientRect();
             return (
-              frame.top >= 0 &&
-              frame.bottom <= innerHeight &&
-              frame.height > 180
+              frame.top >= 0 && frame.top < innerHeight && frame.height > 180
             );
           }),
         ).toBe(true);
@@ -7284,9 +7187,6 @@ describe.skipIf(!asked)("the window under its Content Security Policy", () => {
         .click();
       await page.locator(".tile-option.chosen").waitFor();
       await page.locator('label:has(input[value="business-cloud"])').click();
-      await page
-        .getByRole("button", { name: "Book a demo", exact: true })
-        .click();
       await page
         .locator(
           '.booking-calendar[data-ready] iframe[title="Booking calendar"]',

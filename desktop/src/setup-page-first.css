@@ -506,13 +506,6 @@ main:has(> .sheet.welcome.page-first) .rail .tile.with-marks > .cloud-marks {
   border-radius: var(--r-card);
 }
 
-.business-path-icon {
-  width: 20px;
-  height: 20px;
-  margin-bottom: 4px;
-  color: var(--text-secondary);
-}
-
 .business-path h3 {
   margin: 0;
   font-size: var(--text-base);
@@ -529,30 +522,114 @@ main:has(> .sheet.welcome.page-first) .rail .tile.with-marks > .cloud-marks {
   text-wrap: pretty;
 }
 
-/* OpenBot Cloud in three facts, each its icon and one line. */
-.cloud-facts {
-  display: grid;
-  gap: 12px;
+/*
+ * OpenBot Cloud: a hero in the brand's glow, the orb, what signing in gives, and Sign in; then
+ * three perks, each a tinted icon tile, a name and a line.
+ */
+.cloud-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--r-card) * 1.5);
+  background:
+    radial-gradient(
+      120% 140% at 100% 0%,
+      color-mix(in oklab, oklch(70% 0.18 210) 16%, transparent),
+      transparent 60%
+    ),
+    radial-gradient(
+      110% 120% at 0% 100%,
+      color-mix(in oklab, oklch(68% 0.21 350) 12%, transparent),
+      transparent 55%
+    ),
+    var(--card);
+}
+
+.cloud-hero-orb {
+  display: block;
+  margin-bottom: 18px;
+}
+
+.cloud-hero .cloud-hero-title {
   margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: var(--text-base);
-  line-height: 22px;
+  font-size: var(--text-2xl);
+  line-height: 30px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
   color: var(--text-primary);
 }
 
-.sheet.welcome .cloud-facts li {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
+.cloud-hero .cloud-hero-line {
+  margin: 6px 0 0;
+  font-size: var(--text-base);
+  line-height: 22px;
+  color: var(--text-secondary);
+  text-wrap: pretty;
 }
 
-.sheet.welcome .cloud-facts li svg {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  margin-top: 1px;
+.cloud-perks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sheet.welcome .cloud-perks li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+}
+
+.cloud-perk-icon,
+.business-path-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-bottom: 6px;
+  border-radius: 9px;
+  background: color-mix(in oklab, var(--action) 9%, var(--card));
+  color: var(--text-primary);
+}
+
+.sheet.welcome .cloud-perks .cloud-perk-icon svg,
+.sheet.welcome .business-path .business-path-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.cloud-perk-title {
+  font-size: var(--text-sm);
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.cloud-perk-line {
+  font-size: var(--text-sm);
+  line-height: 20px;
   color: var(--text-secondary);
+  text-wrap: pretty;
+}
+
+/* Book a demo in OpenBot for Business's page: its heading, its line, and the calendar inline. */
+.welcome .business-page .book-a-demo {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.welcome .business-page .book-a-demo h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: 24px;
 }
 
 /* The page's clouds, a little under the line that names them. */
@@ -576,4 +653,24 @@ main:has(> .sheet.welcome.page-first) .rail .tile.with-marks > .cloud-marks {
 
 .business-adds + .business-row {
   border-top: 1px solid var(--border);
+}
+
+/* A foot whose only line, the downloads', has nothing to say yet: no rule over nothing. */
+.rail-foot:has(> .early-downloads:empty:only-child) {
+  display: none;
+}
+
+/* Each perk and path icon in one of the orb's colours, faintly. */
+.cloud-perks li:nth-child(1) .cloud-perk-icon,
+.business-path:nth-child(1) .business-path-icon {
+  background: color-mix(in oklab, oklch(70% 0.18 210) 16%, var(--card));
+}
+
+.cloud-perks li:nth-child(2) .cloud-perk-icon,
+.business-path:nth-child(2) .business-path-icon {
+  background: color-mix(in oklab, oklch(66% 0.2 285) 16%, var(--card));
+}
+
+.cloud-perks li:nth-child(3) .cloud-perk-icon {
+  background: color-mix(in oklab, oklch(68% 0.21 350) 14%, var(--card));
 }

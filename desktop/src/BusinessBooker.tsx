@@ -2,7 +2,6 @@ import {
   type Icon,
   IconAdjustments,
   IconArrowUpRight,
-  IconCalendarEvent,
   IconChecks,
   IconCloudComputing,
   IconCode,
@@ -11,6 +10,7 @@ import {
   IconListCheck,
   IconLogin2,
   IconMessages,
+  IconPlugConnected,
   IconSchool,
   IconSparkles,
   IconTerminal2,
@@ -90,40 +90,23 @@ export function BusinessBooker({
   head,
   layout = "page",
   place = "welcome",
+  onConnect,
 }: {
   /** The picked way: its line, and for Self-Hosted the clouds it runs on. */
   way?: BusinessWay;
-  /** The page's heading, shown with the features and not over the booking step. */
+  /** The page's heading. */
   head?: ReactNode;
   layout?: "page" | "card";
   place?: DesktopBusinessPlace;
+  /** Connect this app to the OpenBot a company already runs, by its address. */
+  onConnect?: () => void;
 }) {
   useEffect(() => {
     if (opened.has(place)) return;
     opened.add(place);
     recordSetupEvent({ kind: "business_opened", place });
   }, [place]);
-  const [booking, setBooking] = useState(false);
-  const bookButton = useRef<HTMLButtonElement>(null);
-  const backToFeatures = useRef(false);
-  useEffect(() => {
-    if (booking || !backToFeatures.current) return;
-    backToFeatures.current = false;
-    bookButton.current?.focus();
-  }, [booking]);
   if (layout === "card") return <StackedBooker place={place} />;
-  if (booking) {
-    return (
-      <BookADemo
-        place={place}
-        page
-        onBack={() => {
-          backToFeatures.current = true;
-          setBooking(false);
-        }}
-      />
-    );
-  }
   return (
     <>
       {head}
@@ -142,11 +125,9 @@ export function BusinessBooker({
         )}
         <div className="business-paths">
           <section className="business-path" aria-labelledby="path-guide">
-            <IconTerminal2
-              className="business-path-icon"
-              aria-hidden="true"
-              stroke={1.75}
-            />
+            <span className="business-path-icon" aria-hidden="true">
+              <IconTerminal2 stroke={1.75} />
+            </span>
             <h3 id="path-guide">Set it up yourself</h3>
             <p>
               Give our setup guide to your coding agent. It installs OpenBot in
@@ -160,24 +141,22 @@ export function BusinessBooker({
               <IconArrowUpRight aria-hidden="true" stroke={1.75} />
             </ExternalLink>
           </section>
-          <section className="business-path" aria-labelledby="path-demo">
-            <IconCalendarEvent
-              className="business-path-icon"
-              aria-hidden="true"
-              stroke={1.75}
-            />
-            <h3 id="path-demo">Talk to us</h3>
-            <p>Book a demo, or scope a proof of concept with us.</p>
-            <button
-              type="button"
-              className="quiet"
-              ref={bookButton}
-              onClick={() => setBooking(true)}
-            >
-              Book a demo
-            </button>
-          </section>
+          {onConnect && (
+            <section className="business-path" aria-labelledby="path-connect">
+              <span className="business-path-icon" aria-hidden="true">
+                <IconPlugConnected stroke={1.75} />
+              </span>
+              <h3 id="path-connect">Already have OpenBot at work?</h3>
+              <p>
+                Connect this app to your company&apos;s OpenBot by its address.
+              </p>
+              <button type="button" className="quiet" onClick={onConnect}>
+                Connect to it
+              </button>
+            </section>
+          )}
         </div>
+        <BookADemo place={place} />
         <section className="business-features" aria-labelledby="business-adds">
           <h3 id="business-adds" className="business-adds">
             What it adds
@@ -201,76 +180,34 @@ export function BusinessBooker({
  */
 function BookADemo({
   place,
-  page = false,
-  onBack,
   heading,
 }: {
   place: DesktopBusinessPlace;
-  page?: boolean;
-  onBack?: () => void;
   heading?: Ref<HTMLHeadingElement>;
 }) {
   const [failed, setFailed] = useState(false);
-  const own = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    if (page) own.current?.focus({ preventScroll: true });
-  }, [page]);
-  const header = (
-    <>
-      <h2 id="book-a-demo-title" ref={page ? own : heading} tabIndex={-1}>
+  return (
+    <section className="book-a-demo" aria-labelledby="book-a-demo-title">
+      <h2 id="book-a-demo-title" ref={heading} tabIndex={-1}>
         Book a demo
       </h2>
-      <p className={page ? "book-a-demo-line lede" : "book-a-demo-line"}>
-        {BOOK_A_DEMO_LINE}
-      </p>
-    </>
-  );
-  const calendar = failed ? (
-    <div className="book-a-demo-fallback">
-      <p role="status">
-        Couldn't load the calendar. Book a demo opens it in your browser.
-      </p>
-      <ExternalLink className="button-link primary" href={BUSINESS_URL}>
-        Book a demo
-        <IconArrowUpRight aria-hidden="true" stroke={1.75} />
-      </ExternalLink>
-    </div>
-  ) : (
-    <BookingCalendar
-      place={place}
-      fit={page}
-      onFailed={() => setFailed(true)}
-      onBooked={() => recordSetupEvent({ kind: "business_booked", place })}
-    />
-  );
-  return (
-    <section
-      className={page ? "book-a-demo booking-step setup-layout" : "book-a-demo"}
-      aria-labelledby="book-a-demo-title"
-    >
-      {page ? (
-        <>
-          <header className="setup-header-block">{header}</header>
-          <div className="setup-body">
-            <div className="setup-booking-surface">{calendar}</div>
-          </div>
-          <footer className="setup-footer">
-            {onBack && (
-              <button
-                type="button"
-                className="quiet booking-back"
-                onClick={onBack}
-              >
-                Back
-              </button>
-            )}
-          </footer>
-        </>
+      <p className="book-a-demo-line">{BOOK_A_DEMO_LINE}</p>
+      {failed ? (
+        <div className="book-a-demo-fallback">
+          <p role="status">
+            Couldn't load the calendar. Book a demo opens it in your browser.
+          </p>
+          <ExternalLink className="button-link primary" href={BUSINESS_URL}>
+            Book a demo
+            <IconArrowUpRight aria-hidden="true" stroke={1.75} />
+          </ExternalLink>
+        </div>
       ) : (
-        <>
-          {header}
-          {calendar}
-        </>
+        <BookingCalendar
+          place={place}
+          onFailed={() => setFailed(true)}
+          onBooked={() => recordSetupEvent({ kind: "business_booked", place })}
+        />
       )}
     </section>
   );

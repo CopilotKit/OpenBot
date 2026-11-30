@@ -1,7 +1,8 @@
-import { IconBolt, IconMoon, IconWorld } from "@tabler/icons-react";
+import { IconGift, IconMoon, IconWorld } from "@tabler/icons-react";
 import { useEffect } from "react";
 import type { Connecting } from "./ConnectToOpenBot";
 import { ExternalLink } from "./ExternalLink";
+import { Orb } from "./Sections";
 import { StatusLine } from "./SetupProgress";
 import { UpdateOpenBot } from "./UpdateOpenBot";
 
@@ -63,6 +64,9 @@ export function cloudHost(address = cloudWebAddress()): string {
   }
 }
 
+/** The last perk's line: how OpenBot Cloud starts for somebody new. */
+const CLOUD_TRIAL_LINE = "A free usage-based trial to begin.";
+
 /** The button that signs in. */
 export const SIGN_IN_TO_CLOUD = "Sign in to OpenBot Cloud";
 
@@ -100,72 +104,94 @@ export function CloudSignIn({
   }, [focus, connecting.action]);
   return (
     <section className="cloud-sign-in" aria-label="OpenBot Cloud">
-      <ul className="cloud-facts">
-        <li>
-          <IconBolt aria-hidden="true" stroke={1.75} />
-          Nothing to install. You&apos;re set up in seconds.
-        </li>
-        <li>
-          <IconWorld aria-hidden="true" stroke={1.75} />
-          The same account, Bots and conversations here and at {host}.
-        </li>
-        <li>
-          <IconMoon aria-hidden="true" stroke={1.75} />
-          Your Bots keep working while this computer sleeps.
-        </li>
-      </ul>
-      {phase === "waiting" ? (
-        <>
-          <StatusLine>Finish signing in in your browser.</StatusLine>
-          <div className="row">
-            <button
-              type="button"
-              className="quiet"
-              onClick={() => void connecting.cancel()}
-            >
-              Cancel
-            </button>
-          </div>
-        </>
-      ) : phase === "opening" ? (
-        <StatusLine>Opening OpenBot…</StatusLine>
-      ) : (
-        <>
-          {trouble && trouble.offer !== "update" && (
-            <div className="local-alert needs" role="alert">
-              <p>{trouble.problem.said}</p>
-            </div>
-          )}
-          {trouble?.offer === "update" ? (
-            <UpdateOpenBot said={trouble.problem.said} />
-          ) : (
+      <div className="cloud-hero">
+        <span className="cloud-hero-orb" aria-hidden="true">
+          <Orb size={56} />
+        </span>
+        <p className="cloud-hero-title">Ready in seconds</p>
+        <p className="cloud-hero-line">
+          Sign in and your Bots are ready to work. Nothing to install.
+        </p>
+        {phase === "waiting" ? (
+          <>
+            <StatusLine>Finish signing in in your browser.</StatusLine>
             <div className="row">
               <button
                 type="button"
-                ref={connecting.action}
-                disabled={busy}
-                onClick={() => void connecting.submit()}
+                className="quiet"
+                onClick={() => void connecting.cancel()}
               >
-                {trouble?.offer === "sign-in"
-                  ? "Sign in again"
-                  : trouble && trouble.offer !== "browser"
-                    ? "Try again"
-                    : SIGN_IN_TO_CLOUD}
+                Cancel
               </button>
-              {trouble?.offer === "browser" && (
-                <ExternalLink className="button-link" href={web}>
-                  Open in browser
-                </ExternalLink>
-              )}
             </div>
-          )}
-          {phase === "checking" ? (
-            <StatusLine>Reaching OpenBot Cloud…</StatusLine>
-          ) : (
-            <p className="footnote">{CLOUD_HAND_OFF}</p>
-          )}
-        </>
-      )}
+          </>
+        ) : phase === "opening" ? (
+          <StatusLine>Opening OpenBot…</StatusLine>
+        ) : (
+          <>
+            {trouble && trouble.offer !== "update" && (
+              <div className="local-alert needs" role="alert">
+                <p>{trouble.problem.said}</p>
+              </div>
+            )}
+            {trouble?.offer === "update" ? (
+              <UpdateOpenBot said={trouble.problem.said} />
+            ) : (
+              <div className="row">
+                <button
+                  type="button"
+                  ref={connecting.action}
+                  disabled={busy}
+                  onClick={() => void connecting.submit()}
+                >
+                  {trouble?.offer === "sign-in"
+                    ? "Sign in again"
+                    : trouble && trouble.offer !== "browser"
+                      ? "Try again"
+                      : SIGN_IN_TO_CLOUD}
+                </button>
+                {trouble?.offer === "browser" && (
+                  <ExternalLink className="button-link" href={web}>
+                    Open in browser
+                  </ExternalLink>
+                )}
+              </div>
+            )}
+            {phase === "checking" ? (
+              <StatusLine>Reaching OpenBot Cloud…</StatusLine>
+            ) : (
+              <p className="footnote">{CLOUD_HAND_OFF}</p>
+            )}
+          </>
+        )}
+      </div>
+      <ul className="cloud-perks">
+        <li>
+          <span className="cloud-perk-icon" aria-hidden="true">
+            <IconWorld stroke={1.75} />
+          </span>
+          <span className="cloud-perk-title">Everywhere you are</span>
+          <span className="cloud-perk-line">
+            The same Bots and conversations here and at {host}.
+          </span>
+        </li>
+        <li>
+          <span className="cloud-perk-icon" aria-hidden="true">
+            <IconMoon stroke={1.75} />
+          </span>
+          <span className="cloud-perk-title">Works while you sleep</span>
+          <span className="cloud-perk-line">
+            Your Bots keep going with this computer off.
+          </span>
+        </li>
+        <li>
+          <span className="cloud-perk-icon" aria-hidden="true">
+            <IconGift stroke={1.75} />
+          </span>
+          <span className="cloud-perk-title">Free to start</span>
+          <span className="cloud-perk-line">{CLOUD_TRIAL_LINE}</span>
+        </li>
+      </ul>
     </section>
   );
 }
