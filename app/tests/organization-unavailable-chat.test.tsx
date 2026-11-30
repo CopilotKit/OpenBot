@@ -14,6 +14,7 @@ import {
   style,
   UNAVAILABLE,
 } from "./organization-notices-browser";
+import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
@@ -557,7 +558,7 @@ describe.skipIf(!asked)(
             await send(page, "conversation", "What is 110 plus 707?");
             const stopped = page.getByTestId("transcript-stopped");
             await stopped.waitFor({ timeout: 15_000 });
-            await page.waitForTimeout(300);
+            await still(page);
             await shoot(
               page,
               "organization-unavailable-chat",
@@ -590,11 +591,11 @@ describe.skipIf(!asked)(
             await page
               .getByRole("heading", { name: "General Assistant" })
               .waitFor({ timeout: 15_000 });
-            await page.waitForTimeout(500);
+            await still(page);
             await send(page, "bot", "What is 110 plus 707?");
             const band = page.getByTestId("bot-chat-stopped");
             await band.waitFor({ timeout: 15_000 });
-            await page.waitForTimeout(300);
+            await still(page);
             await shoot(
               page,
               "organization-unavailable-chat",
