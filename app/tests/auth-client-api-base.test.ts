@@ -53,6 +53,7 @@ test("embedded on an opaque page origin, a relative API address reaches the API 
     apiBaseUrl: "https://openbot.example.com",
     getAssertion: async () => "a",
   });
+  const originBefore = window.location.origin;
   const realOrigin = Object.getOwnPropertyDescriptor(window.location, "origin");
   Object.defineProperty(window.location, "origin", {
     value: "null",
@@ -67,5 +68,7 @@ test("embedded on an opaque page origin, a relative API address reaches the API 
   } finally {
     if (realOrigin)
       Object.defineProperty(window.location, "origin", realOrigin);
+    else delete (window.location as { origin?: string }).origin;
   }
+  expect(window.location.origin).toBe(originBefore);
 });
