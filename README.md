@@ -595,7 +595,7 @@ OKTA_OAUTH_CLIENT_ID=
 OKTA_OAUTH_CLIENT_SECRET=
 OKTA_OAUTH_ISSUER=https://example.okta.com/oauth2/default
 
-# Apple — https://<your domain>/api/auth/callback/apple (HTTPS on a real domain only)
+# Apple: https://<your domain>/api/auth/callback/apple (HTTPS on a real domain only)
 APPLE_OAUTH_CLIENT_ID=                       # your Services ID
 APPLE_OAUTH_TEAM_ID=
 APPLE_OAUTH_KEY_ID=
