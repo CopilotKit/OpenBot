@@ -8,6 +8,14 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **OpenBot Mobile shows a Bot's work as it happens.** A chat often showed nothing while a Bot
+  worked, and then the whole reply at once. Now it says "Thinking…" from the moment you send, names
+  each step while the Bot takes it, in the web app's words, and writes the reply as it comes. Three
+  things were wrong: a new chat's first reply was never watched live, because the phone asked to
+  watch a moment before the Bot had started and did not ask again; the phone never told OpenBot it
+  understands a turn the server is carrying on, so a chat did not read as working; and steps were
+  only shown once a reply was over. A group chat, which has no live connection, is now read again
+  every second and a half while a reply is owed.
 - **OpenBot Mobile: four tabs, one place for notifications, and Account in the look of the other
   tabs.** The tabs are Chats, Bots, Account and More. Notifications, in More, is everything that
   waits on you: approvals and questions from your Bots, what their check-ins found, and the tasks

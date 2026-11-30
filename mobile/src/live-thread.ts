@@ -34,6 +34,12 @@ export type LiveHandlers = {
 const HEARTBEAT_MS = 25_000;
 /** How long to wait before opening a dropped socket again, growing to the last. */
 const RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
+/**
+ * After a message is sent, how long to wait before asking again for a token the server refused as "nothing to join
+ * yet" (409): the Bot's run starts a moment after the message is taken, and until it has there is no thread. Asked
+ * a few times over the first seconds, so the reply to a conversation's first message is watched from its start.
+ */
+const JOIN_SOON_MS = [300, 600, 1_000, 1_500, 2_500, 4_000];
 /** Statuses that mean this server will never give this conversation a join token: stop asking. */
 const NEVER = new Set([404, 405, 501]);
 
@@ -89,6 +95,8 @@ export type LiveDeps = {
   /** Whether the app is in front, and word when that changes. */
   inFront(): boolean;
   onInFront(listener: (inFront: boolean) => void): () => void;
+  /** {@link JOIN_SOON_MS}, for a test that can't wait seconds. */
+  joinSoonMs?: readonly number[];
 };
 
 const statusOf = (error: unknown): number | undefined =>
@@ -101,7 +109,7 @@ const statusOf = (error: unknown): number | undefined =>
 /**
  * Watch a conversation's runs until `stop`. Opens again after a drop, and closes while the app is in the background (a
  * phone drops it anyway), opening again when it is back. A conversation no Bot has run in yet has nothing to join: the
- * screen calls `reconnect` once a message is sent.
+ * screen calls `reconnect` once a message is sent, and the token is then asked for until the run it started is there.
  */
 export function watchConversation(
   conversationId: string,
@@ -117,6 +125,9 @@ export function watchConversation(
   let retry: ReturnType<typeof setTimeout> | undefined;
   let beat: ReturnType<typeof setInterval> | undefined;
   let ref = 0;
+  const joinSoon = deps.joinSoonMs ?? JOIN_SOON_MS;
+  // How many times a "nothing to join yet" has been asked through since a message was sent: none until one is.
+  let soon = joinSoon.length;
 
   const close = () => {
     if (beat) clearInterval(beat);
@@ -149,8 +160,16 @@ export function watchConversation(
       token = await deps.joinToken(conversationId);
     } catch (error) {
       const status = statusOf(error);
-      // No Bot has run here yet (409): nothing to join until a message is sent, which opens it again.
-      if (status === 409) return;
+      // No Bot has run here yet (409): nothing to join until a message is sent, which opens it again. Just after one
+      // is sent the run may not have started: asked again shortly, a few times.
+      if (status === 409) {
+        if (soon < joinSoon.length) {
+          const wait = joinSoon[soon];
+          soon += 1;
+          retry = setTimeout(() => void open(), wait);
+        }
+        return;
+      }
       if (status !== undefined && NEVER.has(status)) {
         given = true;
         return;
@@ -192,7 +211,10 @@ export function watchConversation(
       if (event === "phx_reply") {
         const status = (payload as { status?: string } | null)?.status;
         if (status === "error") later();
-        else tries = 0;
+        else {
+          tries = 0;
+          soon = joinSoon.length;
+        }
         return;
       }
       if (event === "ag_ui_event") {
@@ -239,6 +261,9 @@ export function watchConversation(
     reconnect() {
       if (!socket) {
         tries = 0;
+        soon = 0;
+        if (retry) clearTimeout(retry);
+        retry = undefined;
         void open();
       }
     },

@@ -12,10 +12,12 @@ import { Text } from "./text";
  */
 export function StepsLine({ steps }: { steps: string[] }) {
   const [open, setOpen] = useState(false);
+  // As tall as a Bot's working row and set in as far (`MessageWorking`), which this row takes the place of when a
+  // run's steps are over: the words change, and nothing on the page moves.
   if (steps.length === 1)
     return (
-      <View className="flex-row items-start gap-2">
-        <View className="pt-0.5">
+      <View className="min-h-6 flex-row items-start gap-2 py-0.5">
+        <View className="w-5 items-center pt-[3px]">
           <Icon icon={IconTool} size={14} color="accent-muted" />
         </View>
         <Text tone="muted" className="flex-1 text-sm leading-5">
@@ -32,9 +34,11 @@ export function StepsLine({ steps }: { steps: string[] }) {
         accessibilityHint={open ? "Hides them" : "Shows each one"}
         hitSlop={8}
         onPress={() => setOpen((now) => !now)}
-        className="flex-row items-center gap-2 self-start active:opacity-60"
+        className="min-h-6 flex-row items-center gap-2 self-start active:opacity-60"
       >
-        <Icon icon={IconTool} size={14} color="accent-muted" />
+        <View className="w-5 items-center">
+          <Icon icon={IconTool} size={14} color="accent-muted" />
+        </View>
         <Text tone="muted" className="text-sm leading-5">
           Took {steps.length} steps
         </Text>
@@ -45,7 +49,7 @@ export function StepsLine({ steps }: { steps: string[] }) {
         />
       </Pressable>
       {open ? (
-        <View className="mt-2 ml-1.5 gap-1.5 border-border border-l pl-3">
+        <View className="mt-2 ml-2.5 gap-1.5 border-border border-l pl-[17px]">
           {steps.map((step, index) => (
             <Text
               // biome-ignore lint/suspicious/noArrayIndexKey: the steps of one run, in their order

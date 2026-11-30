@@ -60,7 +60,10 @@ beforeEach(() => {
   FakeSocket.opened = [];
 });
 
-function watch(joinToken: () => Promise<ReturnType<typeof token>>) {
+function watch(
+  joinToken: () => Promise<ReturnType<typeof token>>,
+  more: { joinSoonMs?: readonly number[] } = {},
+) {
   const events: [string, boolean][] = [];
   const caught: (string | null)[] = [];
   const watcher = watchConversation(
@@ -77,6 +80,7 @@ function watch(joinToken: () => Promise<ReturnType<typeof token>>) {
       server: "https://api.example.test",
       inFront: () => true,
       onInFront: () => () => {},
+      ...more,
     },
   );
   return { events, caught, watcher };
@@ -195,5 +199,46 @@ test("a conversation no Bot has run in yet opens once a message gives it somethi
   await tick();
   await tick();
   expect(FakeSocket.opened).toHaveLength(1);
+  watcher.stop();
+});
+
+test("a token refused just after a message is sent is asked for again until the run has started", async () => {
+  // The run starts a moment after the message is taken: the first asks still find nothing to join.
+  let asked = 0;
+  const { watcher } = watch(
+    async () => {
+      asked += 1;
+      if (asked < 4) throw new FakeApiError("Nothing to join", 409);
+      return token();
+    },
+    { joinSoonMs: [1, 1, 1, 1] },
+  );
+  await tick();
+  // Opening the conversation asks once, and waits: nothing was sent, so nothing is coming.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(asked).toBe(1);
+  expect(FakeSocket.opened).toHaveLength(0);
+  watcher.reconnect();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  expect(asked).toBe(4);
+  expect(FakeSocket.opened).toHaveLength(1);
+  watcher.stop();
+});
+
+test("a conversation whose run never starts is not asked about for ever", async () => {
+  let asked = 0;
+  const { watcher } = watch(
+    async () => {
+      asked += 1;
+      throw new FakeApiError("Nothing to join", 409);
+    },
+    { joinSoonMs: [1, 1] },
+  );
+  await tick();
+  watcher.reconnect();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  // Once on opening, once on the send, and once for each wait after it.
+  expect(asked).toBe(4);
+  expect(FakeSocket.opened).toHaveLength(0);
   watcher.stop();
 });

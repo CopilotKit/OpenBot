@@ -14,10 +14,13 @@ export function Message({
   from,
   text,
   pending,
+  streaming,
 }: {
   from: "person" | "bot";
   text: string;
   pending?: boolean;
+  /** A Bot's reply it is still writing: drawn as far as it has come, each new part as it arrives. */
+  streaming?: boolean;
 }) {
   if (from === "person") {
     return (
@@ -33,7 +36,7 @@ export function Message({
   }
   return (
     <View className="self-stretch">
-      <BotMarkdown text={text} />
+      <BotMarkdown text={text} streaming={streaming} />
     </View>
   );
 }

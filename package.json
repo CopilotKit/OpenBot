@@ -25,6 +25,7 @@
     "api:generate": "bun run api:bundle && orval --config app/orval.config.ts && orval --config mobile/orval.config.ts && orval --config extension/orval.config.ts",
     "api:live:diff": "bun api/asyncapi-diff.ts",
     "tokens:generate": "bun tokens/generate.ts",
+    "mobile:shared": "bun scripts/generate-mobile-shared.ts",
     "test:ci": "bun scripts/test-ci.ts",
     "pretest": "bun run generate:app-config",
     "test:smoke": "OPENBOT_SMOKE=1 bun test tests/smoke",

@@ -6,6 +6,7 @@ import {
 } from "react-native-enriched-markdown";
 import { useUniwind } from "uniwind";
 import { scheme } from "../scheme";
+import { writtenSoFar } from "../streaming-markdown";
 import { webLink } from "../web-link";
 
 function messageStyle(theme: keyof typeof scheme): MarkdownStyle {
@@ -82,11 +83,22 @@ function resolveImage({ url }: MarkdownImageOccurrence) {
   return { uri: webLink(url)?.href ?? "" };
 }
 
-export function BotMarkdown({ text }: { text: string }) {
+/**
+ * A Bot's reply, as markdown. While it is `streaming` (the Bot is still writing it), what is half written is
+ * closed or held back so no symbols show (../streaming-markdown.ts), and each new part fades in as it comes.
+ */
+export function BotMarkdown({
+  text,
+  streaming = false,
+}: {
+  text: string;
+  streaming?: boolean;
+}) {
   const { theme } = useUniwind();
   return (
     <EnrichedMarkdownText
-      markdown={text}
+      markdown={streaming ? writtenSoFar(text) : text}
+      streamingAnimation={streaming}
       flavor="github"
       md4cFlags={markdownFlags}
       markdownStyle={styles[theme === "dark" ? "dark" : "light"]}
