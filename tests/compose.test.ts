@@ -1429,18 +1429,33 @@ test("keeps artifacts in a versioned bucket the server waits for, on a store not
   const server = rendered.server?.environment ?? {};
   expect(
     Object.fromEntries(
-      Object.entries(server).filter(([name]) => name.startsWith("ARTIFACTS_")),
+      Object.entries(server).filter(
+        ([name]) => name.startsWith("ARTIFACTS_") || name.startsWith("S3_"),
+      ),
     ),
   ).toEqual({
     ARTIFACTS_STORE: "s3",
     ARTIFACTS_BUCKET: "openbot-artifacts",
     ARTIFACTS_PREFIX: "openbot/",
-    ARTIFACTS_S3_ENDPOINT: "http://object-storage:9000",
-    ARTIFACTS_S3_REGION: "us-east-1",
-    ARTIFACTS_S3_FORCE_PATH_STYLE: "true",
-    ARTIFACTS_S3_ACCESS_KEY_ID: "0123456789abcdef0123",
-    ARTIFACTS_S3_SECRET_ACCESS_KEY: "0123456789abcdef0123456789abcdef01234567",
+    ARTIFACTS_ENDPOINT: "http://object-storage:9000",
+    ARTIFACTS_REGION: "us-east-1",
+    ARTIFACTS_FORCE_PATH_STYLE: "true",
+    ARTIFACTS_ACCESS_KEY_ID: "0123456789abcdef0123",
+    ARTIFACTS_SECRET_ACCESS_KEY: "0123456789abcdef0123456789abcdef01234567",
+    // The S3 names the server's stores share: with no S3_BUCKET, these reach artifacts alone.
+    S3_ACCESS_KEY_ID: "0123456789abcdef0123",
+    S3_SECRET_ACCESS_KEY: "0123456789abcdef0123456789abcdef01234567",
   });
+  // A deployment that keeps files in S3 names its own keys, and the files store keeps them.
+  const ownKeys = runComposeConfig({
+    OBJECT_STORAGE_ACCESS_KEY: "0123456789abcdef0123",
+    OBJECT_STORAGE_SECRET_KEY: "0123456789abcdef0123456789abcdef01234567",
+    S3_ACCESS_KEY_ID: "AKIAFILESSTOREKEY000",
+    S3_SECRET_ACCESS_KEY: "files-store-secret",
+  }).services.server?.environment;
+  expect(ownKeys?.S3_ACCESS_KEY_ID).toBe("AKIAFILESSTOREKEY000");
+  expect(ownKeys?.S3_SECRET_ACCESS_KEY).toBe("files-store-secret");
+  expect(ownKeys?.ARTIFACTS_ACCESS_KEY_ID).toBe("0123456789abcdef0123");
   // The store's credentials reach the store, its set-up and the server, and no Bot.
   const holders = Object.entries(rendered)
     .filter(([, service]) =>

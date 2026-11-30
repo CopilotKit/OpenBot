@@ -292,11 +292,16 @@ services:
       ARTIFACTS_STORE: s3
       ARTIFACTS_BUCKET: openbot-artifacts
       ARTIFACTS_PREFIX: openbot/
-      ARTIFACTS_S3_ENDPOINT: http://object-storage:9000
-      ARTIFACTS_S3_REGION: us-east-1
-      ARTIFACTS_S3_FORCE_PATH_STYLE: "true"
-      ARTIFACTS_S3_ACCESS_KEY_ID: ${OBJECT_STORAGE_ACCESS_KEY:-openbot-artifacts}
-      ARTIFACTS_S3_SECRET_ACCESS_KEY: ${OBJECT_STORAGE_SECRET_KEY:-openbot-dev-object-storage-secret}
+      ARTIFACTS_ENDPOINT: http://object-storage:9000
+      ARTIFACTS_REGION: us-east-1
+      ARTIFACTS_FORCE_PATH_STYLE: "true"
+      ARTIFACTS_ACCESS_KEY_ID: ${OBJECT_STORAGE_ACCESS_KEY:-openbot-artifacts}
+      ARTIFACTS_SECRET_ACCESS_KEY: ${OBJECT_STORAGE_SECRET_KEY:-openbot-dev-object-storage-secret}
+      # The same keys under the S3 names the server's stores also read. A deployment that keeps
+      # files in Postgres (OpenBot Desktop) sets no S3_BUCKET, so these reach the artifacts store
+      # alone. One that keeps files in S3 names its own keys in `.env`, and those win here.
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-${OBJECT_STORAGE_ACCESS_KEY:-openbot-artifacts}}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-${OBJECT_STORAGE_SECRET_KEY:-openbot-dev-object-storage-secret}}
     # Who the server runs as. The image's own user by default. On Linux the desktop names the host's,
     # because the sign-in file below is the host user's and readable by nobody else, and a bind mount
     # there keeps the host's numbers; Docker Desktop's file sharing on macOS and Windows does not.

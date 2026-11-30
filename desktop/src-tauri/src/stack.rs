@@ -10713,15 +10713,32 @@ fn main() {
             ("ARTIFACTS_STORE", "s3"),
             ("ARTIFACTS_BUCKET", "openbot-artifacts"),
             ("ARTIFACTS_PREFIX", "openbot/"),
-            ("ARTIFACTS_S3_ENDPOINT", "http://object-storage:9000"),
-            ("ARTIFACTS_S3_REGION", "us-east-1"),
-            ("ARTIFACTS_S3_FORCE_PATH_STYLE", "true"),
-            ("ARTIFACTS_S3_ACCESS_KEY_ID", access.as_str()),
-            ("ARTIFACTS_S3_SECRET_ACCESS_KEY", secret.as_str()),
+            ("ARTIFACTS_ENDPOINT", "http://object-storage:9000"),
+            ("ARTIFACTS_REGION", "us-east-1"),
+            ("ARTIFACTS_FORCE_PATH_STYLE", "true"),
+            ("ARTIFACTS_ACCESS_KEY_ID", access.as_str()),
+            ("ARTIFACTS_SECRET_ACCESS_KEY", secret.as_str()),
+            // The same keys under the S3 names the server's stores share. Desktop keeps files in
+            // Postgres, so with no S3_BUCKET these reach the artifacts store alone.
+            ("S3_ACCESS_KEY_ID", access.as_str()),
+            ("S3_SECRET_ACCESS_KEY", secret.as_str()),
         ] {
             assert_eq!(environment[name], value, "{name}");
         }
-        assert!(environment.get("ARTIFACTS_PUBLIC_HOST").is_none());
+        for absent in ["ARTIFACTS_PUBLIC_HOST", "S3_BUCKET", "FILES_STORE"] {
+            assert!(environment.get(absent).is_none(), "{absent}");
+        }
+        // No service a Bot's shell runs in is given the store's keys.
+        for (name, service) in services.as_object().unwrap() {
+            if [OBJECT_STORAGE, OBJECT_STORAGE_INIT, "server"].contains(&name.as_str()) {
+                continue;
+            }
+            let given = service["environment"].to_string();
+            assert!(
+                !given.contains(&secret) && !given.contains("S3_ACCESS_KEY_ID"),
+                "{name}"
+            );
+        }
 
         let project = config["name"].as_str().unwrap();
         assert_eq!(
