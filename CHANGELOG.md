@@ -8,6 +8,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **A dropdown with less room than its options scrolls to all of them.** Zoomed in, or near the
+  window's edge, a dropdown such as a Bot's Notifications showed a scroll arrow that didn't scroll,
+  so its last option ("Nothing") couldn't be reached. Its arrow, the wheel, a trackpad and the
+  keyboard now reach every option.
 - **Apps can keep up with approvals, tasks, Bots, routines and computers without asking on a
   timer.** The conversation events socket, which said only what happened in a person's
   conversations, now also tells an app that asks for it when something else they see changed:
