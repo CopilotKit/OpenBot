@@ -260,6 +260,18 @@ export const createBotBodyEndpointTwoRegExp = new RegExp(
 export const createBotBodyAuthHeaderRegExp = new RegExp("^[A-Za-z0-9-]*$");
 export const createBotBodyInstructionsMax = 5000;
 
+export const createBotBodyDefaultModelModelMax = 500;
+
+export const createBotBodyDefaultModelModelRegExp = new RegExp("\\S");
+export const createBotBodyDefaultModelEffortMax = 40;
+
+export const createBotBodyDefaultModelEffortRegExp = new RegExp("\\S");
+export const createBotBodyDefaultModelSourceMax = 40;
+
+export const createBotBodyDefaultModelSourceRegExp = new RegExp(
+  "^[a-z][a-z0-9-]*$",
+);
+
 export const CreateBotBody = zod
   .object({
     name: zod
@@ -320,6 +332,33 @@ export const CreateBotBody = zod
       .optional()
       .describe(
         "New instructions for the starter Bot, 1 to 5000 characters once trimmed. Absent leaves them as they are; every other Bot ignores them.",
+      ),
+    defaultModel: zod
+      .object({
+        model: zod
+          .string()
+          .min(1)
+          .max(createBotBodyDefaultModelModelMax)
+          .regex(createBotBodyDefaultModelModelRegExp),
+        effort: zod
+          .string()
+          .min(1)
+          .max(createBotBodyDefaultModelEffortMax)
+          .regex(createBotBodyDefaultModelEffortRegExp)
+          .nullable(),
+        source: zod
+          .string()
+          .min(1)
+          .max(createBotBodyDefaultModelSourceMax)
+          .regex(createBotBodyDefaultModelSourceRegExp)
+          .optional()
+          .describe(
+            "Who serves the model, as the catalogue's connections name it (ModelCatalogueConnection source). The default applies for a person with a connection of that kind that can run. Omit for the default connection's.",
+          ),
+      })
+      .nullish()
+      .describe(
+        "The Bot's default model and thinking level, checked as updateBot checks it. Omit, or send null, for the deployment default.",
       ),
     harness: zod
       .enum([

@@ -25869,33 +25869,8 @@ components:
         instructions:
           $ref: '#/components/schemas/BotInstructions'
         defaultModel:
-          type:
-            - object
-            - 'null'
-          additionalProperties: false
+          $ref: '#/components/schemas/BotDefaultModelInput'
           description: A model from the connected provider and its thinking level. Null resets to the deployment default. Omit to keep the current setting.
-          required:
-            - model
-            - effort
-          properties:
-            model:
-              type: string
-              minLength: 1
-              maxLength: 500
-              pattern: \S
-            effort:
-              type:
-                - string
-                - 'null'
-              minLength: 1
-              maxLength: 40
-              pattern: \S
-            source:
-              type: string
-              minLength: 1
-              maxLength: 40
-              pattern: ^[a-z][a-z0-9-]*$
-              description: Who serves the model, as the catalogue's connections name it (ModelCatalogueConnection source). The default applies for a person with a connection of that kind that can run. Omit for the default connection's.
     CreateBotRequest:
       description: 'A new Bot: a Bot''s fields, and the framework it is built on. One closed object, not BotFields with harness added in an allOf, because each closed part of an allOf would refuse the other''s fields.'
       type: object
@@ -25922,6 +25897,9 @@ components:
           $ref: '#/components/schemas/BotIsolated'
         instructions:
           $ref: '#/components/schemas/BotInstructions'
+        defaultModel:
+          $ref: '#/components/schemas/BotDefaultModelInput'
+          description: The Bot's default model and thinking level, checked as updateBot checks it. Omit, or send null, for the deployment default.
         harness:
           type: string
           description: 'The framework an agent somebody runs themselves is built on, by its id in OpenBot''s harness list (shared/harnesses.json), which the server checks every create against. Empty means none was named, as for an agent somebody already runs. "byo-url" is not one: it names no framework. Kept only with an endpoint, with one exception: "langgraph-ts" sent with no endpoint asks for a Bot that runs inside OpenBot on OpenBot''s own LangGraph (TypeScript) engine, which is what the New Bot sheet sends. The deployment decides what each run uses: a Claude plan keeps the Claude Agent SDK engine, a ChatGPT plan signed in on OpenBot Desktop the OpenAI Agents SDK engine, and an administrator may switch new Bots back to the built-in agent.'
@@ -28662,6 +28640,34 @@ components:
       minLength: 1
       maxLength: 5000
       description: New instructions for the starter Bot, 1 to 5000 characters once trimmed. Absent leaves them as they are; every other Bot ignores them.
+    BotDefaultModelInput:
+      type:
+        - object
+        - 'null'
+      additionalProperties: false
+      description: A model from the connected provider, as the model catalogue names it, and its thinking level.
+      required:
+        - model
+        - effort
+      properties:
+        model:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: \S
+        effort:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 40
+          pattern: \S
+        source:
+          type: string
+          minLength: 1
+          maxLength: 40
+          pattern: ^[a-z][a-z0-9-]*$
+          description: Who serves the model, as the catalogue's connections name it (ModelCatalogueConnection source). The default applies for a person with a connection of that kind that can run. Omit for the default connection's.
     BotComputer:
       type: string
       enum:
