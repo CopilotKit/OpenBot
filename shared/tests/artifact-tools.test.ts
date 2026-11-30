@@ -1,0 +1,206 @@
+import { describe, expect, test } from "bun:test";
+import { z } from "zod";
+import {
+  ARTIFACT_SHARE_TOOL_REF,
+  ARTIFACT_TOOL_DESCRIPTIONS,
+  ARTIFACT_TOOL_PARAMETERS,
+  ARTIFACT_TOOLS,
+  artifactShareAsk,
+  readArtifactAnswer,
+} from "../artifacts/tools";
+import { approvalPhrase, ownToolLabel } from "../tool-name";
+
+const REF = {
+  id: "q7JvXh2cR0aW9mBkTn4sLe",
+  title: "Q4 launch plan",
+  kind: "document",
+  version: 3,
+  url: "https://artifacts.open.bot/q7JvXh2cR0aW9mBkTn4sLe",
+  visibility: "private",
+};
+
+describe("the artifact tools", () => {
+  test("every tool has a description for the model and a JSON Schema a provider takes", () => {
+    for (const name of ARTIFACT_TOOLS) {
+      expect(ARTIFACT_TOOL_DESCRIPTIONS[name].length).toBeGreaterThan(40);
+      const schema = z.toJSONSchema(ARTIFACT_TOOL_PARAMETERS[name]) as {
+        type?: string;
+      };
+      expect(schema.type).toBe("object");
+    }
+  });
+
+  test("every write names the version it was made on", () => {
+    for (const name of [
+      "artifact_edit",
+      "artifact_rewrite",
+      "artifact_patch",
+      "artifact_restore",
+    ] as const) {
+      const schema = z.toJSONSchema(ARTIFACT_TOOL_PARAMETERS[name]) as {
+        required?: string[];
+      };
+      expect(schema.required).toContain("if_version");
+    }
+  });
+
+  test("an edit needs at least one exact pair of old and new text", () => {
+    const edit = ARTIFACT_TOOL_PARAMETERS.artifact_edit;
+    expect(
+      edit.safeParse({ id: REF.id, if_version: 1, edits: [] }).success,
+    ).toBe(false);
+    expect(
+      edit.safeParse({
+        id: REF.id,
+        if_version: 1,
+        edits: [{ old: "", new: "x" }],
+      }).success,
+    ).toBe(false);
+    expect(
+      edit.safeParse({
+        id: REF.id,
+        if_version: 1,
+        edits: [{ old: "Three launches", new: "Four launches" }],
+      }).success,
+    ).toBe(true);
+  });
+
+  test("every tool has words for its step", () => {
+    for (const name of ARTIFACT_TOOLS) {
+      expect(ownToolLabel(name)).not.toBeNull();
+      expect(ownToolLabel(name, true)).not.toBeNull();
+    }
+  });
+});
+
+describe("reading an answer back", () => {
+  test("a write: the artifact and its new version", () => {
+    expect(readArtifactAnswer(JSON.stringify({ ok: true, artifact: REF }))).toEqual(
+      { ok: true, artifact: REF },
+    );
+  });
+
+  test("a stale write: the current version, so the Bot reads it again", () => {
+    expect(
+      readArtifactAnswer(
+        JSON.stringify({
+          ok: false,
+          reason: "Someone changed it.",
+          conflict: { currentVersion: 4 },
+        }),
+      ),
+    ).toEqual({
+      ok: false,
+      reason: "Someone changed it.",
+      conflict: { currentVersion: 4 },
+    });
+  });
+
+  test("an edit that matched twice says which one", () => {
+    const answer = readArtifactAnswer({
+      ok: false,
+      reason: "Edit 2's old text appears 2 times.",
+      failedEdit: { index: 1, matches: 2 },
+    });
+    expect(answer).toMatchObject({ failedEdit: { index: 1, matches: 2 } });
+  });
+
+  test("a read, a list, versions, an export and a share each read back as what they are", () => {
+    expect(
+      readArtifactAnswer({
+        ok: true,
+        artifact: REF,
+        currentVersion: 3,
+        content: { markdown: "# Q4" },
+      }),
+    ).toMatchObject({ currentVersion: 3, content: { markdown: "# Q4" } });
+    expect(
+      readArtifactAnswer({ ok: true, artifacts: [REF, { id: 1 }] }),
+    ).toEqual({ ok: true, artifacts: [REF] });
+    expect(
+      readArtifactAnswer({
+        ok: true,
+        artifact: REF,
+        versions: [
+          {
+            version: 3,
+            author: { kind: "connected-bot", name: "Scout", onBehalfOf: "Dana" },
+            note: "Added December",
+            createdAt: "2026-11-30T12:00:00.000Z",
+            current: true,
+          },
+        ],
+      }),
+    ).toMatchObject({
+      versions: [{ version: 3, author: { kind: "connected-bot" } }],
+    });
+    expect(
+      readArtifactAnswer({
+        ok: true,
+        artifact: REF,
+        file: {
+          attachmentId: "a1",
+          name: "Q4 launch plan.docx",
+          mimeType:
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          sizeBytes: 8123,
+          url: "/api/attachments/a1",
+        },
+      }),
+    ).toMatchObject({ file: { name: "Q4 launch plan.docx" } });
+    expect(
+      readArtifactAnswer({
+        ok: true,
+        artifact: REF,
+        shared: {
+          visibility: "organization",
+          people: [{ who: "sam@example.com", role: "editor", kind: "invited" }],
+        },
+      }),
+    ).toMatchObject({ shared: { visibility: "organization" } });
+  });
+
+  test("anything else is not an answer", () => {
+    expect(readArtifactAnswer("Error: the run stopped")).toBeNull();
+    expect(readArtifactAnswer(undefined)).toBeNull();
+    expect(readArtifactAnswer({ ok: true, artifact: { id: "x" } })).toBeNull();
+  });
+});
+
+describe("the approval card for a share", () => {
+  const target = { artifact: { id: REF.id, title: "Q4 launch plan" } };
+  test.each([
+    [{ visibility: "public" }, "share “Q4 launch plan” with anyone who has the link"],
+    [{ visibility: "organization" }, "share “Q4 launch plan” with your organization"],
+    [{ visibility: "private" }, "make “Q4 launch plan” private"],
+    [
+      { add: [{ who: "sam@example.com", role: "viewer" }] },
+      "share “Q4 launch plan” with sam@example.com",
+    ],
+    [
+      {
+        add: [
+          { who: "sam@example.com", role: "viewer" },
+          { who: "Design", role: "editor" },
+          { who: "kim@example.com", role: "viewer" },
+        ],
+      },
+      "share “Q4 launch plan” with sam@example.com and 2 others",
+    ],
+    [{ remove: ["sam@example.com"] }, "take people off “Q4 launch plan”"],
+    [
+      { visibility: "organization", remove: ["sam@example.com"] },
+      "change who can open “Q4 launch plan”",
+    ],
+  ])("%j asks %s", (args, words) => {
+    expect(artifactShareAsk(args, target)).toBe(words);
+    expect(
+      approvalPhrase({
+        toolRef: ARTIFACT_SHARE_TOOL_REF,
+        scope: "openbot",
+        args,
+        target,
+      }),
+    ).toBe(words);
+  });
+});
