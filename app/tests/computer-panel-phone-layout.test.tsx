@@ -485,9 +485,12 @@ describe.skipIf(!asked)("a Bot asking something of the person", () => {
         try {
           // The button marks the Bot using its computer, and nothing covers the conversation.
           const computer = page.getByRole("button", { name: "Open Computer" });
-          await computer
-            .getByRole("img", { name: "In use" })
-            .waitFor({ timeout: 20_000 });
+          // Drawn inside the button, so not a role of its own to a screen reader: found by its label.
+          const inUse = computer.locator('[aria-label="In use"]');
+          await inUse.waitFor({ state: "attached", timeout: 20_000 });
+          // It arrived after the page was styled, so style what it draws with, then it is seen.
+          await style(page);
+          expect(await inUse.isVisible()).toBe(true);
           expect(await page.getByRole("dialog").count()).toBe(0);
           // Opened by the person, it is the sheet it was.
           await computer.click();
