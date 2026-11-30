@@ -1,0 +1,1547 @@
+# Artifact sharing: who can see and edit an artifact, outside people invited by email with a one-time
+# code, asking for access, and the organization's artifact policy.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+#
+# The artifact itself (its record, its versions, its content) is artifacts.yaml's. This area is only
+# who may do what with it. Every route that touches an artifact asks the server's one authorize()
+# rule, so what this area sets is what every route enforces.
+paths:
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/sharing:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/SharedArtifactId'
+    get:
+      tags: [Artifact sharing]
+      operationId: getArtifactSharing
+      summary: Read who can see and edit an artifact
+      description: >-
+        Return an artifact's sharing: its audience (only its owner, everyone
+        in the organization, or anyone with the link), the people and teams
+        it is shared with and their roles, the outside people invited by
+        email, the pending requests for access, what the organization's
+        policy allows, and the caller's own access with what it comes from.
+        Anybody in the organization who can view the artifact can read it;
+        only its owner and its editors are shown the invitations and the
+        requests for access. An artifact the caller can't view answers 404,
+        exactly as one that does not exist.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The artifact's sharing.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactSharing'
+              examples:
+                shared:
+                  $ref: '#/components/examples/ArtifactSharingExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/SharedArtifactNotFound'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/sharing/visibility:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/SharedArtifactId'
+    put:
+      tags: [Artifact sharing]
+      operationId: setArtifactVisibility
+      summary: Set who an artifact is open to
+      description: >-
+        Set an artifact's audience: private (its owner and the people and
+        teams it is shared with), organization (everyone in the
+        organization can view it) or public (anyone with its link can view
+        it, signed in or not). Only its owner can. Public needs the
+        organization's policy to allow public links (PUBLIC_LINKS_OFF) and an
+        OpenBot that serves artifacts at a public address
+        (PUBLIC_LINKS_UNAVAILABLE, as on OpenBot Desktop). Taking an artifact
+        off public ends every outside viewer's access at once: open viewers
+        close, and its cached public pages are purged. Setting the audience it
+        already has changes nothing. Returns the sharing as it now is.
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetArtifactVisibilityRequest'
+            examples:
+              organization:
+                value:
+                  visibility: organization
+      responses:
+        '200':
+          description: The artifact's sharing, as it now is.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactSharing'
+              examples:
+                shared:
+                  $ref: '#/components/examples/ArtifactSharingExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactShareForbidden'
+        '404':
+          $ref: '#/components/responses/SharedArtifactNotFound'
+        '409':
+          $ref: '#/components/responses/ArtifactSharingConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/sharing/people/{personId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/SharedArtifactId'
+      - $ref: '#/components/parameters/ArtifactGranteePersonId'
+    put:
+      tags: [Artifact sharing]
+      operationId: shareArtifactWithPerson
+      summary: Share an artifact with a person
+      description: >-
+        Give a member of the organization access to an artifact as a viewer
+        or an editor, or change the role they have. A viewer can read the
+        artifact and its versions; an editor can also change it and share
+        it. Its owner and its editors can, and an editor can't change the
+        owner's access. The person can use it from their next request, and a
+        request for access they made is answered by it. Somebody who is not a
+        member of the organization is not found: invite them by email
+        instead (createArtifactInvite).
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArtifactGrantRequest'
+            examples:
+              editor:
+                value:
+                  role: editor
+      responses:
+        '200':
+          description: The artifact's sharing, as it now is.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactSharing'
+              examples:
+                shared:
+                  $ref: '#/components/examples/ArtifactSharingExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactShareForbidden'
+        '404':
+          $ref: '#/components/responses/ArtifactGranteeNotFound'
+        '409':
+          $ref: '#/components/responses/ArtifactSharingConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    delete:
+      tags: [Artifact sharing]
+      operationId: unshareArtifactWithPerson
+      summary: Stop sharing an artifact with a person
+      description: >-
+        Take away the access a person was given to an artifact. It ends at
+        once: their open viewers close, and their next request is refused.
+        They keep any access that comes from elsewhere: a team they are in,
+        or the artifact's audience. Its owner and its editors can, and
+        anybody can take away their own. Taking away access nobody gave
+        changes nothing. Returns the sharing as it now is, or 204 when the
+        caller took away their own and can no longer view it.
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The artifact's sharing, as it now is.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactSharing'
+              examples:
+                shared:
+                  $ref: '#/components/examples/ArtifactSharingExample'
+        '204':
+          description: The caller took away their own access and can no longer view the artifact.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactShareForbidden'
+        '404':
+          $ref: '#/components/responses/SharedArtifactNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/sharing/teams/{teamId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/SharedArtifactId'
+      - $ref: '#/components/parameters/ArtifactGranteeTeamId'
+    put:
+      tags: [Artifact sharing]
+      operationId: shareArtifactWithTeam
+      summary: Share an artifact with a team
+      description: >-
+        Give a team of the organization access to an artifact as a viewer or
+        an editor, or change the role it has. Everybody in the team, and in
+        the teams beneath it, has that access while they are in it, and loses
+        it the moment they leave. Its owner and its editors can. A team of
+        another organization is not found.
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArtifactGrantRequest'
+            examples:
+              viewer:
+                value:
+                  role: viewer
+      responses:
+        '200':
+          description: The artifact's sharing, as it now is.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactSharing'
+              examples:
+                shared:
+                  $ref: '#/components/examples/ArtifactSharingExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactShareForbidden'
+        '404':
+          $ref: '#/components/responses/ArtifactGranteeNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    delete:
+      tags: [Artifact sharing]
+      operationId: unshareArtifactWithTeam
+      summary: Stop sharing an artifact with a team
+      description: >-
+        Take away the access a team was given to an artifact. It ends at once
+        for everybody who had it only through the team. Its owner and its
+        editors can. Taking away access nobody gave changes nothing.
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The artifact's sharing, as it now is.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactSharing'
+              examples:
+                shared:
+                  $ref: '#/components/examples/ArtifactSharingExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactShareForbidden'
+        '404':
+          $ref: '#/components/responses/SharedArtifactNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/sharing/invites:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/SharedArtifactId'
+    post:
+      tags: [Artifact sharing]
+      operationId: createArtifactInvite
+      summary: Invite somebody outside the organization by email
+      description: >-
+        Invite somebody outside the organization to view an artifact. They
+        are emailed a link and a one-time code, which lets them open the
+        artifact without an OpenBot account. A code works once and runs out
+        after expiresAt; once used, their access lasts until it is taken
+        away. Inviting an address that already has a pending invitation
+        sends a new code and the old one stops working. An address of a
+        member of the organization is refused (INVITEE_IS_MEMBER): share
+        with them instead. Its owner and its editors can, when the
+        organization's policy allows outside invitations
+        (OUTSIDE_INVITES_OFF). At most 50 outside people per artifact. The
+        answer carries the link with its code this once, so the inviter can
+        pass it on when the email wasn't sent (emailed false).
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateArtifactInviteRequest'
+            examples:
+              viewer:
+                value:
+                  email: dana@example.com
+      responses:
+        '201':
+          description: The invitation, and its link this once.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedArtifactInvite'
+              examples:
+                created:
+                  $ref: '#/components/examples/CreatedArtifactInviteExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactShareForbidden'
+        '404':
+          $ref: '#/components/responses/SharedArtifactNotFound'
+        '409':
+          $ref: '#/components/responses/ArtifactSharingConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/sharing/invites/{inviteId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/SharedArtifactId'
+      - $ref: '#/components/parameters/ArtifactInviteId'
+    delete:
+      tags: [Artifact sharing]
+      operationId: revokeArtifactInvite
+      summary: Take back an outside invitation
+      description: >-
+        Take back an invitation to somebody outside the organization. Its
+        code stops working, and if they already used it their access ends at
+        once: their open viewers close and their next request is refused. Its
+        owner and its editors can. Taking back one that is already taken back
+        changes nothing.
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The artifact's sharing, as it now is.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactSharing'
+              examples:
+                shared:
+                  $ref: '#/components/examples/ArtifactSharingExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactShareForbidden'
+        '404':
+          $ref: '#/components/responses/ArtifactInviteNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/sharing/access-requests/{requestId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/SharedArtifactId'
+      - $ref: '#/components/parameters/ArtifactAccessRequestId'
+    delete:
+      tags: [Artifact sharing]
+      operationId: dismissArtifactAccessRequest
+      summary: Turn down a request for access
+      description: >-
+        Turn down a request for access to an artifact without sharing it. The
+        person who asked is not told. To say yes, share the artifact with
+        them (shareArtifactWithPerson), which answers their request too. Its
+        owner and its editors can. Turning down one already answered changes
+        nothing.
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The artifact's sharing, as it now is.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactSharing'
+              examples:
+                shared:
+                  $ref: '#/components/examples/ArtifactSharingExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactShareForbidden'
+        '404':
+          $ref: '#/components/responses/SharedArtifactNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/access-requests:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/SharedArtifactId'
+    post:
+      tags: [Artifact sharing]
+      operationId: requestArtifactAccess
+      summary: Ask for access to an artifact
+      description: >-
+        Ask an artifact's owner for access, as a viewer or an editor. Any
+        member of the organization can. The owner is told by email where
+        OpenBot can send mail, and sees the request in the artifact's Share
+        dialog. Asking again while a request is pending changes its role and
+        message. The answer is the same whether or not the artifact exists
+        or the caller can already see it, so asking reveals nothing.
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestArtifactAccessRequest'
+            examples:
+              view:
+                value:
+                  role: viewer
+                  message: I'm preparing the board update and need the latest numbers.
+      responses:
+        '202':
+          description: The request was taken. If the artifact exists, its owner is asked.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactAccessRequested'
+              examples:
+                requested:
+                  value:
+                    requested: true
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/artifacts:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Artifact sharing]
+      operationId: getArtifactPolicy
+      summary: Read the organization's artifact policy
+      description: >-
+        Return what the organization allows its members to do with
+        artifacts: public links, invitations to people outside it, connected
+        apps inside artifact pages, and how long artifact versions are kept.
+        A new organization starts with everything on and versions kept for
+        good. Only an admin of the organization can read it; everybody else
+        sees what applies to them in an artifact's sharing.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [settings:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The organization's artifact policy.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactPolicy'
+              examples:
+                defaults:
+                  $ref: '#/components/examples/ArtifactPolicyExample'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Artifact sharing]
+      operationId: updateArtifactPolicy
+      summary: Change the organization's artifact policy
+      description: >-
+        Change the settings sent and keep the rest. Only an admin of the
+        organization can. Turning public links off ends every public link in
+        the organization at once: outside viewers lose access, open viewers
+        close and cached public pages are purged, while everyone in the
+        organization can still view those artifacts. Turning outside
+        invitations off ends every outside person's access the same way.
+        Turning either back on gives back what it took away. Each change is
+        recorded on the audit trail with what it was before.
+      security:
+        - webSession: []
+        - appOAuth: [settings:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateArtifactPolicyRequest'
+            examples:
+              noPublicLinks:
+                value:
+                  publicLinks: false
+      responses:
+        '200':
+          description: The policy, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactPolicy'
+              examples:
+                defaults:
+                  $ref: '#/components/examples/ArtifactPolicyExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/artifact-invites/redeem:
+    post:
+      tags: [Artifact sharing]
+      operationId: redeemArtifactInvite
+      summary: Open an artifact with an invitation's code
+      description: >-
+        Use the one-time code from an invitation email to open an artifact
+        without an OpenBot account. Called on the artifacts address (the
+        host of the artifact's link), which answers with a cookie of its own
+        that lets this browser view that one artifact. The code works once:
+        used again, run out or taken back, it answers 404 with
+        INVITE_CODE_INVALID, the same answer as a code that never existed.
+        Anybody may call it, signed in or not. Repeated wrong codes are
+        slowed down (RATE_LIMITED).
+      security:
+        - {}
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RedeemArtifactInviteRequest'
+            examples:
+              code:
+                value:
+                  artifactId: 6Qm2vX9kLp4Rt8Wz1Nc7Hb
+                  code: K7QXM-2RTPB-9WNCD-4HJLF
+      responses:
+        '200':
+          description: >-
+            The code was taken, and this browser can now view the artifact.
+            The cookie that says so is set on this answer.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            Set-Cookie:
+              description: >-
+                A cookie for the artifacts address alone (no Domain), HttpOnly,
+                Secure where the address is https, SameSite=Lax, naming this
+                invitation. It grants viewing this one artifact and nothing
+                else.
+              schema:
+                type: string
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RedeemedArtifactInvite'
+              examples:
+                redeemed:
+                  value:
+                    artifactId: 6Qm2vX9kLp4Rt8Wz1Nc7Hb
+                    organizationId: org_8sQ2
+                    role: viewer
+                    url: https://artifacts.open.bot/6Qm2vX9kLp4Rt8Wz1Nc7Hb
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/ArtifactInviteCodeInvalid'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/ArtifactInviteRateLimited'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  parameters:
+    SharedArtifactId:
+      name: artifactId
+      in: path
+      required: true
+      description: >-
+        The artifact's id: long, random and opaque, the same id its link
+        carries.
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 64
+        pattern: ^[A-Za-z0-9_-]+$
+      example: 6Qm2vX9kLp4Rt8Wz1Nc7Hb
+    ArtifactGranteePersonId:
+      name: personId
+      in: path
+      required: true
+      description: The person's id, or me for the caller.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: ^[A-Za-z0-9_-]+$
+      example: 2fn8w1c6y4tq7h0mbe3s
+    ArtifactGranteeTeamId:
+      name: teamId
+      in: path
+      required: true
+      description: The team's id. Opaque.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: ^[A-Za-z0-9_-]+$
+      example: Tm4Qx8LpV2nWc7RbY1sKd0Ze
+    ArtifactInviteId:
+      name: inviteId
+      in: path
+      required: true
+      description: The invitation's id. Opaque.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+        pattern: ^[A-Za-z0-9_-]+$
+      example: inv_3hT9qW2mZ
+    ArtifactAccessRequestId:
+      name: requestId
+      in: path
+      required: true
+      description: The request's id. Opaque.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+        pattern: ^[A-Za-z0-9_-]+$
+      example: req_7Hc2Lm9Qx
+  schemas:
+    ArtifactVisibilityChoice:
+      type: string
+      description: >-
+        Who an artifact is open to, beside the people and teams it is shared
+        with. private: only its owner and them. organization: everyone in the
+        organization can view it. public: anyone with its link can view it,
+        signed in or not.
+      enum: [private, organization, public]
+    ArtifactSharingVisibility:
+      type: string
+      description: >-
+        Who an artifact is open to, as ArtifactVisibilityChoice says. A client reads
+        a value it doesn't know as private.
+      x-extensible-enum: [private, organization, public]
+    ArtifactGrantRole:
+      type: string
+      description: >-
+        What a person or a team may do with an artifact. viewer: read it and
+        its versions. editor: also change it and share it.
+      enum: [viewer, editor]
+    ArtifactRoleAnswer:
+      type: string
+      description: >-
+        A role, as an answer: owner, editor or viewer. A client reads a value
+        it doesn't know as viewer.
+      x-extensible-enum: [owner, editor, viewer]
+    ArtifactAccessSource:
+      type: string
+      description: >-
+        Where somebody's access to an artifact comes from. owner: it is
+        theirs. person: it was shared with them. team: it was shared with a
+        team they are in. organization: everyone in the organization can
+        view it. public: anyone with the link can. invite: they used an
+        invitation's code. A client reads a value it doesn't know as person.
+      x-extensible-enum: [owner, person, team, organization, public, invite]
+    ArtifactSharingPerson:
+      type: object
+      description: A person, as an artifact's sharing names them.
+      required: [id, email, name, image]
+      properties:
+        id:
+          type: string
+          description: The person's id.
+        email:
+          type: string
+          description: Their address.
+        name:
+          type: [string, 'null']
+          description: What OpenBot calls them. Null until they choose.
+        image:
+          type: [string, 'null']
+          description: Their picture's address, when they have one.
+    ArtifactPersonGrant:
+      type: object
+      description: A person the artifact is shared with.
+      required: [person, role, grantedBy, grantedAt]
+      properties:
+        person:
+          $ref: '#/components/schemas/ArtifactSharingPerson'
+        role:
+          $ref: '#/components/schemas/ArtifactRoleAnswer'
+        grantedBy:
+          type: [string, 'null']
+          description: Who shared it with them, by id. Null when that person is gone.
+        grantedAt:
+          type: string
+          format: date-time
+          description: When it was shared with them, or their role last changed.
+    ArtifactTeamGrant:
+      type: object
+      description: A team the artifact is shared with.
+      required: [team, role, grantedBy, grantedAt]
+      properties:
+        team:
+          type: object
+          required: [id, name, memberCount]
+          properties:
+            id:
+              type: string
+              description: The team's id.
+            name:
+              type: string
+              description: What people call it.
+            memberCount:
+              type: integer
+              minimum: 0
+              description: How many people are in the team itself.
+        role:
+          $ref: '#/components/schemas/ArtifactRoleAnswer'
+        grantedBy:
+          type: [string, 'null']
+          description: Who shared it with the team, by id. Null when that person is gone.
+        grantedAt:
+          type: string
+          format: date-time
+          description: When it was shared with the team, or its role last changed.
+    ArtifactInviteStatus:
+      type: string
+      description: >-
+        Where an outside invitation stands. pending: its code has not been
+        used and hasn't run out. accepted: its code was used, and the person
+        can view the artifact. expired: its code ran out unused. A client
+        reads a value it doesn't know as pending.
+      x-extensible-enum: [pending, accepted, expired]
+    ArtifactInvite:
+      type: object
+      description: >-
+        An invitation to somebody outside the organization. Its code is never
+        read back: only the answer that made it carries its link.
+      required: [id, email, role, status, invitedBy, createdAt, expiresAt, acceptedAt]
+      properties:
+        id:
+          type: string
+          description: The invitation's id.
+        email:
+          type: string
+          description: The address invited, in lower case.
+        role:
+          $ref: '#/components/schemas/ArtifactRoleAnswer'
+        status:
+          $ref: '#/components/schemas/ArtifactInviteStatus'
+        invitedBy:
+          type: [string, 'null']
+          description: Who invited them, by id. Null when that person is gone.
+        createdAt:
+          type: string
+          format: date-time
+          description: When the code was sent.
+        expiresAt:
+          type: string
+          format: date-time
+          description: When an unused code runs out.
+        acceptedAt:
+          type: [string, 'null']
+          format: date-time
+          description: When the code was used. Null while it hasn't been.
+    ArtifactAccessRequest:
+      type: object
+      description: A member of the organization asking for access.
+      required: [id, person, role, message, createdAt]
+      properties:
+        id:
+          type: string
+          description: The request's id.
+        person:
+          $ref: '#/components/schemas/ArtifactSharingPerson'
+        role:
+          $ref: '#/components/schemas/ArtifactRoleAnswer'
+        message:
+          type: [string, 'null']
+          description: What they wrote, when they wrote something.
+        createdAt:
+          type: string
+          format: date-time
+          description: When they asked, or last asked again.
+    ArtifactCallerAccess:
+      type: object
+      description: >-
+        The caller's own access to the artifact, and what they may do with
+        it: the server's verdict, from the same rule every route asks.
+      required: [role, source, canEdit, canShare, canChangeVisibility, canDelete]
+      properties:
+        role:
+          $ref: '#/components/schemas/ArtifactRoleAnswer'
+        source:
+          $ref: '#/components/schemas/ArtifactAccessSource'
+        canEdit:
+          type: boolean
+          description: Whether the caller may change the artifact.
+        canShare:
+          type: boolean
+          description: >-
+            Whether the caller may share it with people and teams, invite
+            outside people and answer requests for access.
+        canChangeVisibility:
+          type: boolean
+          description: Whether the caller may change who the artifact is open to.
+        canDelete:
+          type: boolean
+          description: Whether the caller may delete the artifact.
+    ArtifactSharingPolicy:
+      type: object
+      description: >-
+        What the organization's policy and this OpenBot allow for this
+        artifact's sharing, so a Share dialog offers only what will be taken.
+      required: [publicLinks, outsideInvites]
+      properties:
+        publicLinks:
+          type: string
+          description: >-
+            Whether the artifact can be made public. allowed: it can.
+            off: an admin turned public links off for the organization.
+            unavailable: this OpenBot has no public address for artifacts,
+            as on OpenBot Desktop. A client reads a value it doesn't know as
+            off.
+          x-extensible-enum: [allowed, off, unavailable]
+        outsideInvites:
+          type: string
+          description: >-
+            Whether people outside the organization can be invited. allowed:
+            they can. off: an admin turned outside invitations off. unavailable:
+            this OpenBot can't serve them. A client reads a value it doesn't
+            know as off.
+          x-extensible-enum: [allowed, off, unavailable]
+    ArtifactSharing:
+      type: object
+      description: >-
+        Who can see and edit an artifact. invites and accessRequests are
+        listed only for its owner and its editors, and are empty for anybody
+        else. An artifact has at most 200 people and teams and 50 outside
+        invitations, so the lists are whole.
+      required:
+        - artifactId
+        - organizationId
+        - url
+        - visibility
+        - effectiveVisibility
+        - owner
+        - access
+        - people
+        - teams
+        - invites
+        - accessRequests
+        - policy
+      properties:
+        artifactId:
+          type: string
+          description: The artifact's id.
+        organizationId:
+          type: string
+          description: The organization the artifact belongs to.
+        url:
+          type: string
+          format: uri
+          description: >-
+            The artifact's link: its address on the artifacts host. The one
+            link to share, whoever it is for; who it opens for is decided by
+            the sharing, never by the link.
+        visibility:
+          $ref: '#/components/schemas/ArtifactSharingVisibility'
+        effectiveVisibility:
+          $ref: '#/components/schemas/ArtifactSharingVisibility'
+        owner:
+          $ref: '#/components/schemas/ArtifactSharingPerson'
+        access:
+          $ref: '#/components/schemas/ArtifactCallerAccess'
+        people:
+          type: array
+          maxItems: 200
+          description: The people it is shared with, in the order they were added.
+          items:
+            $ref: '#/components/schemas/ArtifactPersonGrant'
+        teams:
+          type: array
+          maxItems: 200
+          description: The teams it is shared with, in the order they were added.
+          items:
+            $ref: '#/components/schemas/ArtifactTeamGrant'
+        invites:
+          type: array
+          maxItems: 50
+          description: >-
+            The outside people invited, pending or accepted, newest first.
+            Invitations taken back are not listed.
+          items:
+            $ref: '#/components/schemas/ArtifactInvite'
+        accessRequests:
+          type: array
+          maxItems: 200
+          description: The requests for access waiting for an answer, oldest first.
+          items:
+            $ref: '#/components/schemas/ArtifactAccessRequest'
+        policy:
+          $ref: '#/components/schemas/ArtifactSharingPolicy'
+    SetArtifactVisibilityRequest:
+      type: object
+      additionalProperties: false
+      required: [visibility]
+      properties:
+        visibility:
+          $ref: '#/components/schemas/ArtifactVisibilityChoice'
+    ArtifactGrantRequest:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role:
+          $ref: '#/components/schemas/ArtifactGrantRole'
+    ArtifactInviteRole:
+      type: string
+      description: >-
+        What an outside person may do with the artifact. viewer: read it and
+        its versions, without an OpenBot account.
+      enum: [viewer]
+    CreateArtifactInviteRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 3
+          maxLength: 320
+          description: The address to invite. Its case doesn't matter.
+        role:
+          $ref: '#/components/schemas/ArtifactInviteRole'
+        message:
+          type: string
+          maxLength: 1000
+          pattern: ^[^\x00]*$
+          description: A note for the email, from the inviter.
+    CreatedArtifactInvite:
+      type: object
+      required: [invite, link, code, emailed, sharing]
+      properties:
+        invite:
+          $ref: '#/components/schemas/ArtifactInvite'
+        link:
+          type: string
+          format: uri
+          description: >-
+            The link the email carries, with its code. Shown this once: the
+            code is kept only as a hash.
+        code:
+          type: string
+          description: >-
+            The one-time code itself, as the email shows it, for somebody who
+            types it in.
+        emailed:
+          type: boolean
+          description: >-
+            Whether the mail server took the email. False where OpenBot sends
+            no mail, or the mail server refused it: pass the link on yourself.
+        sharing:
+          $ref: '#/components/schemas/ArtifactSharing'
+    RequestArtifactAccessRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        role:
+          $ref: '#/components/schemas/ArtifactGrantRole'
+        message:
+          type: string
+          maxLength: 1000
+          pattern: ^[^\x00]*$
+          description: A note for the owner.
+    ArtifactAccessRequested:
+      type: object
+      required: [requested]
+      properties:
+        requested:
+          type: boolean
+          const: true
+          description: Always true. The answer says nothing about the artifact.
+    RedeemArtifactInviteRequest:
+      type: object
+      additionalProperties: false
+      required: [artifactId, code]
+      properties:
+        artifactId:
+          type: string
+          minLength: 16
+          maxLength: 64
+          pattern: ^[A-Za-z0-9_-]+$
+          description: The artifact the invitation is for.
+        code:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: ^[A-Za-z0-9 -]+$
+          description: >-
+            The code from the email. Spaces, hyphens and case are ignored.
+    RedeemedArtifactInvite:
+      type: object
+      required: [artifactId, organizationId, role, url]
+      properties:
+        artifactId:
+          type: string
+          description: The artifact this browser can now view.
+        organizationId:
+          type: string
+          description: The organization it belongs to.
+        role:
+          $ref: '#/components/schemas/ArtifactRoleAnswer'
+        url:
+          type: string
+          format: uri
+          description: The artifact's link, to open now.
+    ArtifactPolicy:
+      type: object
+      description: What the organization allows its members to do with artifacts.
+      required: [publicLinks, outsideInvites, connectedApps, retentionDays, publicLinksAvailable]
+      properties:
+        publicLinks:
+          type: boolean
+          description: >-
+            Whether artifacts may be opened to anyone with their link. Off,
+            no artifact is public, including those made public before.
+        outsideInvites:
+          type: boolean
+          description: >-
+            Whether people outside the organization may be invited by email.
+            Off, nobody outside can view an artifact, including those invited
+            before.
+        connectedApps:
+          type: boolean
+          description: >-
+            Whether an artifact's page may use the viewer's connected apps,
+            after asking them.
+        retentionDays:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 36500
+          description: >-
+            How many days an artifact's earlier versions are kept. Null keeps
+            them for good. The latest version is always kept.
+        publicLinksAvailable:
+          type: boolean
+          description: >-
+            Whether this OpenBot can serve public links at all. False on
+            OpenBot Desktop, which has no public address: publicLinks then
+            changes nothing.
+    UpdateArtifactPolicyRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        publicLinks:
+          type: boolean
+        outsideInvites:
+          type: boolean
+        connectedApps:
+          type: boolean
+        retentionDays:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 36500
+          description: Null keeps earlier versions for good.
+  responses:
+    SharedArtifactNotFound:
+      description: >-
+        No such artifact in the organization, or the caller can't view it.
+        The two answer the same, so the answer reveals nothing.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/artifact-not-found
+                title: Artifact not found.
+                status: 404
+                detail: This artifact doesn't exist, or you can't see it.
+                code: ARTIFACT_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ArtifactGranteeNotFound:
+      description: >-
+        No such artifact the caller can view, or no such person or team in
+        the organization.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            person:
+              value:
+                type: https://open.bot/errors/person-not-found
+                title: Person not found.
+                status: 404
+                detail: Nobody in this organization has that id. To share with somebody outside it, invite them by email.
+                code: PERSON_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            team:
+              value:
+                type: https://open.bot/errors/team-not-found
+                title: Team not found.
+                status: 404
+                detail: This organization has no team with that id.
+                code: TEAM_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ArtifactInviteNotFound:
+      description: No such invitation to this artifact, or the caller can't view the artifact.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/artifact-invite-not-found
+                title: Invitation not found.
+                status: 404
+                detail: This artifact has no invitation with that id.
+                code: ARTIFACT_INVITE_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ArtifactShareForbidden:
+      description: >-
+        The caller can view the artifact but may not do this: only its owner
+        sets who it is open to, and only its owner and its editors share it.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            viewer:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: You can view this artifact but not share it. Ask its owner for edit access.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ArtifactSharingConflict:
+      description: >-
+        The sharing can't change this way. PUBLIC_LINKS_OFF: an admin turned
+        public links off for the organization. PUBLIC_LINKS_UNAVAILABLE: this
+        OpenBot has no public address for artifacts. OUTSIDE_INVITES_OFF: an
+        admin turned outside invitations off. INVITEE_IS_MEMBER: the address
+        belongs to a member of the organization, so share with them instead.
+        OWNER_ACCESS: the owner's own access can't be changed.
+        SHARING_LIMIT_REACHED: the artifact has as many people, teams or
+        outside invitations as it can. IDEMPOTENCY_KEY_CONFLICT: the key was
+        used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            publicLinksOff:
+              value:
+                type: https://open.bot/errors/public-links-off
+                title: Public links are off.
+                status: 409
+                detail: An admin turned off public links for your organization. Share it with people or teams instead.
+                code: PUBLIC_LINKS_OFF
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            outsideInvitesOff:
+              value:
+                type: https://open.bot/errors/outside-invites-off
+                title: Outside invitations are off.
+                status: 409
+                detail: An admin turned off invitations to people outside your organization.
+                code: OUTSIDE_INVITES_OFF
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            inviteeIsMember:
+              value:
+                type: https://open.bot/errors/invitee-is-member
+                title: Already in your organization.
+                status: 409
+                detail: This address belongs to someone in your organization. Share it with them instead.
+                code: INVITEE_IS_MEMBER
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ArtifactInviteCodeInvalid:
+      description: >-
+        The code is wrong, was used already, ran out or was taken back. All
+        answer the same.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            invalid:
+              value:
+                type: https://open.bot/errors/invite-code-invalid
+                title: This code doesn't work.
+                status: 404
+                detail: This code doesn't work. It may have been used already or run out. Ask whoever invited you to send a new one.
+                code: INVITE_CODE_INVALID
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ArtifactInviteRateLimited:
+      description: Too many codes were tried from here. Wait, then try again.
+      headers:
+        Retry-After:
+          description: Seconds to wait.
+          schema:
+            type: integer
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            limited:
+              value:
+                type: https://open.bot/errors/rate-limited
+                title: Too many requests.
+                status: 429
+                detail: Too many codes were tried. Wait a minute and try again.
+                code: RATE_LIMITED
+                category: rate_limit
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    ArtifactSharingExample:
+      value:
+        artifactId: 6Qm2vX9kLp4Rt8Wz1Nc7Hb
+        organizationId: org_8sQ2
+        url: https://artifacts.open.bot/6Qm2vX9kLp4Rt8Wz1Nc7Hb
+        visibility: organization
+        effectiveVisibility: organization
+        owner:
+          id: 2fn8w1c6y4tq7h0mbe3s
+          email: sam@example.com
+          name: Sam Rivera
+          image: null
+        access:
+          role: owner
+          source: owner
+          canEdit: true
+          canShare: true
+          canChangeVisibility: true
+          canDelete: true
+        people:
+          - person:
+              id: 9xk2m4p7q1r3s5t8u0vw
+              email: alex@example.com
+              name: Alex Chen
+              image: null
+            role: editor
+            grantedBy: 2fn8w1c6y4tq7h0mbe3s
+            grantedAt: '2026-11-30T10:00:00Z'
+        teams:
+          - team:
+              id: Tm4Qx8LpV2nWc7RbY1sKd0Ze
+              name: Sales
+              memberCount: 12
+            role: viewer
+            grantedBy: 2fn8w1c6y4tq7h0mbe3s
+            grantedAt: '2026-11-30T10:05:00Z'
+        invites:
+          - id: inv_3hT9qW2mZ
+            email: dana@example.com
+            role: viewer
+            status: pending
+            invitedBy: 2fn8w1c6y4tq7h0mbe3s
+            createdAt: '2026-11-30T10:10:00Z'
+            expiresAt: '2026-12-07T10:10:00Z'
+            acceptedAt: null
+        accessRequests: []
+        policy:
+          publicLinks: allowed
+          outsideInvites: allowed
+    CreatedArtifactInviteExample:
+      value:
+        invite:
+          id: inv_3hT9qW2mZ
+          email: dana@example.com
+          role: viewer
+          status: pending
+          invitedBy: 2fn8w1c6y4tq7h0mbe3s
+          createdAt: '2026-11-30T10:10:00Z'
+          expiresAt: '2026-12-07T10:10:00Z'
+          acceptedAt: null
+        link: https://artifacts.open.bot/api/auth/artifacts-host/invite?artifact=6Qm2vX9kLp4Rt8Wz1Nc7Hb#code=K7QXM2RTPB9WNCD4HJLF
+        code: K7QXM-2RTPB-9WNCD-4HJLF
+        emailed: true
+        sharing:
+          artifactId: 6Qm2vX9kLp4Rt8Wz1Nc7Hb
+          organizationId: org_8sQ2
+          url: https://artifacts.open.bot/6Qm2vX9kLp4Rt8Wz1Nc7Hb
+          visibility: private
+          effectiveVisibility: private
+          owner:
+            id: 2fn8w1c6y4tq7h0mbe3s
+            email: sam@example.com
+            name: Sam Rivera
+            image: null
+          access:
+            role: owner
+            source: owner
+            canEdit: true
+            canShare: true
+            canChangeVisibility: true
+            canDelete: true
+          people: []
+          teams: []
+          invites:
+            - id: inv_3hT9qW2mZ
+              email: dana@example.com
+              role: viewer
+              status: pending
+              invitedBy: 2fn8w1c6y4tq7h0mbe3s
+              createdAt: '2026-11-30T10:10:00Z'
+              expiresAt: '2026-12-07T10:10:00Z'
+              acceptedAt: null
+          accessRequests: []
+          policy:
+            publicLinks: allowed
+            outsideInvites: allowed
+    ArtifactPolicyExample:
+      value:
+        publicLinks: true
+        outsideInvites: true
+        connectedApps: true
+        retentionDays: null
+        publicLinksAvailable: true

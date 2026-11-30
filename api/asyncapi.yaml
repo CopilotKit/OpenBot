@@ -134,6 +134,40 @@ channels:
         $ref: "#/components/messages/ConversationResync"
       dataChanged:
         $ref: "#/components/messages/DataChanged"
+  artifactEvents:
+    address: /api/v2/organizations/{organizationId}/artifacts/{artifactId}/events
+    title: Artifact events
+    description: >-
+      What changed about one artifact while somebody has it open: who may
+      see it changed, or the viewer's own access ended. Opened by every
+      open viewer of an artifact, on the app's address or on the artifacts
+      address (the host of the artifact's link). Signed in the way the
+      viewer is: the web app's session on either address, the cookie an
+      invitation's code set on the artifacts address, or nothing at all for
+      an artifact anyone with the link can view. A viewer who can't view the
+      artifact is refused before the socket opens, as one that does not
+      exist (404). When the viewer's access ends (the artifact was unshared
+      with them, taken off public, deleted, or an admin turned public links
+      or outside invitations off), the server sends artifactAccessEnded and
+      closes the socket with code 4403. The server only ever sends; anything
+      a client sends is ignored. Nothing is replayed: on opening the socket a
+      client reads the artifact afresh over REST.
+    servers:
+      - $ref: "#/servers/openbot"
+    parameters:
+      organizationId:
+        $ref: "#/components/parameters/organizationId"
+      artifactId:
+        $ref: "#/components/parameters/artifactId"
+    bindings:
+      ws:
+        method: GET
+        bindingVersion: 0.1.0
+    messages:
+      artifactAccessChanged:
+        $ref: "#/components/messages/ArtifactAccessChanged"
+      artifactAccessEnded:
+        $ref: "#/components/messages/ArtifactAccessEnded"
   botScreen:
     address: /api/v2/organizations/{organizationId}/computers/{botId}/screen
     title: A Bot's screen
@@ -567,6 +601,21 @@ operations:
       - $ref: "#/channels/conversationEvents/messages/conversationActivity"
       - $ref: "#/channels/conversationEvents/messages/conversationResync"
       - $ref: "#/channels/conversationEvents/messages/dataChanged"
+  sendArtifactEvents:
+    action: send
+    title: Tell an artifact's open viewers that its access changed
+    summary: >-
+      Who may see the artifact changed, or this viewer's access ended and
+      the socket is about to close.
+    security:
+      - $ref: "#/components/securitySchemes/webSession"
+      - $ref: "#/components/securitySchemes/artifactInvite"
+      - $ref: "#/components/securitySchemes/apiKey"
+    channel:
+      $ref: "#/channels/artifactEvents"
+    messages:
+      - $ref: "#/channels/artifactEvents/messages/artifactAccessChanged"
+      - $ref: "#/channels/artifactEvents/messages/artifactAccessEnded"
   sendBotScreen:
     action: send
     title: Show a Bot's screen
@@ -877,6 +926,16 @@ components:
       scopes:
         - computers:read
         - computers:write
+    artifactInvite:
+      type: httpApiKey
+      in: cookie
+      name: openbot-artifact-invite
+      description: >-
+        The cookie the artifacts address sets when somebody outside the
+        organization uses an invitation's code (redeemArtifactInvite). It
+        lets that browser view the one artifact the invitation is for, and
+        nothing else. Served over HTTPS the cookie is
+        __Host-openbot-artifact-invite.
     joinToken:
       type: httpApiKey
       in: query
@@ -900,7 +959,25 @@ components:
         exist, default included.
     botId:
       description: The Bot whose computer it is.
+    artifactId:
+      description: The artifact, by the id its link carries.
   messages:
+    ArtifactAccessChanged:
+      name: artifactAccessChanged
+      title: Artifact access changed
+      summary: >-
+        Who may see or edit the artifact changed. Read its sharing and the
+        viewer's own access again.
+      payload:
+        $ref: "#/components/schemas/ArtifactAccessChanged"
+    ArtifactAccessEnded:
+      name: artifactAccessEnded
+      title: Artifact access ended
+      summary: >-
+        The viewer can no longer view the artifact. Close it; the socket
+        closes next.
+      payload:
+        $ref: "#/components/schemas/ArtifactAccessEnded"
     ConversationActivity:
       name: conversationActivity
       title: Conversation activity
@@ -1362,7 +1439,10 @@ components:
             or it started, woke or went to sleep (getComputerControl, and
             the botScreen channel, which a viewer may open again). A client
             reads a value it doesn't know as nothing it shows, and ignores
-            it.
+            it. `artifacts`: an artifact was shared with the person or
+            unshared, directly or through a team, or one they can see
+            changed who it is open to (the artifacts shared with them, and an
+            artifact's sharing, getArtifactSharing).
           items:
             type: string
             x-extensible-enum:
@@ -1372,6 +1452,7 @@ components:
               - activity
               - routines
               - computers
+              - artifacts
         organizationId:
           type: string
           description: >-
@@ -1384,6 +1465,52 @@ components:
             The Bot it is about, when it is about one: a client showing
             another Bot need not read again. Absent when it is about several,
             or none.
+    ArtifactAccessChanged:
+      type: object
+      description: >-
+        A hint that who may see or edit the artifact changed: read its
+        sharing (getArtifactSharing) and the artifact again. Sent to every
+        open viewer who can still view it, so an editor made a viewer stops
+        offering to edit.
+      required:
+        - artifactId
+        - organizationId
+      properties:
+        artifactId:
+          type: string
+          description: The artifact.
+        organizationId:
+          type: string
+          description: The organization it belongs to.
+    ArtifactAccessEnded:
+      type: object
+      description: >-
+        The viewer can no longer view the artifact. A client closes it and
+        shows why. The server closes the socket with code 4403 right after.
+      required:
+        - artifactId
+        - organizationId
+        - reason
+      properties:
+        artifactId:
+          type: string
+          description: The artifact.
+        organizationId:
+          type: string
+          description: The organization it belongs to.
+        reason:
+          type: string
+          description: >-
+            Why. unshared: it is no longer shared with the viewer, or no
+            longer open to them. deleted: the artifact was deleted. policy:
+            an admin turned public links or outside invitations off. signedOut:
+            the viewer's sign-in ended. A client reads a value it doesn't know
+            as unshared.
+          x-extensible-enum:
+            - unshared
+            - deleted
+            - policy
+            - signedOut
     ConversationResync:
       type: object
       required:
