@@ -4,6 +4,7 @@ export * from "./app-access-requests/app-access-requests.zod";
 export * from "./approval-rules/approval-rules.zod";
 export * from "./approvals/approvals.zod";
 export * from "./apps/apps.zod";
+export * from "./artifacts/artifacts.zod";
 export * from "./audit-events/audit-events.zod";
 export * from "./bot-grants/bot-grants.zod";
 export * from "./bots/bots.zod";
