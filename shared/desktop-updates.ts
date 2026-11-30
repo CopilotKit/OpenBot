@@ -40,3 +40,19 @@ export function updateOffered(
   }
   return `OpenBot ${version} is available.`;
 }
+
+/** Channels are native policy, not a page-selected feed URL. */
+export type DesktopUpdateChannel = "stable" | "nightly" | "dev";
+
+export type DesktopUpdateSettings = {
+  channel: DesktopUpdateChannel;
+  availableChannels: DesktopUpdateChannel[];
+  previewEligible: boolean;
+  updatesItself: boolean;
+};
+
+export const UPDATE_CHANNEL_LABEL: Record<DesktopUpdateChannel, string> = {
+  stable: "Stable",
+  nightly: "Nightly",
+  dev: "Dev",
+};

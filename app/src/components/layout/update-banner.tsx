@@ -2,14 +2,12 @@ import { updateOffered } from "@openbot/shared/desktop-updates";
 import { IconX } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import {
-  dismissAppUpdateMutationOptions,
-  installAppUpdateMutationOptions,
-} from "@/lib/desktop/mutations";
+import { dismissAppUpdateMutationOptions } from "@/lib/desktop/mutations";
 import {
   type DesktopAppUpdate,
   desktopAppUpdateQueryOptions,
 } from "@/lib/desktop/queries";
+import { showUpdateDialog } from "@/lib/desktop/update-dialog";
 import { queryClient } from "@/query-client";
 
 /**
@@ -27,12 +25,11 @@ import { queryClient } from "@/query-client";
 export function UpdateBanner() {
   const offer = useQuery(desktopAppUpdateQueryOptions());
   const dismiss = useMutation(dismissAppUpdateMutationOptions(queryClient));
-  const install = useMutation(installAppUpdateMutationOptions(queryClient));
 
   const version = offer.data?.version;
   if (!version) return null;
   const progress = offer.data?.installing ?? null;
-  const busy = install.isPending || progress !== null;
+  const busy = progress !== null;
 
   const said = updateOffered(version, offer.data?.ready);
 
@@ -57,7 +54,7 @@ export function UpdateBanner() {
             <Button
               // Foreground, not the link variant's primary, which is a mid grey on the dark bar.
               className="px-0 text-foreground underline"
-              onClick={() => install.mutate()}
+              onClick={showUpdateDialog}
               size="sm"
               variant="link"
             >
@@ -75,11 +72,6 @@ export function UpdateBanner() {
           </span>
         )}
       </div>
-      {install.error && !busy ? (
-        <p className="text-destructive" role="alert">
-          Couldn't install the update: {reason(install.error)}
-        </p>
-      ) : null}
     </aside>
   );
 }
@@ -89,9 +81,4 @@ export function describe(progress: DesktopAppUpdate["installing"]): string {
   if (progress?.restarting) return "Restarting…";
   if (!progress?.total) return "Downloading…";
   return `Downloading… ${Math.min(100, Math.round((progress.downloaded / progress.total) * 100))}%`;
-}
-
-/** The desktop app refuses with its own sentence, as a plain string. */
-function reason(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

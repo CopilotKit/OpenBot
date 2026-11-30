@@ -1,8 +1,5 @@
-import {
-  DOESNT_UPDATE_ITSELF,
-  type UpdateReadiness,
-  updateOffered,
-} from "@openbot/shared/desktop-updates";
+import { checkForDesktopUpdate } from "@/lib/desktop/update-dialog";
+import { DOESNT_UPDATE_ITSELF } from "@openbot/shared/desktop-updates";
 import {
   IconBox,
   IconCpu,
@@ -17,7 +14,6 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import * as React from "react";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { RowMark } from "@/components/layout/row-mark";
-import { describe } from "@/components/layout/update-banner";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -28,8 +24,6 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import {
-  checkAppUpdateMutationOptions,
-  installAppUpdateMutationOptions,
   intelligenceMutationOptions,
   openLogFolderMutationOptions,
   restartOpenBotMutationOptions,
@@ -37,7 +31,6 @@ import {
 } from "@/lib/desktop/mutations";
 import { type PartGroup, partLabel } from "@/lib/desktop/part-names";
 import {
-  type DesktopAppUpdateCheck,
   type DesktopPart,
   type DesktopStatus,
   desktopAppUpdateQueryOptions,
@@ -410,25 +403,7 @@ export function LogsRow({ folder }: { folder: string }) {
  * while this version keeps running, then ready to install in a few minutes.
  */
 export function VersionRow({ status }: { status: DesktopStatus }) {
-  const check = useMutation(checkAppUpdateMutationOptions(queryClient));
-  const install = useMutation(installAppUpdateMutationOptions(queryClient));
-  // The download's progress, asked twice a second from the click on, as the banner asks once it
-  // sees an install under way; and every five seconds while the new version downloads in the
-  // background, so its share moves.
-  const offer = useQuery({
-    ...desktopAppUpdateQueryOptions(),
-    refetchInterval: (query) =>
-      install.isPending
-        ? 500
-        : query.state.data?.ready?.state === "preparing"
-          ? 5_000
-          : false,
-  });
-  const progress = offer.data?.installing ?? null;
-  const installing = install.isPending || progress !== null;
-  const found = check.data;
-  // An older desktop app doesn't say, and its check answers for itself. No button until the first
-  // answer, so a build that doesn't update itself never shows one for a moment.
+  const offer = useQuery(desktopAppUpdateQueryOptions());
   const updatesItself = offer.data?.updatesItself !== false;
   return (
     <Item size="sm">
@@ -436,87 +411,26 @@ export function VersionRow({ status }: { status: DesktopStatus }) {
         <IconInfoCircle className="size-4" />
       </RowMark>
       <ItemContent>
-        {/* The build it was made from is for support, in Copy diagnostics. */}
         <ItemTitle>Version {status.version}</ItemTitle>
-        {!updatesItself && (
+        {!updatesItself ? (
           <ItemDescription className="line-clamp-none text-foreground">
             {DOESNT_UPDATE_ITSELF}
           </ItemDescription>
-        )}
-        {found && !check.isPending && (
-          <ItemDescription
-            className="line-clamp-none text-foreground"
-            role="status"
-          >
-            {checked(found, offer.data?.ready)}
-          </ItemDescription>
-        )}
-        {check.error && (
-          <ItemDescription
-            className="line-clamp-none text-destructive"
-            role="alert"
-          >
-            {reason(check.error)}
-          </ItemDescription>
-        )}
-        {install.error && !installing && (
-          <ItemDescription
-            className="line-clamp-none text-destructive"
-            role="alert"
-          >
-            Couldn't install the update: {reason(install.error)}
-          </ItemDescription>
-        )}
+        ) : null}
       </ItemContent>
-      {updatesItself && !offer.isLoading && (
+      {updatesItself && !offer.isLoading ? (
         <ItemActions>
-          {found?.found === "available" ? (
-            <Button
-              disabled={installing}
-              onClick={() => install.mutate()}
-              size="sm"
-            >
-              {installing ? describe(progress) : "Update and restart"}
-            </Button>
-          ) : (
-            <Button
-              disabled={check.isPending}
-              onClick={() => check.mutate()}
-              size="sm"
-              variant="outline"
-            >
-              {check.isPending ? "Checking…" : "Check for updates"}
-            </Button>
-          )}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void checkForDesktopUpdate()}
+          >
+            Check for updates
+          </Button>
         </ItemActions>
-      )}
+      ) : null}
     </Item>
   );
-}
-
-/**
- * What a check found, in a sentence. A newer version says how ready it is now (`ready`, from the
- * app's offer, which moves on after the check), or as the check found it.
- */
-function checked(
-  found: DesktopAppUpdateCheck,
-  ready?: UpdateReadiness | null,
-): string {
-  switch (found.found) {
-    case "available":
-      return updateOffered(found.version, ready ?? found.ready);
-    case "upToDate":
-      return `OpenBot ${found.current} is up to date.`;
-    case "installing":
-      return `OpenBot is downloading ${found.version} and restarts when it's done.`;
-    case "notOffered":
-      return DOESNT_UPDATE_ITSELF;
-  }
-}
-
-/** The desktop app refuses with its own sentence, as a plain string. */
-function reason(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** Each container or process as a read-only row: what it is for, and its memory as the value. */

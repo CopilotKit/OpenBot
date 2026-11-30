@@ -1,3 +1,4 @@
+import type { DesktopUpdateSettings } from "@openbot/shared/desktop-updates";
 /*
  * What the fake OpenBot Desktop answers the app's page commands when a scene sets no answer: a Mac
  * that runs OpenBot on this computer, up to date, with a Claude plan. Each value is checked against
@@ -124,6 +125,12 @@ export const PAGE_DEFAULTS: Partial<Record<PageCommand, unknown>> = {
     moveToCloud: false,
   } satisfies RawConnection,
   "plugin:openbot-desktop|status": STATUS,
+  "plugin:openbot-desktop|update_settings": {
+    channel: "stable",
+    availableChannels: ["stable"],
+    previewEligible: false,
+    updatesItself: true,
+  },
   "plugin:openbot-desktop|update_offer": {
     version: null,
     current: "1.2.0",
@@ -173,6 +180,7 @@ export const PAGE_DEFAULTS: Partial<Record<PageCommand, unknown>> = {
   "plugin:openbot-desktop|quit": null,
   "plugin:openbot-desktop|dismiss_update": null,
   "plugin:openbot-desktop|set_organization": null,
+  "plugin:openbot-desktop|set_update_ui": null,
   "plugin:openbot-desktop|speech_abort": null,
   "plugin:openbot-desktop|speech_stop": null,
   ...handbacks,
@@ -181,6 +189,33 @@ export const PAGE_DEFAULTS: Partial<Record<PageCommand, unknown>> = {
 export const SCRIPTED: Partial<
   Record<PageCommand, (args: Record<string, unknown> | undefined) => unknown>
 > = {
+  "plugin:openbot-desktop|set_update_channel": (args) => {
+    const answer = globalThis.__workbench
+      ?.answers()
+      .get("plugin:openbot-desktop|update_settings");
+    const current = (
+      answer?.mode === "value"
+        ? answer.value
+        : PAGE_DEFAULTS["plugin:openbot-desktop|update_settings"]
+    ) as DesktopUpdateSettings;
+    const channel = args?.channel;
+    if (
+      (channel !== "stable" && channel !== "nightly" && channel !== "dev") ||
+      !current.availableChannels.includes(channel)
+    )
+      throw "This release channel isn't available.";
+    if (
+      channel !== "stable" &&
+      (!current.previewEligible || args?.acknowledgedPreviewRisk !== true)
+    )
+      throw "Confirm the preview update risks before changing this channel.";
+    const next = { ...current, channel };
+    globalThis.__workbench?.setAnswer(
+      "plugin:openbot-desktop|update_settings",
+      { mode: "value", value: next },
+    );
+    return next;
+  },
   "plugin:openbot-desktop|intelligence": (args) =>
     args?.action === "status"
       ? { readiness: "ready" }

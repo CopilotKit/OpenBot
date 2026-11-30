@@ -13,6 +13,30 @@ export const APP_SCENES: readonly AppScene[] = [
   view("app-settings", "Settings", "/settings"),
   view("app-connections", "Connections", "/connections"),
   view("app-computer", "Computer", "/settings/computer"),
+  view("app-updates", "Updates", "/settings/updates"),
+  {
+    ...view(
+      "app-preview-updates",
+      "Preview update channels",
+      "/settings/updates/channel",
+    ),
+    start: {
+      route: "/settings/updates/channel",
+      host: "desktop",
+      session: DEFAULT_SESSION,
+      answers: {
+        "plugin:openbot-desktop|update_settings": {
+          mode: "value",
+          value: {
+            channel: "stable",
+            availableChannels: ["stable", "nightly", "dev"],
+            previewEligible: true,
+            updatesItself: true,
+          },
+        },
+      },
+    },
+  },
   view("app-bots", "Bots", "/bots"),
   view("app-skills", "Skills", "/skills"),
   {

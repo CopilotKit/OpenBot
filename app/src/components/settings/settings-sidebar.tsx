@@ -7,6 +7,7 @@ import {
   IconLayoutGrid,
   IconListCheck,
   IconSettings,
+  IconRefresh,
 } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, type LinkOptions } from "@tanstack/react-router";
@@ -29,6 +30,7 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { managePaths } from "@/lib/manage-paths";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { primitive, VAULT } from "@/lib/primitives";
+import { desktopShell } from "@/lib/desktop/shell";
 import { mayOpenSetup, setupChecklistQueryOptions } from "@/lib/setup/queries";
 
 const appLinkOptions = { to: "/" } satisfies LinkOptions;
@@ -58,6 +60,7 @@ type SettingsSidebarItem = {
   linkOptions: LinkOptions;
   title: string;
   setup?: boolean;
+  desktopOnly?: boolean;
   /** Shown only where OpenBot lists the person's organizations, which is never the personal edition. */
   organization?: boolean;
 };
@@ -155,6 +158,13 @@ export const SETTINGS_SIDEBAR_ITEMS: SettingsSidebarItem[] = [
     setup: true,
   },
   {
+    group: "openbot",
+    title: "Updates",
+    icon: IconRefresh,
+    desktopOnly: true,
+    linkOptions: { to: "/settings/updates" },
+  },
+  {
     /* The same mark Admin gives UI Components. It is the same subject seen from the other side. */
     group: "openbot",
     title: "Components gallery",
@@ -199,7 +209,9 @@ export function SettingsSidebar({
     (useOrganizationChoices()?.organizations.length ?? 0) > 0;
   const items = settingsSidebarItems(capabilities?.edition ?? "team").filter(
     (option) =>
-      (!option.setup || canSetUp) && (!option.organization || hasOrganization),
+      (!option.setup || canSetUp) &&
+      (!option.organization || hasOrganization) &&
+      (!option.desktopOnly || desktopShell() !== null),
   );
   return (
     <Sidebar variant="inset" {...props}>

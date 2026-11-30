@@ -1,3 +1,4 @@
+import { DesktopUpdateDialog } from "@/components/desktop/update-dialog";
 import {
   createRootRouteWithContext,
   Navigate,
@@ -135,6 +136,7 @@ function RootComponent() {
           <ClientVersionGate>
             <Outlet />
           </ClientVersionGate>
+          <DesktopUpdateDialog />
           <Toaster />
           <RenewalNotices />
         </TooltipProvider>

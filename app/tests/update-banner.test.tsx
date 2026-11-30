@@ -1,3 +1,8 @@
+import { DesktopUpdateDialog } from "@/components/desktop/update-dialog";
+import {
+  closeUpdateDialog,
+  forgetCheckedUpdate,
+} from "@/lib/desktop/update-dialog";
 /**
  * The update banner in OpenBot's own page. OpenBot Desktop reads its update feed itself and the
  * page asks it, through the IPC Tauri injects into the Desktop window (`window.__TAURI_INTERNALS__`,
@@ -71,6 +76,8 @@ function inDesktop() {
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://127.0.0.1:3010/" }));
 beforeEach(() => {
+  closeUpdateDialog();
+  forgetCheckedUpdate();
   calls = [];
   fetches = [];
   refuseOffer = null;
@@ -99,10 +106,11 @@ afterAll(async () => {
 
 const banner = { name: "OpenBot update" } as const;
 
-function show() {
+function show(withDialog = false) {
   return render(
     <QueryClientProvider client={queryClient}>
       <UpdateBanner />
+      {withDialog ? <DesktopUpdateDialog /> : null}
     </QueryClientProvider>,
   );
 }
@@ -183,26 +191,33 @@ test("a reload after closing it asks the shell again and still draws nothing, un
   ).toContain("OpenBot 0.3.3 is available.");
 });
 
-test("Update and restart asks the shell, then shows its progress in place of the buttons", async () => {
+test("the banner opens the dialog before installation and shows native progress", async () => {
   inDesktop();
-  const view = show();
+  const view = show(true);
   fireEvent.click(
     await view.findByRole("button", { name: "Update and restart" }),
   );
-  expect((await view.findByRole("status")).textContent).toBe("Downloading…");
+  await view.findByRole("dialog");
+  expect(
+    calls.some(
+      (call) => call.command === "plugin:openbot-desktop|install_update",
+    ),
+  ).toBe(false);
+  fireEvent.click(view.getByRole("button", { name: "Update now" }));
+  await waitFor(() => expect(view.getByRole("progressbar")).toBeTruthy());
   expect(calls).toContainEqual({
     command: "plugin:openbot-desktop|install_update",
-    args: undefined,
+    args: { version: "0.3.2" },
   });
-  expect(view.queryByRole("button", { name: "Dismiss" })).toBeNull();
-
   offer = {
     ...offer,
     installing: { downloaded: 50, total: 200, restarting: false },
   };
   await queryClient.refetchQueries();
   await waitFor(() =>
-    expect(view.getByRole("status").textContent).toBe("Downloading… 25%"),
+    expect(view.getByRole("status", { hidden: true }).textContent).toBe(
+      "Downloading… 25%",
+    ),
   );
   offer = {
     ...offer,
@@ -210,21 +225,24 @@ test("Update and restart asks the shell, then shows its progress in place of the
   };
   await queryClient.refetchQueries();
   await waitFor(() =>
-    expect(view.getByRole("status").textContent).toBe("Restarting…"),
+    expect(view.getByRole("status", { hidden: true }).textContent).toBe(
+      "Restarting…",
+    ),
   );
 });
 
 test("an install that fails says why and offers it again", async () => {
   inDesktop();
   installFailure = "signature verification failed";
-  const view = show();
+  const view = show(true);
   fireEvent.click(
     await view.findByRole("button", { name: "Update and restart" }),
   );
+  fireEvent.click(await view.findByRole("button", { name: "Update now" }));
   expect((await view.findByRole("alert")).textContent).toBe(
-    "Couldn't install the update: signature verification failed",
+    "signature verification failed",
   );
-  expect(view.getByRole("button", { name: "Update and restart" })).toBeTruthy();
+  expect(view.getByRole("button", { name: "Retry" })).toBeTruthy();
 });
 
 test("an older Desktop app without the command draws nothing, and is asked once", async () => {

@@ -1,3 +1,8 @@
+import { forgetCheckedUpdate } from "./update-dialog";
+import type {
+  DesktopUpdateChannel,
+  DesktopUpdateSettings,
+} from "@openbot/shared/desktop-updates";
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import {
   type DesktopAppUpdateCheck,
@@ -148,5 +153,23 @@ export function intelligenceMutationOptions(queryClient: QueryClient) {
         );
     },
     onSettled: () => invalidateDesktop(queryClient),
+  });
+}
+
+/** Native code rechecks eligibility, feed trust, busy state, and acknowledgement. */
+export function setUpdateChannelMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (input: {
+      channel: DesktopUpdateChannel;
+      acknowledgedPreviewRisk: boolean;
+    }): Promise<DesktopUpdateSettings> =>
+      invokeDesktop("set_update_channel", input),
+    onSuccess: async () => {
+      forgetCheckedUpdate();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: desktopKeys.updateSettings }),
+        queryClient.invalidateQueries({ queryKey: desktopKeys.appUpdate }),
+      ]);
+    },
   });
 }

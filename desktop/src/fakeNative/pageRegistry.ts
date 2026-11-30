@@ -37,6 +37,8 @@ export const PAGE_COMMANDS = [
   "plugin:openbot-desktop|save_logs",
   "plugin:openbot-desktop|set_organization",
   "plugin:openbot-desktop|set_usage_data",
+  "plugin:openbot-desktop|set_update_channel",
+  "plugin:openbot-desktop|set_update_ui",
   "plugin:openbot-desktop|settle_ai_connection",
   "plugin:openbot-desktop|sign_out",
   "plugin:openbot-desktop|speech_abort",
@@ -46,6 +48,7 @@ export const PAGE_COMMANDS = [
   "plugin:openbot-desktop|status",
   "plugin:openbot-desktop|stop",
   "plugin:openbot-desktop|update_offer",
+  "plugin:openbot-desktop|update_settings",
   "plugin:openbot-desktop|usage_data",
   "plugin:openbot-desktop|zoom",
 ] as const;
