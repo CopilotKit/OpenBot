@@ -713,6 +713,57 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/remove-key:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    post:
+      tags: [Bots]
+      operationId: removeBotKey
+      summary: Remove a Bot's key
+      description: >-
+        Stop sending a key to the address a Bot runs at, and retire the key so
+        it can't be read or used again. Its runs then reach the address with no
+        key. Setting or replacing a key is updateBot's auth. Only whoever may
+        manage the Bot may remove it. Removing a key that is not there changes
+        nothing.
+      security:
+        - webSession: []
+        - appOAuth: [bots:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The Bot, with no key.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotResponse'
+              examples:
+                removed:
+                  $ref: '#/components/examples/CreatedBot'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotForbidden'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/bots/{botId}/report-decline:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -1675,7 +1726,11 @@ components:
             states no format.
         hasAuth:
           type: boolean
-          description: Whether a key is set for its address. Never the key.
+          description: >-
+            Whether a key is set for its address. Never the key. Set or replace
+            it with updateBot's auth, and remove it with removeBotKey. A run
+            its address refuses with 401 or 403 ends in a RUN_ERROR whose code
+            is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.
         hasCallbackToken:
           type: boolean
           description: >-
