@@ -16,11 +16,15 @@ import {
   signInWith,
   signInWithEmailDomain,
 } from "@/lib/auth/client";
-import { resumeUrlFor, verifierPathFor } from "@/lib/auth/resume";
+import {
+  resumeUrlFor,
+  signInReturnPath,
+  verifierPathFor,
+} from "@/lib/auth/resume";
 import { appConfig } from "@/lib/generated/application-config";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { inNoOrganization } from "@/lib/organizations/in-no-organization";
-import { searchTextEntry } from "@/lib/search-text";
+import { searchText, searchTextEntry } from "@/lib/search-text";
 import { cn } from "@/lib/utils";
 import {
   type AuthProviderId,
@@ -47,9 +51,20 @@ export const Route = createFileRoute("/sign")({
    * The key is omitted rather than set to undefined, for the reason the connected-accounts screen
    * gives for `?connected=`: present-but-undefined makes `search` a required prop on every Link to
    * this route, which is a lot of ripple for a parameter only the verifier sets.
+   *
+   * `?next=` is the page the signed-in gate sent somebody here from, which sign-in brings them back
+   * to. Kept only when it is a path on this app (`signInReturnPath`); anything else is dropped here,
+   * and they land on home as before.
    */
-  validateSearch: (search: Record<string, unknown>): { flow_id?: string } =>
-    searchTextEntry("flow_id", search.flow_id),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { flow_id?: string; next?: string } => {
+    const next = signInReturnPath(searchText(search.next));
+    return {
+      ...searchTextEntry("flow_id", search.flow_id),
+      ...(next ? { next } : {}),
+    };
+  },
   beforeLoad: async ({ context, search }) => {
     // Somebody signed in to no organization signs in like anybody: signing in again is how they come back once added.
     const user = await signedInUser(context.queryClient).catch((error) => {
@@ -71,9 +86,13 @@ export const Route = createFileRoute("/sign")({
        * the only kind that leaves the app and therefore the only kind that arrives.
        */
       const verifier = verifierPathFor(search.flow_id);
+      // Signed in already (in another tab, say): straight on to the page they were sent here from.
+      const next = signInReturnPath(search.next);
       throw verifier
         ? redirect({ href: verifier, reloadDocument: true })
-        : redirect({ to: "/" });
+        : next
+          ? redirect({ href: next, replace: true })
+          : redirect({ to: "/" });
     }
     // Loaded here so the screen paints with its buttons rather than painting empty and then
     // growing them, which reads as "no providers" for exactly as long as the request takes.
@@ -83,7 +102,9 @@ export const Route = createFileRoute("/sign")({
 });
 
 function SignScreen() {
-  const { flow_id: flowId } = Route.useSearch();
+  const { flow_id: flowId, next } = Route.useSearch();
+  // Where every way in below brings the browser back: the app's flow, else the page they were on, else home.
+  const resumeUrl = resumeUrlFor(window.location.origin, flowId, next);
   // Which provider is being opened, rather than whether one is: with three buttons, a single
   // boolean would put "Opening…" on all of them.
   const [opening, setOpening] = useState<AuthProviderId | "sso" | null>(null);
@@ -106,11 +127,7 @@ function SignScreen() {
     setOpening("sso");
 
     try {
-      await signInWithEmailDomain(
-        email,
-        undefined,
-        resumeUrlFor(window.location.origin, flowId),
-      );
+      await signInWithEmailDomain(email, undefined, resumeUrl);
     } catch (caughtError) {
       setError(
         failureOf(
@@ -127,11 +144,7 @@ function SignScreen() {
     setOpening(provider);
 
     try {
-      await signInWith(
-        provider,
-        undefined,
-        resumeUrlFor(window.location.origin, flowId),
-      );
+      await signInWith(provider, undefined, resumeUrl);
     } catch (caughtError) {
       setError(
         failureOf(
@@ -224,7 +237,7 @@ function SignScreen() {
            * OpenBot keeps the ways in it was set up with, below.
            */}
           {hosted ? (
-            <CloudSignIn flowId={flowId} />
+            <CloudSignIn resumeUrl={resumeUrl} />
           ) : (
             <>
               {options?.ssoRequired ? (

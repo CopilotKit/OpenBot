@@ -263,6 +263,23 @@ test("an OpenBot that isn't OpenBot Cloud keeps its own sign-in screen", async (
   }
 });
 
+test("a sign-in the server offers that this app has no button for is left off, never drawn without a name", async () => {
+  // `apple` is in the spec before this app draws it: a server can offer a provider ahead of the app.
+  deployment = {
+    ...deployment,
+    hostedSignIn: false,
+    authProviders: ["google", "apple"],
+  };
+  const view = openApp("/");
+  await view.findByRole("heading", {
+    name: `Sign in to ${appConfig.brand.productName}`,
+  });
+  expect(
+    view.getAllByRole("button").map((button) => button.textContent),
+  ).toEqual(["Continue with Google"]);
+  expect(view.queryByText(/undefined/)).toBeNull();
+});
+
 test("OpenBot Cloud never says its sign-in isn't set up, whatever else is configured", async () => {
   deployment = { ...deployment, authProviders: [] };
   const view = openApp("/");

@@ -103,6 +103,9 @@ function createStates(where: Where): States {
   // or the back end's, which the window runs first (a Mac at 8.2 GB).
   const updateShort = where.hash === "#update-short";
   const backEndShort = where.hash === "#backend-short";
+  // `#updating`: a relaunch that updates OpenBot on this computer, its download running until
+  // `__fake.finishUpdate()`. The window shows the update's stages in the sidebar.
+  const updatingRelaunch = where.hash === "#updating";
   const connectedProblem = Object.hasOwn(CONNECTED_PROBLEMS, where.hash)
     ? CONNECTED_PROBLEMS[where.hash]
     : undefined;
@@ -145,6 +148,7 @@ function createStates(where: Where): States {
   // Found running by the launch is a relaunch too: an installation set up and started before.
   const relaunch =
     where.hash === "#start" ||
+    updatingRelaunch ||
     updateShort ||
     backEndShort ||
     localTooOld ||
@@ -512,6 +516,15 @@ function createStates(where: Where): States {
           });
           return updated;
         }
+        if (updatingRelaunch) {
+          emit("setup:progress", {
+            step: "release",
+            ok: true,
+            running: true,
+            detail: "Downloading the update.",
+          });
+          return updated;
+        }
         return new Promise(() => {});
       case "providers":
         // As provider::catalogue lists them.
@@ -761,7 +774,7 @@ export function stateAnswer(where: Where): FallbackAnswer {
  * `__fake.finishSetUp` ends the rest of OpenBot setting up behind the AI step, and
  * `__fake.finishInstall` ends the install at `#licence-installing`. `__fake.download` is what the
  * download poll answers, `__fake.up` brings the Status window's services up at
- * `?started#status`, and `__fake.finishUpdate` ends the update at `#move-first`.
+ * `?started#status`, and `__fake.finishUpdate` ends the update at `#move-first` and `#updating`.
  */
 export function installStates(): void {
   const states = createStates({

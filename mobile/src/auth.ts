@@ -3,6 +3,7 @@ import { ssoClient } from "@better-auth/sso/client";
 import { createAuthClient } from "better-auth/react";
 import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
+import type { DeploymentAuthProvidersItem } from "./api/generated/model";
 import { openWith } from "./link-company";
 import type { OrganizationStore } from "./organization";
 import { clientHeaders } from "./release";
@@ -36,7 +37,7 @@ export const authClient = createAuthClient({
     ssoClient(),
   ],
 });
-export async function signIn(provider: "google" | "microsoft" | "okta") {
+export async function signIn(provider: DeploymentAuthProvidersItem) {
   const result = await authClient.signIn.social({
     provider: provider as "google",
     callbackURL: "openbotmobile://",
