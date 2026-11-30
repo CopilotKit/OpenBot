@@ -17141,6 +17141,54 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/remove-key:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    post:
+      tags:
+        - Bots
+      operationId: removeBotKey
+      summary: Remove a Bot's key
+      description: Stop sending a key to the address a Bot runs at, and retire the key so it can't be read or used again. Its runs then reach the address with no key. Setting or replacing a key is updateBot's auth. Only whoever may manage the Bot may remove it. Removing a key that is not there changes nothing.
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The Bot, with no key.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotResponse'
+              examples:
+                removed:
+                  $ref: '#/components/examples/CreatedBot'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotForbidden'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/bots/{botId}/report-decline:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -26570,7 +26618,7 @@ components:
           description: The AG-UI address it runs at, as it was stored. Null for a Bot that runs inside OpenBot. Every address saved through this API is an absolute http or https address (see the request's endpoint), but one saved by an older release is returned as it is, so this field states no format.
         hasAuth:
           type: boolean
-          description: Whether a key is set for its address. Never the key.
+          description: Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.
         hasCallbackToken:
           type: boolean
           description: Whether it holds a credential for calling OpenBot's tools back. Never the credential.
@@ -44298,6 +44346,18 @@ components:
           type: string
           minLength: 1
           description: What went wrong, when failed, in a sentence a person reads.
+    MoveNoteBot:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          description: The Bot's id in the organization the move went into.
+        name:
+          type: string
+          description: The Bot's name.
     MoveNote:
       type: object
       description: Something that moved differently, or not at all, and why, in a sentence a person reads.
@@ -44313,7 +44373,8 @@ components:
             - model-key-kept-existing
             - model-key-not-brought
             - item-skipped
-          description: 'isolated-bot-made-ordinary: OpenBot Cloud has no isolated computers, so a Bot that had one runs on an ordinary one. business-plan-feature-left-out: the feature needs the Business plan and this organization isn''t on it. model-key-kept-existing: the person already had an AI connection here, which was kept. model-key-not-brought: the person chose not to bring a model key. item-skipped: one item couldn''t be imported; message says which and why. A later OpenBot may add a code; show the message.'
+            - bot-key-not-brought
+          description: 'isolated-bot-made-ordinary: OpenBot Cloud has no isolated computers, so a Bot that had one runs on an ordinary one. business-plan-feature-left-out: the feature needs the Business plan and this organization isn''t on it. model-key-kept-existing: the person already had an AI connection here, which was kept. model-key-not-brought: the person chose not to bring a model key. item-skipped: one item couldn''t be imported; message says which and why. bot-key-not-brought: the key a Bot''s address sits behind couldn''t come across, so the Bot needs it set again here; bots names each one. A later OpenBot may add a code; show the message.'
         kind:
           $ref: '#/components/schemas/MoveKind'
         count:
@@ -44328,6 +44389,11 @@ components:
           description: The names of the items, such as the Bots, when there are a few.
           items:
             type: string
+        bots:
+          type: array
+          description: The Bots the note is about, by their id here, so a client can open each one. Only on a note about Bots that need something done (bot-key-not-brought); absent otherwise.
+          items:
+            $ref: '#/components/schemas/MoveNoteBot'
     Import:
       type: object
       required:
