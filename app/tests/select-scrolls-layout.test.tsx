@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { still } from "./page-still";
 
 /**
  * A select whose options don't all fit under it scrolls to every option, by its scroll arrow, by
@@ -184,39 +185,53 @@ async function opened({
   await page.getByRole("combobox", { name: "Notifications" }).click();
   await page.locator('[data-slot="select-content"]').waitFor();
   // Past the popup's opening animation.
-  await page.waitForTimeout(300);
+  await still(page);
   return page;
 }
 
-/** Whether `name`'s option lies wholly inside the part of the popup a person can see. */
+/** Whether `name`'s option lies wholly inside the part of the popup a person can see. In the page. */
+function inView(name: string): boolean {
+  const popup = document.querySelector(
+    '[data-slot="select-content"]',
+  ) as HTMLElement;
+  const option = [
+    ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+  ].find((element) => element.textContent === name);
+  if (!option) return false;
+  const frame = popup.getBoundingClientRect();
+  const box = option.getBoundingClientRect();
+  // Not behind a scroll arrow: Base UI lays the arrow over the list's edge, and an option whose
+  // middle is under it can't be pressed.
+  const arrows = [
+    ...popup.querySelectorAll<HTMLElement>(
+      '[data-slot="select-scroll-up-button"], [data-slot="select-scroll-down-button"]',
+    ),
+  ]
+    .filter((arrow) => getComputedStyle(arrow).display !== "none")
+    .map((arrow) => arrow.getBoundingClientRect());
+  const middle = (box.top + box.bottom) / 2;
+  const covered = arrows.some(
+    (arrow) => arrow.top <= middle && arrow.bottom >= middle,
+  );
+  return (
+    box.top >= frame.top - 0.5 && box.bottom <= frame.bottom + 0.5 && !covered
+  );
+}
+
+/** Whether `name`'s option is in view now. */
 async function showing(page: Page, name: string): Promise<boolean> {
-  return page.evaluate((name) => {
-    const popup = document.querySelector(
-      '[data-slot="select-content"]',
-    ) as HTMLElement;
-    const option = [
-      ...document.querySelectorAll<HTMLElement>('[role="option"]'),
-    ].find((element) => element.textContent === name);
-    if (!option) return false;
-    const frame = popup.getBoundingClientRect();
-    const box = option.getBoundingClientRect();
-    // Not behind a scroll arrow: Base UI lays the arrow over the list's edge, and an option whose
-    // middle is under it can't be pressed.
-    const arrows = [
-      ...popup.querySelectorAll<HTMLElement>(
-        '[data-slot="select-scroll-up-button"], [data-slot="select-scroll-down-button"]',
-      ),
-    ]
-      .filter((arrow) => getComputedStyle(arrow).display !== "none")
-      .map((arrow) => arrow.getBoundingClientRect());
-    const middle = (box.top + box.bottom) / 2;
-    const covered = arrows.some(
-      (arrow) => arrow.top <= middle && arrow.bottom >= middle,
-    );
-    return (
-      box.top >= frame.top - 0.5 && box.bottom <= frame.bottom + 0.5 && !covered
-    );
-  }, name);
+  return page.evaluate(inView, name);
+}
+
+/**
+ * Until `name`'s option comes into view, as the list scrolls to it: the arrow scrolls an item at a
+ * time while it is hovered, and the wheel and the keyboard scroll smoothly. Waits on the page, not
+ * the clock; a list that never gets there fails the `showing` that follows.
+ */
+async function scrolledTo(page: Page, name: string): Promise<void> {
+  await page
+    .waitForFunction(inView, name, { timeout: 3_000 })
+    .catch(() => undefined);
 }
 
 async function shoot(page: Page, name: string) {
@@ -237,7 +252,7 @@ describe.skipIf(!asked)("a select with less room than its options", () => {
     const arrow = page.locator('[data-slot="select-scroll-down-button"]');
     await arrow.waitFor({ state: "visible", timeout: 3_000 });
     await arrow.hover();
-    await page.waitForTimeout(1_000);
+    await scrolledTo(page, "Nothing");
     expect(await showing(page, "Nothing")).toBe(true);
     await shoot(page, "arrow-light");
     await page.close();
@@ -247,7 +262,7 @@ describe.skipIf(!asked)("a select with less room than its options", () => {
     const page = await opened();
     await page.getByRole("option", { name: "Everything" }).hover();
     await page.mouse.wheel(0, 200);
-    await page.waitForTimeout(300);
+    await scrolledTo(page, "Nothing");
     expect(await showing(page, "Nothing")).toBe(true);
     await page.getByRole("option", { name: "Nothing" }).click();
     await page.waitForFunction(() => document.body.dataset.chosen);
@@ -261,7 +276,7 @@ describe.skipIf(!asked)("a select with less room than its options", () => {
     const page = await opened();
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
-    await page.waitForTimeout(300);
+    await scrolledTo(page, "Nothing");
     expect(await showing(page, "Nothing")).toBe(true);
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => document.body.dataset.chosen);
@@ -275,7 +290,7 @@ describe.skipIf(!asked)("a select with less room than its options", () => {
     const page = await opened({ align: "trigger" });
     await page.getByRole("option", { name: "Everything" }).hover();
     await page.mouse.wheel(0, 200);
-    await page.waitForTimeout(300);
+    await scrolledTo(page, "Nothing");
     expect(await showing(page, "Nothing")).toBe(true);
     await page.close();
   });
@@ -292,7 +307,7 @@ describe.skipIf(!asked)("a select with less room than its options", () => {
         new MouseEvent("mousemove", { bubbles: true, movementY: 2 }),
       ),
     );
-    await byArrow.waitForTimeout(1_000);
+    await scrolledTo(byArrow, "Nothing");
     expect(await showing(byArrow, "Nothing")).toBe(true);
     await shoot(byArrow, "arrow-webkit-light");
     await byArrow.close();
@@ -300,7 +315,7 @@ describe.skipIf(!asked)("a select with less room than its options", () => {
     const byKeys = await opened({ engine: "webkit" });
     await byKeys.keyboard.press("ArrowDown");
     await byKeys.keyboard.press("ArrowDown");
-    await byKeys.waitForTimeout(300);
+    await scrolledTo(byKeys, "Nothing");
     expect(await showing(byKeys, "Nothing")).toBe(true);
     await byKeys.keyboard.press("Enter");
     await byKeys.waitForFunction(() => document.body.dataset.chosen);
@@ -333,7 +348,7 @@ describe.skipIf(!asked)("a select with less room than its options", () => {
         });
         expect(colors[1]).toBe(colors[0]);
         await arrow.hover();
-        await page.waitForTimeout(1_000);
+        await scrolledTo(page, "Nothing");
         expect(await showing(page, "Nothing")).toBe(true);
         await shoot(page, `arrow-${skin}-${theme}`);
         await page.close();
