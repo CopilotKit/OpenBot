@@ -22,10 +22,12 @@ import type {
   ArtifactExportFormatUnsupportedResponse,
   ArtifactExportNotFoundResponse,
   ArtifactExportNotReadyResponse,
+  ArtifactExportRangeNotSatisfiableResponse,
   ArtifactExportsBusyResponse,
   ArtifactExportsUnavailableResponse,
   CreateArtifactExportHeaders,
   CreateArtifactExportRequest,
+  DownloadArtifactExportHeaders,
   ExportArtifactNotFoundResponse,
   IdempotencyConflictResponse,
   InvalidRequestResponse,
@@ -488,20 +490,43 @@ export const getDownloadArtifactExportUrl = (
 };
 
 /**
- * Return a ready export's file, streamed as bytes, as an attachment named after the artifact (Content-Disposition) with the extension of its format: .pptx, .docx, .xlsx, .pdf, .png, .svg, .html, .md, .csv, or .zip for a deck's slides as pictures or a sheet's tabs as CSV. The export's mediaType says what the file is. The ETag is the file's SHA-256. Anybody who can open the artifact can download it.
+ * Return a ready export's file, streamed as bytes, as an attachment named after the artifact (Content-Disposition) with the extension of its format: .pptx, .docx, .xlsx, .pdf, .png, .svg, .html, .md, .csv, or .zip for a deck's slides as pictures or a sheet's tabs as CSV. The export's mediaType says what the file is. The ETag is the file's SHA-256. A Range header of one byte range (bytes=N- or bytes=N-M) answers 206 with that range, so a dropped download of a large file resumes where it stopped. Anybody who can open the artifact can download it.
  * @summary Download an artifact export's file
  */
 export const downloadArtifactExport = async (
   organizationId: string,
   artifactId: string,
   exportId: string,
+  headers?: DownloadArtifactExportHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Blob> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
   return apiRequest<Blob>(
     getDownloadArtifactExportUrl(organizationId, artifactId, exportId),
     {
       ...options,
       method: "GET",
+      headers: { ...headers, ...getHeaders(options?.headers) },
     },
   );
 };
@@ -523,6 +548,7 @@ export const getDownloadArtifactExportQueryOptions = <
     | UnauthenticatedResponse
     | ArtifactExportNotFoundResponse
     | ArtifactExportNotReadyResponse
+    | ArtifactExportRangeNotSatisfiableResponse
     | ServerErrorResponse
     | ArtifactExportsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -530,6 +556,7 @@ export const getDownloadArtifactExportQueryOptions = <
   organizationId: string,
   artifactId: string,
   exportId: string,
+  headers?: DownloadArtifactExportHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -550,7 +577,7 @@ export const getDownloadArtifactExportQueryOptions = <
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof downloadArtifactExport>>
   > = ({ signal }) =>
-    downloadArtifactExport(organizationId, artifactId, exportId, {
+    downloadArtifactExport(organizationId, artifactId, exportId, headers, {
       signal,
       ...requestOptions,
     });
@@ -581,6 +608,7 @@ export type DownloadArtifactExportQueryError =
   | UnauthenticatedResponse
   | ArtifactExportNotFoundResponse
   | ArtifactExportNotReadyResponse
+  | ArtifactExportRangeNotSatisfiableResponse
   | ServerErrorResponse
   | ArtifactExportsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -592,6 +620,7 @@ export function useDownloadArtifactExport<
     | UnauthenticatedResponse
     | ArtifactExportNotFoundResponse
     | ArtifactExportNotReadyResponse
+    | ArtifactExportRangeNotSatisfiableResponse
     | ServerErrorResponse
     | ArtifactExportsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -599,6 +628,7 @@ export function useDownloadArtifactExport<
   organizationId: string,
   artifactId: string,
   exportId: string,
+  headers: undefined | DownloadArtifactExportHeaders,
   options: {
     query: Partial<
       UseQueryOptions<
@@ -628,6 +658,7 @@ export function useDownloadArtifactExport<
     | UnauthenticatedResponse
     | ArtifactExportNotFoundResponse
     | ArtifactExportNotReadyResponse
+    | ArtifactExportRangeNotSatisfiableResponse
     | ServerErrorResponse
     | ArtifactExportsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -635,6 +666,7 @@ export function useDownloadArtifactExport<
   organizationId: string,
   artifactId: string,
   exportId: string,
+  headers?: DownloadArtifactExportHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -664,6 +696,7 @@ export function useDownloadArtifactExport<
     | UnauthenticatedResponse
     | ArtifactExportNotFoundResponse
     | ArtifactExportNotReadyResponse
+    | ArtifactExportRangeNotSatisfiableResponse
     | ServerErrorResponse
     | ArtifactExportsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -671,6 +704,7 @@ export function useDownloadArtifactExport<
   organizationId: string,
   artifactId: string,
   exportId: string,
+  headers?: DownloadArtifactExportHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -696,6 +730,7 @@ export function useDownloadArtifactExport<
     | UnauthenticatedResponse
     | ArtifactExportNotFoundResponse
     | ArtifactExportNotReadyResponse
+    | ArtifactExportRangeNotSatisfiableResponse
     | ServerErrorResponse
     | ArtifactExportsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -703,6 +738,7 @@ export function useDownloadArtifactExport<
   organizationId: string,
   artifactId: string,
   exportId: string,
+  headers?: DownloadArtifactExportHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -721,6 +757,7 @@ export function useDownloadArtifactExport<
     organizationId,
     artifactId,
     exportId,
+    headers,
     options,
   );
 

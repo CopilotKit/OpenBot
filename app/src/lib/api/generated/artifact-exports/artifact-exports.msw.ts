@@ -24,7 +24,7 @@ export const getGetArtifactExportResponseMock = (): ArtifactExport => ({
   createdAt: "2026-11-30T14:02:11Z",
 });
 
-export const getDownloadArtifactExportResponseMock = (): Blob => "%PDF-1.7";
+export const getDownloadArtifactExportResponseMock = () => ({});
 
 export const getCreateArtifactExportMockHandler = (
   overrideResponse?:

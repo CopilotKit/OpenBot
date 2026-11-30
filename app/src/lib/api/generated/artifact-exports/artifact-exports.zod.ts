@@ -250,7 +250,7 @@ export const GetArtifactExportResponse = zod.object({
 });
 
 /**
- * Return a ready export's file, streamed as bytes, as an attachment named after the artifact (Content-Disposition) with the extension of its format: .pptx, .docx, .xlsx, .pdf, .png, .svg, .html, .md, .csv, or .zip for a deck's slides as pictures or a sheet's tabs as CSV. The export's mediaType says what the file is. The ETag is the file's SHA-256. Anybody who can open the artifact can download it.
+ * Return a ready export's file, streamed as bytes, as an attachment named after the artifact (Content-Disposition) with the extension of its format: .pptx, .docx, .xlsx, .pdf, .png, .svg, .html, .md, .csv, or .zip for a deck's slides as pictures or a sheet's tabs as CSV. The export's mediaType says what the file is. The ETag is the file's SHA-256. A Range header of one byte range (bytes=N- or bytes=N-M) answers 206 with that range, so a dropped download of a large file resumes where it stopped. Anybody who can open the artifact can download it.
  * @summary Download an artifact export's file
  */
 
@@ -290,6 +290,21 @@ export const DownloadArtifactExportParams = zod.object({
     .describe(
       "The export's id: the version and the format, such as v3-pptx, as createArtifactExport answered it.",
     ),
+});
+
+export const downloadArtifactExportHeaderRangeMax = 64;
+
+export const downloadArtifactExportHeaderRangeRegExp = new RegExp(
+  "^bytes=[0-9]+-[0-9]*$",
+);
+
+export const DownloadArtifactExportHeader = zod.object({
+  Range: zod
+    .string()
+    .max(downloadArtifactExportHeaderRangeMax)
+    .regex(downloadArtifactExportHeaderRangeRegExp)
+    .optional()
+    .describe("One byte range of the file, as RFC 9110 writes it."),
 });
 
 export const DownloadArtifactExportResponse = zod.unknown();

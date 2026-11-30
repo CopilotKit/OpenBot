@@ -135,6 +135,39 @@ describe("the print page", () => {
     expect(requests).toEqual([]);
   });
 
+  test("draws one chart fence on its own as a figure, at the width asked for", async () => {
+    const page = await print({
+      target: "figure",
+      fence: "chart",
+      width: 642,
+      body: JSON.stringify({
+        chart: "bar",
+        title: "Bookings by region",
+        labels: ["EMEA", "APAC"],
+        series: [{ name: "Q3", values: [1.6, 0.7] }],
+      }),
+    });
+    expect(page.error).toBeUndefined();
+    expect(page.ready).toBe("true");
+    const figure = page.container.querySelector<HTMLElement>(
+      "[data-print-figure]",
+    );
+    expect(figure?.style.width).toBe("642px");
+    expect(figure?.querySelector('[data-print-chart="bar"]')).not.toBeNull();
+    expect(figure?.textContent).toContain("Bookings by region");
+    expect(requests).toEqual([]);
+    const refused = await print({
+      target: "figure",
+      fence: "table" as "chart",
+      width: 642,
+      body: "{}",
+    });
+    expect(refused).toMatchObject({
+      ready: "error",
+      error: "A figure is a chart or a Mermaid diagram.",
+    });
+  });
+
   test("draws a document with every component fence", async () => {
     const page = await print(JOBS.document);
     expect(page.ready).toBe("true");

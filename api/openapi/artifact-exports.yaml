@@ -175,12 +175,24 @@ paths:
         its format: .pptx, .docx, .xlsx, .pdf, .png, .svg, .html, .md, .csv,
         or .zip for a deck's slides as pictures or a sheet's tabs as CSV. The
         export's mediaType says what the file is. The ETag is the file's
-        SHA-256. Anybody who can open the artifact can download it.
+        SHA-256. A Range header of one byte range (bytes=N- or bytes=N-M)
+        answers 206 with that range, so a dropped download of a large file
+        resumes where it stopped. Anybody who can open the artifact can
+        download it.
       x-openbot-singleton: true
       security:
         - webSession: []
         - appOAuth: [artifacts:read]
         - apiKey: []
+      parameters:
+        - name: Range
+          in: header
+          required: false
+          description: One byte range of the file, as RFC 9110 writes it.
+          schema:
+            type: string
+            pattern: ^bytes=[0-9]+-[0-9]*$
+            maxLength: 64
       responses:
         '200':
           description: The file.
@@ -203,7 +215,25 @@ paths:
               schema:
                 type: string
                 format: binary
-              example: '%PDF-1.7'
+        '206':
+          description: The range asked for.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            Content-Range:
+              description: Which bytes of the file this is, and the file's size.
+              schema:
+                type: string
+              example: bytes 1048576-2097151/4194304
+            ETag:
+              $ref: '#/components/headers/ArtifactExportETag'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
@@ -212,6 +242,8 @@ paths:
           $ref: '#/components/responses/ArtifactExportNotFound'
         '409':
           $ref: '#/components/responses/ArtifactExportNotReady'
+        '416':
+          $ref: '#/components/responses/ArtifactExportRangeNotSatisfiable'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -448,6 +480,32 @@ components:
                 code: ARTIFACT_EXPORT_NOT_READY
                 category: conflict
                 retryable: true
+                requestId: req_example
+                traceId: trace_example
+    ArtifactExportRangeNotSatisfiable:
+      description: The Range asked for lies outside the file.
+      headers:
+        Content-Range:
+          description: The file's size, as bytes */<size>.
+          schema:
+            type: string
+          example: bytes */184320
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            outside:
+              value:
+                type: https://open.bot/errors/range-not-satisfiable
+                title: That range isn't in the part.
+                status: 416
+                detail: The file is 184320 bytes long.
+                code: RANGE_NOT_SATISFIABLE
+                category: validation
+                retryable: false
                 requestId: req_example
                 traceId: trace_example
     ArtifactExportFormatUnsupported:

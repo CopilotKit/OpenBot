@@ -22,6 +22,8 @@
  *   inside, no outside references), whose outerHTML is the SVG export.
  * - html-block: `[data-print-block]`, exactly width x height CSS px, on a transparent page, for a
  *   picture of a slide's `html` block in a PowerPoint file.
+ * - figure: `[data-print-figure]`, `width` CSS px wide, one chart or Mermaid fence as a document
+ *   draws it, for a picture of it in a Word file.
  *
  * The page makes no network request of its own: no fetch, no XHR, no outside image. An `https://`
  * image is drawn as a placeholder with its alt text; `asset:<sha256>` images come from `assets`.
@@ -76,7 +78,19 @@ export type HtmlBlockPrintJob = {
   theme?: ThemeOverride;
 };
 
-export type PrintJob = ArtifactPrintJob | HtmlBlockPrintJob;
+/**
+ * One of a document's component fences on its own (a chart or a Mermaid diagram), drawn `width` CSS
+ * px wide as the document draws it, in `[data-print-figure]`: for a picture of it in a Word file.
+ */
+export type FigurePrintJob = {
+  target: "figure";
+  fence: "chart" | "mermaid";
+  body: string;
+  width: number;
+  theme?: ThemeOverride;
+};
+
+export type PrintJob = ArtifactPrintJob | HtmlBlockPrintJob | FigurePrintJob;
 
 /** `document.documentElement.dataset.printReady` once the page is done. */
 export type PrintReadyState = "true" | "error";
@@ -87,6 +101,7 @@ export const PRINT_SELECTORS = {
   slide: "[data-print-slide]",
   diagram: "[data-print-diagram]",
   block: "[data-print-block]",
+  figure: "[data-print-figure]",
 } as const;
 
 /** The attributes on `<html>` the worker waits on. */

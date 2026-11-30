@@ -23,18 +23,20 @@ import {
   type Readiness,
   ReadinessContext,
 } from "./readiness";
+import { Directive } from "./renderers/document";
 import { HtmlBlock } from "./renderers/html";
 import { AssetsContext } from "./renderers/image";
 import { PRINT_RENDERERS } from "./renderers/registry";
 import { chartPalette, PaletteContext, themeStyle } from "./theme";
 
 /** What each kind is called in a sentence about it. */
-const NOUN: Record<PrintableKind | "html-block", string> = {
+const NOUN: Record<PrintableKind | "html-block" | "figure", string> = {
   document: "document",
   slides: "deck",
   dashboard: "dashboard",
   diagram: "diagram",
   "html-block": "block",
+  figure: "figure",
 };
 
 /**
@@ -62,9 +64,13 @@ export function mountPrint(
     return root;
   }
   html.dataset.printKind =
-    checked.target === "artifact" ? checked.kind : "html-block";
+    checked.target === "artifact" ? checked.kind : checked.target;
   document.title =
-    checked.target === "artifact" ? checked.title || "Untitled" : "Block";
+    checked.target === "artifact"
+      ? checked.title || "Untitled"
+      : checked.target === "figure"
+        ? "Figure"
+        : "Block";
   // The theme goes on <html> before anything draws, so everything reads it from the first render:
   // the body's ground and what Mermaid is themed from included.
   const style = themeStyle(themeOf(checked)) as Record<string, string>;
@@ -99,6 +105,15 @@ function check(job: PrintJob | undefined): PrintJob | string {
     if (typeof job.html !== "string") return "The block has no HTML to draw.";
     return job;
   }
+  if (job.target === "figure") {
+    if (job.fence !== "chart" && job.fence !== "mermaid")
+      return "A figure is a chart or a Mermaid diagram.";
+    if (typeof job.body !== "string" || !job.body.trim())
+      return "The figure has nothing to draw.";
+    if (!(typeof job.width === "number" && job.width > 0))
+      return "The figure's width must be a positive number.";
+    return job;
+  }
   if (job.target !== "artifact") {
     return "The print job doesn't say what to draw.";
   }
@@ -121,7 +136,7 @@ function check(job: PrintJob | undefined): PrintJob | string {
 }
 
 function themeOf(job: PrintJob): ThemeOverride | undefined {
-  if (job.target === "html-block") return job.theme;
+  if (job.target === "html-block" || job.target === "figure") return job.theme;
   return "theme" in job.content ? job.content.theme : undefined;
 }
 
@@ -135,7 +150,12 @@ function PrintPage({
   const box = useRef<HTMLDivElement>(null);
   const theme = themeOf(job);
   const palette = useMemo(() => chartPalette(theme), [theme]);
-  const noun = job.target === "artifact" ? NOUN[job.kind] : NOUN["html-block"];
+  const noun =
+    job.target === "artifact"
+      ? NOUN[job.kind]
+      : job.target === "figure"
+        ? NOUN.figure
+        : NOUN["html-block"];
 
   useEffect(() => {
     let alive = true;
@@ -184,6 +204,10 @@ function PrintPage({
           >
             {job.target === "html-block" ? (
               <HtmlBlockJob job={job} />
+            ) : job.target === "figure" ? (
+              <div data-print-figure="" style={{ width: job.width }}>
+                <Directive body={job.body} name={job.fence} />
+              </div>
             ) : (
               <ArtifactJob job={job} />
             )}

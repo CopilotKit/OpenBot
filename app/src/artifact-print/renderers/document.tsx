@@ -93,7 +93,8 @@ function Unreadable({ name }: { name: string }) {
   );
 }
 
-function Directive({
+/** One component fence, drawn as the document draws it (also a figure job's whole page). */
+export function Directive({
   name,
   body,
 }: {
