@@ -10,9 +10,9 @@ info:
 
     An OpenBot install holds one or more organizations, and a person may be a member of several. Where an install allows more than one, people create others and join them by invitation. On a self-hosted install everybody who signs in is a member of `default`, the one organization they share, unless the install gives everybody an organization of their own as they first sign in, as OpenBot Cloud does. Otherwise, and on an install for one person with no sign-in, everybody works in the organization `default`. organizationId is an organization's id or its slug, and the caller must be a member of it: an organization the caller is not in answers exactly as one that does not exist, `default` included.
 
-    A program of your own signs its requests in one of two ways. An API key acts as the person who made it, in the organization it was made in, like a personal access token: the address names the organization each request is for. Keys start `obk_` and are sent as `Authorization: Bearer <key>` or in an `x-api-key` header, on /api/v2 and on the socket a join token is spent on (createConversationJoinToken). To get a first key, sign in to OpenBot's web app, open Settings, then API keys, and create one. The key is shown once. Only a person signed in to the web app can make or delete keys: a key or an app's sign-in cannot. An app that signs people in uses OAuth 2.1 instead, described under the appOAuth security scheme: its client ids, redirect addresses, endpoints, how long tokens last and the four addresses outside /api/v2 a token also works at.
+    A program of your own signs its requests in one of two ways. An API key acts as the person who made it, in the organization it was made in, like a personal access token: the address names the organization each request is for. Keys start `obk_` and are sent as `Authorization: Bearer <key>` or in an `x-api-key` header, on /api/v2 and on the socket a join token is spent on (createConversationJoinToken). To get a first key, open Settings → API keys in OpenBot and create one. The key is shown once. In the team edition, sign in to the web app to manage your keys. API keys and app OAuth tokens can't manage keys. An app that signs people in uses OAuth 2.1 instead, described under the appOAuth security scheme: its client ids, redirect addresses, endpoints, how long tokens last and the four addresses outside /api/v2 a token also works at.
 
-    An install for one person on one computer has no sign-in. It signs nobody in, so it has neither OAuth nor API keys, and the operations that manage keys and sessions answer 503 with the code SIGN_IN_UNAVAILABLE.
+    In the personal edition, including a local OpenBot Desktop install, the one person can create, list and revoke their own keys in Settings → API keys without signing in. A request that carries a valid key needs no install token: the key alone signs it in, on every `/api/v2` operation that takes an API key. The personal edition has no OAuth sign-in, sign-in sessions or single sign-on. `listSessions`, `deleteSession`, `createIdentityProvider` and `createCompanySignInTicket` answer 404 in this edition.
 
     An organization can require its members to sign in through their company's identity provider. A member who hasn't is held out of it: every operation under its address answers 403 with the code SSO_REQUIRED (category permission, not retryable), whose detail tells them to sign in with their work email. getCompanySignIn alone still answers, and says which providers they can use.
 
@@ -42,7 +42,7 @@ tags:
   - name: Identity providers
     description: The companies' own identity providers registered for single sign-on, by email domain. Only an administrator manages them.
   - name: API keys
-    description: The keys a person makes for automation. A key acts as them, in the organization it was made in, on the API, and only a person signed in to OpenBot can make or manage one.
+    description: The keys a person makes for automation. A key acts as them in the organization it was made in. Manage your own keys in Settings → API keys, in the signed-in web app or in your local personal edition.
   - name: Sessions
     description: Where a person is signed in to OpenBot, so they can see each browser and device and sign one out.
   - name: Organization settings
@@ -1379,7 +1379,7 @@ paths:
         - API keys
       operationId: listApiKeys
       summary: List a person's API keys
-      description: 'Return one page of the API keys a person made, newest first. Never a key itself: start is its first characters, enough to tell keys apart. Only the person themselves may list them, signed in to OpenBot rather than with a key or an app''s sign-in. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the API keys a person made, newest first. Never a key itself: start is its first characters, enough to tell keys apart. Only the person themselves may list them, from the signed-in web app or their local personal edition. API keys and app OAuth tokens can''t list keys. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
       parameters:
@@ -1419,7 +1419,7 @@ paths:
         - API keys
       operationId: createApiKey
       summary: Make an API key
-      description: 'Make an API key that acts as the person on the API, in this organization only: the one it was made in. In any other organization it is refused as if the organization did not exist. The key itself is in this answer and never again: OpenBot keeps only a hash of it. Only the person themselves may make one, signed in to OpenBot: a key can never make another key, and neither can an app''s sign-in. A key ends when it expires, when it is deleted, or when an administrator removes the person.'
+      description: 'Make an API key that acts as the person on the API, in this organization only: the one it was made in. In any other organization it is refused as if the organization did not exist. The key itself is in this answer and never again: OpenBot keeps only a hash of it. Only the person themselves may make one, from the signed-in web app or their local personal edition. API keys and app OAuth tokens can''t make keys. A key ends when it expires, when it is deleted, or when an administrator removes the person.'
       security:
         - webSession: []
       parameters:
@@ -1480,7 +1480,7 @@ paths:
         - API keys
       operationId: deleteApiKey
       summary: Delete an API key
-      description: 'End an API key: from now on every request it signs is refused. Only the person who made it may delete it, signed in to OpenBot. A key already deleted is not found.'
+      description: End an API key so it can no longer authenticate requests. Only the person who made it may delete it, from the signed-in web app or their local personal edition. A key already deleted is not found.
       security:
         - webSession: []
       parameters:
@@ -3296,7 +3296,7 @@ paths:
         - Conversations
       operationId: createConversation
       summary: Start a conversation
-      description: 'Start a conversation between the caller and one or more Bots they can use. A conversation with the same Bots that the caller already has is returned rather than made twice. With group true it is a group conversation: two or more Bots that answer in the order given, on one transcript other people can be added to. A repeated request with the same Idempotency-Key and body returns the first result.'
+      description: Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot's group and task conversations, so check each one's `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to.
       security:
         - webSession: []
         - appOAuth:
@@ -24618,7 +24618,7 @@ components:
       type: apiKey
       in: cookie
       name: better-auth.session_token
-      description: The web app's server-side session, so no token ever reaches the browser. Served over HTTPS the cookie is __Secure-better-auth.session_token. A single-user install signs its one person in without a cookie.
+      description: 'The web app''s server-side session, so no token ever reaches the browser. Served over HTTPS the cookie is __Secure-better-auth.session_token. The personal edition has no session cookie: it admits its one person''s requests on their own computer, and where the install has a token, only requests that carry it.'
     appOAuth:
       type: oauth2
       description: |-
@@ -24736,7 +24736,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: OpenBot API key
-      description: 'Automation. An API key acts as the person who created it, like a personal access token, in the one organization it was made in. The address of each request names the organization, and any other answers not found. A key starts `obk_` and is sent as `Authorization: Bearer <key>` or in an `x-api-key` header, on /api/v2 (the relayed realtime socket at `/api/v2/organizations/{organizationId}/realtime/websocket` included) and on the relayed realtime socket at `/api/intelligence/client/websocket`, where a join token the key made is spent (createConversationJoinToken). A person makes one in the web app, signed in, under Settings, then API keys (createApiKey).'
+      description: 'Automation. An API key acts as the person who created it, like a personal access token, in the one organization it was made in. The address of each request names the organization, and any other answers not found. A key starts `obk_` and is sent as `Authorization: Bearer <key>` or in an `x-api-key` header, on /api/v2 (the relayed realtime socket at `/api/v2/organizations/{organizationId}/realtime/websocket` included) and on the relayed realtime socket at `/api/intelligence/client/websocket`, where a join token the key made is spent (createConversationJoinToken). Create a key in Settings → API keys (createApiKey), in the signed-in web app or in your local personal edition. A valid key works on `/api/v2` without the personal edition''s install token.'
     recorderConnection:
       type: http
       scheme: bearer
@@ -44042,7 +44042,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     SignedInOwnOnly:
-      description: The caller asked about somebody else's API keys or sessions, or signed the request with an API key or an app's sign-in rather than signing in to OpenBot.
+      description: The caller asked about somebody else's API keys or sessions, or authenticated with an API key or app OAuth token. Only the person themselves can make this request from OpenBot.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -44306,7 +44306,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     SignInUnavailable:
-      description: This deployment signs nobody in, as OpenBot Desktop runs for one person, so it has no API keys, no sessions and no single sign-on to set up.
+      description: This OpenBot signs nobody in, so it doesn't offer the API keys, sign-in sessions or single sign-on this operation needs.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -44320,7 +44320,7 @@ components:
                 type: https://open.bot/errors/sign-in-unavailable
                 title: This OpenBot signs nobody in.
                 status: 503
-                detail: This OpenBot signs nobody in, so it has no API keys.
+                detail: This OpenBot signs nobody in, so it has no sessions.
                 code: SIGN_IN_UNAVAILABLE
                 category: dependency
                 retryable: false
