@@ -43,7 +43,10 @@ export default function Account() {
       .catch(() => {});
   }, []);
   const loadOrganizations = useCallback(() => organizationChoices(), []);
-  const organizations = useLoad(loadOrganizations, Boolean(session));
+  // The person's own list, whichever organization they work in: it stays on screen while it is read again.
+  const organizations = useLoad(loadOrganizations, Boolean(session), {
+    keep: true,
+  });
   async function act(name: string, work: () => Promise<unknown>) {
     setBusy(name);
     setError("");
@@ -101,7 +104,9 @@ export default function Account() {
                           void act(organization.id, async () => {
                             await chooseOrganization(organization.id);
                             await organizations.refresh();
-                            router.dismissAll();
+                            // Anything open over the tabs is the other organization's. Nothing is
+                            // open when Account is a tab, and there is then nothing to dismiss.
+                            if (router.canDismiss()) router.dismissAll();
                             router.replace("/");
                           })
                   }

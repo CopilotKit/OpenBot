@@ -58,8 +58,16 @@ export default function Conversations() {
   }, [session?.user.id]);
   // The person's organizations and the one they work in; picking another reads everything below again.
   const loadOrganizations = useCallback(() => organizationChoices(), []);
-  const organizations = useLoad(loadOrganizations, Boolean(session));
+  const organizations = useLoad(loadOrganizations, Boolean(session), {
+    keep: true,
+  });
   const workingIn = organizations.data?.currentId;
+  // The older conversations already loaded are the other organization's once the person works in another.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: start the list again for the organization worked in now
+  useEffect(() => {
+    setOlder([]);
+    setOlderCursor(undefined);
+  }, [workingIn]);
   const inNone =
     homeView(Boolean(session), organizations.error) === "in-no-organization";
   /*

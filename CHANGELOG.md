@@ -8,6 +8,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **OpenBot Mobile follows a change of organization at once.** After you picked another organization
+  in Account, Chats and the other screens went on showing the one before for up to ten seconds, so an
+  organization with conversations could read "No chats yet". Every screen now reads again the moment
+  you pick, and nothing of the other organization stays on screen. Picking one from the Account tab
+  also no longer reports a navigation error.
 - **OpenBot Mobile draws the cards a Bot answers with.** Charts, tables, records, metrics,
   checklists, notices, quotations and activity reports appear in the conversation on the phone as
   they do in the web app, as the Bot writes them. The questions a Bot asks with a card (approval,
