@@ -1,9 +1,5 @@
 import { Redirect } from "expo-router";
-import { useCallback, useEffect } from "react";
 import { View } from "react-native";
-import { everyBot, everyPage, ORGANIZATION_ID } from "../../../src/api";
-import { listCheckInItems } from "../../../src/api/generated/check-ins/check-ins";
-import { listTasks } from "../../../src/api/generated/tasks/tasks";
 import { authClient } from "../../../src/auth";
 import { hideItem, ItemRow, startItem, TaskRow } from "../../../src/check-ins";
 import {
@@ -13,10 +9,11 @@ import {
   Text,
 } from "../../../src/components";
 import { IconBell } from "../../../src/icons";
-import { showNeedsYouCount } from "../../../src/needs-you-count";
+import { queries } from "../../../src/queries";
 import { waitingTasks } from "../../../src/tasks";
 import { useAction } from "../../../src/use-action";
 import { useLoad } from "../../../src/use-load";
+import { usePull } from "../../../src/use-pull";
 
 /**
  * Needs you: what every Bot's check-ins found that the person hasn't started or hidden, and the
@@ -26,35 +23,13 @@ import { useLoad } from "../../../src/use-load";
 export default function NeedsYouScreen() {
   const { data: session, isPending } = authClient.useSession();
   const action = useAction();
-  const loadItems = useCallback(
-    () =>
-      everyPage(
-        (page) => listCheckInItems(ORGANIZATION_ID, page),
-        (page) => page.checkInItems,
-      ),
-    [],
-  );
-  const items = useLoad(loadItems, Boolean(session));
-  const loadTasks = useCallback(async () => {
-    // Every page: the count of what waits on the person is of all of them.
-    return {
-      tasks: await everyPage(
-        (page) => listTasks(ORGANIZATION_ID, page),
-        (page) => page.tasks,
-      ),
-    };
-  }, []);
-  const tasks = useLoad(loadTasks, Boolean(session));
-  const loadBots = useCallback(() => everyBot(), []);
-  const bots = useLoad(loadBots, Boolean(session));
-  const waiting = waitingTasks(tasks.data?.tasks ?? []);
+  // The same reads as the tab's badge (src/needs-you-count.ts), so the two always agree.
+  const items = useLoad(queries.checkIns(), Boolean(session));
+  const tasks = useLoad(queries.tasks(), Boolean(session));
+  const bots = useLoad(queries.bots(), Boolean(session));
+  const pull = usePull(items.refresh, tasks.refresh);
+  const waiting = waitingTasks(tasks.data ?? []);
   const found = items.data ?? [];
-  // The tab's badge follows what this list shows, once both halves of it have been read.
-  const count =
-    items.data && tasks.data ? found.length + waiting.length : undefined;
-  useEffect(() => {
-    if (count !== undefined) showNeedsYouCount(count);
-  }, [count]);
   if (!session && !isPending) return <Redirect href="/" />;
   const botOf = (agentId: string) => {
     const bot = bots.data?.find((item) => item.id === agentId);
@@ -67,11 +42,8 @@ export default function NeedsYouScreen() {
     // Rows run the width of the screen, as the Chats and Bots lists do.
     <ScrollScreen
       className="gap-2 px-0 pt-2"
-      refreshing={items.pending || tasks.pending}
-      onRefresh={() => {
-        void items.refresh();
-        void tasks.refresh();
-      }}
+      refreshing={pull.refreshing}
+      onRefresh={pull.onRefresh}
     >
       {problem ? (
         <View className="px-4">

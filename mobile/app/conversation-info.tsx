@@ -1,8 +1,5 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { useCallback } from "react";
 import { View } from "react-native";
-import { everyBot, ORGANIZATION_ID } from "../src/api";
-import { getConversation } from "../src/api/generated/conversations/conversations";
 import { authClient } from "../src/auth";
 import {
   BotOrb,
@@ -12,6 +9,7 @@ import {
   Section,
   Text,
 } from "../src/components";
+import { queries } from "../src/queries";
 import { useLoad } from "../src/use-load";
 
 /**
@@ -21,13 +19,11 @@ import { useLoad } from "../src/use-load";
 export default function ConversationInfo() {
   const { channelId = "" } = useLocalSearchParams<{ channelId: string }>();
   const { data: session } = authClient.useSession();
-  const loadConversation = useCallback(
-    () => getConversation(ORGANIZATION_ID, channelId),
-    [channelId],
+  const conversation = useLoad(
+    queries.conversation(channelId),
+    Boolean(session && channelId),
   );
-  const conversation = useLoad(loadConversation, Boolean(session));
-  const loadBots = useCallback(() => everyBot(), []);
-  const bots = useLoad(loadBots, Boolean(session));
+  const bots = useLoad(queries.bots(), Boolean(session));
   const members = (conversation.data?.conversation.botIds ?? []).map((id) => {
     const bot = bots.data?.find((item) => item.id === id);
     return {

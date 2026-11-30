@@ -1,8 +1,7 @@
-import { router, Stack, useFocusEffect } from "expo-router";
-import { useCallback, useMemo } from "react";
-import { everyBot, everyPage, ORGANIZATION_ID, type Routine } from "../src/api";
+import { router, Stack } from "expo-router";
+import { useMemo } from "react";
+import { ORGANIZATION_ID, type Routine } from "../src/api";
 import {
-  listRoutines,
   pauseRoutine,
   resumeRoutine,
 } from "../src/api/generated/routines/routines";
@@ -19,8 +18,10 @@ import {
 } from "../src/components";
 import { headerActions } from "../src/header";
 import { IconClock, IconPlus } from "../src/icons";
+import { queries } from "../src/queries";
 import { routineLines } from "../src/routines";
 import { useAction } from "../src/use-action";
+import { useFocusRefresh } from "../src/use-focus-refresh";
 import { useLoad } from "../src/use-load";
 import { usePull } from "../src/use-pull";
 
@@ -28,25 +29,11 @@ import { usePull } from "../src/use-pull";
 export default function Routines() {
   const { data: session } = authClient.useSession();
   const action = useAction();
-  const loadRoutines = useCallback(
-    () =>
-      everyPage(
-        (page) => listRoutines(ORGANIZATION_ID, page),
-        (page) => page.routines,
-      ),
-    [],
-  );
-  const routines = useLoad(loadRoutines, Boolean(session));
-  const loadBots = useCallback(() => everyBot(), []);
-  const bots = useLoad(loadBots, Boolean(session));
+  const routines = useLoad(queries.routines(), Boolean(session));
+  const bots = useLoad(queries.bots(), Boolean(session));
   const pull = usePull(routines.refresh, bots.refresh);
-  // Back from New routine or a routine's page: the list says what changed.
-  const { refresh: refreshRoutines } = routines;
-  useFocusEffect(
-    useCallback(() => {
-      void refreshRoutines();
-    }, [refreshRoutines]),
-  );
+  // Back from New routine or a routine's page: the list says what changed, on an OpenBot that doesn't say so itself.
+  useFocusRefresh(routines.refresh);
   const byBot = useMemo(() => {
     const grouped = new Map<string, Routine[]>();
     for (const routine of routines.data ?? [])

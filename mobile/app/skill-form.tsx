@@ -14,6 +14,7 @@ import {
 } from "../src/api/generated/skills/skills";
 import { authClient } from "../src/auth";
 import { Notice, Screen, ScrollScreen, SheetTitle } from "../src/components";
+import { readAgain } from "../src/query-client";
 import {
   EMPTY_SKILL_FORM,
   formOf,
@@ -37,7 +38,10 @@ export default function SkillFormScreen() {
     () => getSkill(ORGANIZATION_ID, editing ?? ""),
     [editing],
   );
-  const skill = useLoad(loadSkill, Boolean(session) && !creating);
+  const skill = useLoad(
+    { queryKey: ["skills", editing ?? "", "edit"], queryFn: loadSkill },
+    Boolean(session) && !creating,
+  );
   const loadTaken = useCallback(
     async () =>
       (
@@ -48,7 +52,10 @@ export default function SkillFormScreen() {
       ).map((each) => each.slug),
     [],
   );
-  const taken = useLoad(loadTaken, Boolean(session) && creating);
+  const taken = useLoad(
+    { queryKey: ["skills", "slugs"], queryFn: loadTaken },
+    Boolean(session) && creating,
+  );
   const [form, setForm] = useState<SkillForm>(EMPTY_SKILL_FORM);
   // A new skill's command follows its name until the person types one of their own.
   const [slugTyped, setSlugTyped] = useState(false);
@@ -81,6 +88,8 @@ export default function SkillFormScreen() {
     setError("");
     try {
       await replaceSkill(ORGANIZATION_ID, request.slug, request.body);
+      // Skills and the skill's page show what was saved.
+      readAgain(["skills"]);
       router.back();
     } catch (failure) {
       setError(

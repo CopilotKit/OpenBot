@@ -122,6 +122,22 @@ export function setSignedInPerson(person: string | undefined): void {
   signedInPerson = person || undefined;
 }
 
+/** Who hears that the person now works in another organization (`onOrganizationMoved`). */
+const movedListeners = new Set<(organizationId: string) => void>();
+
+/**
+ * Hear each time the signed-in person comes to work in another organization: they picked it, or the one they worked in
+ * went. What the app holds from the last one is not theirs to show there. Returns how to stop hearing.
+ */
+export function onOrganizationMoved(
+  listener: (organizationId: string) => void,
+): () => void {
+  movedListeners.add(listener);
+  return () => {
+    movedListeners.delete(listener);
+  };
+}
+
 const organizations = createOrganizationChoice(
   everyOrganization,
   // Read off the module when used, so a phone with nowhere to keep it (a test that stands in for sign-in) keeps nothing.
@@ -136,6 +152,9 @@ const organizations = createOrganizationChoice(
     },
   },
   () => signedInPerson,
+  (organizationId) => {
+    for (const listener of [...movedListeners]) listener(organizationId);
+  },
 );
 
 /** An address with its organization filled in, for whoever holds `token`. Any other address is left as it is. */

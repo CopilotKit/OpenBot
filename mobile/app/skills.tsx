@@ -1,4 +1,4 @@
-import { Redirect, router, Stack, useFocusEffect } from "expo-router";
+import { Redirect, router, Stack } from "expo-router";
 import { useCallback } from "react";
 import { everyPage, ORGANIZATION_ID } from "../src/api";
 import { listSkills } from "../src/api/generated/skills/skills";
@@ -14,6 +14,7 @@ import {
 import { headerActions } from "../src/header";
 import { IconBook, IconPlus } from "../src/icons";
 import { mayChange } from "../src/skill-form";
+import { useFocusRefresh } from "../src/use-focus-refresh";
 import { useLoad } from "../src/use-load";
 import { usePull } from "../src/use-pull";
 import { whoChangesSkills } from "../src/your-skills";
@@ -35,14 +36,13 @@ export default function Skills() {
     ]);
     return { skills, who };
   }, [sessionId]);
-  const skills = useLoad(load, Boolean(session));
-  // Back from writing or deleting a skill: the list shows it.
-  const { refresh } = skills;
-  useFocusEffect(
-    useCallback(() => {
-      void refresh();
-    }, [refresh]),
+  const skills = useLoad(
+    { queryKey: ["skills", "all", sessionId], queryFn: load },
+    Boolean(session),
   );
+  // Back from writing or deleting a skill, or from the web app: the list shows it.
+  const { refresh } = skills;
+  useFocusRefresh(refresh);
   const pull = usePull(refresh);
   if (!session && !isPending) return <Redirect href="/" />;
   const all = skills.data?.skills ?? [];

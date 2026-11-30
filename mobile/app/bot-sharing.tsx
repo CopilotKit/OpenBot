@@ -1,9 +1,8 @@
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
-import { useCallback } from "react";
 import { Share } from "react-native";
 import { ORGANIZATION_ID } from "../src/api";
-import { getBot, updateBot } from "../src/api/generated/bots/bots";
+import { updateBot } from "../src/api/generated/bots/bots";
 import { getAppsSetting } from "../src/api/generated/organization-settings/organization-settings";
 import {
   createSharedUseRequest,
@@ -15,7 +14,6 @@ import {
   unpublishTeamBot,
 } from "../src/api/generated/team-bots/team-bots";
 import { authClient, serverUrl } from "../src/auth";
-import { everyTeam, loadPublished, useBotContext } from "../src/bot-context";
 import {
   assignChoices,
   assignmentName,
@@ -38,7 +36,9 @@ import {
 } from "../src/components";
 import { IconLink, IconPlus, IconUsersGroup } from "../src/icons";
 import { MenuRow } from "../src/menu-row";
+import { queries } from "../src/queries";
 import { useAction } from "../src/use-action";
+import { useBotContext } from "../src/use-bot-context";
 import { useLoad } from "../src/use-load";
 import { usePull } from "../src/use-pull";
 
@@ -58,21 +58,20 @@ export default function BotSharingScreen() {
   const signedIn = Boolean(session && botId);
   const context = useBotContext(signedIn);
   const action = useAction();
-  const loadBot = useCallback(() => getBot(ORGANIZATION_ID, botId), [botId]);
-  const bot = useLoad(loadBot, signedIn);
+  const bot = useLoad(queries.bot(botId), signedIn);
   const value = bot.data?.bot;
-  const loadPublication = useCallback(() => loadPublished(botId), [botId]);
-  const published = useLoad(loadPublication, signedIn);
-  const loadTeams = useCallback(() => everyTeam(), []);
-  const teams = useLoad(loadTeams, signedIn);
+  const published = useLoad(queries.botPublication(botId), signedIn);
+  const teams = useLoad(queries.teams(), signedIn);
   // Only the Bot's owner or an admin may read its shared accounts: whoever may manage it.
-  const loadShared = useCallback(async () => {
-    const setting = await getAppsSetting(ORGANIZATION_ID);
-    if (!setting.lockedDown) return null;
-    return getBotSharedUse(ORGANIZATION_ID, botId);
-  }, [botId]);
   const shared = useLoad(
-    loadShared,
+    {
+      queryKey: ["bots", botId, "sharedUse"],
+      queryFn: async () => {
+        const setting = await getAppsSetting(ORGANIZATION_ID);
+        if (!setting.lockedDown) return null;
+        return getBotSharedUse(ORGANIZATION_ID, botId);
+      },
+    },
     signedIn && Boolean(value?.canManage) && !context.personal,
   );
   const pull = usePull(

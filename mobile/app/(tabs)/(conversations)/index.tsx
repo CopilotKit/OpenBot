@@ -1,14 +1,9 @@
 import { router, Stack } from "expo-router";
 import { Button } from "heroui-native/button";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FlatList, View } from "react-native";
 import { useCSSVariable } from "uniwind";
-import {
-  type ConversationSummary,
-  everyBot,
-  ORGANIZATION_ID,
-  organizationChoices,
-} from "../../../src/api";
+import { type ConversationSummary, ORGANIZATION_ID } from "../../../src/api";
 import { listConversations } from "../../../src/api/generated/conversations/conversations";
 import { getCompanySignIn } from "../../../src/api/generated/people/people";
 import {
@@ -30,6 +25,7 @@ import { homeView } from "../../../src/home-view";
 import { IconBuilding, IconEdit, IconMessages } from "../../../src/icons";
 import { linkCompanyAccount, onCompanyLinked } from "../../../src/link-company";
 import { onOrganizationGone } from "../../../src/organization-gone";
+import { queries } from "../../../src/queries";
 import { onRenewalNeedsClick } from "../../../src/renewal";
 import { useLoad } from "../../../src/use-load";
 import { usePull } from "../../../src/use-pull";
@@ -51,43 +47,37 @@ export default function Conversations() {
   const [query, setQuery] = useState("");
   const [older, setOlder] = useState<ConversationSummary[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null | undefined>();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reload for whoever is signed in now, not the previous person
+  // The person's organizations and the one they work in; picking another reads everything below again.
+  const organizations = useLoad(queries.organizations(), Boolean(session));
+  const workingIn = organizations.data?.currentId;
+  // The older pages read by hand are the last person's, or the last organization's.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: start over for whoever is signed in now, wherever they work now
   useEffect(() => {
     setOlder([]);
     setOlderCursor(undefined);
-  }, [session?.user.id]);
-  // The person's organizations and the one they work in; picking another reads everything below again.
-  const loadOrganizations = useCallback(() => organizationChoices(), []);
-  const organizations = useLoad(loadOrganizations, Boolean(session));
-  const workingIn = organizations.data?.currentId;
+  }, [session?.user.id, workingIn]);
   const inNone =
     homeView(Boolean(session), organizations.error) === "in-no-organization";
   /*
    * Whether the organization they work in holds them out until they sign in through their company, and the providers
    * that let them. Answered even while it holds them out; read again wherever they work now.
    */
-  // biome-ignore lint/correctness/useExhaustiveDependencies: read again for whoever is signed in now, and wherever they work now
-  const loadCompanySignIn = useCallback(
-    () => getCompanySignIn(ORGANIZATION_ID, "me"),
-    [session?.user.id, workingIn],
+  const companySignIn = useLoad(
+    {
+      queryKey: ["companySignIn"],
+      queryFn: () => getCompanySignIn(ORGANIZATION_ID, "me"),
+    },
+    Boolean(session) && !inNone,
   );
-  const companySignIn = useLoad(loadCompanySignIn, Boolean(session) && !inNone);
   const view = homeView(
     Boolean(session),
     organizations.error,
     companySignIn.data,
   );
   const working = Boolean(session) && view === "working";
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reload for whoever is signed in now, and wherever they work now
-  const loadConversations = useCallback(
-    () => listConversations(ORGANIZATION_ID, { limit: 100 }),
-    [session?.user.id, workingIn],
-  );
-  const conversations = useLoad(loadConversations, working);
+  const conversations = useLoad(queries.conversations(), working);
   // The Bots, for each conversation's orb and names.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reload for whoever is signed in now, and wherever they work now
-  const loadBots = useCallback(() => everyBot(), [session?.user.id, workingIn]);
-  const bots = useLoad(loadBots, working);
+  const bots = useLoad(queries.bots(), working);
   const { refresh: refreshOrganizations } = organizations;
   // A hosted OpenBot's sign-in the phone couldn't renew by itself: "Sign in again" opens it.
   const [renewal, setRenewal] = useState<string | null>(null);

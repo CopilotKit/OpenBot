@@ -6,14 +6,13 @@ import { Input } from "heroui-native/input";
 import { Label } from "heroui-native/label";
 import { TextArea } from "heroui-native/text-area";
 import { TextField } from "heroui-native/text-field";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Platform, View } from "react-native";
 import { useUniwind } from "uniwind";
-import { everyBot, everyPage, ORGANIZATION_ID } from "../src/api";
+import { ORGANIZATION_ID } from "../src/api";
 import { createConversation } from "../src/api/generated/conversations/conversations";
 import {
   createRoutine,
-  listRoutines,
   updateRoutine,
 } from "../src/api/generated/routines/routines";
 import { authClient } from "../src/auth";
@@ -28,6 +27,8 @@ import {
   SheetTitle,
   Text,
 } from "../src/components";
+import { KINDS, queries } from "../src/queries";
+import { readAgain } from "../src/query-client";
 import {
   clockTime,
   cronFrom,
@@ -63,17 +64,8 @@ export default function RoutineForm() {
   const editing = Boolean(routineId);
   const { data: session } = authClient.useSession();
   const { theme } = useUniwind();
-  const loadBots = useCallback(() => everyBot(), []);
-  const bots = useLoad(loadBots, Boolean(session));
-  const loadRoutines = useCallback(
-    () =>
-      everyPage(
-        (page) => listRoutines(ORGANIZATION_ID, page),
-        (page) => page.routines,
-      ),
-    [],
-  );
-  const routines = useLoad(loadRoutines, Boolean(session) && editing);
+  const bots = useLoad(queries.bots(), Boolean(session));
+  const routines = useLoad(queries.routines(), Boolean(session) && editing);
   const routine = routines.data?.find((item) => item.id === routineId);
   const [botId, setBotId] = useState(askedBot ?? "");
   const [title, setTitle] = useState("");
@@ -130,6 +122,8 @@ export default function RoutineForm() {
           timezone: phoneTimeZone(),
         });
       }
+      // The lists show it at once, without waiting for the server to say so.
+      readAgain(KINDS.routines, [...KINDS.conversations, "list"]);
       router.back();
     } catch (failure) {
       setError(

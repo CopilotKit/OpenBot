@@ -1,7 +1,5 @@
 import { router, Stack } from "expo-router";
-import { useCallback } from "react";
 import { FlatList, View } from "react-native";
-import { everyBot } from "../../../src/api";
 import { authClient } from "../../../src/auth";
 import {
   BotTile,
@@ -12,14 +10,14 @@ import {
 } from "../../../src/components";
 import { tabRoot } from "../../../src/header";
 import { IconPlus, IconRobot } from "../../../src/icons";
+import { queries } from "../../../src/queries";
 import { useLoad } from "../../../src/use-load";
 import { usePull } from "../../../src/use-pull";
 
 /** Your Bots: every Bot this person can use, a row each, each opening its page. A new Bot is the + in the header. */
 export default function Bots() {
   const { data: session } = authClient.useSession();
-  const load = useCallback(() => everyBot(), []);
-  const bots = useLoad(load, Boolean(session));
+  const bots = useLoad(queries.bots(), Boolean(session));
   const pull = usePull(bots.refresh);
   const listed = (bots.data ?? []).filter((bot) => !bot.hidden);
   return (

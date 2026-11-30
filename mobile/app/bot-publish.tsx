@@ -1,13 +1,12 @@
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { ORGANIZATION_ID } from "../src/api";
 import type { OrganizationMember } from "../src/api/generated/model";
 import { listOrganizationMembers } from "../src/api/generated/organizations/organizations";
 import { publishTeamBot } from "../src/api/generated/team-bots/team-bots";
 import { authClient } from "../src/auth";
-import { everyTeam, loadPublished } from "../src/bot-context";
 import { AUDIENCE_CHOICES, publication } from "../src/bot-settings";
 import {
   ChoiceList,
@@ -20,6 +19,7 @@ import {
   Text,
   Toggle,
 } from "../src/components";
+import { queries } from "../src/queries";
 import { useAction } from "../src/use-action";
 import { useLoad } from "../src/use-load";
 
@@ -40,10 +40,8 @@ export default function BotPublishScreen() {
   const { data: session, isPending } = authClient.useSession();
   const signedIn = Boolean(session && botId);
   const action = useAction();
-  const loadPublication = useCallback(() => loadPublished(botId), [botId]);
-  const published = useLoad(loadPublication, signedIn);
-  const loadTeams = useCallback(() => everyTeam(), []);
-  const teams = useLoad(loadTeams, signedIn);
+  const published = useLoad(queries.botPublication(botId), signedIn);
+  const teams = useLoad(queries.teams(), signedIn);
   const [loaded, setLoaded] = useState(false);
   const [audience, setAudience] = useState<"team" | "people">("team");
   const [emails, setEmails] = useState<string[]>([]);

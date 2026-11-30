@@ -1,7 +1,5 @@
-import { router, useFocusEffect } from "expo-router";
-import { useCallback } from "react";
+import { router } from "expo-router";
 import { View } from "react-native";
-import { loadApprovalInbox } from "../../../src/api";
 import { authClient } from "../../../src/auth";
 import {
   Icon,
@@ -19,6 +17,7 @@ import {
   IconClock,
   IconPlug,
 } from "../../../src/icons";
+import { queries } from "../../../src/queries";
 import { useLoad } from "../../../src/use-load";
 
 /**
@@ -27,15 +26,8 @@ import { useLoad } from "../../../src/use-load";
  */
 export default function More() {
   const { data: session } = authClient.useSession();
-  // How many approvals and questions wait on the person, read again each time More comes to the front.
-  const loadInbox = useCallback(() => loadApprovalInbox(), []);
-  const inbox = useLoad(loadInbox, Boolean(session));
-  const { refresh: refreshInbox } = inbox;
-  useFocusEffect(
-    useCallback(() => {
-      void refreshInbox();
-    }, [refreshInbox]),
-  );
+  // How many approvals and questions wait on the person: read again as the socket says they change.
+  const inbox = useLoad(queries.approvalInbox(), Boolean(session));
   const waiting =
     (inbox.data?.requests.filter((request) => request.status === "pending")
       .length ?? 0) + (inbox.data?.questions.length ?? 0);

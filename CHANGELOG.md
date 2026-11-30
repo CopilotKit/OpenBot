@@ -8,6 +8,15 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **OpenBot Mobile stays up to date without asking every few seconds.** The phone read every
+  screen it had open again every 10 seconds, the ones out of sight included: about 150 requests a
+  minute for somebody idle in a conversation. It now keeps one copy of each answer, shared by every
+  screen, and reads it again only when OpenBot says it changed, over the conversation events socket
+  it now joins. That socket now also says when a person's approvals, what needs them, the Bots or
+  the routines changed (`dataChanged` on `conversationEvents`); on an OpenBot older than that, those
+  are read again as a screen opens, when the app comes back to the front and on a pull. A Bot's
+  page asks only for that Bot's conversations, so a Bot whose chats weren't among the newest 100
+  shows them again.
 - **OpenBot Mobile draws the cards a Bot answers with.** Charts, tables, records, metrics,
   checklists, notices, quotations and activity reports appear in the conversation on the phone as
   they do in the web app, as the Bot writes them. The questions a Bot asks with a card (approval,

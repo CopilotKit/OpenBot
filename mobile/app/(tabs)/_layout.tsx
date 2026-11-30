@@ -1,4 +1,3 @@
-import { usePathname } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
 import { useCSSVariable } from "uniwind";
 import { useNeedsYouCount } from "../../src/needs-you-count";
@@ -18,8 +17,8 @@ const ORB_FILLED = require("../../assets/tab-orb-filled.png");
  * open in the app's stack over the tabs, so the tab bar steps aside for them.
  */
 export default function TabsLayout() {
-  // Read again on each move between tabs, so starting or hiding something in Needs you shows here.
-  const waiting = useNeedsYouCount(true, usePathname());
+  // Needs you's own reads, so the badge always says what the list shows.
+  const waiting = useNeedsYouCount(true);
   const [foreground, muted, background, highlight, danger] = useCSSVariable([
     "--color-foreground",
     "--color-muted",

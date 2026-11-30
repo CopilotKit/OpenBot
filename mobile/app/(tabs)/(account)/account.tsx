@@ -1,7 +1,7 @@
 import { router } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
-import { chooseOrganization, organizationChoices } from "../../../src/api";
+import { chooseOrganization } from "../../../src/api";
 import { authClient, serverUrl } from "../../../src/auth";
 import {
   Icon,
@@ -24,6 +24,7 @@ import {
   registerPush,
   unregisterPush,
 } from "../../../src/notifications";
+import { queries } from "../../../src/queries";
 import { useLoad } from "../../../src/use-load";
 
 /**
@@ -42,8 +43,7 @@ export default function Account() {
       .then(setPushRegistered)
       .catch(() => {});
   }, []);
-  const loadOrganizations = useCallback(() => organizationChoices(), []);
-  const organizations = useLoad(loadOrganizations, Boolean(session));
+  const organizations = useLoad(queries.organizations(), Boolean(session));
   async function act(name: string, work: () => Promise<unknown>) {
     setBusy(name);
     setError("");

@@ -1,17 +1,9 @@
-import {
-  Redirect,
-  router,
-  Stack,
-  useFocusEffect,
-  useLocalSearchParams,
-} from "expo-router";
-import { useCallback } from "react";
+import { Redirect, router, Stack, useLocalSearchParams } from "expo-router";
 import { Alert, View } from "react-native";
-import { everyBot, everyPage, ORGANIZATION_ID } from "../src/api";
+import { everyPage, ORGANIZATION_ID } from "../src/api";
 import {
   deleteRoutine,
   listRoutineRuns,
-  listRoutines,
   pauseRoutine,
   resumeRoutine,
   runRoutine,
@@ -29,8 +21,10 @@ import {
 } from "../src/components";
 import { headerActions } from "../src/header";
 import { IconPencil } from "../src/icons";
+import { queries } from "../src/queries";
 import { runLabel, runTone, when } from "../src/routines";
 import { useAction } from "../src/use-action";
+import { useFocusRefresh } from "../src/use-focus-refresh";
 import { useLoad } from "../src/use-load";
 import { took } from "../src/when";
 
@@ -47,34 +41,23 @@ export default function RoutineScreen() {
   const { routineId = "" } = useLocalSearchParams<{ routineId: string }>();
   const { data: session, isPending } = authClient.useSession();
   const action = useAction();
-  const loadRoutines = useCallback(
-    () =>
-      everyPage(
-        (page) => listRoutines(ORGANIZATION_ID, page),
-        (page) => page.routines,
-      ),
-    [],
+  const routines = useLoad(queries.routines(), Boolean(session));
+  // Its runs, read again as the socket says one started or ended.
+  const runs = useLoad(
+    {
+      queryKey: ["routines", routineId, "runs"],
+      queryFn: () =>
+        everyPage(
+          (page) => listRoutineRuns(ORGANIZATION_ID, routineId, page),
+          (page) => page.runs,
+        ),
+    },
+    Boolean(session && routineId),
   );
-  const routines = useLoad(loadRoutines, Boolean(session));
-  // Back from Edit routine: the page shows what was saved.
-  const { refresh: refreshRoutines } = routines;
-  useFocusEffect(
-    useCallback(() => {
-      void refreshRoutines();
-    }, [refreshRoutines]),
-  );
-  const loadRuns = useCallback(
-    () =>
-      everyPage(
-        (page) => listRoutineRuns(ORGANIZATION_ID, routineId, page),
-        (page) => page.runs,
-      ),
-    [routineId],
-  );
-  const runs = useLoad(loadRuns, Boolean(session && routineId));
+  // Back from Edit routine: the page shows what was saved, on an OpenBot that doesn't say so itself.
+  useFocusRefresh(routines.refresh);
   // The Bot that runs it, for its orb and name at the top.
-  const loadBots = useCallback(() => everyBot(), []);
-  const bots = useLoad(loadBots, Boolean(session));
+  const bots = useLoad(queries.bots(), Boolean(session));
   if (!session && !isPending) return <Redirect href="/" />;
   const routine = routines.data?.find((item) => item.id === routineId);
   const running = runs.data?.some((run) => run.status === "running");

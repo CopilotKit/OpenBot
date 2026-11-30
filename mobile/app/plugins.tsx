@@ -19,6 +19,7 @@ import {
 } from "../src/components";
 import { useAction } from "../src/use-action";
 import { useLoad } from "../src/use-load";
+import { usePull } from "../src/use-pull";
 
 /** Apps: what a Bot can use. Its skills are switched on and off here; its connected tools are listed. */
 export default function PluginsScreen() {
@@ -41,7 +42,11 @@ export default function PluginsScreen() {
       ),
     };
   }, [botId]);
-  const granted = useLoad(loadGranted, Boolean(session && botId));
+  // Read again with the Bot, as the socket says it changed.
+  const granted = useLoad(
+    { queryKey: ["bots", botId, "grants"], queryFn: loadGranted },
+    Boolean(session && botId),
+  );
   // Every skill this person can see, page after page.
   const loadCatalogue = useCallback(
     async () => ({
@@ -52,7 +57,11 @@ export default function PluginsScreen() {
     }),
     [],
   );
-  const catalogue = useLoad(loadCatalogue, Boolean(session));
+  const catalogue = useLoad(
+    { queryKey: ["skills", "catalogue"], queryFn: loadCatalogue },
+    Boolean(session),
+  );
+  const pull = usePull(granted.refresh, catalogue.refresh);
   if (!session && !isPending) return <Redirect href="/" />;
   const on = new Set(granted.data?.skills.map((skill) => skill.slug));
 
@@ -76,13 +85,7 @@ export default function PluginsScreen() {
   const skills = catalogue.data?.skills;
   const tools = granted.data?.tools;
   return (
-    <ScrollScreen
-      refreshing={granted.pending || catalogue.pending}
-      onRefresh={() => {
-        void granted.refresh();
-        void catalogue.refresh();
-      }}
-    >
+    <ScrollScreen refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
       <Notice
         message={action.error || granted.error || catalogue.error || undefined}
       />

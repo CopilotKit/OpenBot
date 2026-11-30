@@ -1,5 +1,4 @@
-import { Redirect, router, useFocusEffect } from "expo-router";
-import { useCallback } from "react";
+import { Redirect, router } from "expo-router";
 import { authClient } from "../src/auth";
 import {
   EmptyState,
@@ -11,6 +10,7 @@ import {
 } from "../src/components";
 import type { AppStanding } from "../src/connect-app";
 import { IconPlug } from "../src/icons";
+import { useFocusRefresh } from "../src/use-focus-refresh";
 import { useLoad } from "../src/use-load";
 import { usePull } from "../src/use-pull";
 import { loadYourConnections } from "../src/your-apps";
@@ -33,16 +33,13 @@ const STANDING: Record<AppStanding, string> = {
 export default function Connections() {
   const { data: session, isPending } = authClient.useSession();
   const person = session?.user.id;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: read again for whoever is signed in now
-  const load = useCallback(() => loadYourConnections(), [person]);
-  const connections = useLoad(load, Boolean(person));
-  // Back from an app's screen: the row says what was done there.
-  const { refresh } = connections;
-  useFocusEffect(
-    useCallback(() => {
-      void refresh();
-    }, [refresh]),
+  const connections = useLoad(
+    { queryKey: ["connections"], queryFn: loadYourConnections },
+    Boolean(person),
   );
+  // Back from an app's screen, or from the web app: the row says what was done there.
+  const { refresh } = connections;
+  useFocusRefresh(refresh);
   const pull = usePull(refresh);
   if (!session && !isPending) return <Redirect href="/" />;
   const apps = connections.data?.apps;

@@ -49,7 +49,10 @@ export function ConnectAi({
   /** Told each time the answer comes in: whether Bots have an AI to run on now. */
   onConnectedChange?: (connected: boolean) => void;
 }) {
-  const { data, error, pending, refresh } = useLoad(readAiState);
+  const { data, error, pending, refresh } = useLoad({
+    queryKey: ["aiConnection"],
+    queryFn: readAiState,
+  });
   const [chosen, setChosen] = useState<PhoneProvider | null>(null);
   const [form, setForm] = useState<KeyForm>(EMPTY);
   const action = useAction();

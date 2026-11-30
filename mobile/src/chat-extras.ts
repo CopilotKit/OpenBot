@@ -8,11 +8,11 @@ import {
   uploadConversationAttachment,
 } from "./api/generated/conversations/conversations";
 import {
-  getModelCatalogue,
   getModelChoice,
   replaceModelChoice,
 } from "./api/generated/models/models";
 import type { AttachFrom, ComposerFile, ComposerModels } from "./components";
+import { queries } from "./queries";
 import { useLoad } from "./use-load";
 
 /** The most files one message takes (the API's limit). */
@@ -144,17 +144,15 @@ export function useChatModel(
   channelId: string,
   enabled: boolean,
 ): ComposerModels | undefined {
-  const loadCatalogue = useCallback(
-    () => getModelCatalogue(ORGANIZATION_ID),
-    [],
-  );
-  const catalogue = useLoad(loadCatalogue, enabled);
-  const loadChoice = useCallback(
-    () => getModelChoice(ORGANIZATION_ID, ME, channelId),
-    [channelId],
-  );
+  const catalogue = useLoad(queries.modelCatalogue(), enabled);
   const choosable = Boolean(catalogue.data?.choosable);
-  const choice = useLoad(loadChoice, enabled && choosable);
+  const choice = useLoad(
+    {
+      queryKey: ["models", "choice", channelId],
+      queryFn: () => getModelChoice(ORGANIZATION_ID, ME, channelId),
+    },
+    enabled && choosable,
+  );
   const [picked, setPicked] = useState<string | null>(null);
   if (!catalogue.data || !choosable) return undefined;
   const models = catalogue.data.models;

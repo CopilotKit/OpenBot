@@ -5,7 +5,7 @@ import { Input } from "heroui-native/input";
 import { Label } from "heroui-native/label";
 import { TextArea } from "heroui-native/text-area";
 import { TextField } from "heroui-native/text-field";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { ApiError, everyBot, everyPage, ORGANIZATION_ID } from "../src/api";
 import {
@@ -13,14 +13,11 @@ import {
   replaceBotGrant,
 } from "../src/api/generated/bot-grants/bot-grants";
 import {
-  getBot,
   getBotHandoff,
   listBots,
   updateBot,
 } from "../src/api/generated/bots/bots";
-import { getModelCatalogue } from "../src/api/generated/models/models";
 import { authClient } from "../src/auth";
-import { useBotContext } from "../src/bot-context";
 import {
   botUpdate,
   chosenModel,
@@ -46,7 +43,9 @@ import {
 } from "../src/components";
 import { IconCpu, IconDeviceDesktop, IconInfoCircle } from "../src/icons";
 import { MenuRow } from "../src/menu-row";
+import { queries } from "../src/queries";
 import { useAction } from "../src/use-action";
+import { useBotContext } from "../src/use-bot-context";
 import { useLoad } from "../src/use-load";
 import { usePull } from "../src/use-pull";
 
@@ -78,30 +77,30 @@ export default function BotSetupScreen() {
   const signedIn = Boolean(session && botId);
   const context = useBotContext(signedIn);
   const action = useAction();
-  const loadBot = useCallback(() => getBot(ORGANIZATION_ID, botId), [botId]);
-  const bot = useLoad(loadBot, signedIn);
+  const bot = useLoad(queries.bot(botId), signedIn);
   const value = bot.data?.bot;
-  const loadCatalogue = useCallback(
-    () => getModelCatalogue(ORGANIZATION_ID),
-    [],
-  );
   const offersModel = Boolean(
     value?.runsOnOpenBotModel && value.defaultModel !== undefined,
   );
-  const catalogue = useLoad(loadCatalogue, signedIn && offersModel);
-  const loadHandoff = useCallback(async () => {
-    const [handoff, roster, hidden] = await Promise.all([
-      getBotHandoff(ORGANIZATION_ID, botId),
-      everyBot(),
-      everyPage(
-        (page) => listBots(ORGANIZATION_ID, { ...page, hidden: true }),
-        (page) => page.bots,
-      ),
-    ]);
-    return { handoff, roster, hidden };
-  }, [botId]);
+  const catalogue = useLoad(queries.modelCatalogue(), signedIn && offersModel);
   // Every Bot can ask every other in the personal edition, so there is nothing to switch there.
-  const handoff = useLoad(loadHandoff, signedIn && !context.personal);
+  const handoff = useLoad(
+    {
+      queryKey: ["bots", botId, "handoff"],
+      queryFn: async () => {
+        const [handoff, roster, hidden] = await Promise.all([
+          getBotHandoff(ORGANIZATION_ID, botId),
+          everyBot(),
+          everyPage(
+            (page) => listBots(ORGANIZATION_ID, { ...page, hidden: true }),
+            (page) => page.bots,
+          ),
+        ]);
+        return { handoff, roster, hidden };
+      },
+    },
+    signedIn && !context.personal,
+  );
   const pull = usePull(bot.refresh, catalogue.refresh, handoff.refresh);
   const [draft, setDraft] = useState<SetupDraft>();
   const [errors, setErrors] = useState<SetupErrors>({});

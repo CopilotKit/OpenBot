@@ -2,9 +2,9 @@ import { Redirect, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
 import { TextArea } from "heroui-native/text-area";
 import { TextField } from "heroui-native/text-field";
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { View } from "react-native";
-import { everyBot, loadApprovalInbox, ME, ORGANIZATION_ID } from "../src/api";
+import { ME, ORGANIZATION_ID } from "../src/api";
 import {
   decideApproval,
   respondToQuestion,
@@ -28,7 +28,9 @@ import {
   Text,
 } from "../src/components";
 import { IconChecks } from "../src/icons";
+import { queries } from "../src/queries";
 import { useLoad } from "../src/use-load";
+import { usePull } from "../src/use-pull";
 
 /**
  * The approval inbox: what the person's Bots want to do and asked first about, each with only the
@@ -41,11 +43,10 @@ export default function ApprovalsScreen() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [answers, setAnswers] = useState<Record<string, string>>({});
-  const load = useCallback(() => loadApprovalInbox(), []);
-  const inbox = useLoad(load, Boolean(session));
+  const inbox = useLoad(queries.approvalInbox(), Boolean(session));
+  const pull = usePull(inbox.refresh);
   // Each Bot by its name: the list carries only its id.
-  const loadBots = useCallback(() => everyBot(), []);
-  const bots = useLoad(loadBots, Boolean(session));
+  const bots = useLoad(queries.bots(), Boolean(session));
   const botName = (id: string) => bots.data?.find((bot) => bot.id === id)?.name;
   const botSeed = (id: string) =>
     bots.data?.find((bot) => bot.id === id)?.avatarSeed || id;
@@ -94,8 +95,8 @@ export default function ApprovalsScreen() {
     // Rows run the width of the screen, as the Chats and Bots lists do.
     <ScrollScreen
       className="gap-0 px-0 pt-2"
-      refreshing={inbox.pending}
-      onRefresh={() => void inbox.refresh()}
+      refreshing={pull.refreshing}
+      onRefresh={pull.onRefresh}
     >
       {problem ? (
         <View className="px-4 pb-2">
