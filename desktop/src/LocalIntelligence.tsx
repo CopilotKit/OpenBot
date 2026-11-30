@@ -1383,7 +1383,12 @@ export function LocalIntelligence({
       )}
       {!(presentation === "rail" && journeying) && (
         <SetupProgress
-          steps={rows}
+          // The rail holds every stage; the page keeps only the one that stopped, with its words.
+          steps={
+            presentation === "rail"
+              ? rows.filter((row) => !completed(row))
+              : rows
+          }
           showElapsed={!journeying}
           presentation={
             offerStart
@@ -1399,7 +1404,7 @@ export function LocalIntelligence({
       {journeying && releaseDetail && presentation !== "rail" && (
         <p>{detail}</p>
       )}
-      {journeying && presentation === "rail" && (
+      {journeying && presentation === "rail" && (releaseDue || releasing) && (
         <p className="update-data-reassurance">
           Your Bots, sign-ins and data stay as they are.
         </p>
