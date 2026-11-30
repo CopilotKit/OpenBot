@@ -8,7 +8,7 @@ import type { AuthProviderId } from "./queries";
  * Better Auth builds its URLs from the page's origin when the module loads. Embedded, the server is
  * somewhere else, so a page-origin `/api/` address is pointed at the configured one at call time.
  */
-function toApiAddress(input: Parameters<typeof fetch>[0]): typeof input {
+export function toApiAddress(input: Parameters<typeof fetch>[0]): typeof input {
   if (!embedConfig()) return input;
   const raw =
     typeof input === "string"
@@ -17,13 +17,18 @@ function toApiAddress(input: Parameters<typeof fetch>[0]): typeof input {
         ? input.href
         : undefined;
   if (raw === undefined) return input;
-  const url = new URL(raw, window.location.origin);
-  if (
-    url.origin !== window.location.origin ||
-    !url.pathname.startsWith("/api/")
-  )
-    return input;
-  return apiUrl(url.pathname + url.search);
+  try {
+    const url = new URL(raw, window.location.origin);
+    if (
+      url.origin !== window.location.origin ||
+      !url.pathname.startsWith("/api/")
+    )
+      return input;
+    return apiUrl(url.pathname + url.search);
+  } catch {
+    // An opaque page origin ("null": a sandboxed frame, file:) cannot resolve a relative address.
+    return raw.startsWith("/api/") ? apiUrl(raw) : input;
+  }
 }
 
 export const authClient = createAuthClient({

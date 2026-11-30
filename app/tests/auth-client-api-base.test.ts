@@ -45,3 +45,27 @@ test("standalone, they stay on the page origin", async () => {
   expect(seen.url).toBe("https://app.example.com/api/auth/get-session");
   expect(seen.credentials).toBe("include");
 });
+
+test("embedded on an opaque page origin, a relative API address reaches the API address and nothing throws", async () => {
+  const { configureEmbed } = await import("../src/lib/embed/config");
+  const { toApiAddress } = await import("../src/lib/auth/client");
+  configureEmbed({
+    apiBaseUrl: "https://openbot.example.com",
+    getAssertion: async () => "a",
+  });
+  const realOrigin = Object.getOwnPropertyDescriptor(window.location, "origin");
+  Object.defineProperty(window.location, "origin", {
+    value: "null",
+    configurable: true,
+  });
+  try {
+    expect(toApiAddress("/api/auth/get-session")).toBe(
+      "https://openbot.example.com/api/auth/get-session",
+    );
+    expect(toApiAddress("/elsewhere")).toBe("/elsewhere");
+    expect(await sessionRequest()).toBeDefined();
+  } finally {
+    if (realOrigin)
+      Object.defineProperty(window.location, "origin", realOrigin);
+  }
+});

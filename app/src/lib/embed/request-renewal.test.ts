@@ -7,6 +7,7 @@ const realFetch = globalThis.fetch;
 let calls: { url: string; init?: RequestInit }[];
 let sessionStatus: number;
 let api: number[];
+let apiHeaders: Record<string, string>;
 
 function fakeFetch() {
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
@@ -18,7 +19,10 @@ function fakeFetch() {
             status: sessionStatus,
           });
     }
-    return new Response("{}", { status: api.shift() ?? 200 });
+    return new Response("{}", {
+      status: api.shift() ?? 200,
+      headers: apiHeaders,
+    });
   }) as unknown as typeof fetch;
 }
 
@@ -36,6 +40,7 @@ beforeEach(() => {
   calls = [];
   sessionStatus = 200;
   api = [];
+  apiHeaders = {};
   fakeFetch();
 });
 
@@ -82,4 +87,22 @@ test("a refused renewal returns the original 401 and does not retry", async () =
   expect(response.status).toBe(401);
   expect(renewals()).toHaveLength(1);
   expect(apiCalls()).toHaveLength(1);
+});
+
+test("a 401 carrying OpenBot-Sign-In is returned with no renewal", async () => {
+  embed();
+  api = [401, 200];
+  apiHeaders = { "OpenBot-Sign-In": "/x" };
+  const response = await tryClient("/api/things");
+  expect(response.status).toBe(401);
+  expect(renewals()).toHaveLength(0);
+  expect(apiCalls()).toHaveLength(1);
+});
+
+test("a 401 on the renewal request itself is not renewed or retried", async () => {
+  embed();
+  sessionStatus = 401;
+  const response = await tryClient(EMBED_SESSION_PATH, { method: "POST" });
+  expect(response.status).toBe(401);
+  expect(calls).toHaveLength(1);
 });
