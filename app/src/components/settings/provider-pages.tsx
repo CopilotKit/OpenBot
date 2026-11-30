@@ -63,6 +63,8 @@ import {
   personalAiConnectionQueryOptions,
 } from "@/lib/ai-connection/queries";
 import { failureSaid } from "@/lib/load-failure";
+import { connectionImages, connectionImagesWords } from "@/lib/models/images";
+import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { queryClient } from "@/query-client";
 import { AiModelSection } from "./ai-connection";
 import {
@@ -393,13 +395,20 @@ function ProviderDetails({
               </Item>
             </Fragment>
           ))}
+          {/* Whether it makes pictures: only of a connection that can run, since one that can't makes none. */}
+          {entry.ready && !retired && !gone ? (
+            <>
+              {described?.details.length ? <Separator /> : null}
+              <ImagesRow provider={entry.provider} />
+            </>
+          ) : null}
           {/*
            * A retired sign-in's way on is the notice's button above: it is the change. A retired
            * provider has no change at all.
            */}
           {retired || gone ? null : (
             <>
-              {described?.details.length ? <Separator /> : null}
+              {described?.details.length || entry.ready ? <Separator /> : null}
               <Item
                 render={<Link {...paths.change(entry.id, scope)} />}
                 size="sm"
@@ -544,6 +553,34 @@ function ProviderDetails({
         </PageSection>
       ) : null}
     </PageShell>
+  );
+}
+
+/**
+ * Whether this connection makes pictures, read-only: the image model Bots use, or that it has none.
+ * Nothing to set: OpenBot picks the model itself, and a person can ask for another by name.
+ */
+function ImagesRow({ provider }: { provider: string }) {
+  const catalogue = useQuery(modelCatalogueQueryOptions());
+  // While the catalogue is read the row holds its place with no value: nothing to say yet.
+  const said = catalogue.data
+    ? connectionImagesWords(connectionImages(catalogue.data, provider))
+    : null;
+  return (
+    <Item size="sm">
+      <ItemContent>
+        <ItemTitle>Images</ItemTitle>
+      </ItemContent>
+      <ItemActions className="min-w-0">
+        {catalogue.error ? (
+          <span className="truncate text-destructive text-sm" role="alert">
+            Couldn't check. Try again in a moment.
+          </span>
+        ) : (
+          <span className="truncate text-muted-foreground text-sm">{said}</span>
+        )}
+      </ItemActions>
+    </Item>
   );
 }
 
