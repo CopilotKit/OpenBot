@@ -150,12 +150,10 @@ test.skipIf(!installed)(
   () => {
     expect(
       failuresAfter(
-        "            - handoff\n            - routine\n",
-        "            - handoff\n            - routine\n            - recording\n",
+        "            - right\n            - middle\n",
+        "            - right\n            - middle\n            - back\n",
       ),
-    ).toContain(
-      "add /components/schemas/ConversationWork/properties/kind/enum/2",
-    );
+    ).toContain("add /components/schemas/ScreenMouse/properties/button/enum/4");
   },
   slow,
 );
