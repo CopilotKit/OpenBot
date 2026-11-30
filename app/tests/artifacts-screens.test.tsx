@@ -167,11 +167,11 @@ async function open(options: {
       if (path === "/screens.js")
         return route.fulfill({ contentType: "text/javascript", body: script });
       // OpenBot's mark, which the bundle names by a file of its own.
-    if (/openbot-logo.*\.png$/.test(path))
-      return route.fulfill({
-        path: join(APP, "src", "assets", "openbot-logo.png"),
-      });
-    const font = join(inter, path.split("/").pop() ?? "");
+      if (/openbot-logo.*\.png$/.test(path))
+        return route.fulfill({
+          path: join(APP, "src", "assets", "openbot-logo.png"),
+        });
+      const font = join(inter, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return route.fulfill({ path: font });
       // A file the Download menu hands the browser to save: the export's own address.
@@ -259,6 +259,13 @@ async function measured(page: Page) {
       // Inside a scroller that scrolls sideways on purpose (a table, the code), a control past the
       // edge is reached by scrolling it.
       .filter((control) => !control.closest(".overflow-x-auto"))
+      // The detail panel, closed: folded to no width and clipped, so nothing in it is on screen.
+      .filter(
+        (control) =>
+          (control
+            .closest("[data-slot=detail-pane]")
+            ?.parentElement?.getBoundingClientRect().width ?? 1) > 0,
+      )
       .filter((control) => !inside(control.getBoundingClientRect()))
       .map(
         (control) =>
@@ -582,10 +589,13 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
       await page.getByRole("link", { name: "Artifacts" }).first().waitFor();
 
       await page.getByRole("button", { name: "Shared with me" }).click();
-      await page
+      await page.waitForFunction(
+        () =>
+          document.querySelectorAll("[data-slot=artifact-tile]").length === 1,
+      );
+      await tiles
         .getByRole("button", { name: "EMEA renewals review" })
         .waitFor();
-      expect(await tiles.count()).toBe(1);
 
       await page.getByRole("button", { name: "All", exact: true }).click();
       await page
@@ -759,7 +769,8 @@ const SCREENS: Screen[] = [
     name: "panel-dashboard",
     entry: "conversation",
     path: conversation(`?artifact=${DASHBOARD_ID}`),
-    ready: (page) => inViewer(page).getByText("Deals by stage").first().waitFor(),
+    ready: (page) =>
+      inViewer(page).getByText("Deals by stage").first().waitFor(),
   },
   {
     name: "panel-page",
@@ -822,13 +833,15 @@ const SCREENS: Screen[] = [
     name: "artifacts-with-panel",
     entry: "app",
     path: `/artifacts?artifact=${DASHBOARD_ID}`,
-    ready: (page) => inViewer(page).getByText("Deals by stage").first().waitFor(),
+    ready: (page) =>
+      inViewer(page).getByText("Deals by stage").first().waitFor(),
   },
   {
     name: "full-screen-dashboard",
     entry: "app",
     path: `/artifacts/${DASHBOARD_ID}`,
-    ready: (page) => inViewer(page).getByText("Deals by stage").first().waitFor(),
+    ready: (page) =>
+      inViewer(page).getByText("Deals by stage").first().waitFor(),
   },
   {
     name: "full-screen-slides",
