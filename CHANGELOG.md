@@ -27,6 +27,18 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   while a move runs. A move that is still running when the page opens shows as moving, with a
   spinner, until it finishes, and nothing new starts. Once the Bots are here the bar goes, and it
   stays gone after a reload.
+- **An app that needs an admin says why, and who to ask.** On a Bot nobody owns, such as the
+  assistant an organization shares with everyone in it, the card in a conversation and the Bot's
+  Apps page now say "This is a shared Bot. Apps given to it reach everyone who uses it, so an admin
+  gives them.", name the admins, and point to your own Bot where that's the way on. The other
+  reasons a step is an admin's (somebody else's Bot, an app kept to admins, apps locked down, an
+  admin's rule on giving apps to your own Bots) each get their own sentence, and a refusal that
+  says the step is an admin's names them too. Admins are named on Connections, Browse apps and Add
+  custom MCP wherever they send you to one. With apps open, a request still waiting no longer hides
+  adding the app yourself: Connect stays beside Requested. Request access now opens a short note
+  and how urgent it is for the admin, who reads both on the request in Admin, Apps, Requests. The
+  Bots list and a Bot's page say which Bot is yours and which is shared with everyone in the
+  organization. The shared-account sentences spell "organization" as the rest of OpenBot does.
 - **The Computer no longer opens by itself while a Bot browses.** It opened beside the
   conversation, or over it on a narrow window, as soon as a Bot used its browser, during the first
   task too, and took the conversation away from whoever was reading it. Now the Computer button

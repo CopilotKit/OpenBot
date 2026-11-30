@@ -350,6 +350,11 @@ test("apps open, somebody else's Bot: is told only its owner or an admin can giv
       name: "Request access to Google Calendar",
     }),
   );
+  fireEvent.click(
+    await view.findByRole("button", {
+      name: "Send request for Google Calendar",
+    }),
+  );
   await waitFor(() =>
     expect(writes(sent)).toEqual([
       {
@@ -378,6 +383,11 @@ test("apps locked down, a member: is told only an admin can give it, asks for ex
   fireEvent.click(
     await view.findByRole("button", {
       name: "Request access to Google Calendar",
+    }),
+  );
+  fireEvent.click(
+    await view.findByRole("button", {
+      name: "Send request for Google Calendar",
     }),
   );
   await view.findByText("Requested");
