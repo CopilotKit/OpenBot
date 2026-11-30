@@ -14,6 +14,7 @@
         "@noble/curves": "2.4.0",
         "@redocly/cli": "2.72.1",
         "@types/bun": "^1.3.3",
+        "jose": "6.2.10",
         "orval": "8.45.0",
         "roughjs": "^4.6.6",
         "typescript": "^5.9.3",
