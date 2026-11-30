@@ -161,7 +161,6 @@ export function HomeField({
       gl.viewport(0, 0, width, height);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.uniform2f(uniform("uResolution"), width, height);
       gl.uniform4f(
         uniform("uBox"),
         (b.left - c.left) * scaleX,
