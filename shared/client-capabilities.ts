@@ -32,10 +32,19 @@ export const COMPUTER_STEP_TAKEN = "computer-step-taken";
  */
 export const CONVERSATION_WORK_TURN = "conversation-work-turn";
 
+/**
+ * The conversation events socket may send `dataChanged`: a hint that something the person sees
+ * outside their conversations changed. Without it, a socket is sent no `dataChanged`, because
+ * releases up to v0.0.7 read every message on that socket as a conversation's activity. The socket's
+ * alone: no REST answer reads it.
+ */
+export const DATA_CHANGED = "data-changed";
+
 /** Every token this release knows, for a server reading a request. */
 export const KNOWN_CAPABILITIES: readonly string[] = [
   COMPUTER_STEP_TAKEN,
   CONVERSATION_WORK_TURN,
+  DATA_CHANGED,
 ];
 
 /** The most tokens read from one value: a list longer than this is cut, never refused. */
