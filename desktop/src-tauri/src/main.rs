@@ -3274,8 +3274,7 @@ fn check_for_updates_from_menu(app: tauri::AppHandle) {
                 .eval("window.dispatchEvent(new CustomEvent('openbot:show-update'))")
                 .is_ok()
             {
-                let _ = window.show();
-                let _ = window.set_focus();
+                bring_to_front(&app, "Check for Updates was chosen in the menu");
                 return;
             }
         }

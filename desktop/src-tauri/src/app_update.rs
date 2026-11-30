@@ -5,9 +5,10 @@
 //! shell what to offer; neither reaches the network itself. A browser showing a self-hosted
 //! OpenBot has no shell to ask, so it never asks the feed anything.
 //!
-//! Offered only where the updater can install it: a stable, unpinned build whose configuration
-//! carries `plugins.updater` (the signed Mac and Windows releases). The feed is that block's own
-//! `endpoints`, read in the updater's order, so the banner and the install read the same file.
+//! Offered only where the updater can install it: a stable, unpinned build, or an internal build
+//! deliberately compiled for preview delivery, with `plugins.updater` configuration. Ordinary
+//! internal builds and candidates remain excluded. The feed uses that block's `endpoints`, read
+//! in the updater's order, so the banner and the install read the same file.
 //!
 //! The person can close the banner. That is kept per version in the app's config directory, and
 //! a newer version than the one they closed brings it back.
@@ -43,10 +44,11 @@ pub const DISMISSED_FILE: &str = "app-update.json";
 
 /// The version this build is offered newer ones against, or `None` when it is offered none.
 ///
-/// The builds the updater serves: a stable release that is not pinned. Candidates (`-rc.N`,
-/// `-beta.N`) are pinned to the release they were made from and carry no updater, so an offer there
-/// could never be installed. Internal builds (`0.3.4-internal.<commits>.g…` after 0.3.3) are made from
-/// any branch, so no release is sure to contain what one runs; the next internal build replaces it.
+/// Stable releases must not be pinned. Ordinary internal builds can come from any branch, so
+/// they and candidates (`-rc.N`, `-beta.N`) are not offered updates. An internal build deliberately
+/// compiled for preview delivery, with its matching compiled HTTPS endpoint, is the exception:
+/// it can use the updater even when its runtime deployment is pinned. `Feed::of` also requires
+/// updater configuration before it offers discovery.
 pub fn offered_against(version: &Version, pinned: bool) -> Option<Version> {
     offered_against_with_preview(version, pinned, crate::update_channels::preview_build())
 }
@@ -66,8 +68,9 @@ The variable that points an internal build at a test feed, so the background dow
 `latest.json`, of which only `version` is read, and that version's `desktop-images.json`.
 
 Only an internal build reads it (`internal`). A stable or candidate build never does, whatever its
-environment says. It installs nothing: an internal build has no updater, so Update and restart
-refuses, and the next build is installed by hand.
+environment says. This test-feed path installs nothing: ordinary internal builds have no updater,
+so Update and restart refuses, and the next build is installed by hand. Designated preview builds
+use their configured updater feed rather than this local test-feed path.
 */
 pub const TEST_FEED: &str = "OPENBOT_TEST_UPDATE_FEED";
 
@@ -316,10 +319,10 @@ pub struct Feed {
 }
 
 impl Feed {
-    /// This build's feed, or `None` for a build offered no updates: an internal, candidate or
-    /// pinned build (`offered_against`), one without the updater (`endpoints`), or a machine the
-    /// updater has no name for (`platform`). The schedule and a check somebody asks for both start
-    /// here, so they agree on which builds are offered anything.
+    /// This build's feed, or `None` for an ordinary internal, candidate or pinned stable build,
+    /// one without updater endpoints, or an unsupported platform. Deliberately compiled preview
+    /// internal builds are allowed by `offered_against`, including pinned preview builds.
+    /// The schedule and manual checks both start here, so they agree on discovery eligibility.
     pub fn of(version: &Version, pinned: bool, updater: Option<&Value>) -> Option<Self> {
         Some(Self {
             channel: crate::update_channels::Channel::Stable,
@@ -361,7 +364,7 @@ pub enum Asked {
         version: String,
         current: String,
     },
-    /// This build never updates itself: an internal or candidate build, or one without the updater.
+    /// This build never updates itself: an ordinary internal or candidate build, or one without the updater.
     NotOffered {
         current: String,
     },
@@ -711,8 +714,9 @@ pub struct Status {
     /// This app's own version.
     pub current: String,
     pub installing: Option<Installing>,
-    /// Whether this build updates itself (`Feed::of` finds it a feed). An internal or candidate
-    /// build, or one without the updater, never does, and a window says so up front.
+    /// Whether this build updates itself (`Feed::of` finds it a feed). Ordinary internal builds,
+    /// candidates and builds without updater configuration never do. Deliberately compiled preview
+    /// internal builds can update; the window uses this answer rather than inferring from a version.
     pub updates_itself: bool,
     /// How ready the offered version is to install (`Readiness`), when OpenBot has started on it.
     pub ready: Option<Readiness>,
