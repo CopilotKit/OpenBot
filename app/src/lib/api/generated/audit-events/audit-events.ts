@@ -35,6 +35,7 @@ import type {
   ModelNotConfiguredResponse,
   OrganizationNotFoundResponse,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -119,6 +120,7 @@ export const getListAuditEventsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -165,6 +167,7 @@ export type ListAuditEventsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -175,6 +178,7 @@ export function useListAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -209,6 +213,7 @@ export function useListAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -243,6 +248,7 @@ export function useListAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -273,6 +279,7 @@ export function useListAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -357,6 +364,7 @@ export const getExportAuditEventsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -404,6 +412,7 @@ export type ExportAuditEventsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -414,6 +423,7 @@ export function useExportAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -448,6 +458,7 @@ export function useExportAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -482,6 +493,7 @@ export function useExportAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -512,6 +524,7 @@ export function useExportAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -578,6 +591,7 @@ export const getGetAuditEventVocabularyQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -623,6 +637,7 @@ export type GetAuditEventVocabularyQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -632,6 +647,7 @@ export function useGetAuditEventVocabulary<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -664,6 +680,7 @@ export function useGetAuditEventVocabulary<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -696,6 +713,7 @@ export function useGetAuditEventVocabulary<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -724,6 +742,7 @@ export function useGetAuditEventVocabulary<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -812,6 +831,7 @@ export const getAskAuditEventsMutationOptions = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | AuditQuestionNotUnderstoodResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -863,6 +883,7 @@ export type AskAuditEventsMutationError =
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
   | AuditQuestionNotUnderstoodResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ModelFailedResponse
   | ModelNotConfiguredResponse
@@ -884,6 +905,7 @@ export const useAskAuditEvents = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | AuditQuestionNotUnderstoodResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -962,6 +984,7 @@ export const getListDeploymentAuditEventsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1012,6 +1035,7 @@ export type ListDeploymentAuditEventsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1022,6 +1046,7 @@ export function useListDeploymentAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1056,6 +1081,7 @@ export function useListDeploymentAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1090,6 +1116,7 @@ export function useListDeploymentAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1120,6 +1147,7 @@ export function useListDeploymentAuditEvents<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
