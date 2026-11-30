@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useMemo } from "react";
 import { withClientName } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { apiUrl } from "@/lib/embed/config";
 import {
   organizationHeaders,
   useCurrentOrganizationId,
@@ -60,7 +61,7 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
   return (
     <CopilotKitProvider
       enableInspector={false}
-      runtimeUrl="/api/copilotkit"
+      runtimeUrl={apiUrl("/api/copilotkit")}
       credentials="include"
       headers={headers}
       properties={properties}
