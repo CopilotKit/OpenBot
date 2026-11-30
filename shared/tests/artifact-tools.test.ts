@@ -75,9 +75,9 @@ describe("the artifact tools", () => {
 
 describe("reading an answer back", () => {
   test("a write: the artifact and its new version", () => {
-    expect(readArtifactAnswer(JSON.stringify({ ok: true, artifact: REF }))).toEqual(
-      { ok: true, artifact: REF },
-    );
+    expect(
+      readArtifactAnswer(JSON.stringify({ ok: true, artifact: REF })),
+    ).toEqual({ ok: true, artifact: REF });
   });
 
   test("a stale write: the current version, so the Bot reads it again", () => {
@@ -124,7 +124,11 @@ describe("reading an answer back", () => {
         versions: [
           {
             version: 3,
-            author: { kind: "connected-bot", name: "Scout", onBehalfOf: "Dana" },
+            author: {
+              kind: "connected-bot",
+              name: "Scout",
+              onBehalfOf: "Dana",
+            },
             note: "Added December",
             createdAt: "2026-11-30T12:00:00.000Z",
             current: true,
@@ -185,8 +189,14 @@ describe("reading an answer back", () => {
 describe("the approval card for a share", () => {
   const target = { artifact: { id: REF.id, title: "Q4 launch plan" } };
   test.each([
-    [{ visibility: "public" }, "share “Q4 launch plan” with anyone who has the link"],
-    [{ visibility: "organization" }, "share “Q4 launch plan” with your organization"],
+    [
+      { visibility: "public" },
+      "share “Q4 launch plan” with anyone who has the link",
+    ],
+    [
+      { visibility: "organization" },
+      "share “Q4 launch plan” with your organization",
+    ],
     [{ visibility: "private" }, "make “Q4 launch plan” private"],
     [
       { add: [{ who: "sam@example.com", role: "viewer" }] },

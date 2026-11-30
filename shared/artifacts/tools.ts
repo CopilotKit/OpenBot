@@ -219,7 +219,9 @@ export const artifactPatchParameters = z.object({
     )
     .min(1)
     .max(1000)
-    .describe("JSON Patch (RFC 6902) operations, applied in order, all or none."),
+    .describe(
+      "JSON Patch (RFC 6902) operations, applied in order, all or none.",
+    ),
   note,
 });
 
@@ -493,7 +495,10 @@ export type ArtifactRefusal = {
  * (`"{\"ok\":true,...}"`), and a connected Bot's run hands it on as it was, so the same answer
  * reaches the app both ways and must read the same.
  */
-function parsedObject(text: unknown, depth = 0): Record<string, unknown> | null {
+function parsedObject(
+  text: unknown,
+  depth = 0,
+): Record<string, unknown> | null {
   if (typeof text === "object" && text !== null && !Array.isArray(text))
     return text as Record<string, unknown>;
   if (typeof text !== "string" || depth > 1) return null;

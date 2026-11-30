@@ -32,7 +32,9 @@ describe("artifacts first", () => {
     expect(said).toContain("use artifact_edit for a small change");
     expect(said).toContain("artifact_patch");
     expect(said).toContain("artifact_rewrite only when most of it changes");
-    expect(said).toContain("read it again and make your change on the current version");
+    expect(said).toContain(
+      "read it again and make your change on the current version",
+    );
     // OpenBot's design by default, the person's when they name one.
     expect(said).toContain("look like openbot by default");
     expect(said).toContain("shadcn");
@@ -52,7 +54,9 @@ describe("artifacts first", () => {
     const withComputer = flat(
       artifactsGuidance([...ARTIFACT_RUN, ...COMPUTER_RUN]).join(" "),
     );
-    expect(withComputer).toContain("build what an export can't make on your computer");
+    expect(withComputer).toContain(
+      "build what an export can't make on your computer",
+    );
   });
 
   test("a run that holds neither tool is told nothing", () => {
@@ -97,7 +101,9 @@ describe("artifacts first", () => {
       ]);
       // Said once.
       expect(
-        flat(sections.join(" ")).split("deliver substantial work as an artifact").length - 1,
+        flat(sections.join(" ")).split(
+          "deliver substantial work as an artifact",
+        ).length - 1,
       ).toBe(1);
     }
   });

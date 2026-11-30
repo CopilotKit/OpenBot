@@ -388,7 +388,9 @@ const SEND_FILE_LINES = [
  * built-in Bot and a connected AG-UI Bot are offered the same tools and told the same words, and a run
  * that holds neither (an orchestrator's own turn, a subagent, a check-in) is told nothing.
  */
-export function artifactsGuidance(tools: readonly { name: string }[]): string[] {
+export function artifactsGuidance(
+  tools: readonly { name: string }[],
+): string[] {
   const holds = (name: string) => tools.some((tool) => tool.name === name);
   const artifacts = holds(ARTIFACT_CREATE_TOOL);
   const sends = holds(SEND_FILE_TOOL);
