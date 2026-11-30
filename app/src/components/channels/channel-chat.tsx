@@ -1684,6 +1684,14 @@ export function ChannelChat({
    * does, and the box is left empty: handed back with Send ready, it only asked to be refused again.
    */
   const turnRefused = useRef(false);
+  /**
+   * The run going now already said why it failed, in its RUN_ERROR. The runtime's client then fails
+   * the run as well (`onRunFailed`, carrying the same words), which for a turn still counted here
+   * said the failure a second time and, said without the RUN_ERROR's code, dropped the way on that
+   * code draws: found in OpenBot Cloud's real product, where a Bot's agent refusing its key ended
+   * the turn with no link to the key. Cleared as each run starts.
+   */
+  const runErrorSaid = useRef(false);
   /** A run of the turn going here failed because its stream reached this browser out of shape. */
   const streamBroke = useRef(false);
   /** The person stopped the turn going here (Stop, or Send now): a run it aborted is not a failure. */
@@ -2524,7 +2532,15 @@ export function ChannelChat({
        */
       const refusedMessage = refused ? turnMessageId.current : null;
       const say = (sentence: Failure) => {
-        if (refusedMessage === null) return setRunError(sentence);
+        if (refusedMessage === null)
+          // The same failure said again without its code keeps the code (`RunFailure`).
+          return setRunError((shown) =>
+            shown?.code &&
+            shown.message === sentence.message &&
+            !(sentence as RunFailure).code
+              ? shown
+              : sentence,
+          );
         setRefusals((now) =>
           new Map(now).set(refusedMessage, sentence.message),
         );
@@ -2544,9 +2560,13 @@ export function ChannelChat({
     const subscription = agent.subscribe?.({
       // Both surfaces fall back to the same sentence, from the same place, so a person who uses
       // both is not told two different things about the same silence.
+      onRunInitialized: () => {
+        runErrorSaid.current = false;
+      },
       onRunErrorEvent: ({ event }) => {
         // Seen failing here is read, though the roster never hears of it (mark-read.ts).
         runEndedIn(channel.id);
+        runErrorSaid.current = true;
         fail(
           stoppedReason(event?.message),
           true,
@@ -2582,6 +2602,8 @@ export function ChannelChat({
            * after one, and said again here it was the refusal a second time, as the turn's last line.
            */
           if (stoppedHere.current || turnRefused.current) return;
+          // Nor a run whose RUN_ERROR already said why, code and all (`runErrorSaid`).
+          if (runErrorSaid.current) return;
           const said = laterRunFailure(error);
           // A request refused may be OpenBot holding off, which the server is asked about first.
           if (said)

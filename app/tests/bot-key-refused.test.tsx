@@ -90,8 +90,12 @@ const BOT: AgentProfile = {
   mine: true,
 };
 
-/** How the next `/run` ends: the RUN_ERROR it streams, with or without a code. */
-let plans: { message: string; code?: string }[] = [];
+/**
+ * How the next `/run` ends: the RUN_ERROR it streams, with or without a code. `thenFails` is the
+ * runtime's client failing the run after it as well, in the same words, as the client OpenBot runs
+ * through does (the run's stream errors once the RUN_ERROR is through).
+ */
+let plans: { message: string; code?: string; thenFails?: boolean }[] = [];
 let bot: AgentProfile = BOT;
 let recorded = new Map<string, unknown[]>();
 let stored = new Map<string, Message[]>();
@@ -123,7 +127,20 @@ function run(input: RunAgentInput): Response {
     ...(recorded.get(input.threadId) ?? []),
     ...events,
   ]);
-  return sse(events);
+  if (!plan.thenFails) return sse(events);
+  const frames = events
+    .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+    .join("");
+  return new NativeResponse(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(frames));
+        // Once the RUN_ERROR is through, the run itself fails, in the same words.
+        setTimeout(() => controller.error(new Error(plan.message)), 20);
+      },
+    }),
+    { headers: { "content-type": "text/event-stream" } },
+  );
 }
 
 beforeAll(() => {
@@ -285,6 +302,26 @@ test("a run the Bot's agent refused links to the Bot's key, live and after a rel
   expect(((await back.findByLabelText("Key")) as HTMLInputElement).type).toBe(
     "password",
   );
+});
+
+/*
+ * Found in the real product: the server's RUN_ERROR, code and all, reached the browser, and then
+ * the runtime's client failed the run too, in the same words. That second failure was said over the
+ * first without its code, and the turn ended with the sentence and no way to the key.
+ */
+test("the way to the key stays when the run fails again after its RUN_ERROR, and the failure is said once", async () => {
+  plans = [{ message: REFUSED, code: "BOT_KEY_REFUSED", thenFails: true }];
+  const view = open();
+  await send(view, "Summarise my inbox");
+  const link = await wayToKey(view);
+  expect(link.getAttribute("href")).toBe(`/bots/${BOT_ID}/setup/key`);
+  // Given the run's own failure time to land, the link is still there, under one sentence.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  });
+  expect(view.getByRole("link", { name: "Add a key" })).toBeTruthy();
+  expect(view.getAllByTestId("transcript-stopped")).toHaveLength(1);
+  expect(view.getAllByText(REFUSED)).toHaveLength(1);
 });
 
 test("a Bot that has a key is offered to replace it", async () => {
