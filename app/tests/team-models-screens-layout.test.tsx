@@ -80,6 +80,10 @@ const LISTING: ModelCatalogue = {
   default: "gpt-5.6-terra",
   listed: true,
   choosable: true,
+  imageModels: [
+    { id: "gpt-image-2", label: "GPT Image 2", vendor: "openai", edits: true },
+  ],
+  imageModel: "gpt-image-2",
   models: [
     { id: "gpt-6-sol", label: "GPT-6 Sol", vendor: "openai" },
     { id: "gpt-5.6-terra", label: "GPT-5.6 Terra", vendor: "openai" },

@@ -347,6 +347,8 @@ class FakeServer {
           ],
           choosable: false,
           listed: true,
+          imageModels: [],
+          imageModel: null,
         }),
       };
     if (path === MODEL_CATALOGUE) {
@@ -374,6 +376,18 @@ class FakeServer {
           ],
           choosable: false,
           listed: true,
+          // A Claude plan makes no pictures; an OpenAI key reaches its image model.
+          imageModels: own
+            ? []
+            : [
+                {
+                  id: "gpt-image-2",
+                  label: "GPT Image 2",
+                  vendor: "openai",
+                  edits: true,
+                },
+              ],
+          imageModel: own ? null : "gpt-image-2",
         }),
       };
     }
