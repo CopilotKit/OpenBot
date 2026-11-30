@@ -83,3 +83,39 @@ bun run typecheck
 ```
 
 Run desktop tests from `desktop/` to use its own dependency graph instead of the root's preload configuration. The real-engine tests need a registry on `OPENBOT_TEST_REGISTRY` (`docker run -d -p 127.0.0.1:5050:5000 registry:2`) and `pgvector/pgvector:pg17` on the engine; each runs in its own Compose project and removes its containers, volume and image tags.
+
+## Update settings and modal contract (draft foundation)
+
+The native page bridge adds `update_settings`, `set_update_channel` and `set_update_ui`.
+Existing `update_offer`, `check_update`, `dismiss_update` and `install_update` remain available.
+The offer can also contain release `notes` and a `phase`: `checking`, `downloading`, `verifying`,
+`installing` or `restarting`. An absent phase does not mean an update completed.
+
+`install_update` accepts an optional `version` naming the release the person approved. Every feed
+read during that install, including a mirror retry, must still name that version. A changed feed
+asks the person to check again. During the download, background checks cannot replace its offer.
+Only the updater verifies the signed bytes; these checks do not replace signature verification.
+
+A current app registers its modal listener through `set_update_ui`. The menu then opens that
+modal with the `openbot:show-update` window event. An older app or setup page keeps the native
+update dialog. Navigation clears the registration before another page loads.
+
+The channel preference uses `stable`, `nightly` or `dev`. Preview selection requires both native
+eligibility and a compiled HTTPS endpoint: `OPENBOT_NIGHTLY_UPDATE_ENDPOINT` or
+`OPENBOT_DEV_UPDATE_ENDPOINT`. `acknowledgedPreviewRisk: true` is also required when selecting a
+preview; it records explicit confirmation, not authorization. A saved preference is never an
+entitlement, and losing eligibility returns effective discovery to Stable without downgrading data.
+A signed internal build is eligible for update discovery only when deliberately built with
+`OPENBOT_UPDATE_BUILD_CHANNEL=nightly` or `dev` and its matching compiled endpoint. Ordinary
+internal builds and release candidates keep their existing behavior.
+
+**Preview delivery is not enabled by this foundation.** The current native account API returns an
+email address but no verified-email assertion or publisher entitlement. Native eligibility thus
+fails closed, and production settings offer Stable only. Local pages, self-hosted emails and saved
+preferences cannot enable previews. A trusted publisher identity source must be integrated before
+preview opt-in can be enabled. Signing, immutable preview publication and a disposable platform
+install/relaunch must also be verified before delivery is activated.
+
+This foundation does not persist a UI receipt across restart or report runtime migration success.
+The existing Start and recovery paths remain authoritative. The UI must not label a whole update
+complete merely because app replacement or restart succeeded.
