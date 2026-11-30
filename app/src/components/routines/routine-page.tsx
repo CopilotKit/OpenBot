@@ -64,6 +64,7 @@ import {
   type RoutineRunRecord,
   routinesQueryOptions,
 } from "@/lib/routines/queries";
+import { runSourceLabel } from "@/lib/routines/run-source";
 import { cn } from "@/lib/utils";
 import { lastRunLabel } from "@/lib/routines/words";
 import { queryClient } from "@/query-client";
@@ -110,12 +111,6 @@ export function runStatusOf(status: string) {
   return known[status] ?? null;
 }
 
-const RUN_SOURCE: Record<RoutineRunRecord["source"], string> = {
-  run_now: "Run now",
-  trigger: "Triggered",
-  schedule: "Scheduled",
-};
-
 /**
  * Every firing of one routine, newest first, each linking to the conversation it ran in. A run's
  * reason, a skipped one's included, is the server's own words under it; nothing is inferred from a
@@ -160,7 +155,7 @@ function RoutineRuns({ routine }: { routine: RoutineRecord }) {
                       </ItemTitle>
                     ) : null}
                     <ItemDescription>
-                      {RUN_SOURCE[run.source] ?? "Scheduled"} ·{" "}
+                      {runSourceLabel(run.source)} ·{" "}
                       {relativeTime(run.startedAt)}
                     </ItemDescription>
                     {run.error ? (
