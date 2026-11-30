@@ -34,6 +34,7 @@ import { Route as AuthedAppTeamsRouteImport } from './routes/_authed/_app/teams'
 import { Route as AuthedAppWindowsComputerRouteImport } from './routes/_authed/_app/windows-computer'
 import { Route as AuthedAdminIndexRouteImport } from './routes/_authed/admin/index'
 import { Route as AuthedAdminApprovalsRouteImport } from './routes/_authed/admin/approvals'
+import { Route as AuthedAdminArtifactsRouteImport } from './routes/_authed/admin/artifacts'
 import { Route as AuthedAdminAuditRouteImport } from './routes/_authed/admin/audit'
 import { Route as AuthedAdminBoundariesRouteImport } from './routes/_authed/admin/boundaries'
 import { Route as AuthedAdminComputersRouteImport } from './routes/_authed/admin/computers'
@@ -270,6 +271,11 @@ const AuthedAdminIndexRoute = AuthedAdminIndexRouteImport.update({
 const AuthedAdminApprovalsRoute = AuthedAdminApprovalsRouteImport.update({
   id: '/approvals',
   path: '/approvals',
+  getParentRoute: () => AuthedAdminRouteRoute,
+} as any)
+const AuthedAdminArtifactsRoute = AuthedAdminArtifactsRouteImport.update({
+  id: '/artifacts',
+  path: '/artifacts',
   getParentRoute: () => AuthedAdminRouteRoute,
 } as any)
 const AuthedAdminAuditRoute = AuthedAdminAuditRouteImport.update({
@@ -915,6 +921,7 @@ export interface FileRoutesByFullPath {
   '/teams': typeof AuthedAppTeamsRoute
   '/windows-computer': typeof AuthedAppWindowsComputerRoute
   '/admin/approvals': typeof AuthedAdminApprovalsRoute
+  '/admin/artifacts': typeof AuthedAdminArtifactsRoute
   '/admin/audit': typeof AuthedAdminAuditRoute
   '/admin/boundaries': typeof AuthedAdminBoundariesRoute
   '/admin/computers': typeof AuthedAdminComputersRoute
@@ -1049,6 +1056,7 @@ export interface FileRoutesByTo {
   '/teams': typeof AuthedAppTeamsRoute
   '/windows-computer': typeof AuthedAppWindowsComputerRoute
   '/admin/approvals': typeof AuthedAdminApprovalsRoute
+  '/admin/artifacts': typeof AuthedAdminArtifactsRoute
   '/admin/audit': typeof AuthedAdminAuditRoute
   '/admin/boundaries': typeof AuthedAdminBoundariesRoute
   '/admin/computers': typeof AuthedAdminComputersRoute
@@ -1187,6 +1195,7 @@ export interface FileRoutesById {
   '/_authed/_app/teams': typeof AuthedAppTeamsRoute
   '/_authed/_app/windows-computer': typeof AuthedAppWindowsComputerRoute
   '/_authed/admin/approvals': typeof AuthedAdminApprovalsRoute
+  '/_authed/admin/artifacts': typeof AuthedAdminArtifactsRoute
   '/_authed/admin/audit': typeof AuthedAdminAuditRoute
   '/_authed/admin/boundaries': typeof AuthedAdminBoundariesRoute
   '/_authed/admin/computers': typeof AuthedAdminComputersRoute
@@ -1327,6 +1336,7 @@ export interface FileRouteTypes {
     | '/teams'
     | '/windows-computer'
     | '/admin/approvals'
+    | '/admin/artifacts'
     | '/admin/audit'
     | '/admin/boundaries'
     | '/admin/computers'
@@ -1461,6 +1471,7 @@ export interface FileRouteTypes {
     | '/teams'
     | '/windows-computer'
     | '/admin/approvals'
+    | '/admin/artifacts'
     | '/admin/audit'
     | '/admin/boundaries'
     | '/admin/computers'
@@ -1598,6 +1609,7 @@ export interface FileRouteTypes {
     | '/_authed/_app/teams'
     | '/_authed/_app/windows-computer'
     | '/_authed/admin/approvals'
+    | '/_authed/admin/artifacts'
     | '/_authed/admin/audit'
     | '/_authed/admin/boundaries'
     | '/_authed/admin/computers'
@@ -1897,6 +1909,13 @@ declare module '@tanstack/react-router' {
       path: '/approvals'
       fullPath: '/admin/approvals'
       preLoaderRoute: typeof AuthedAdminApprovalsRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
+    '/_authed/admin/artifacts': {
+      id: '/_authed/admin/artifacts'
+      path: '/artifacts'
+      fullPath: '/admin/artifacts'
+      preLoaderRoute: typeof AuthedAdminArtifactsRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
     '/_authed/admin/audit': {
@@ -2688,6 +2707,7 @@ declare module '@tanstack/react-router' {
 
 interface AuthedAdminRouteRouteChildren {
   AuthedAdminApprovalsRoute: typeof AuthedAdminApprovalsRoute
+  AuthedAdminArtifactsRoute: typeof AuthedAdminArtifactsRoute
   AuthedAdminAuditRoute: typeof AuthedAdminAuditRoute
   AuthedAdminBoundariesRoute: typeof AuthedAdminBoundariesRoute
   AuthedAdminComputersRoute: typeof AuthedAdminComputersRoute
@@ -2731,6 +2751,7 @@ interface AuthedAdminRouteRouteChildren {
 
 const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminApprovalsRoute: AuthedAdminApprovalsRoute,
+  AuthedAdminArtifactsRoute: AuthedAdminArtifactsRoute,
   AuthedAdminAuditRoute: AuthedAdminAuditRoute,
   AuthedAdminBoundariesRoute: AuthedAdminBoundariesRoute,
   AuthedAdminComputersRoute: AuthedAdminComputersRoute,

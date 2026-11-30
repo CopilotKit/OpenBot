@@ -4,6 +4,7 @@ import {
   IconBulb,
   IconCloudCog,
   IconCode,
+  IconFileText,
   IconLayoutGrid,
   IconLockAccess,
   IconShieldCheck,
@@ -189,6 +190,13 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
           "Choose what people may do with Bots, for everybody and per role or group.",
         icon: IconLockAccess,
         linkOptions: { to: "/admin/permissions" },
+      },
+      {
+        title: "Artifacts",
+        description:
+          "Choose whether artifacts can have public links or be shared outside the organization, and how long versions are kept.",
+        icon: IconFileText,
+        linkOptions: { to: "/admin/artifacts" },
       },
       {
         title: "Identity providers",

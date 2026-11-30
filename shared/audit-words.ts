@@ -269,6 +269,15 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "learning.skill_closed": "Close a skill review",
   "learning.sharing_requested": "Ask to share a learned skill",
   "learning.sharing_decided": "Answer a request to share a learned skill",
+  "artifact.shared": "Share an artifact",
+  "artifact.unshared": "Stop sharing an artifact",
+  "artifact.visibility_changed": "Change who an artifact is open to",
+  "artifact.invited": "Invite someone outside to an artifact",
+  "artifact.invite_revoked": "Take back an artifact invitation",
+  "artifact.invite_redeemed": "Open an artifact with an invitation",
+  "artifact.access_requested": "Ask for access to an artifact",
+  "artifact.access_request_dismissed": "Turn down a request for access",
+  "artifact.policy_changed": "Change the artifact policy",
 };
 
 /**
