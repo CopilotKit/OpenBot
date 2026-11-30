@@ -1099,8 +1099,13 @@ components:
             activity changed (listBots, getBot, getBotLifecycle,
             getBotActivity). `routines`: a routine was made, changed or
             removed, or one of its runs started or ended (listRoutines,
-            listRoutineRuns). A client reads a value it doesn't know as
-            nothing it shows, and ignores it.
+            listRoutineRuns). `computers`: a Bot's computer changed hands
+            or is changing them (the Bot, or a person, has control; a
+            request for a person; the Bot asking a person to type a secret),
+            or it started, woke or went to sleep (getComputerControl, and
+            the botScreen channel, which a viewer may open again). A client
+            reads a value it doesn't know as nothing it shows, and ignores
+            it.
           items:
             type: string
             x-extensible-enum:
@@ -1108,6 +1113,7 @@ components:
               - needsYou
               - bots
               - routines
+              - computers
         organizationId:
           type: string
           description: >-
