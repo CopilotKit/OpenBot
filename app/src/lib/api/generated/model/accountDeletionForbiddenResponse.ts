@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The session signed in more than 10 minutes ago, so the person signs in again first (REAUTHENTICATE). Or the account is already scheduled to be deleted (ACCOUNT_PENDING_DELETION). Or the request was signed with an API key.
+ * The session signed in more than 10 minutes ago, so the person signs in again first (REAUTHENTICATE). Or the request was signed with an API key.
  */
 export type AccountDeletionForbiddenResponse = Problem;
