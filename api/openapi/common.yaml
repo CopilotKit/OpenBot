@@ -100,11 +100,12 @@ info:
     server already ran or is running is answered as such, `taken` from
     runComputerStep and the problems COMPUTER_STEP_RUNNING and
     COMPUTER_STEP_OUTCOME_UNKNOWN from a direct computer call that names
-    its step by threadId and toolCallId; and `conversation-work-turn`, a
+    its step by threadId and toolCallId; `conversation-work-turn`, a
     conversation's work can name the person's own turn that the server is
-    carrying on (kind turn). A request without a token is answered as
-    before its shape existed. A program of your own need not send the
-    header.
+    carrying on (kind turn); and, on the conversation events socket only,
+    `data-changed`, the socket is sent dataChanged (api/asyncapi.yaml). A
+    request without a token is answered as before its shape existed. A
+    program of your own need not send the header.
 
 
     Every answer carries `X-Request-Id`, the id OpenBot's server logs the
