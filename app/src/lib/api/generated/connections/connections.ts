@@ -63,6 +63,7 @@ import type {
   SharedConnection,
   SharedConnectionConflictResponse,
   SharedConnectionNotFoundResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -150,6 +151,7 @@ export const getListConnectionsQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -205,6 +207,7 @@ export type ListConnectionsQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -215,6 +218,7 @@ export function useListConnections<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -250,6 +254,7 @@ export function useListConnections<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -285,6 +290,7 @@ export function useListConnections<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -316,6 +322,7 @@ export function useListConnections<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -395,6 +402,7 @@ export const getGetConnectionQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | ConnectionNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -448,6 +456,7 @@ export type GetConnectionQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | ConnectionNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -458,6 +467,7 @@ export function useGetConnection<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | ConnectionNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -489,6 +499,7 @@ export function useGetConnection<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | ConnectionNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -520,6 +531,7 @@ export function useGetConnection<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | ConnectionNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -547,6 +559,7 @@ export function useGetConnection<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | ConnectionNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -643,6 +656,7 @@ export const getConnectAppMutationOptions = <
     | ConnectionForbiddenResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -700,6 +714,7 @@ export type ConnectAppMutationError =
   | ConnectionForbiddenResponse
   | AppNotFoundResponse
   | ConnectionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | ConnectionsUnavailableResponse
@@ -722,6 +737,7 @@ export const useConnectApp = <
     | ConnectionForbiddenResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -806,6 +822,7 @@ export const getConfirmConnectionMutationOptions = <
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -862,6 +879,7 @@ export type ConfirmConnectionMutationError =
   | OwnOnlyResponse
   | AppNotFoundResponse
   | ConnectionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | ConnectionsUnavailableResponse
@@ -883,6 +901,7 @@ export const useConfirmConnection = <
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -967,6 +986,7 @@ export const getRecheckConnectionMutationOptions = <
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -1023,6 +1043,7 @@ export type RecheckConnectionMutationError =
   | OwnOnlyResponse
   | AppNotFoundResponse
   | ConnectionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | ConnectionsUnavailableResponse
@@ -1044,6 +1065,7 @@ export const useRecheckConnection = <
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -1127,6 +1149,7 @@ export const getDisconnectAppMutationOptions = <
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -1183,6 +1206,7 @@ export type DisconnectAppMutationError =
   | OwnOnlyResponse
   | AppNotFoundResponse
   | ConnectionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | ConnectionsUnavailableResponse
@@ -1204,6 +1228,7 @@ export const useDisconnectApp = <
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -1273,6 +1298,7 @@ export const getGetConnectionDisconnectPreviewQueryOptions = <
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -1333,6 +1359,7 @@ export type GetConnectionDisconnectPreviewQueryError =
   | OwnOnlyResponse
   | AppNotFoundResponse
   | ConnectionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | ConnectionsUnavailableResponse
@@ -1346,6 +1373,7 @@ export function useGetConnectionDisconnectPreview<
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -1384,6 +1412,7 @@ export function useGetConnectionDisconnectPreview<
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -1422,6 +1451,7 @@ export function useGetConnectionDisconnectPreview<
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -1456,6 +1486,7 @@ export function useGetConnectionDisconnectPreview<
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -1538,6 +1569,7 @@ export const getGetConnectionAuthorizationsQueryOptions = <
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ConnectionsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1597,6 +1629,7 @@ export type GetConnectionAuthorizationsQueryError =
   | OwnOnlyResponse
   | AppNotFoundResponse
   | ConnectionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ConnectionsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1609,6 +1642,7 @@ export function useGetConnectionAuthorizations<
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ConnectionsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1646,6 +1680,7 @@ export function useGetConnectionAuthorizations<
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ConnectionsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1683,6 +1718,7 @@ export function useGetConnectionAuthorizations<
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ConnectionsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1716,6 +1752,7 @@ export function useGetConnectionAuthorizations<
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ConnectionsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1818,6 +1855,7 @@ export const getAuthorizeConnectionActionMutationOptions = <
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -1875,6 +1913,7 @@ export type AuthorizeConnectionActionMutationError =
   | OwnOnlyResponse
   | AppNotFoundResponse
   | ConnectionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | ConnectionsUnavailableResponse
@@ -1897,6 +1936,7 @@ export const useAuthorizeConnectionAction = <
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -1985,6 +2025,7 @@ export const getListConnectedAccountsQueryOptions = <
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -2046,6 +2087,7 @@ export type ListConnectedAccountsQueryError =
   | OwnOnlyResponse
   | AppNotFoundResponse
   | ConnectionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | ConnectionsUnavailableResponse
@@ -2059,6 +2101,7 @@ export function useListConnectedAccounts<
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -2098,6 +2141,7 @@ export function useListConnectedAccounts<
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -2137,6 +2181,7 @@ export function useListConnectedAccounts<
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -2172,6 +2217,7 @@ export function useListConnectedAccounts<
     | OwnOnlyResponse
     | AppNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -2278,6 +2324,7 @@ export const getMakeConnectedAccountDefaultMutationOptions = <
     | OwnOnlyResponse
     | ConnectedAccountNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ConnectionsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2334,6 +2381,7 @@ export type MakeConnectedAccountDefaultMutationError =
   | OwnOnlyResponse
   | ConnectedAccountNotFoundResponse
   | ConnectionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ConnectionsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -2355,6 +2403,7 @@ export const useMakeConnectedAccountDefault = <
     | OwnOnlyResponse
     | ConnectedAccountNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ConnectionsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2448,6 +2497,7 @@ export const getDisconnectConnectedAccountMutationOptions = <
     | OwnOnlyResponse
     | ConnectedAccountNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -2505,6 +2555,7 @@ export type DisconnectConnectedAccountMutationError =
   | OwnOnlyResponse
   | ConnectedAccountNotFoundResponse
   | ConnectionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | ConnectionsUnavailableResponse
@@ -2527,6 +2578,7 @@ export const useDisconnectConnectedAccount = <
     | OwnOnlyResponse
     | ConnectedAccountNotFoundResponse
     | ConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -2595,6 +2647,7 @@ export const getGetSharedConnectionQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SharedConnectionNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2646,6 +2699,7 @@ export type GetSharedConnectionQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | SharedConnectionNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2656,6 +2710,7 @@ export function useGetSharedConnection<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SharedConnectionNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2690,6 +2745,7 @@ export function useGetSharedConnection<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SharedConnectionNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2724,6 +2780,7 @@ export function useGetSharedConnection<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SharedConnectionNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2754,6 +2811,7 @@ export function useGetSharedConnection<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SharedConnectionNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2851,6 +2909,7 @@ export const getConnectSharedAppMutationOptions = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | SharedConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -2907,6 +2966,7 @@ export type ConnectSharedAppMutationError =
   | AdminOnlyResponse
   | AppNotFoundResponse
   | SharedConnectionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | ConnectionsUnavailableResponse
@@ -2928,6 +2988,7 @@ export const useConnectSharedApp = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | SharedConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -3010,6 +3071,7 @@ export const getConfirmSharedConnectionMutationOptions = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | SharedConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -3065,6 +3127,7 @@ export type ConfirmSharedConnectionMutationError =
   | AdminOnlyResponse
   | AppNotFoundResponse
   | SharedConnectionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | ConnectionsUnavailableResponse
@@ -3085,6 +3148,7 @@ export const useConfirmSharedConnection = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | SharedConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -3170,6 +3234,7 @@ export const getRecheckSharedConnectionMutationOptions = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | SharedConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -3225,6 +3290,7 @@ export type RecheckSharedConnectionMutationError =
   | AdminOnlyResponse
   | AppNotFoundResponse
   | SharedConnectionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | ConnectionsUnavailableResponse
@@ -3245,6 +3311,7 @@ export const useRecheckSharedConnection = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | SharedConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -3330,6 +3397,7 @@ export const getDisconnectSharedAppMutationOptions = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | SharedConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -3380,6 +3448,7 @@ export type DisconnectSharedAppMutationError =
   | AdminOnlyResponse
   | AppNotFoundResponse
   | SharedConnectionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | ConnectionsUnavailableResponse
@@ -3400,6 +3469,7 @@ export const useDisconnectSharedApp = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | SharedConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -3469,6 +3539,7 @@ export const getGetSharedConnectionAuthorizationsQueryOptions = <
     | ForbiddenResponse
     | AppNotFoundResponse
     | SharedConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ConnectionsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3525,6 +3596,7 @@ export type GetSharedConnectionAuthorizationsQueryError =
   | ForbiddenResponse
   | AppNotFoundResponse
   | SharedConnectionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ConnectionsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -3537,6 +3609,7 @@ export function useGetSharedConnectionAuthorizations<
     | ForbiddenResponse
     | AppNotFoundResponse
     | SharedConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ConnectionsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3573,6 +3646,7 @@ export function useGetSharedConnectionAuthorizations<
     | ForbiddenResponse
     | AppNotFoundResponse
     | SharedConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ConnectionsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3609,6 +3683,7 @@ export function useGetSharedConnectionAuthorizations<
     | ForbiddenResponse
     | AppNotFoundResponse
     | SharedConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ConnectionsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3641,6 +3716,7 @@ export function useGetSharedConnectionAuthorizations<
     | ForbiddenResponse
     | AppNotFoundResponse
     | SharedConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ConnectionsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3739,6 +3815,7 @@ export const getAuthorizeSharedConnectionActionMutationOptions = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | SharedConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse
@@ -3796,6 +3873,7 @@ export type AuthorizeSharedConnectionActionMutationError =
   | AdminOnlyResponse
   | AppNotFoundResponse
   | SharedConnectionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | ConnectionsUnavailableResponse
@@ -3817,6 +3895,7 @@ export const useAuthorizeSharedConnectionAction = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | SharedConnectionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | ConnectionsUnavailableResponse

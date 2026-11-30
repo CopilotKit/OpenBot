@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * Too many enrollment codes are live for this person at once.
+ * Too many enrollment codes are live for this person at once. Or the caller is asking too fast for the limit every signed-in operation has (TooManyRequests), answered with RATE_LIMITED and Retry-After.
  */
 export type TooManyWindowsComputerEnrollmentCodesResponse = Problem;

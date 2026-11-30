@@ -217,8 +217,8 @@ tokens. A screen draws with them and adds no look of its own. Sizes stay: this l
 things are drawn, not how big they are.
 
 1. **Colors.** Only the scheme's tokens, as above.
-2. **Type.** Inter and the type scale in `theme.css`. Controls, rows and navigation are `text-sm`;
-   labels, times and counts are `text-xs`. No text size written by hand (`text-[13px]`).
+2. **Type.** Figtree and the type scale in `theme.css`. Controls, rows and navigation are
+   `text-sm`; labels, times and counts are `text-xs`. No text size written by hand (`text-[13px]`).
 3. **Corners.** All from `--radius`, 10px, the design's radius base. Controls are `rounded-md`
    (8px), cards and the page's panel `rounded-lg` (10px), menus, dialogs and the message box
    `rounded-xl` (14px), round things `rounded-full`. `rounded-none` squares a part off. No other

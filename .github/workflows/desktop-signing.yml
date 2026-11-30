@@ -137,6 +137,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
+      # Go builds the 1Password helper (desktop/scripts/onepassword-helper.ts) with CGO_ENABLED=0, so
+      # no C compiler. The same release as Desktop macOS signing, and no cache, by the rule above.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.26.11
+          cache: false
       - name: Install pinned AzureSignTool
         run: |
           $toolDirectory = Join-Path $env:RUNNER_TEMP 'azuresigntool-7.0.1'
@@ -196,25 +202,30 @@ jobs:
           if ($installers.Count -ne 1) { throw 'Expected exactly one NSIS installer.' }
           & 7z e $installers[0].FullName '-odesktop/signed-app' '-r' '-y' 'openbot-desktop.exe'
           if ($LASTEXITCODE -ne 0) { throw 'Could not extract signed app from NSIS installer.' }
+          # The 1Password helper, signed by signed-build.ts before the app was built.
+          & 7z e $installers[0].FullName '-odesktop/signed-app' '-r' '-y' 'openbot-1password.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not extract the 1Password helper from NSIS installer.' }
+          if (-not (Test-Path -LiteralPath 'desktop/signed-app/openbot-1password.exe' -PathType Leaf)) { throw 'The installer has no 1Password helper.' }
       # The CLI is in what people install, not only in the build folder.
       - name: Verify the installer carries the Intelligence CLI
         run: |
           $installers = @(Get-ChildItem 'desktop/src-tauri/target/release/bundle/nsis/*-setup.exe' -File)
           $listing = & 7z l $installers[0].FullName
           if ($LASTEXITCODE -ne 0) { throw 'Could not list the NSIS installer.' }
-          foreach ($file in @('cli-bundle\runtime\node.exe', 'cli-bundle\cli\index.js')) {
+          foreach ($file in @('cli-bundle\runtime\node.exe', 'cli-bundle\cli\index.js', 'onepassword-helper\openbot-1password.exe')) {
             if (-not ($listing | Select-String -SimpleMatch $file)) { throw "The installer has no $file." }
           }
-      - name: Verify publisher, trust, and timestamp on both executables
+      - name: Verify publisher, trust, and timestamp on every executable
         run: |
           $build = Get-Content desktop/build-version.json -Raw | ConvertFrom-Json
-          ./desktop/scripts/verify-windows-signatures.ps1 -ExpectedVersion $build.version
+          ./desktop/scripts/verify-windows-signatures.ps1 -ExpectedVersion $build.version -HelperPath desktop/signed-app/openbot-1password.exe
       - name: Retain verified binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: openbot-windows-signed-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             desktop/signed-app/openbot-desktop.exe
+            desktop/signed-app/openbot-1password.exe
             desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
             desktop/build-version.json
           if-no-files-found: error

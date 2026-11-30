@@ -3069,6 +3069,18 @@
           "markdownDescription": "Enables the notify command without any pre-configured scope."
         },
         {
+          "description": "Enables the onepassword_available command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-onepassword-available",
+          "markdownDescription": "Enables the onepassword_available command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the onepassword_fill command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-onepassword-fill",
+          "markdownDescription": "Enables the onepassword_fill command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_logs command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:allow-open-logs",
@@ -3307,6 +3319,18 @@
           "type": "string",
           "const": "openbot-desktop:deny-notify",
           "markdownDescription": "Denies the notify command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the onepassword_available command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-onepassword-available",
+          "markdownDescription": "Denies the onepassword_available command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the onepassword_fill command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-onepassword-fill",
+          "markdownDescription": "Denies the onepassword_fill command without any pre-configured scope."
         },
         {
           "description": "Denies the open_logs command without any pre-configured scope.",

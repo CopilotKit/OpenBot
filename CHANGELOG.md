@@ -11,7 +11,18 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Rounder corners, the same in every skin.** Corners are a touch rounder: 10px on cards, 8px on
   buttons and fields, 14px on menus and dialogs, as OpenBot Desktop's setup window already had.
   OpenDuet, OpenFuse and OpenDots take the same corners instead of their own.
-
+- **Text in Figtree, in every app.** The web app, OpenBot Desktop and the browser extension set
+  their text in Figtree instead of Inter, at the same sizes. Figtree has Latin letters only:
+  Cyrillic, Greek and other scripts are drawn in the computer's own face.
+- **OpenBot Desktop's restart screens look like the rest of setup.** Starting OpenBot, an update
+  this computer has no room for, OpenBot stopped, and OpenBot needing a newer version of the app
+  were one column, so the window changed shape when an update stopped. Now each has the sidebar:
+  what OpenBot is doing (Updating OpenBot or Starting OpenBot) over its steps, and the page beside
+  it. A running update starts at the top of the page, not partway down, and a screen that stopped
+  leads with what to do.
+- **Home's background now reaches the top of the page.** The soft glow and rings of dots behind
+  the message box stopped about 80px down, with a hard edge under a plain band. Now they run to the
+  top, behind the sidebar button.
 - **Moving your Bots into the organization you work in starts one move, however often you press
   it.** The bar that says your Bots are in another of your organizations offered Move them to it
   again after a reload while a move was still running, and a quick second press could start another

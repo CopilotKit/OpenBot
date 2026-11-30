@@ -65,6 +65,7 @@ import type {
   ServiceTermsConflictResponse,
   SignInUnavailableResponse,
   StandingInstructions,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UpdatePersonHeaders,
@@ -151,6 +152,7 @@ export const getListPeopleQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -192,6 +194,7 @@ export type ListPeopleQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -202,6 +205,7 @@ export function useListPeople<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -232,6 +236,7 @@ export function useListPeople<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -262,6 +267,7 @@ export function useListPeople<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -288,6 +294,7 @@ export function useListPeople<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -355,6 +362,7 @@ export const getGetPersonQueryOptions = <
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -398,6 +406,7 @@ export type GetPersonQueryError =
   | UnauthenticatedResponse
   | PersonForbiddenResponse
   | PersonNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -408,6 +417,7 @@ export function useGetPerson<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -438,6 +448,7 @@ export function useGetPerson<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -468,6 +479,7 @@ export function useGetPerson<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -494,6 +506,7 @@ export function useGetPerson<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -586,6 +599,7 @@ export const getUpdatePersonMutationOptions = <
     | PersonForbiddenResponse
     | PersonNotFoundResponse
     | PersonConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -640,6 +654,7 @@ export type UpdatePersonMutationError =
   | PersonForbiddenResponse
   | PersonNotFoundResponse
   | PersonConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdatePersonMutationVariables = {
@@ -659,6 +674,7 @@ export const useUpdatePerson = <
     | PersonForbiddenResponse
     | PersonNotFoundResponse
     | PersonConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -739,6 +755,7 @@ export const getRevokePersonAccessMutationOptions = <
     | AdminOnlyResponse
     | PersonNotFoundResponse
     | PersonConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -792,6 +809,7 @@ export type RevokePersonAccessMutationError =
   | AdminOnlyResponse
   | PersonNotFoundResponse
   | PersonConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RevokePersonAccessMutationVariables = {
@@ -810,6 +828,7 @@ export const useRevokePersonAccess = <
     | AdminOnlyResponse
     | PersonNotFoundResponse
     | PersonConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -893,6 +912,7 @@ export const getRestorePersonAccessMutationOptions = <
     | AdminOnlyResponse
     | PersonNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -946,6 +966,7 @@ export type RestorePersonAccessMutationError =
   | AdminOnlyResponse
   | PersonNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RestorePersonAccessMutationVariables = {
@@ -964,6 +985,7 @@ export const useRestorePersonAccess = <
     | AdminOnlyResponse
     | PersonNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1053,6 +1075,7 @@ export const getAdvanceOnboardingMutationOptions = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1107,6 +1130,7 @@ export type AdvanceOnboardingMutationError =
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type AdvanceOnboardingMutationVariables = {
@@ -1126,6 +1150,7 @@ export const useAdvanceOnboarding = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1206,6 +1231,7 @@ export const getCompleteOnboardingMutationOptions = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1259,6 +1285,7 @@ export type CompleteOnboardingMutationError =
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CompleteOnboardingMutationVariables = {
@@ -1277,6 +1304,7 @@ export const useCompleteOnboarding = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1343,6 +1371,7 @@ export const getGetServiceTermsQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1394,6 +1423,7 @@ export type GetServiceTermsQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | PersonNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1404,6 +1434,7 @@ export function useGetServiceTerms<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1438,6 +1469,7 @@ export function useGetServiceTerms<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1472,6 +1504,7 @@ export function useGetServiceTerms<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1502,6 +1535,7 @@ export function useGetServiceTerms<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1599,6 +1633,7 @@ export const getAcceptServiceTermsMutationOptions = <
     | OwnOnlyResponse
     | PersonNotFoundResponse
     | ServiceTermsConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1653,6 +1688,7 @@ export type AcceptServiceTermsMutationError =
   | OwnOnlyResponse
   | PersonNotFoundResponse
   | ServiceTermsConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type AcceptServiceTermsMutationVariables = {
@@ -1672,6 +1708,7 @@ export const useAcceptServiceTerms = <
     | OwnOnlyResponse
     | PersonNotFoundResponse
     | ServiceTermsConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1738,6 +1775,7 @@ export const getGetStandingInstructionsQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1792,6 +1830,7 @@ export type GetStandingInstructionsQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1802,6 +1841,7 @@ export function useGetStandingInstructions<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1836,6 +1876,7 @@ export function useGetStandingInstructions<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1870,6 +1911,7 @@ export function useGetStandingInstructions<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1900,6 +1942,7 @@ export function useGetStandingInstructions<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1997,6 +2040,7 @@ export const getUpdateStandingInstructionsMutationOptions = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2051,6 +2095,7 @@ export type UpdateStandingInstructionsMutationError =
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateStandingInstructionsMutationVariables = {
@@ -2070,6 +2115,7 @@ export const useUpdateStandingInstructions = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2136,6 +2182,7 @@ export const getGetPreferencesQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2182,6 +2229,7 @@ export type GetPreferencesQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2192,6 +2240,7 @@ export function useGetPreferences<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2222,6 +2271,7 @@ export function useGetPreferences<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2252,6 +2302,7 @@ export function useGetPreferences<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2278,6 +2329,7 @@ export function useGetPreferences<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2371,6 +2423,7 @@ export const getUpdatePreferencesMutationOptions = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2425,6 +2478,7 @@ export type UpdatePreferencesMutationError =
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdatePreferencesMutationVariables = {
@@ -2444,6 +2498,7 @@ export const useUpdatePreferences = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2507,6 +2562,7 @@ export const getGetCompanySignInQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2558,6 +2614,7 @@ export type GetCompanySignInQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2568,6 +2625,7 @@ export function useGetCompanySignIn<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2602,6 +2660,7 @@ export function useGetCompanySignIn<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2636,6 +2695,7 @@ export function useGetCompanySignIn<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2666,6 +2726,7 @@ export function useGetCompanySignIn<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2763,6 +2824,7 @@ export const getCreateCompanySignInTicketMutationOptions = <
     | CompanySignInTicketForbiddenResponse
     | CompanySignInProviderNotFoundResponse
     | CompanySignInTicketConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2819,6 +2881,7 @@ export type CreateCompanySignInTicketMutationError =
   | CompanySignInTicketForbiddenResponse
   | CompanySignInProviderNotFoundResponse
   | CompanySignInTicketConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | SignInUnavailableResponse
   | UnexpectedErrorResponse;
@@ -2839,6 +2902,7 @@ export const useCreateCompanySignInTicket = <
     | CompanySignInTicketForbiddenResponse
     | CompanySignInProviderNotFoundResponse
     | CompanySignInTicketConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2891,6 +2955,7 @@ export const getGetAccountDeletionQueryOptions = <
   TError =
     | UnauthenticatedResponse
     | AccountDeletionSignInOnlyResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(options?: {
@@ -2924,6 +2989,7 @@ export type GetAccountDeletionQueryResult = NonNullable<
 export type GetAccountDeletionQueryError =
   | UnauthenticatedResponse
   | AccountDeletionSignInOnlyResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2932,6 +2998,7 @@ export function useGetAccountDeletion<
   TError =
     | UnauthenticatedResponse
     | AccountDeletionSignInOnlyResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2962,6 +3029,7 @@ export function useGetAccountDeletion<
   TError =
     | UnauthenticatedResponse
     | AccountDeletionSignInOnlyResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2992,6 +3060,7 @@ export function useGetAccountDeletion<
   TError =
     | UnauthenticatedResponse
     | AccountDeletionSignInOnlyResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3018,6 +3087,7 @@ export function useGetAccountDeletion<
   TError =
     | UnauthenticatedResponse
     | AccountDeletionSignInOnlyResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3101,6 +3171,7 @@ export const getRequestAccountDeletionMutationOptions = <
     | AccountDeletionForbiddenResponse
     | AccountDeletionConflictResponse
     | AccountDeletionNotConfirmedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3149,6 +3220,7 @@ export type RequestAccountDeletionMutationError =
   | AccountDeletionForbiddenResponse
   | AccountDeletionConflictResponse
   | AccountDeletionNotConfirmedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RequestAccountDeletionMutationVariables = {
@@ -3166,6 +3238,7 @@ export const useRequestAccountDeletion = <
     | AccountDeletionForbiddenResponse
     | AccountDeletionConflictResponse
     | AccountDeletionNotConfirmedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3240,6 +3313,7 @@ export const getCancelAccountDeletionMutationOptions = <
     | UnauthenticatedResponse
     | AccountDeletionSignInOnlyResponse
     | AccountDeletionUnderWayResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3287,6 +3361,7 @@ export type CancelAccountDeletionMutationError =
   | UnauthenticatedResponse
   | AccountDeletionSignInOnlyResponse
   | AccountDeletionUnderWayResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CancelAccountDeletionMutationVariables = {
@@ -3302,6 +3377,7 @@ export const useCancelAccountDeletion = <
     | UnauthenticatedResponse
     | AccountDeletionSignInOnlyResponse
     | AccountDeletionUnderWayResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

@@ -156,6 +156,7 @@ export const getListBotAppsResponseMock = (): BotAppPage => ({
       connectedAt: "2026-11-10T08:15:00.000Z",
       requestKind: null,
       pendingRequest: null,
+      restrictedBy: null,
     },
     {
       id: "routines",
@@ -175,6 +176,7 @@ export const getListBotAppsResponseMock = (): BotAppPage => ({
       connectedAt: null,
       requestKind: null,
       pendingRequest: null,
+      restrictedBy: null,
     },
   ],
   nextCursor: null,
@@ -198,6 +200,7 @@ export const getGetBotAppResponseMock = (): BotApp => ({
   connectedAt: null,
   requestKind: null,
   pendingRequest: null,
+  restrictedBy: null,
 });
 
 export const getGiveBotAppResponseMock = (): BotAppGiven => ({
@@ -224,6 +227,8 @@ export const getApproveBotAppResponseMock = (): AppAccessApproval => ({
     resolvedAt: "2026-11-14T10:00:00.000Z",
     resolvedBy: "user_9a1d",
     actions: [],
+    note: null,
+    urgent: false,
   },
   enabled: false,
   granted: ["notion/notion-fetch", "notion/notion-search"],

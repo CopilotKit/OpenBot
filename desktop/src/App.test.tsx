@@ -250,6 +250,24 @@ function expectStandardSheet(heading: HTMLElement) {
   expect(sheet?.querySelector(".lede, [role=status]")).not.toBeNull();
 }
 
+/**
+ * A restart that runs: its one heading, the task, is in the sidebar over its stages, beside the
+ * inset page that holds what is happening now.
+ */
+function expectRestartRail(heading: HTMLElement): HTMLElement {
+  const rail = heading.closest("aside.rail.update-history");
+  expect(rail).not.toBeNull();
+  expect(rail?.parentElement?.tagName).toBe("MAIN");
+  expect(rail?.parentElement?.classList.contains("with-progress-rail")).toBe(
+    true,
+  );
+  const sheet = rail?.nextElementSibling as HTMLElement;
+  expect(sheet?.matches(".sheet.connection-sheet.restart-layout")).toBe(true);
+  expect(sheet?.querySelector("h1")).toBeNull();
+  expect(rail?.parentElement?.children).toHaveLength(2);
+  return sheet;
+}
+
 /** Shutdown's one heading is in the progress sidebar, beside the current task's inset pane. */
 function expectShutdownSheet(heading: HTMLElement) {
   const rail = heading.closest("aside.rail.quit-rail");
@@ -323,13 +341,25 @@ function expectCompletedMilestones(
   view: ReturnType<typeof render>,
   names: string[],
 ) {
-  const local = within(
-    view.getByRole("region", { name: "OpenBot on this computer" }),
+  const local = within(localRegion(view));
+  // A restart's stages are in its sidebar, the current one among them, and the page has none.
+  const rail = view.container.querySelector<HTMLElement>(
+    "main > aside.update-history",
   );
-  const rows = local.queryAllByRole("listitem");
+  if (rail) expect(local.queryAllByRole("listitem")).toEqual([]);
+  const rows = rail
+    ? within(rail)
+        .queryAllByRole("listitem")
+        .filter((row) => within(row).queryByText("Complete"))
+    : local.queryAllByRole("listitem");
   expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual(names);
   for (const row of rows)
     expect(within(row).getByText("Complete")).toBeTruthy();
+}
+
+/** The page's part about OpenBot on this computer: its rows, not the sidebar's stages. */
+function localRegion(view: ReturnType<typeof render>) {
+  return view.getByRole("region", { name: "OpenBot on this computer" });
 }
 
 /** A status line that is still working: its words, with the setup rows' spinner beside them. */
@@ -3454,7 +3484,9 @@ test("a start that wakes the computer's software and updates OpenBot says it in 
   const seen = (beat: string) => {
     if (beat !== "running on the version it had") {
       expect(
-        view.queryByRole("listitem", { name: "Getting OpenBot ready" }),
+        within(localRegion(view)).queryByRole("listitem", {
+          name: "Getting OpenBot ready",
+        }),
       ).toBeNull();
       expectCompletedMilestones(view, [
         "Setting up OpenBot",
@@ -3468,7 +3500,11 @@ test("a start that wakes the computer's software and updates OpenBot says it in 
       text: view.container.textContent ?? "",
       behind: behindNow(view),
     });
+    // The page beside the sidebar, whose stages count steps of their own.
+    pages[beat] =
+      view.container.querySelector("main > .sheet")?.textContent ?? "";
   };
+  const pages: Record<string, string> = {};
   await view.findByRole("heading", { name: "Starting OpenBot" });
   await emitProgress({
     step: "start-machine",
@@ -3505,14 +3541,14 @@ test("a start that wakes the computer's software and updates OpenBot says it in 
   expect(said["waking the software"]).toContain(
     "Starting the software OpenBot runs onAbout a minute left · 0s so far",
   );
-  // The journey owns the current operation, without a duplicate row or step count.
+  // The journey owns the current operation, without a duplicate row or step count in the page.
   expect(said["waking the software"]).not.toContain("In progress");
   for (const beat of [
     "waking the software",
     "updating",
     "downloading the update",
   ])
-    expect(said[beat]).not.toMatch(/Step \d of \d/);
+    expect(pages[beat]).not.toMatch(/Step \d of \d/);
   expect(said.updating).toContain(
     "Getting the update readyAbout 2 minutes left",
   );
@@ -4665,7 +4701,7 @@ test("Stop OpenBot and Show OpenBot say what they are doing at once", async () =
   expect(view.queryByText("Stopping OpenBot…")).toBeNull();
 });
 
-test("relaunch's Starting and Opening screens use the standard setup column", async () => {
+test("relaunch's Starting screen names its task in the sidebar, and Stopped and Opening keep one column", async () => {
   setupConnectedLocalStack(
     "/tmp/local-eval-relaunch-layout",
     localStatus("ready", "valid"),
@@ -4678,10 +4714,11 @@ test("relaunch's Starting and Opening screens use the standard setup column", as
   const starting = await view.findByRole("heading", {
     name: "Starting OpenBot",
   });
-  expectStandardSheet(starting);
-  const sheet = starting.closest(".sheet") as HTMLElement;
+  const sheet = expectRestartRail(starting);
   expect(
-    await within(sheet).findByRole("list", { name: "Setup progress" }),
+    await within(starting.closest("aside") as HTMLElement).findByRole("list", {
+      name: "Stages",
+    }),
   ).toBeTruthy();
   expect(within(sheet).getByRole("button", { name: "Cancel" })).toBeTruthy();
   await act(async () => status.resolve(localStatus("ready", "valid")));
@@ -4840,9 +4877,11 @@ test("relaunch with Docker Desktop quit opens it, says so, and starts once it an
   await view.findByRole("heading", { name: "Starting OpenBot" });
   await emitDockerHandOff();
   expectJourney(view, DOCKER_HAND_OFF);
-  // The hand-off is the journey's current operation, above only completed milestones.
+  // The hand-off is the journey's current operation; the stages are the sidebar's.
   expect(
-    view.queryByRole("listitem", { name: "Getting OpenBot ready" }),
+    within(localRegion(view)).queryByRole("listitem", {
+      name: "Getting OpenBot ready",
+    }),
   ).toBeNull();
   expectCompletedMilestones(view, ["Setting up OpenBot", "Connecting OpenBot"]);
   expect(view.getAllByRole("progressbar")).toHaveLength(1);
@@ -7335,7 +7374,8 @@ test("the last quit's notices go once Start runs, and a Start that stops says on
   expect(view.getByRole("alert").textContent).toContain(notice);
 
   await userEvent.click(view.getByRole("button", { name: "Start OpenBot" }));
-  const row = await view.findByRole("listitem", {
+  // The row that stopped, in the page with what it said; the sidebar has its name only.
+  const row = await within(localRegion(view)).findByRole("listitem", {
     name: "Getting OpenBot ready",
   });
   await waitFor(() =>

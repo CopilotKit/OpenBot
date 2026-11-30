@@ -37,6 +37,7 @@ import type {
   PhoneVerification,
   ServerErrorResponse,
   TextMessagesUnavailableResponse,
+  TooManyRequestsResponse,
   TransportUnavailableResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
@@ -127,6 +128,7 @@ export const getListDestinationsQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -182,6 +184,7 @@ export type ListDestinationsQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -192,6 +195,7 @@ export function useListDestinations<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -227,6 +231,7 @@ export function useListDestinations<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -262,6 +267,7 @@ export function useListDestinations<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -293,6 +299,7 @@ export function useListDestinations<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -392,6 +399,7 @@ export const getLinkChatDestinationMutationOptions = <
     | DestinationForbiddenResponse
     | TransportUnavailableResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -446,6 +454,7 @@ export type LinkChatDestinationMutationError =
   | DestinationForbiddenResponse
   | TransportUnavailableResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type LinkChatDestinationMutationVariables = {
@@ -465,6 +474,7 @@ export const useLinkChatDestination = <
     | DestinationForbiddenResponse
     | TransportUnavailableResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -554,6 +564,7 @@ export const getVerifyPhoneDestinationMutationOptions = <
     | OwnOnlyResponse
     | TransportUnavailableResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | TextMessagesUnavailableResponse
     | UnexpectedErrorResponse,
@@ -609,6 +620,7 @@ export type VerifyPhoneDestinationMutationError =
   | OwnOnlyResponse
   | TransportUnavailableResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | TextMessagesUnavailableResponse
   | UnexpectedErrorResponse;
@@ -629,6 +641,7 @@ export const useVerifyPhoneDestination = <
     | OwnOnlyResponse
     | TransportUnavailableResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | TextMessagesUnavailableResponse
     | UnexpectedErrorResponse,
@@ -719,6 +732,7 @@ export const getConfirmPhoneDestinationMutationOptions = <
     | OwnOnlyResponse
     | TransportUnavailableResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | TextMessagesUnavailableResponse
     | UnexpectedErrorResponse,
@@ -775,6 +789,7 @@ export type ConfirmPhoneDestinationMutationError =
   | OwnOnlyResponse
   | TransportUnavailableResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | TextMessagesUnavailableResponse
   | UnexpectedErrorResponse;
@@ -795,6 +810,7 @@ export const useConfirmPhoneDestination = <
     | OwnOnlyResponse
     | TransportUnavailableResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | TextMessagesUnavailableResponse
     | UnexpectedErrorResponse,
@@ -881,6 +897,7 @@ export const getDeleteDestinationMutationOptions = <
     | OwnOnlyResponse
     | DestinationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -935,6 +952,7 @@ export type DeleteDestinationMutationError =
   | OwnOnlyResponse
   | DestinationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteDestinationMutationVariables = {
@@ -954,6 +972,7 @@ export const useDeleteDestination = <
     | OwnOnlyResponse
     | DestinationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

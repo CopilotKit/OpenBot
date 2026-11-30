@@ -9,4 +9,5 @@ export const DeploymentAuthProvidersItem = {
   google: "google",
   microsoft: "microsoft",
   okta: "okta",
+  apple: "apple",
 } as const;
