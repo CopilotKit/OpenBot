@@ -1,0 +1,2055 @@
+# Artifacts: the documents, decks, dashboards, sheets, diagrams and pages a Bot or a person makes,
+# each with its full version history.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+#
+# An artifact is a record (its title, kind, owner, organization, visibility and where it came from)
+# plus its content. The content of every version lives in OpenBot's artifact store, a versioned
+# object store: every save is a new version (v1, v2, v3, ...), and a version never changes once
+# written. A save names the version it was built on in If-Match; a save built on an older version
+# is refused with 412 and the current version, so the writer reads again and merges.
+#
+# Sharing (visibility, grants, outside invitations), export, comments and the artifact viewer's own
+# host are described in their own files: artifact-sharing.yaml, artifact-exports.yaml and
+# artifact-comments.yaml.
+paths:
+  /api/v2/organizations/{organizationId}/artifacts:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Artifacts]
+      operationId: listArtifacts
+      summary: List artifacts
+      description: >-
+        Return one page of the artifacts the caller can open in this
+        organization, most recently changed first. view narrows it: all is
+        every artifact the caller can open, mine the ones they own,
+        shared the ones somebody else owns that the caller can open, and
+        pinned the ones the caller pinned. search narrows it to the
+        artifacts whose title holds it, ignoring case, and kind to the
+        artifacts of those kinds. A missing cursor starts at the first page
+        and nextCursor null ends the list. A cursor belongs to the view,
+        search and kinds that made it.
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:read]
+        - apiKey: []
+      parameters:
+        - name: view
+          in: query
+          description: Which artifacts to list. all when absent.
+          schema:
+            $ref: '#/components/schemas/ArtifactListView'
+        - name: search
+          in: query
+          description: >-
+            Part of an artifact's title, matched without regard to case.
+            Leading and trailing spaces are ignored; empty lists every one.
+          schema:
+            type: string
+            maxLength: 200
+            pattern: ^[^\x00]*$
+        - name: kind
+          in: query
+          description: Only artifacts of these kinds. Every kind when absent.
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 20
+            items:
+              $ref: '#/components/schemas/ArtifactKind'
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of artifacts.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactPage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/ArtifactPageLast'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ArtifactsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    post:
+      tags: [Artifacts]
+      operationId: createArtifact
+      summary: Create an artifact
+      description: >-
+        Create an artifact owned by the caller, with its first version (v1)
+        holding content. It is private to the caller until they share it.
+        content is the kind's own document (see ArtifactContent). source
+        names the conversation and the Bot's turn that made it, when one
+        did. The answer carries the artifact and its first version, and its
+        ETag is that version for the next save's If-Match. A repeated request
+        with the same Idempotency-Key and body returns the first result.
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateArtifactRequest'
+            examples:
+              document:
+                value:
+                  title: Q4 launch plan
+                  kind: document
+                  content:
+                    markdown: "# Q4 launch plan\n\nThree launches, one a month."
+                  note: First draft
+      responses:
+        '201':
+          description: The artifact and its first version.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            ETag:
+              $ref: '#/components/headers/ArtifactVersionETag'
+            Location:
+              description: The new artifact.
+              schema:
+                type: string
+              example: /api/v2/organizations/default/artifacts/q7JvXh2cR0aW9mBkTn4sLe
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactWriteResult'
+              examples:
+                created:
+                  $ref: '#/components/examples/CreatedArtifact'
+        '400':
+          $ref: '#/components/responses/InvalidArtifact'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ArtifactsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ArtifactId'
+    get:
+      tags: [Artifacts]
+      operationId: getArtifact
+      summary: Read an artifact
+      description: >-
+        Return an artifact's record and its current version's number. Its
+        content is read with getArtifactContent. An artifact the caller
+        can't open is not found, the same as one that doesn't exist.
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The artifact.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            ETag:
+              $ref: '#/components/headers/ArtifactVersionETag'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactResponse'
+              examples:
+                artifact:
+                  $ref: '#/components/examples/ArtifactExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ArtifactNotFound'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ArtifactsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Artifacts]
+      operationId: updateArtifact
+      summary: Rename an artifact, or pin it
+      description: >-
+        Change an artifact's title, or pin or unpin it for the caller. A
+        field that is absent stays as it is. Renaming needs the right to edit
+        it and makes no new version; pinning is the caller's own and needs
+        only the right to open it.
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateArtifactRequest'
+            examples:
+              renamed:
+                value:
+                  title: Q4 launch plan, final
+              pinned:
+                value:
+                  pinned: true
+      responses:
+        '200':
+          description: The artifact as it now is.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            ETag:
+              $ref: '#/components/headers/ArtifactVersionETag'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactResponse'
+              examples:
+                artifact:
+                  $ref: '#/components/examples/ArtifactExample'
+        '400':
+          $ref: '#/components/responses/InvalidArtifact'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactForbidden'
+        '404':
+          $ref: '#/components/responses/ArtifactNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ArtifactsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    delete:
+      tags: [Artifacts]
+      operationId: deleteArtifact
+      summary: Delete an artifact
+      description: >-
+        Delete an artifact with every version of it and every image it uses.
+        Nobody can open it from then on, its link included. Only its owner
+        can. Deleting one that is not there changes nothing.
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The artifact is gone.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactForbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ArtifactsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/content:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ArtifactId'
+    get:
+      tags: [Artifacts]
+      operationId: getArtifactContent
+      summary: Read an artifact's current content
+      description: >-
+        Return the content of the artifact's current version, with that
+        version. The ETag is the version, for the next save's If-Match.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The current version and its content.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            ETag:
+              $ref: '#/components/headers/ArtifactVersionETag'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactVersionContent'
+              examples:
+                current:
+                  $ref: '#/components/examples/ArtifactVersionContentExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ArtifactNotFound'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ArtifactsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    put:
+      tags: [Artifacts]
+      operationId: saveArtifactContent
+      summary: Save a new version
+      description: >-
+        Save the whole content as a new version. If-Match names the version
+        the content was built on; when that is no longer the current version
+        the save is refused with 412 and the current version
+        (ARTIFACT_VERSION_CONFLICT), so the caller reads it, merges and saves
+        again. content is checked against the artifact's kind. The answer
+        carries the new version, and its ETag is that version.
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ArtifactIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveArtifactContentRequest'
+            examples:
+              rewrite:
+                value:
+                  content:
+                    markdown: "# Q4 launch plan\n\nFour launches now."
+                  note: Added the December launch
+      responses:
+        '200':
+          description: The new version.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            ETag:
+              $ref: '#/components/headers/ArtifactVersionETag'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactWriteResult'
+              examples:
+                saved:
+                  $ref: '#/components/examples/SavedArtifact'
+        '400':
+          $ref: '#/components/responses/InvalidArtifact'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactForbidden'
+        '404':
+          $ref: '#/components/responses/ArtifactNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '412':
+          $ref: '#/components/responses/ArtifactVersionConflict'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ArtifactsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/edits:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ArtifactId'
+    post:
+      tags: [Artifacts]
+      operationId: applyArtifactEdits
+      summary: Change part of an artifact
+      description: >-
+        Replace exact pieces of text in the current version and save the
+        result as a new version. Each edit's oldText must appear exactly
+        once in the text as it stands after the edits before it, and is
+        replaced by its newText. The edits apply all or none: when one finds
+        no match (ARTIFACT_EDIT_NOT_FOUND) or more than one
+        (ARTIFACT_EDIT_NOT_UNIQUE), nothing is saved and the problem names
+        that edit by editIndex. The text an edit works on is the document's
+        Markdown, the diagram's source, or one file of a page (path, the
+        page's entry when absent); for slides, a dashboard or a sheet it is
+        the content written as JSON with two-space indents, as
+        getArtifactContent's content reads when written that way, and the
+        result must still be JSON of the kind. If-Match names the version
+        the edits were made against, as for a save.
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ArtifactIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplyArtifactEditsRequest'
+            examples:
+              one:
+                value:
+                  edits:
+                    - oldText: Three launches, one a month.
+                      newText: Four launches, one every three weeks.
+                  note: Moved to a three-week cadence
+      responses:
+        '200':
+          description: The new version.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            ETag:
+              $ref: '#/components/headers/ArtifactVersionETag'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactWriteResult'
+              examples:
+                saved:
+                  $ref: '#/components/examples/SavedArtifact'
+        '400':
+          $ref: '#/components/responses/InvalidArtifact'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactForbidden'
+        '404':
+          $ref: '#/components/responses/ArtifactNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '412':
+          $ref: '#/components/responses/ArtifactVersionConflict'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ArtifactEditFailed'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ArtifactsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/patches:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ArtifactId'
+    post:
+      tags: [Artifacts]
+      operationId: applyArtifactPatch
+      summary: Change an artifact's content with JSON Patch
+      description: >-
+        Apply a JSON Patch (RFC 6902) to the current version's content and
+        save the result as a new version. Made for slides, dashboards and
+        sheets, where one value changes without the rest being sent; it
+        works on every kind's content. The operations apply all or none: when
+        one can't apply (a path that isn't there, or a test that fails) or the
+        result isn't content of the kind, nothing is saved and the problem
+        names that operation by operationIndex (ARTIFACT_PATCH_FAILED).
+        If-Match names the version the patch was made against, as for a save.
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ArtifactIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplyArtifactPatchRequest'
+            examples:
+              retitle:
+                value:
+                  operations:
+                    - op: replace
+                      path: /slides/0/blocks/0/text
+                      value: Q4 launch plan
+                  note: New title slide
+      responses:
+        '200':
+          description: The new version.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            ETag:
+              $ref: '#/components/headers/ArtifactVersionETag'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactWriteResult'
+              examples:
+                saved:
+                  $ref: '#/components/examples/SavedArtifact'
+        '400':
+          $ref: '#/components/responses/InvalidArtifact'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactForbidden'
+        '404':
+          $ref: '#/components/responses/ArtifactNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '412':
+          $ref: '#/components/responses/ArtifactVersionConflict'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ArtifactPatchFailed'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ArtifactsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/versions:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ArtifactId'
+    get:
+      tags: [Artifacts]
+      operationId: listArtifactVersions
+      summary: List an artifact's versions
+      description: >-
+        Return one page of the artifact's versions, newest first: each one's
+        number, who made it (a person, a Bot for a person, or a connected
+        Bot), its note, when it was made and its size. Every version is kept;
+        a restore adds a new one and removes none. A missing cursor starts at
+        the newest and nextCursor null ends the list.
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of versions.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            ETag:
+              $ref: '#/components/headers/ArtifactVersionETag'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactVersionPage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/ArtifactVersionPageLast'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ArtifactNotFound'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ArtifactsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/versions/{versionNumber}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ArtifactId'
+      - $ref: '#/components/parameters/ArtifactVersionNumber'
+    get:
+      tags: [Artifacts]
+      operationId: getArtifactVersion
+      summary: Read one version of an artifact
+      description: >-
+        Return one version of the artifact with its content, exactly as it
+        was saved. A version never changes. A chat card shows the version
+        that existed when it was drawn by reading it here.
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The version and its content.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactVersionContent'
+              examples:
+                version:
+                  $ref: '#/components/examples/ArtifactVersionContentExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ArtifactVersionNotFound'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ArtifactsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/versions/{versionNumber}/restore:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ArtifactId'
+      - $ref: '#/components/parameters/ArtifactVersionNumber'
+    post:
+      tags: [Artifacts]
+      operationId: restoreArtifactVersion
+      summary: Restore an earlier version
+      description: >-
+        Make an earlier version's content the current one, as a new version
+        on top: restoring v2 of an artifact at v5 makes v6, a copy of v2. No
+        version is removed. If-Match names the current version, as for a
+        save, so a restore never undoes a save the caller hasn't seen.
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ArtifactIfMatch'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RestoreArtifactVersionRequest'
+            examples:
+              note:
+                value:
+                  note: Back to the version the team signed off
+      responses:
+        '200':
+          description: The new version, a copy of the one restored.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            ETag:
+              $ref: '#/components/headers/ArtifactVersionETag'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactWriteResult'
+              examples:
+                restored:
+                  $ref: '#/components/examples/RestoredArtifact'
+        '400':
+          $ref: '#/components/responses/InvalidArtifact'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactForbidden'
+        '404':
+          $ref: '#/components/responses/ArtifactVersionNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '412':
+          $ref: '#/components/responses/ArtifactVersionConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ArtifactsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/diff:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ArtifactId'
+    get:
+      tags: [Artifacts]
+      operationId: diffArtifactVersions
+      summary: Compare two versions
+      description: >-
+        Say what changed from one version to another. For a document, a
+        diagram or a page it is a text diff (format text): one unified diff
+        for each text that changed, the Markdown, the source, or each file
+        of a page. For slides, a dashboard or a sheet it is a JSON Patch
+        (format json) that turns the from version's content into the to
+        version's. to is the current version when absent.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:read]
+        - apiKey: []
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: The earlier version's number.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000000
+        - name: to
+          in: query
+          description: The later version's number. The current version when absent.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000000
+      responses:
+        '200':
+          description: What changed.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactDiff'
+              examples:
+                text:
+                  $ref: '#/components/examples/ArtifactTextDiff'
+                json:
+                  $ref: '#/components/examples/ArtifactJsonDiff'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ArtifactVersionNotFound'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ArtifactsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/duplicate:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ArtifactId'
+    post:
+      tags: [Artifacts]
+      operationId: duplicateArtifact
+      summary: Duplicate an artifact
+      description: >-
+        Make a new artifact owned by the caller from one they can open: a
+        copy of its current version (or of version, when given) as v1 of the
+        copy, with the images it uses. The copy is private to the caller and
+        starts its own history. Its title is the original's with "(copy)"
+        after it unless title is given.
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DuplicateArtifactRequest'
+            examples:
+              titled:
+                value:
+                  title: Q1 launch plan
+      responses:
+        '201':
+          description: The copy and its first version.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            ETag:
+              $ref: '#/components/headers/ArtifactVersionETag'
+            Location:
+              description: The copy.
+              schema:
+                type: string
+              example: /api/v2/organizations/default/artifacts/Zb3kP0qWm8nVx5cT2rYhJd
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactWriteResult'
+              examples:
+                created:
+                  $ref: '#/components/examples/CreatedArtifact'
+        '400':
+          $ref: '#/components/responses/InvalidArtifact'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ArtifactVersionNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ArtifactsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/assets:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ArtifactId'
+    post:
+      tags: [Artifacts]
+      operationId: uploadArtifactAsset
+      summary: Add an image or other file an artifact uses
+      description: >-
+        Store a file the artifact's content refers to, such as an image on a
+        slide, by the SHA-256 of its bytes. The same bytes are stored once,
+        so uploading them again changes nothing and answers the same asset.
+        An asset never changes, so a version that names it always shows the
+        same file. Content names an asset by the ref in the answer
+        (asset:<sha256>). At most 20 MiB. Needs the right to edit the
+        artifact.
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ArtifactAssetUpload'
+      responses:
+        '201':
+          description: The asset.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactAsset'
+              examples:
+                image:
+                  $ref: '#/components/examples/ArtifactAssetExample'
+        '400':
+          $ref: '#/components/responses/InvalidArtifact'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ArtifactForbidden'
+        '404':
+          $ref: '#/components/responses/ArtifactNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ArtifactsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/assets/{assetSha256}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ArtifactId'
+      - $ref: '#/components/parameters/ArtifactAssetSha256'
+    get:
+      tags: [Artifacts]
+      operationId: downloadArtifactAsset
+      summary: Download an asset
+      description: >-
+        Return the bytes of a file the artifact uses, with the type it was
+        uploaded as. The ETag is its SHA-256.
+      security:
+        - webSession: []
+        - appOAuth: [artifacts:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The asset's bytes.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            ETag:
+              description: The asset's SHA-256 in hex, quoted.
+              schema:
+                type: string
+              example: '"3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"'
+            X-Content-Type-Options:
+              description: Always nosniff.
+              schema:
+                type: string
+                const: nosniff
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ArtifactAssetNotFound'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ArtifactsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  parameters:
+    ArtifactId:
+      name: artifactId
+      in: path
+      required: true
+      description: >-
+        The artifact's id: 128 random bits in URL-safe base64. Never names
+        the title and never counts up.
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 64
+        pattern: ^[A-Za-z0-9_-]+$
+      example: q7JvXh2cR0aW9mBkTn4sLe
+    ArtifactVersionNumber:
+      name: versionNumber
+      in: path
+      required: true
+      description: The version's number, counted from 1.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000000
+      example: 2
+    ArtifactAssetSha256:
+      name: assetSha256
+      in: path
+      required: true
+      description: The asset's SHA-256 in lower-case hex.
+      schema:
+        type: string
+        pattern: ^[0-9a-f]{64}$
+      example: 3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b
+    ArtifactIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: >-
+        The version this write was built on, as its ETag: the version's
+        number in double quotes, such as "3". A write built on a version that
+        is no longer the current one is refused with 412.
+      schema:
+        type: string
+        pattern: ^"[1-9][0-9]{0,6}"$
+        maxLength: 9
+      example: '"3"'
+  headers:
+    ArtifactVersionETag:
+      description: >-
+        The artifact's current version as an ETag: its number in double
+        quotes. Send it back as If-Match on the next write.
+      schema:
+        type: string
+      example: '"3"'
+  schemas:
+    ArtifactKind:
+      type: string
+      description: >-
+        What an artifact is, which decides its content's shape and how it is
+        shown. document: Markdown. slides: a deck of slides. dashboard:
+        charts, numbers and tables over datasets. sheet: tables of rows.
+        diagram: a Mermaid or SVG diagram. page: a freeform HTML or React
+        page, shown in a sandbox.
+      enum: [document, slides, dashboard, sheet, diagram, page]
+    ArtifactKindAnswer:
+      type: string
+      description: >-
+        What an artifact is, as the server answers it (see ArtifactKind). A
+        later OpenBot may add a kind; show one you don't know as a page you
+        can't open here.
+      x-extensible-enum: [document, slides, dashboard, sheet, diagram, page]
+    ArtifactListView:
+      type: string
+      description: >-
+        all: every artifact the caller can open. mine: the ones they own.
+        shared: the ones somebody else owns that the caller can open. pinned:
+        the ones the caller pinned.
+      enum: [all, mine, shared, pinned]
+    ArtifactVisibility:
+      type: string
+      description: >-
+        Who can open an artifact besides the people it is shared with.
+        private: only its owner and the people and teams it is shared with.
+        organization: everybody in the organization. public: anybody with its
+        link. A later OpenBot may add one; read one you don't know as
+        private.
+      x-extensible-enum: [private, organization, public]
+    ArtifactAuthorKind:
+      type: string
+      description: >-
+        Who made a version. person: a person, in OpenBot or through the API.
+        bot: one of OpenBot's Bots, working for the person named in
+        onBehalfOf. connected-bot: a Bot connected to OpenBot over AG-UI,
+        working for the person named in onBehalfOf. A later OpenBot may add
+        one; read one you don't know as a Bot.
+      x-extensible-enum: [person, bot, connected-bot]
+    ArtifactPerson:
+      type: object
+      description: A person, as an artifact names them.
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          description: The person's id.
+        name:
+          type: [string, 'null']
+          description: What OpenBot calls them. Null when they haven't said, or their account is gone.
+    ArtifactAuthor:
+      type: object
+      description: Who made a version.
+      required: [kind, id, name]
+      properties:
+        kind:
+          $ref: '#/components/schemas/ArtifactAuthorKind'
+        id:
+          type: [string, 'null']
+          description: The person's id, or the Bot's. Null when their account is gone.
+        name:
+          type: [string, 'null']
+          description: The person's or the Bot's name, as it was when the version was made.
+        onBehalfOf:
+          oneOf:
+            - $ref: '#/components/schemas/ArtifactPerson'
+            - type: 'null'
+          description: For a Bot, the person it was working for.
+    ArtifactSource:
+      type: object
+      description: Where an artifact was made.
+      required: [conversationId, turnId]
+      properties:
+        conversationId:
+          type: string
+          description: The conversation it was made in.
+        turnId:
+          type: [string, 'null']
+          description: The Bot's turn (its run) that made it, when known.
+    ArtifactSummary:
+      type: object
+      description: >-
+        One artifact, as a list shows it. The can fields are the server's
+        verdicts about the caller.
+      required:
+        - id
+        - title
+        - kind
+        - visibility
+        - owner
+        - source
+        - pinned
+        - canEdit
+        - canDelete
+        - canShare
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: The artifact's id. Its link is built on it.
+        title:
+          type: string
+          description: What it is called.
+        kind:
+          $ref: '#/components/schemas/ArtifactKindAnswer'
+        visibility:
+          $ref: '#/components/schemas/ArtifactVisibility'
+        owner:
+          $ref: '#/components/schemas/ArtifactPerson'
+        source:
+          oneOf:
+            - $ref: '#/components/schemas/ArtifactSource'
+            - type: 'null'
+          description: The conversation and turn that made it. Null when none did.
+        pinned:
+          type: boolean
+          description: Whether the caller pinned it.
+        canEdit:
+          type: boolean
+          description: Whether the caller may save new versions of it and rename it.
+        canDelete:
+          type: boolean
+          description: Whether the caller may delete it. Only its owner may.
+        canShare:
+          type: boolean
+          description: Whether the caller may change who can open it.
+        createdAt:
+          type: string
+          format: date-time
+          description: When it was made.
+        updatedAt:
+          type: string
+          format: date-time
+          description: When it last changed, its content or its title.
+    Artifact:
+      description: One artifact, with its current version's number.
+      allOf:
+        - $ref: '#/components/schemas/ArtifactSummary'
+        - type: object
+          required: [currentVersion]
+          properties:
+            currentVersion:
+              type: integer
+              minimum: 1
+              description: The number of its current version.
+    ArtifactResponse:
+      type: object
+      required: [artifact]
+      properties:
+        artifact:
+          $ref: '#/components/schemas/Artifact'
+    ArtifactPage:
+      type: object
+      required: [artifacts, nextCursor]
+      properties:
+        artifacts:
+          type: array
+          description: Most recently changed first.
+          items:
+            $ref: '#/components/schemas/ArtifactSummary'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
+    ArtifactVersion:
+      type: object
+      description: One saved version of an artifact. It never changes.
+      required: [number, author, note, createdAt, bytes, current]
+      properties:
+        number:
+          type: integer
+          minimum: 1
+          description: The version's number, counted from 1.
+        author:
+          $ref: '#/components/schemas/ArtifactAuthor'
+        note:
+          type: [string, 'null']
+          description: What changed, in the words of whoever saved it. Null when they didn't say.
+        restoredFrom:
+          type: [integer, 'null']
+          minimum: 1
+          description: For a restore, the number of the version it copies.
+        createdAt:
+          type: string
+          format: date-time
+          description: When it was saved.
+        bytes:
+          type: integer
+          minimum: 0
+          description: How big its content is, in bytes.
+        current:
+          type: boolean
+          description: Whether it is the artifact's current version.
+    ArtifactVersionPage:
+      type: object
+      required: [versions, nextCursor]
+      properties:
+        versions:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/ArtifactVersion'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
+    ArtifactContent:
+      type: object
+      additionalProperties: true
+      description: >-
+        An artifact's content: the kind's own document. document is
+        { markdown }. slides is { theme?, slides: [{ layout, blocks, notes? }] }.
+        dashboard is { theme?, datasets, widgets }. sheet is
+        { sheets: [{ name, columns, rows }] }. diagram is
+        { format: mermaid | svg, source }. page is { files, entry, packages? }:
+        its source files by path, the file that starts it, and the npm
+        packages it uses at exact versions. theme is { colors?, fontFamily?,
+        radius? } over OpenBot's own design. The server checks content
+        against its kind before it saves it. Images and other files are
+        uploaded with uploadArtifactAsset and named in content by their ref
+        (asset:<sha256>), never inlined and never by an address. At most 8
+        MiB written as JSON.
+    ArtifactVersionContent:
+      type: object
+      description: One version of an artifact and its content.
+      required: [artifactId, kind, version, content]
+      properties:
+        artifactId:
+          type: string
+        kind:
+          $ref: '#/components/schemas/ArtifactKindAnswer'
+        version:
+          $ref: '#/components/schemas/ArtifactVersion'
+        content:
+          $ref: '#/components/schemas/ArtifactContent'
+    ArtifactWriteResult:
+      type: object
+      description: An artifact after a write, and the version the write made.
+      required: [artifact, version]
+      properties:
+        artifact:
+          $ref: '#/components/schemas/Artifact'
+        version:
+          $ref: '#/components/schemas/ArtifactVersion'
+    ArtifactTitle:
+      type: string
+      minLength: 1
+      maxLength: 200
+      pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+      description: What the artifact is called.
+    ArtifactNote:
+      type: string
+      maxLength: 500
+      pattern: ^[^\x00]*$
+      description: What changed in this version, in a few words.
+    ArtifactSourceInput:
+      type: object
+      additionalProperties: false
+      required: [conversationId]
+      properties:
+        conversationId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+          description: A conversation in this organization the caller is in.
+        turnId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+          description: The Bot's turn (its run) in that conversation.
+    CreateArtifactRequest:
+      type: object
+      additionalProperties: false
+      required: [title, kind, content]
+      properties:
+        title:
+          $ref: '#/components/schemas/ArtifactTitle'
+        kind:
+          $ref: '#/components/schemas/ArtifactKind'
+        content:
+          $ref: '#/components/schemas/ArtifactContent'
+        note:
+          $ref: '#/components/schemas/ArtifactNote'
+        source:
+          $ref: '#/components/schemas/ArtifactSourceInput'
+    UpdateArtifactRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title:
+          $ref: '#/components/schemas/ArtifactTitle'
+        pinned:
+          type: boolean
+          description: Pin it for the caller, or unpin it.
+    SaveArtifactContentRequest:
+      type: object
+      additionalProperties: false
+      required: [content]
+      properties:
+        content:
+          $ref: '#/components/schemas/ArtifactContent'
+        note:
+          $ref: '#/components/schemas/ArtifactNote'
+    ArtifactEdit:
+      type: object
+      additionalProperties: false
+      required: [oldText, newText]
+      properties:
+        oldText:
+          type: string
+          minLength: 1
+          maxLength: 1048576
+          description: Text that appears exactly once, character for character.
+        newText:
+          type: string
+          maxLength: 1048576
+          description: What replaces it. Empty removes it.
+        path:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+          description: For a page, which file. The page's entry when absent.
+    ApplyArtifactEditsRequest:
+      type: object
+      additionalProperties: false
+      required: [edits]
+      properties:
+        edits:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: Applied in order, all or none.
+          items:
+            $ref: '#/components/schemas/ArtifactEdit'
+        note:
+          $ref: '#/components/schemas/ArtifactNote'
+    JsonPatchOperation:
+      type: object
+      additionalProperties: false
+      description: One JSON Patch operation (RFC 6902).
+      required: [op, path]
+      properties:
+        op:
+          type: string
+          enum: [add, remove, replace, move, copy, test]
+        path:
+          type: string
+          maxLength: 2000
+          description: A JSON Pointer (RFC 6901) into the content.
+        from:
+          type: string
+          maxLength: 2000
+          description: For move and copy, the JSON Pointer to take from.
+        value:
+          description: For add, replace and test, the value.
+    ApplyArtifactPatchRequest:
+      type: object
+      additionalProperties: false
+      required: [operations]
+      properties:
+        operations:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          description: Applied in order, all or none.
+          items:
+            $ref: '#/components/schemas/JsonPatchOperation'
+        note:
+          $ref: '#/components/schemas/ArtifactNote'
+    RestoreArtifactVersionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        note:
+          $ref: '#/components/schemas/ArtifactNote'
+    DuplicateArtifactRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          $ref: '#/components/schemas/ArtifactTitle'
+        version:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+          description: The version to copy. The current one when absent.
+    ArtifactDiffFormat:
+      type: string
+      description: >-
+        text: unified diffs of the content's text. json: a JSON Patch between
+        the two contents. A later OpenBot may add one; show one you don't
+        know as unavailable.
+      x-extensible-enum: [text, json]
+    ArtifactTextChange:
+      type: object
+      description: How one text changed, as a unified diff.
+      required: [path, unified, additions, deletions]
+      properties:
+        path:
+          type: [string, 'null']
+          description: For a page, the file. Null for a document's Markdown or a diagram's source.
+        unified:
+          type: string
+          description: The change as a unified diff, three lines of context around each change.
+        additions:
+          type: integer
+          minimum: 0
+          description: Lines added.
+        deletions:
+          type: integer
+          minimum: 0
+          description: Lines removed.
+    ArtifactJsonChange:
+      type: object
+      description: One JSON Patch operation (RFC 6902) of a diff.
+      required: [op, path]
+      properties:
+        op:
+          type: string
+          x-extensible-enum: [add, remove, replace, move, copy, test]
+        path:
+          type: string
+        from:
+          type: string
+        value:
+          description: For add and replace, the new value.
+    ArtifactDiff:
+      type: object
+      description: What changed between two versions.
+      required: [from, to, format]
+      properties:
+        from:
+          type: integer
+          minimum: 1
+        to:
+          type: integer
+          minimum: 1
+        format:
+          $ref: '#/components/schemas/ArtifactDiffFormat'
+        text:
+          type: array
+          description: For format text, each text that changed. Empty when none did.
+          items:
+            $ref: '#/components/schemas/ArtifactTextChange'
+        operations:
+          type: array
+          description: For format json, the operations that turn from into to. Empty when nothing changed.
+          items:
+            $ref: '#/components/schemas/ArtifactJsonChange'
+    ArtifactAssetUpload:
+      type: object
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary
+          description: The file. Its type is kept and answered when it is downloaded.
+    ArtifactAsset:
+      type: object
+      description: A file an artifact uses, stored by the SHA-256 of its bytes.
+      required: [sha256, contentType, bytes, url, ref]
+      properties:
+        sha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        contentType:
+          type: string
+          description: The type it was uploaded as.
+        bytes:
+          type: integer
+          minimum: 0
+        url:
+          type: string
+          description: Its address here (downloadArtifactAsset).
+        ref:
+          type: string
+          pattern: ^asset:[0-9a-f]{64}$
+          description: >-
+            How content names it: asset: and its SHA-256. A renderer turns a
+            ref into the address of this artifact's asset wherever it shows
+            the artifact, so content never holds an address and a duplicate
+            or a moved artifact keeps its files.
+    ArtifactVersionConflictProblem:
+      description: >-
+        A write built on a version that is no longer the current one, with
+        the current one's number.
+      allOf:
+        - $ref: './common.yaml#/components/schemas/Problem'
+        - type: object
+          required: [currentVersion]
+          properties:
+            currentVersion:
+              type: integer
+              minimum: 1
+              description: The artifact's current version. Read it, merge and write again.
+    ArtifactEditProblem:
+      description: An edit that can't apply, with which one.
+      allOf:
+        - $ref: './common.yaml#/components/schemas/Problem'
+        - type: object
+          required: [editIndex, matches]
+          properties:
+            editIndex:
+              type: integer
+              minimum: 0
+              description: Which edit, counted from 0 in the order sent.
+            matches:
+              type: integer
+              minimum: 0
+              description: How many times its oldText appears where it was looked for.
+    ArtifactPatchProblem:
+      description: A JSON Patch operation that can't apply, with which one.
+      allOf:
+        - $ref: './common.yaml#/components/schemas/Problem'
+        - type: object
+          required: [operationIndex]
+          properties:
+            operationIndex:
+              type: [integer, 'null']
+              minimum: 0
+              description: >-
+                Which operation, counted from 0. Null when every operation
+                applied but the result isn't content of the kind.
+  responses:
+    InvalidArtifact:
+      description: >-
+        A field is missing or malformed, the content doesn't fit the kind,
+        the conversation named as the source isn't one the caller is in, or
+        the Idempotency-Key or If-Match is malformed.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            title:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: A title of 1 to 200 characters is required.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            content:
+              value:
+                type: https://open.bot/errors/artifact-content-invalid
+                title: That content doesn't fit the artifact's kind.
+                status: 400
+                detail: A document needs markdown, as text.
+                code: ARTIFACT_CONTENT_INVALID
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ArtifactNotFound:
+      description: >-
+        The organization or the artifact does not exist, or the caller can't
+        open it.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            artifact:
+              value:
+                type: https://open.bot/errors/artifact-not-found
+                title: Artifact not found.
+                status: 404
+                detail: Couldn't find that artifact.
+                code: ARTIFACT_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ArtifactVersionNotFound:
+      description: >-
+        The organization, the artifact or the version does not exist, or the
+        caller can't open the artifact.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            artifact:
+              value:
+                type: https://open.bot/errors/artifact-not-found
+                title: Artifact not found.
+                status: 404
+                detail: Couldn't find that artifact.
+                code: ARTIFACT_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            version:
+              value:
+                type: https://open.bot/errors/artifact-version-not-found
+                title: Version not found.
+                status: 404
+                detail: This artifact has no version 7.
+                code: ARTIFACT_VERSION_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ArtifactAssetNotFound:
+      description: >-
+        The organization, the artifact or the asset does not exist, or the
+        caller can't open the artifact.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            asset:
+              value:
+                type: https://open.bot/errors/artifact-asset-not-found
+                title: File not found.
+                status: 404
+                detail: This artifact has no such file.
+                code: ARTIFACT_ASSET_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ArtifactForbidden:
+      description: >-
+        The caller can open the artifact but may not do this to it: only
+        people it is shared with to edit can change it, and only its owner
+        can delete it.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            edit:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: You can view this artifact but not edit it. Ask its owner for edit access.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            delete:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only the artifact's owner can delete it.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ArtifactVersionConflict:
+      description: >-
+        If-Match names a version that is no longer the current one: somebody
+        saved since. currentVersion says which is current; read it, merge and
+        write again.
+      headers:
+        ETag:
+          $ref: '#/components/headers/ArtifactVersionETag'
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ArtifactVersionConflictProblem'
+          examples:
+            stale:
+              value:
+                type: https://open.bot/errors/artifact-version-conflict
+                title: The artifact changed since you read it.
+                status: 412
+                detail: This was built on version 3, but the artifact is at version 4 now. Read version 4 and make the change again.
+                code: ARTIFACT_VERSION_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+                currentVersion: 4
+    ArtifactEditFailed:
+      description: >-
+        An edit's oldText appears nowhere (ARTIFACT_EDIT_NOT_FOUND) or more
+        than once (ARTIFACT_EDIT_NOT_UNIQUE), or the edits leave slides, a
+        dashboard or a sheet that isn't valid JSON of its kind
+        (ARTIFACT_CONTENT_INVALID). Nothing was saved.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ArtifactEditProblem'
+          examples:
+            notFound:
+              value:
+                type: https://open.bot/errors/artifact-edit-not-found
+                title: An edit found nothing to change.
+                status: 422
+                detail: Edit 2's oldText doesn't appear in the artifact. Nothing was changed. Read the artifact and send the text exactly as it is.
+                code: ARTIFACT_EDIT_NOT_FOUND
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+                editIndex: 1
+                matches: 0
+            notUnique:
+              value:
+                type: https://open.bot/errors/artifact-edit-not-unique
+                title: An edit matched more than once.
+                status: 422
+                detail: Edit 1's oldText appears 3 times in the artifact. Nothing was changed. Include more of the text around it so it appears once.
+                code: ARTIFACT_EDIT_NOT_UNIQUE
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+                editIndex: 0
+                matches: 3
+    ArtifactPatchFailed:
+      description: >-
+        A JSON Patch operation can't apply, or the result isn't content of
+        the kind. Nothing was saved.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ArtifactPatchProblem'
+          examples:
+            missingPath:
+              value:
+                type: https://open.bot/errors/artifact-patch-failed
+                title: A patch operation couldn't apply.
+                status: 422
+                detail: Operation 1 replaces /slides/9, which isn't there. Nothing was changed.
+                code: ARTIFACT_PATCH_FAILED
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+                operationIndex: 0
+    ArtifactsUnavailable:
+      description: >-
+        This OpenBot has no artifact store set up, or it can't be reached
+        just now.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            notSetUp:
+              value:
+                type: https://open.bot/errors/artifacts-unavailable
+                title: Artifacts aren't available.
+                status: 503
+                detail: This OpenBot has no place to keep artifacts yet. Ask an admin to set up artifact storage.
+                code: ARTIFACTS_UNAVAILABLE
+                category: dependency
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            unreachable:
+              value:
+                type: https://open.bot/errors/artifacts-unavailable
+                title: Artifacts aren't available.
+                status: 503
+                detail: Couldn't reach artifact storage. Try again in a moment.
+                code: ARTIFACTS_UNAVAILABLE
+                category: dependency
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    ArtifactPageLast:
+      summary: Two artifacts, on one page.
+      value:
+        artifacts:
+          - id: q7JvXh2cR0aW9mBkTn4sLe
+            title: Q4 launch plan
+            kind: document
+            visibility: private
+            owner: { id: 8kq2m4x7p1rvz3a9c5d0, name: Dana Whitfield }
+            source: { conversationId: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10, turnId: run_7Hq2 }
+            pinned: true
+            canEdit: true
+            canDelete: true
+            canShare: true
+            createdAt: '2026-11-30T09:12:40.000Z'
+            updatedAt: '2026-11-30T10:02:11.000Z'
+          - id: Zb3kP0qWm8nVx5cT2rYhJd
+            title: Pipeline by region
+            kind: dashboard
+            visibility: organization
+            owner: { id: 2fn8w1c6y4tq7h0mbe3s, name: Sam Ortiz }
+            source: null
+            pinned: false
+            canEdit: false
+            canDelete: false
+            canShare: false
+            createdAt: '2026-11-29T15:40:02.000Z'
+            updatedAt: '2026-11-29T15:40:02.000Z'
+        nextCursor: null
+    ArtifactExample:
+      summary: An artifact at its third version.
+      value:
+        artifact:
+          id: q7JvXh2cR0aW9mBkTn4sLe
+          title: Q4 launch plan
+          kind: document
+          visibility: private
+          owner: { id: 8kq2m4x7p1rvz3a9c5d0, name: Dana Whitfield }
+          source: { conversationId: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10, turnId: run_7Hq2 }
+          pinned: false
+          canEdit: true
+          canDelete: true
+          canShare: true
+          createdAt: '2026-11-30T09:12:40.000Z'
+          updatedAt: '2026-11-30T10:02:11.000Z'
+          currentVersion: 3
+    CreatedArtifact:
+      summary: A new artifact at v1.
+      value:
+        artifact:
+          id: q7JvXh2cR0aW9mBkTn4sLe
+          title: Q4 launch plan
+          kind: document
+          visibility: private
+          owner: { id: 8kq2m4x7p1rvz3a9c5d0, name: Dana Whitfield }
+          source: null
+          pinned: false
+          canEdit: true
+          canDelete: true
+          canShare: true
+          createdAt: '2026-11-30T09:12:40.000Z'
+          updatedAt: '2026-11-30T09:12:40.000Z'
+          currentVersion: 1
+        version:
+          number: 1
+          author: { kind: person, id: 8kq2m4x7p1rvz3a9c5d0, name: Dana Whitfield, onBehalfOf: null }
+          note: First draft
+          restoredFrom: null
+          createdAt: '2026-11-30T09:12:40.000Z'
+          bytes: 64
+          current: true
+    SavedArtifact:
+      summary: A save that made v4, by a Bot for a person.
+      value:
+        artifact:
+          id: q7JvXh2cR0aW9mBkTn4sLe
+          title: Q4 launch plan
+          kind: document
+          visibility: private
+          owner: { id: 8kq2m4x7p1rvz3a9c5d0, name: Dana Whitfield }
+          source: { conversationId: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10, turnId: run_7Hq2 }
+          pinned: false
+          canEdit: true
+          canDelete: true
+          canShare: true
+          createdAt: '2026-11-30T09:12:40.000Z'
+          updatedAt: '2026-11-30T10:20:00.000Z'
+          currentVersion: 4
+        version:
+          number: 4
+          author:
+            kind: bot
+            id: bot_planner
+            name: Planner
+            onBehalfOf: { id: 8kq2m4x7p1rvz3a9c5d0, name: Dana Whitfield }
+          note: Added the December launch
+          restoredFrom: null
+          createdAt: '2026-11-30T10:20:00.000Z'
+          bytes: 71
+          current: true
+    RestoredArtifact:
+      summary: Restoring v2 of an artifact at v5 made v6.
+      value:
+        artifact:
+          id: q7JvXh2cR0aW9mBkTn4sLe
+          title: Q4 launch plan
+          kind: document
+          visibility: private
+          owner: { id: 8kq2m4x7p1rvz3a9c5d0, name: Dana Whitfield }
+          source: null
+          pinned: false
+          canEdit: true
+          canDelete: true
+          canShare: true
+          createdAt: '2026-11-30T09:12:40.000Z'
+          updatedAt: '2026-11-30T11:00:00.000Z'
+          currentVersion: 6
+        version:
+          number: 6
+          author: { kind: person, id: 8kq2m4x7p1rvz3a9c5d0, name: Dana Whitfield, onBehalfOf: null }
+          note: Restored version 2
+          restoredFrom: 2
+          createdAt: '2026-11-30T11:00:00.000Z'
+          bytes: 64
+          current: true
+    ArtifactVersionContentExample:
+      summary: A document's third version.
+      value:
+        artifactId: q7JvXh2cR0aW9mBkTn4sLe
+        kind: document
+        version:
+          number: 3
+          author: { kind: person, id: 8kq2m4x7p1rvz3a9c5d0, name: Dana Whitfield, onBehalfOf: null }
+          note: null
+          restoredFrom: null
+          createdAt: '2026-11-30T10:02:11.000Z'
+          bytes: 66
+          current: true
+        content:
+          markdown: "# Q4 launch plan\n\nThree launches, one a month."
+    ArtifactVersionPageLast:
+      summary: An artifact's versions, newest first.
+      value:
+        versions:
+          - number: 2
+            author:
+              kind: connected-bot
+              id: bot_research
+              name: Research
+              onBehalfOf: { id: 8kq2m4x7p1rvz3a9c5d0, name: Dana Whitfield }
+            note: Added sources
+            restoredFrom: null
+            createdAt: '2026-11-30T09:40:00.000Z'
+            bytes: 912
+            current: true
+          - number: 1
+            author: { kind: person, id: 8kq2m4x7p1rvz3a9c5d0, name: Dana Whitfield, onBehalfOf: null }
+            note: First draft
+            restoredFrom: null
+            createdAt: '2026-11-30T09:12:40.000Z'
+            bytes: 64
+            current: false
+        nextCursor: null
+    ArtifactTextDiff:
+      summary: A document's Markdown, v1 to v2.
+      value:
+        from: 1
+        to: 2
+        format: text
+        text:
+          - path: null
+            unified: "@@ -1,3 +1,3 @@\n # Q4 launch plan\n \n-Three launches, one a month.\n+Four launches, one every three weeks.\n"
+            additions: 1
+            deletions: 1
+    ArtifactJsonDiff:
+      summary: A dashboard, v3 to v4.
+      value:
+        from: 3
+        to: 4
+        format: json
+        operations:
+          - op: replace
+            path: /widgets/0/title
+            value: Pipeline by region
+    ArtifactAssetExample:
+      summary: An image for a slide.
+      value:
+        sha256: 3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b
+        contentType: image/png
+        bytes: 48213
+        url: /api/v2/organizations/default/artifacts/q7JvXh2cR0aW9mBkTn4sLe/assets/3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b
+        ref: asset:3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b
