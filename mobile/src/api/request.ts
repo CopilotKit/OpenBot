@@ -131,6 +131,9 @@ const organizations = createOrganizationChoice(
     write: async (person, id) => {
       await auth.organizationStore?.write(person, id);
     },
+    forget: async (person) => {
+      await auth.organizationStore?.forget(person);
+    },
   },
   () => signedInPerson,
 );
