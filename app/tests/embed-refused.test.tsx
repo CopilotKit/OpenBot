@@ -66,9 +66,11 @@ test("the message in the address is shown", async () => {
   expect(view.getByRole("button", { name: "Try again" })).toBeTruthy();
 });
 
-test("without a message it says it couldn't sign the person in", async () => {
+test("without a message it says what to do next", async () => {
   const view = openPage("/embed-refused");
-  await view.findByText("OpenBot couldn't sign you in through this app.");
+  await view.findByText(
+    "Couldn't confirm who you are. Sign in again, then try again.",
+  );
 });
 
 test("Try again, when OpenBot accepts the sign-in, goes home", async () => {

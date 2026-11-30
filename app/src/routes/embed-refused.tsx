@@ -1,12 +1,13 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import AgentOrb from "@/components/agents/orb/agent-orb";
 import { Button } from "@/components/ui/button";
 import { renewEmbedSession } from "@/lib/embed/session";
 import { searchTextEntry } from "@/lib/search-text";
 
 /** What the page says when the address carries no reason. */
 export const EMBED_REFUSED_DEFAULT_MESSAGE =
-  "OpenBot couldn't sign you in through this app.";
+  "Couldn't confirm who you are. Sign in again, then try again.";
 
 /** The session renewal the button runs. Replaced in tests. */
 export const embedRefusedDeps = { renew: renewEmbedSession };
@@ -46,17 +47,30 @@ export const Route = createFileRoute("/embed-refused")({
     };
 
     return (
-      <main className="grid min-h-svh place-items-center bg-background p-6 text-foreground">
-        <div className="flex max-w-sm flex-col items-center gap-4 text-center">
-          <h1 className="text-xl font-semibold">Couldn't sign you in</h1>
-          <p className="text-sm text-muted-foreground" role="alert">
+      <div className="flex h-dvh w-full flex-col items-center justify-center">
+        <div className="flex w-full max-w-82 flex-col items-center p-4">
+          <AgentOrb size="56px" />
+          <h1 className="mt-8 text-center font-medium text-2xl tracking-tight">
+            Couldn't sign you in
+          </h1>
+          <p
+            className="mt-3 text-pretty text-center text-muted-foreground text-sm"
+            role="status"
+          >
             {shown}
           </p>
-          <Button disabled={trying} onClick={() => void tryAgain()}>
-            Try again
-          </Button>
+          <div className="mt-8 flex w-full flex-col gap-2">
+            <Button
+              className="h-10 w-full tracking-tight"
+              disabled={trying}
+              onClick={() => void tryAgain()}
+              size="lg"
+            >
+              {trying ? "Trying again…" : "Try again"}
+            </Button>
+          </div>
         </div>
-      </main>
+      </div>
     );
   },
 });
