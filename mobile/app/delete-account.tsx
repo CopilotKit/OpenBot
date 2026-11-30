@@ -1,4 +1,4 @@
-import { Stack } from "expo-router";
+import { router, Stack, useFocusEffect } from "expo-router";
 import { Button } from "heroui-native/button";
 import { Input } from "heroui-native/input";
 import { Label } from "heroui-native/label";
@@ -6,6 +6,7 @@ import { TextField } from "heroui-native/text-field";
 import { useCallback, useState } from "react";
 import { Alert, View } from "react-native";
 import {
+  blockerWayOn,
   blockerWords,
   DELETE_PHRASE,
   DELETION_WAIT_DAYS,
@@ -13,6 +14,8 @@ import {
   scheduledSentence,
   typedRight,
 } from "../src/account-deletion";
+import type { AccountDeletionBlocker } from "../src/api/generated/model";
+import { removeOrganizationMember } from "../src/api/generated/organizations/organizations";
 import {
   getAccountDeletion,
   requestAccountDeletion,
@@ -61,9 +64,19 @@ export default function DeleteAccount() {
   const standing = useLoad(loadStanding, Boolean(session));
   const [typedEmail, setTypedEmail] = useState("");
   const [typedPhrase, setTypedPhrase] = useState("");
-  const [busy, setBusy] = useState<"" | "later" | "now" | "sign-in">("");
+  const [busy, setBusy] = useState<"" | "later" | "now" | "sign-in" | "leave">(
+    "",
+  );
   const [error, setError] = useState("");
   const [signInAgain, setSignInAgain] = useState(false);
+
+  // Back from deleting an organization that stopped it: the list is read again, and has one less.
+  const { refresh: readStanding } = standing;
+  useFocusEffect(
+    useCallback(() => {
+      void readStanding();
+    }, [readStanding]),
+  );
 
   const blockers = standing.data?.blockers ?? [];
   const ready =
@@ -91,6 +104,52 @@ export default function DeleteAccount() {
         failure instanceof Error
           ? failure.message
           : "Couldn't delete your account. Try again.",
+      );
+    } finally {
+      setBusy("");
+    }
+  }
+
+  /** What a tap on an organization that stops the deletion does: the way on from it, where the phone has one. */
+  function wayOn(blocker: AccountDeletionBlocker): (() => void) | undefined {
+    const way = blockerWayOn(blocker);
+    if (way === "delete")
+      return () =>
+        router.push({
+          pathname: "/delete-organization",
+          params: {
+            id: blocker.organizationId,
+            name: blocker.organizationName,
+          },
+        });
+    if (way === "leave")
+      return () =>
+        Alert.alert(
+          `Leave ${blocker.organizationName}?`,
+          "You stop being a member. What you made there stays there.",
+          [
+            { text: "Cancel", style: "cancel" },
+            {
+              text: "Leave",
+              style: "destructive",
+              onPress: () => void leave(blocker),
+            },
+          ],
+        );
+    return undefined;
+  }
+
+  async function leave(blocker: AccountDeletionBlocker) {
+    setBusy("leave");
+    setError("");
+    try {
+      await removeOrganizationMember(blocker.organizationId, "me");
+      await standing.refresh();
+    } catch (failure) {
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : "Couldn't leave the organization. Try again.",
       );
     } finally {
       setBusy("");
@@ -137,19 +196,27 @@ export default function DeleteAccount() {
           }
         />
         {blockers.length > 0 ? (
-          <Section title="Before you can delete your account, sort out these organizations.">
+          // A sentence, not a section's label: a label is one line, and this one doesn't fit one.
+          <View className="gap-3">
+            <Text>
+              Before you can delete your account, sort out these organizations.
+            </Text>
             <Rows>
-              {blockers.map((blocker) => (
-                <Row
-                  key={blocker.organizationId}
-                  icon={IconBuilding}
-                  title={blocker.organizationName}
-                  description={blockerWords(blocker)}
-                  chevron={false}
-                />
-              ))}
+              {blockers.map((blocker) => {
+                const onPress = wayOn(blocker);
+                return (
+                  <Row
+                    key={blocker.organizationId}
+                    icon={IconBuilding}
+                    title={blocker.organizationName}
+                    description={blockerWords(blocker)}
+                    chevron={Boolean(onPress)}
+                    onPress={busy ? undefined : onPress}
+                  />
+                );
+              })}
             </Rows>
-          </Section>
+          </View>
         ) : (
           <>
             <Text>

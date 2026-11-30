@@ -204,6 +204,14 @@ function Layout() {
                 sheetAllowedDetents: [SHEET_FULL],
               }}
             />
+            <Stack.Screen
+              name="delete-organization"
+              options={{
+                title: "Delete organization",
+                ...SHEET,
+                sheetAllowedDetents: [SHEET_FULL],
+              }}
+            />
             <Stack.Screen name="connection" options={{ title: "" }} />
             {/* Only the way back to an app's screen after its sign-in page: never seen, so no header flashes. */}
             <Stack.Screen

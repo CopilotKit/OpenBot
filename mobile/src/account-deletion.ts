@@ -78,6 +78,29 @@ export function blockerWords(blocker: AccountDeletionBlocker): string {
   return "Leave this organization first.";
 }
 
+/**
+ * What the phone offers for an organization that stops the deletion, so nobody is left on a list with no way on.
+ *
+ * - `delete`: the person is its only owner. The phone can delete it. Making someone else an owner is done in
+ *   OpenBot in a browser, and the screen says so.
+ * - `leave`: the person is an owner beside others, and leaves. So does a reason this app doesn't know, which the
+ *   API says to read as having to leave.
+ * - `none`: the person is its only admin where there is no owner. Somebody else has to be made an admin, which
+ *   the phone has no screen for.
+ */
+export type BlockerWayOn = "delete" | "leave" | "none";
+
+export function blockerWayOn(blocker: AccountDeletionBlocker): BlockerWayOn {
+  if (blocker.reason === "only_owner") return "delete";
+  if (blocker.reason === "only_admin") return "none";
+  return "leave";
+}
+
+/** Whether what the person typed is the organization's name, which deleting it waits for, as the web app does. */
+export function typedOrganizationName(name: string, typed: string): boolean {
+  return Boolean(name.trim()) && typed.trim() === name.trim();
+}
+
 /** The day an account goes, as a person reads a date: "December 14", with the year when it is another one. */
 export function deletionDay(
   deleteAfter: string | undefined,

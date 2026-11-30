@@ -5,6 +5,7 @@
 
 import { expect, test } from "bun:test";
 import {
+  blockerWayOn,
   blockerWords,
   DELETE_PHRASE,
   DELETION_WAIT_DAYS,
@@ -12,6 +13,7 @@ import {
   deletionScheduled,
   refusalKind,
   scheduledSentence,
+  typedOrganizationName,
   typedRight,
 } from "../src/account-deletion";
 import { authorizationUrl, readMetadata } from "../src/oauth";
@@ -133,4 +135,27 @@ test("signing in again asks OpenBot for a new sign-in, and an ordinary sign-in d
   // Everything else is the same request.
   fresh.searchParams.delete("prompt");
   expect(fresh.href).toBe(ordinary.href);
+});
+
+test("each organization that stops the deletion has a way on from the phone, where there is one", () => {
+  const blocker = (reason: string) => ({
+    organizationId: "o1",
+    organizationName: "Acme",
+    reason,
+  });
+  // The only owner deletes it here, or hands it over in a browser.
+  expect(blockerWayOn(blocker("only_owner"))).toBe("delete");
+  // An owner beside others leaves, and so does a reason from a later OpenBot.
+  expect(blockerWayOn(blocker("owner_must_leave"))).toBe("leave");
+  expect(blockerWayOn(blocker("a_reason_from_later"))).toBe("leave");
+  // Making someone else an admin has no screen on the phone.
+  expect(blockerWayOn(blocker("only_admin"))).toBe("none");
+});
+
+test("deleting an organization waits for its name, typed as it is written", () => {
+  expect(typedOrganizationName("HillClimbing", "HillClimbing")).toBe(true);
+  expect(typedOrganizationName("HillClimbing", "  HillClimbing ")).toBe(true);
+  expect(typedOrganizationName("HillClimbing", "hillclimbing")).toBe(false);
+  expect(typedOrganizationName("HillClimbing", "")).toBe(false);
+  expect(typedOrganizationName("", "")).toBe(false);
 });
