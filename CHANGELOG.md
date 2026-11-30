@@ -14,6 +14,14 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   designers' shades, so some look different: the General Assistant's lilac is pinker. An idle orb
   stands still at every size; a working Bot's breathes, and nothing moves with less motion asked
   for. It is SVG, so nothing is added to the download but a few kilobytes of code.
+
+- **Moving your Bots into the organization you work in starts one move, however often you press
+  it.** The bar that says your Bots are in another of your organizations offered Move them to it
+  again after a reload while a move was still running, and a quick second press could start another
+  move too. Each move brought every Bot in, so they showed up twice. Now Move can't be pressed again
+  while a move runs. A move that is still running when the page opens shows as moving, with a
+  spinner, until it finishes, and nothing new starts. Once the Bots are here the bar goes, and it
+  stays gone after a reload.
 - **The Computer no longer opens by itself while a Bot browses.** It opened beside the
   conversation, or over it on a narrow window, as soon as a Bot used its browser, during the first
   task too, and took the conversation away from whoever was reading it. Now the Computer button
