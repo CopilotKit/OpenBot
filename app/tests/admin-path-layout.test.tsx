@@ -223,6 +223,21 @@ function fits(box: Locator) {
   });
 }
 
+/**
+ * How far the open note's box sits from the card's sentence, left edge to left edge, in pixels: 0
+ * where the note lines up with the sentence it answers.
+ */
+function noteOffset(card: Locator) {
+  return card.evaluate((element) => {
+    const sentence = element.querySelector("p.text-muted-foreground");
+    const note = element.querySelector("textarea");
+    if (!sentence || !note) return Number.NaN;
+    return Math.round(
+      note.getBoundingClientRect().left - sentence.getBoundingClientRect().left,
+    );
+  });
+}
+
 const events = (page: Page) =>
   page.evaluate(() => (window as unknown as { __events: string[] }).__events);
 
@@ -277,6 +292,8 @@ describe.skipIf(!asked)("this app needs an admin", () => {
           await style(page);
           await shoot(page, "card-note-open", name);
           expect(await fits(card)).toEqual({ inside: true, sideways: false });
+          // In from the card's edge by the app's mark, level with the sentence it answers.
+          expect(await noteOffset(card)).toBe(0);
           await card
             .getByRole("button", { name: "Send request for TikHub" })
             .click();
@@ -297,6 +314,29 @@ describe.skipIf(!asked)("this app needs an admin", () => {
           });
           await style(page);
           await shoot(page, "card-note-sent", name);
+        } finally {
+          await page.close();
+        }
+      }, 90_000);
+
+      /*
+       * Inside another card that already shows the app there is no mark beside the sentence, so the
+       * note starts where the sentence does. It was indented by a mark that isn't there.
+       */
+      test(`drawn inline, inside another card, the note lines up with the sentence, in ${name}`, async () => {
+        const page = await open(engine, width, "/inline?case=fresh");
+        try {
+          const card = page.locator("[data-app-access]");
+          await card
+            .getByRole("button", { name: "Request access to TikHub" })
+            .click({ timeout: 15_000 });
+          await card
+            .getByRole("textbox", { name: "Note for the admin" })
+            .waitFor();
+          await style(page);
+          await shoot(page, "inline-card-note-open", name);
+          expect(await fits(card)).toEqual({ inside: true, sideways: false });
+          expect(await noteOffset(card)).toBe(0);
         } finally {
           await page.close();
         }

@@ -211,6 +211,8 @@ function LiveAppAccessCard({
           : "my-2 flex w-full max-w-2xl flex-col gap-3 rounded-xl border border-border p-4"
       }
       data-app-access={prompt.serverId}
+      // No mark beside the sentence: what opens under it starts where the sentence does.
+      data-inline-card={inline ? "" : undefined}
       data-state={access?.state}
     >
       {inline ? (

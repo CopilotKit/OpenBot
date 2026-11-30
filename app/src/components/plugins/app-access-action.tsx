@@ -1574,10 +1574,12 @@ function RequestAction({
       /*
        * The whole width under the row: in from the edge by the app's mark and its gap, so the note
        * lines up with the sentence above it. On a Bot's Apps row the actions take a line of their
-       * own while this is open (`has-data-[slot=request-note]` there).
+       * own while this is open (`has-data-[slot=request-note]` there). A card drawn inline, inside
+       * another card that already shows the app, has no mark (`data-inline-card`), so the note
+       * starts at the edge, where its sentence does.
        */
       <div
-        className="flex w-full flex-col items-start gap-2 pl-11"
+        className="flex w-full flex-col items-start gap-2 pl-11 in-data-inline-card:pl-0"
         data-slot="request-note"
       >
         <Textarea
