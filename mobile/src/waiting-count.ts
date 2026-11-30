@@ -1,29 +1,31 @@
 import { useCallback, useEffect, useState } from "react";
 import { AppState } from "react-native";
-import { everyPage, ORGANIZATION_ID } from "./api";
+import { everyPage, loadApprovalInbox, ORGANIZATION_ID } from "./api";
 import { listCheckInItems } from "./api/generated/check-ins/check-ins";
 import { listTasks } from "./api/generated/tasks/tasks";
 import { waitingTasks } from "./tasks";
 
 const counted = new Set<(count: number) => void>();
 
-/** What Needs you lists now, said by the screen itself once it has read the list: the badge follows at once. */
-export function showNeedsYouCount(count: number) {
+/** What Notifications lists now, said by the screen itself once it has read the lists: the badge follows at once. */
+export function showWaitingCount(count: number) {
   for (const show of counted) show(count);
 }
 
 /**
- * How many things Needs you lists: what the Bots' check-ins found and the tasks that wait on the
- * person. The Needs you tab's badge. Read when the tabs open, each time the person moves to another tab,
- * and when the app comes back to the front; it doesn't poll, as the badge is a hint and Needs you
- * itself reads the full list, and says its count here as it changes ({@link showNeedsYouCount}).
- * A count that fails to read keeps the last one.
+ * How many things wait on the person, which is what Notifications lists (app/approvals.tsx): what their Bots
+ * asked to approve, the questions they asked, what the Bots' check-ins found, and the tasks that wait on the
+ * person. The badge on More, and the count beside Notifications there. Read when the tabs open, each time the
+ * person moves to another screen, and when the app comes back to the front; it doesn't poll, as the badge is a
+ * hint and Notifications itself reads the full lists, and says its count here as it changes
+ * ({@link showWaitingCount}). A count that fails to read keeps the last one.
  */
-export function useNeedsYouCount(enabled: boolean, readAgain: unknown) {
+export function useWaitingCount(enabled: boolean, readAgain: unknown) {
   const [count, setCount] = useState(0);
   const read = useCallback(async () => {
     try {
-      const [items, tasks] = await Promise.all([
+      const [inbox, items, tasks] = await Promise.all([
+        loadApprovalInbox(),
         everyPage(
           (page) => listCheckInItems(ORGANIZATION_ID, page),
           (page) => page.checkInItems,
@@ -33,7 +35,13 @@ export function useNeedsYouCount(enabled: boolean, readAgain: unknown) {
           (page) => page.tasks,
         ),
       ]);
-      setCount(items.length + waitingTasks(tasks).length);
+      setCount(
+        inbox.requests.filter((request) => request.status === "pending")
+          .length +
+          inbox.questions.length +
+          items.length +
+          waitingTasks(tasks).length,
+      );
     } catch {
       // The badge keeps what it last showed.
     }

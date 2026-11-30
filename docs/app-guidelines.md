@@ -228,13 +228,39 @@ Native's, and builds its own only when neither fits. The development build shows
   security floor, the session and the version check have answered, and then the orb glides into
   Welcome, or swells and fades into a signed-in screen. Nothing else draws a loading screen of its
   own while the app opens.
-- **The tabs** are the signed-in app's five, in the platform's tab bar, as icons with no words:
-  Chats, Bots (OpenBot's orb as a flat glyph), your Account in the middle, Needs you (its badge
-  counts what waits), and More (Routines, the approval inbox with a count of what waits there, Memory,
-  Skills and Connections). Each tab is a stack of its own with the native header, its title at the
+- **The tabs** are the signed-in app's four, in the platform's tab bar, as icons with no words:
+  Chats, Bots (OpenBot's orb as a flat glyph), your Account, and More (Routines, Notifications,
+  Memory, Skills and Connections). More's badge counts what waits on the person, which
+  Notifications lists. Each tab is a stack of its own with the native header, its title at the
   start of the bar. A conversation, a Bot and everything else opened from a tab open in the app's
-  stack over the tabs, so the tab bar steps aside and the message box has the bottom to itself;
-  what opens from More stays in More.
+  stack over the tabs, so the tab bar steps aside and the message box has the bottom to itself.
+- **More is a menu.** The bar's last button opens a small menu above the bar, over the tab the
+  person is on, and what is picked opens in the app's stack. A tab that only held a list of five
+  links cost a screen and a second tap. On Android it is Material's own menu
+  (`mobile/src/more-menu.android.tsx`), as one surface with a line between its two parts:
+  Material's grouped menu draws two surfaces, and one casts its shadow onto the other. On iOS it is drawn by the app with the phone's own glass
+  and SF Symbols (`mobile/src/more-menu.tsx`), because iOS's own menu (`@expo/ui`'s `Menu`) always
+  opens over the button that opens it, so it covered the tab bar, and can't be hung from anything
+  else. Both read `mobile/src/more-items.ts`, and so does More as a screen, which opens where a
+  press reaches the tab itself.
+- **Notifications is one place**, in More: the phone's switch for them, and under it everything
+  that waits on the person, by kind: approvals and questions from their Bots, what the Bots'
+  check-ins found, and the tasks that wait. It was the approval inbox and the Needs you tab. The
+  address `needs-you`, which a ping's notification opens, goes there.
+- **A tab's own list runs to the screen's edges, with no card** (`ListRow`): Chats, Bots, and your
+  Account, where an organization is a row with its letter and the one worked in has the tick. A
+  card of rows with hairlines and icon tiles (`Rows`) is for a page of settings opened from one.
+  What a row is about shows in its shape: a person is a circle, a Bot its orb, an organization a
+  rounded square with its letter.
+- **A row's own action is a swipe** (`SwipeRow`): the row slides left and one button, its glyph
+  alone, is in the room it leaves, as in the phone's own lists. A swipe alone never does it, and what deletes still asks
+  first. An organization on Account swipes for Delete (its owner) or Leave (anybody else).
+- **An empty list says so in the middle of the screen** (`EmptyState`): a glyph, its name, a line or
+  two, and one button when the way on is right there. No box around it. A page (`ScrollScreen`) and a
+  tab's list (`ScreenList`) are as tall as what the bars leave, so it centers in what the person
+  sees and the empty page doesn't scroll.
+- **The fade under the header is for what has scrolled under it.** A page at rest has none over its
+  own first lines.
 - **Chats** is the word for conversations, everywhere a person reads it.
 - **A chat** is headed as iMessage heads one: the orbs of the Bots in it and their names, and
   tapping it opens the Bot's page, or a group's Bots. It reads from the top down, and opens at its

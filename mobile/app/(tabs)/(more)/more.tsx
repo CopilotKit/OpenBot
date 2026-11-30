@@ -1,7 +1,6 @@
 import { router, useFocusEffect } from "expo-router";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { View } from "react-native";
-import { loadApprovalInbox } from "../../../src/api";
 import { authClient } from "../../../src/auth";
 import {
   Icon,
@@ -11,79 +10,50 @@ import {
   Section,
   Text,
 } from "../../../src/components";
-import {
-  IconBook,
-  IconBrain,
-  IconChecks,
-  IconChevronRight,
-  IconClock,
-  IconPlug,
-} from "../../../src/icons";
-import { useLoad } from "../../../src/use-load";
+import { IconChevronRight } from "../../../src/icons";
+import { MORE_ICONS } from "../../../src/more-icons";
+import { MORE_ITEMS, type MoreItem } from "../../../src/more-items";
+import { useWaitingCount } from "../../../src/waiting-count";
 
 /**
- * More: the parts of the app that don't have a tab. The routines Bots run, what every Bot
- * remembers, knows and connects to, and the approval inbox.
+ * More: the parts of the app that don't have a tab (src/more-items.ts). The routines Bots run, what every Bot
+ * remembers, knows and connects to, and Notifications. Android's tab. On iOS the same list is the system's menu
+ * over the tab bar's last button (app/(tabs)/_layout.tsx), and this screen opens only if that press is missed.
  */
 export default function More() {
   const { data: session } = authClient.useSession();
-  // How many approvals and questions wait on the person, read again each time More comes to the front.
-  const loadInbox = useCallback(() => loadApprovalInbox(), []);
-  const inbox = useLoad(loadInbox, Boolean(session));
-  const { refresh: refreshInbox } = inbox;
-  useFocusEffect(
-    useCallback(() => {
-      void refreshInbox();
-    }, [refreshInbox]),
+  // How many things wait on the person, read again each time More comes to the front.
+  const [front, setFront] = useState(0);
+  useFocusEffect(useCallback(() => setFront((times) => times + 1), []));
+  const waiting = useWaitingCount(Boolean(session), front);
+  const row = (item: MoreItem) => (
+    <Row
+      key={item.key}
+      icon={MORE_ICONS[item.key]}
+      title={item.title}
+      description={
+        item.key === "notifications" && waiting
+          ? `${waiting} waiting for you`
+          : item.description
+      }
+      accessibilityLabel={
+        item.key === "notifications" && waiting
+          ? `${item.title}, ${waiting} waiting`
+          : item.title
+      }
+      trailing={
+        item.key === "notifications" && waiting ? (
+          <WaitingCount count={waiting} />
+        ) : undefined
+      }
+      onPress={() => router.push(item.route)}
+    />
   );
-  const waiting =
-    (inbox.data?.requests.filter((request) => request.status === "pending")
-      .length ?? 0) + (inbox.data?.questions.length ?? 0);
   return (
     <ScrollScreen>
-      <Rows>
-        <Row
-          icon={IconClock}
-          title="Routines"
-          description="What your Bots do for you on a schedule"
-          onPress={() => router.push("/routines")}
-        />
-        <Row
-          icon={IconChecks}
-          title="Approval inbox"
-          description={
-            waiting
-              ? `${waiting} waiting for you`
-              : "What your Bots asked you to approve"
-          }
-          accessibilityLabel={
-            waiting ? `Approval inbox, ${waiting} waiting` : "Approval inbox"
-          }
-          trailing={waiting ? <WaitingCount count={waiting} /> : undefined}
-          onPress={() => router.push("/approvals")}
-        />
-      </Rows>
+      <Rows>{MORE_ITEMS.filter((item) => !item.yourBots).map(row)}</Rows>
       <Section title="Your Bots">
-        <Rows>
-          <Row
-            icon={IconBrain}
-            title="Memory"
-            description="What your Bots remember about you"
-            onPress={() => router.push("/memory")}
-          />
-          <Row
-            icon={IconBook}
-            title="Skills"
-            description="What your Bots know how to do"
-            onPress={() => router.push("/skills")}
-          />
-          <Row
-            icon={IconPlug}
-            title="Connections"
-            description="The apps your Bots use as you"
-            onPress={() => router.push("/connections")}
-          />
-        </Rows>
+        <Rows>{MORE_ITEMS.filter((item) => item.yourBots).map(row)}</Rows>
       </Section>
     </ScrollScreen>
   );

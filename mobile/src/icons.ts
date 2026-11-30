@@ -6,6 +6,7 @@
 export type { Icon as TablerIcon } from "@tabler/icons-react-native";
 export { default as IconAlertCircle } from "@tabler/icons-react-native/IconAlertCircle";
 export { default as IconAlertTriangle } from "@tabler/icons-react-native/IconAlertTriangle";
+export { default as IconArchive } from "@tabler/icons-react-native/IconArchive";
 export { default as IconArrowsExchange } from "@tabler/icons-react-native/IconArrowsExchange";
 export { default as IconArrowUp } from "@tabler/icons-react-native/IconArrowUp";
 export { default as IconBell } from "@tabler/icons-react-native/IconBell";
