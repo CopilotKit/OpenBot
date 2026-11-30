@@ -2,13 +2,10 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import type { CommandOption } from "@/components/channels/composer";
-import {
-  agentPluginsQueryOptions,
-  type GrantedPlugins,
-} from "@/lib/plugins/queries";
+import { agentSkillsQueryOptions, type BotSkill } from "@/lib/plugins/queries";
 
 /** One granted skill as a `/` menu command. */
-function toCommand(skill: GrantedPlugins["skills"][number]): CommandOption {
+function toCommand(skill: BotSkill): CommandOption {
   return {
     id: skill.slug,
     // Its name, not its command: the menu and the chip read as what the skill is called.
@@ -31,11 +28,13 @@ function toCommand(skill: GrantedPlugins["skills"][number]): CommandOption {
 
 /**
  * Granted skills as `/` menu commands. Each one inserts a chip, not composer text.
+ *
+ * Read from the Bot's skills alone (`agentSkillsQueryOptions`), not every grant it holds.
  */
 export function useSkillCommands(agentId: string): CommandOption[] {
-  const { data } = useQuery(agentPluginsQueryOptions(agentId));
+  const { data } = useQuery(agentSkillsQueryOptions(agentId));
 
-  return useMemo(() => (data?.skills ?? []).map(toCommand), [data]);
+  return useMemo(() => (data ?? []).map(toCommand), [data]);
 }
 
 /**
@@ -43,6 +42,10 @@ export function useSkillCommands(agentId: string): CommandOption[] {
  * page, where the Bot is chosen with `@` or routed to after sending.
  *
  * `botsFor` says which of them offer a skill, so a message that runs one goes to a Bot that has it.
+ *
+ * One read of each Bot's skills, and only its skills: not polled, and asked again only when
+ * something changes a Bot's grants or the person comes back to the window
+ * (`agentSkillsQueryOptions`).
  */
 export function useAnyBotSkillCommands(agentIds: readonly string[]): {
   commands: CommandOption[];
@@ -55,14 +58,14 @@ export function useAnyBotSkillCommands(agentIds: readonly string[]): {
    */
   const key = agentIds.join(",");
   const combine = useCallback(
-    (results: UseQueryResult<GrantedPlugins>[]) => {
+    (results: UseQueryResult<BotSkill[]>[]) => {
       const ids = key.split(",");
       const commands = new Map<string, CommandOption>();
       const bots = new Map<string, string[]>();
       results.forEach((result, index) => {
         const agentId = ids[index];
         if (!agentId) return;
-        for (const skill of result.data?.skills ?? []) {
+        for (const skill of result.data ?? []) {
           if (!commands.has(skill.slug))
             commands.set(skill.slug, toCommand(skill));
           bots.set(skill.slug, [...(bots.get(skill.slug) ?? []), agentId]);
@@ -76,7 +79,7 @@ export function useAnyBotSkillCommands(agentIds: readonly string[]): {
     [key],
   );
   return useQueries({
-    queries: agentIds.map((id) => agentPluginsQueryOptions(id)),
+    queries: agentIds.map((id) => agentSkillsQueryOptions(id)),
     combine,
   });
 }

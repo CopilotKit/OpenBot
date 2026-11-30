@@ -129,6 +129,14 @@ mod onepassword_ipc {
                     .unwrap()
             });
             *app.state::<Shell>().setup_url.lock().unwrap() = Some(SETUP.into());
+            // Fills are off unless turned on: the page tests turn them on, and say so when they test it off.
+            desktop_onepassword::use_fakes_for_test(
+                app.handle(),
+                desktop_onepassword::Fakes {
+                    enabled: Some(true),
+                    ..Default::default()
+                },
+            );
             let config = temp_root("openbot-onepassword-config");
             std::fs::create_dir_all(&config).unwrap();
             desktop_connected::use_for_test(
@@ -1418,6 +1426,7 @@ mod onepassword_ipc {
             vault: None,
             server: Some(server.clone()),
             ui: Some(ui.clone()),
+            enabled: Some(true),
         });
         let unavailable = Err(serde_json::json!(Refusal::Unavailable.said()));
         let fill = serde_json::json!({ "signInRequestId": "r1" });
@@ -1471,6 +1480,192 @@ mod onepassword_ipc {
         assert_eq!(ui.shown(), Vec::<String>::new());
     }
 
+    /// 1Password that records that it was ever reached, by any call.
+    #[derive(Default)]
+    struct CountingVault {
+        reached: std::sync::atomic::AtomicUsize,
+    }
+
+    impl CountingVault {
+        fn reached(&self) -> usize {
+            self.reached.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    impl OnePassword for CountingVault {
+        fn available(&self) -> bool {
+            self.reached.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            true
+        }
+
+        fn list(&self, _: &str, _: Instant) -> Result<Vec<Item>, Refusal> {
+            self.reached.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(github_logins_and_one_elsewhere())
+        }
+
+        fn resolve(&self, _: &str, _: &str, _: &str, _: Instant) -> Result<Login, Refusal> {
+            self.reached.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err(Refusal::Refused)
+        }
+    }
+
+    /// With `OPENBOT_DESKTOP_ONEPASSWORD` unset (`enabled: None` reads the environment), through
+    /// the real IPC and its ACL: the page is told fills are unavailable, a fill is refused with
+    /// the desktop's own sentence, and nothing is reached: not 1Password (the helper), not the
+    /// server, not a window, and the shell's helper is never even created.
+    #[test]
+    fn with_the_variable_unset_the_page_is_told_unavailable_and_nothing_is_reached() {
+        assert!(
+            std::env::var_os(desktop_onepassword::ENABLE_ENV).is_none(),
+            "this test needs {} unset",
+            desktop_onepassword::ENABLE_ENV
+        );
+        let shell = Picking::paging();
+        let vault = Arc::new(CountingVault::default());
+        let server = Arc::new(RecordingServer::default());
+        let ui = AnsweringUi::new(true);
+        shell.use_fakes(desktop_onepassword::Fakes {
+            vault: Some(vault.clone()),
+            server: Some(server.clone()),
+            ui: Some(ui.clone()),
+            enabled: None,
+        });
+        let page = format!("{OWNED}/settings/computer");
+        assert_eq!(
+            shell.page(&page, AVAILABLE, serde_json::json!({})),
+            Ok(serde_json::json!({ "available": false }))
+        );
+        assert_eq!(
+            shell.page(&page, FILL, serde_json::json!({ "signInRequestId": "r1" })),
+            Err(serde_json::json!(Refusal::Unavailable.said()))
+        );
+        assert_eq!(vault.reached(), 0, "1Password was reached");
+        assert_eq!(server.requested(), Vec::<String>::new());
+        assert_eq!(ui.shown(), Vec::<String>::new());
+        assert!(
+            shell.app.get_webview_window(PICKER).is_none(),
+            "the 1Password window opened"
+        );
+        assert!(!desktop_onepassword::enabled(shell.app.handle()));
+    }
+
+    /// The real environment, in a process of its own with the variable set to each value: only `1`
+    /// and `true` turn fills on, and the page is then told available. The child asks the page's
+    /// command through the real IPC; it prints what it was told.
+    #[test]
+    fn the_variable_in_a_real_process_turns_fills_on_only_when_set() {
+        const CHILD: &str = "OPENBOT_TEST_ONEPASSWORD_ENV_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let shell = Picking::paging();
+            shell.use_fakes(desktop_onepassword::Fakes {
+                vault: Some(Arc::new(CountingVault::default())),
+                server: Some(Arc::new(RecordingServer::default())),
+                ui: Some(AnsweringUi::new(false)),
+                enabled: None,
+            });
+            let told = shell.page(&format!("{OWNED}/chat"), AVAILABLE, serde_json::json!({}));
+            println!("the page was told {}", serde_json::to_string(&told).unwrap());
+            return;
+        }
+        for (value, expected) in [
+            (None, false),
+            (Some(""), false),
+            (Some("0"), false),
+            (Some("1"), true),
+            (Some("true"), true),
+        ] {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
+                .args([
+                    "tests::onepassword_ipc::the_variable_in_a_real_process_turns_fills_on_only_when_set",
+                    "--exact",
+                    "--nocapture",
+                    "--test-threads=1",
+                ])
+                .env(CHILD, "1")
+                .env_remove(desktop_onepassword::ENABLE_ENV);
+            if let Some(value) = value {
+                child.env(desktop_onepassword::ENABLE_ENV, value);
+            }
+            let output = child.output().unwrap();
+            let said = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(output.status.success(), "{said}");
+            let line = said
+                .lines()
+                .find_map(|line| line.find("the page was told ").map(|at| &line[at..]))
+                .unwrap_or_else(|| panic!("{said}"));
+            assert_eq!(
+                line,
+                format!("the page was told {{\"Ok\":{{\"available\":{expected}}}}}"),
+                "{:?}: {said}",
+                value
+            );
+        }
+    }
+
+    /// The same with the switch explicitly off, and then on: off, the picker's commands refuse
+    /// too and the menu has no 1Password entry; on, the page is told available and a fill runs as
+    /// it always did.
+    #[test]
+    fn the_switch_turns_the_whole_feature_off_and_on() {
+        let shell = Picking::paging();
+        let vault = Arc::new(CountingVault::default());
+        let off = |enabled: bool| desktop_onepassword::Fakes {
+            vault: Some(vault.clone()),
+            server: Some(Arc::new(RecordingServer::default())),
+            ui: Some(AnsweringUi::new(false)),
+            enabled: Some(enabled),
+        };
+        let page = format!("{OWNED}/chat");
+        let fill = serde_json::json!({ "signInRequestId": "r1" });
+
+        shell.use_fakes(off(false));
+        assert_eq!(
+            shell.page(&page, AVAILABLE, serde_json::json!({})),
+            Ok(serde_json::json!({ "available": false }))
+        );
+        assert_eq!(
+            shell.page(&page, FILL, fill.clone()),
+            Err(serde_json::json!(Refusal::Unavailable.said()))
+        );
+        let picker = tauri::WebviewWindowBuilder::new(&shell.app, PICKER, Default::default())
+            .build()
+            .unwrap();
+        for cmd in [
+            "onepassword_session",
+            "onepassword_begin_answer",
+            "onepassword_pick_answer",
+            "onepassword_forget",
+        ] {
+            assert_eq!(
+                ask(
+                    &picker,
+                    SETUP,
+                    cmd,
+                    serde_json::json!({ "fill": 1, "account": null, "key": null, "remember": false, "site": SITE }),
+                ),
+                Err(serde_json::json!(Refusal::Unavailable.said())),
+                "{cmd} answered with fills off"
+            );
+        }
+        assert_eq!(desktop_onepassword::resume_menu_entry(shell.app.handle()), None);
+        assert_eq!(vault.reached(), 0, "1Password was reached");
+
+        shell.use_fakes(off(true));
+        assert_eq!(
+            shell.page(&page, AVAILABLE, serde_json::json!({})),
+            Ok(serde_json::json!({ "available": true }))
+        );
+        assert_eq!(
+            shell.page(&page, FILL, fill),
+            Err(serde_json::json!(Refusal::NotFilled.said()))
+        );
+    }
+
     /// Threats, through the real IPC: the site comes only from the server's copy of the request,
     /// whatever the page sends beside the id; only matching logins are offered; and the page gets
     /// the request's status and outcome, never the value, the username, a title or an id. The
@@ -1485,6 +1680,7 @@ mod onepassword_ipc {
             vault: Some(vault.clone()),
             server: Some(server.clone()),
             ui: Some(ui.clone()),
+            enabled: Some(true),
         });
         let page = format!("{OWNED}/chat");
         assert_eq!(
@@ -1555,6 +1751,7 @@ mod onepassword_ipc {
             vault: Some(vault.clone()),
             server: Some(Arc::new(RecordingServer::default())),
             ui: None,
+            enabled: Some(true),
         });
         let filling = shell.page_filling("r1");
         assert_eq!(
@@ -1587,6 +1784,7 @@ mod onepassword_ipc {
             vault: Some(no_login.clone()),
             server: Some(Arc::new(RecordingServer::default())),
             ui: None,
+            enabled: Some(true),
         });
         let filling = shell.page_filling("r2");
         shell.showing("begin");
@@ -1625,6 +1823,7 @@ mod onepassword_ipc {
             vault: Some(vault.clone()),
             server: Some(server.clone()),
             ui: Some(ui.clone()),
+            enabled: Some(true),
         });
         let page = format!("{OWNED}/chat");
         let fill = |id: &str| shell.page(&page, FILL, serde_json::json!({ "signInRequestId": id }));
@@ -1668,6 +1867,7 @@ mod onepassword_ipc {
             vault: Some(RecordingVault::new(github_logins_and_one_elsewhere())),
             server: Some(Arc::new(RecordingServer::default())),
             ui: Some(ui.clone()),
+            enabled: Some(true),
         });
         let menus = Arc::new(CountingMenus::default());
         *shell
@@ -2314,6 +2514,7 @@ mod onepassword_ipc {
                 vault: Some(vault.clone()),
                 server: None,
                 ui: Some(ui.clone()),
+                enabled: Some(true),
             });
             (vault, ui)
         }

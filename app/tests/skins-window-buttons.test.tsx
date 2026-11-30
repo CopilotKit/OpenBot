@@ -489,7 +489,8 @@ describe.skipIf(!asked)("the skins and the window's buttons", () => {
       "openduet-chat": { 'button[aria-label="Menu"]': { x: 161, y: 20 } },
       "openduet-page": {
         'button[aria-label="Back to Home"]': { x: 16, y: 12 },
-        "[data-openduet-page] header p": { x: 484, y: 25 },
+        // Centred, so its left edge follows the font's width: 485 in Figtree (484 in Inter).
+        "[data-openduet-page] header p": { x: 485, y: 25 },
       },
       "openduet-pane": { 'button[aria-label="Menu"]': { x: 16, y: 20 } },
       "openduet-update": {
