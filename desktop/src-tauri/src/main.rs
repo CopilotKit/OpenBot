@@ -3302,7 +3302,9 @@ fn check_for_updates_from_menu(app: tauri::AppHandle) {
             }
             tauri::async_runtime::spawn(async move {
                 // Returns only when it failed: on success the app restarts into the new version.
-                if let Err(problem) = install_app_update_now(answering.clone()).await {
+                if let Err(problem) =
+                    install_app_update_selected(answering.clone(), Some(version)).await
+                {
                     show_prompt(
                         &answering,
                         app_update::install_failed(&problem.said),
@@ -3574,6 +3576,11 @@ async fn download_app_update(
     };
     let update = check(None).await?;
     approve_update_target(expected, &update.version)?;
+    // Legacy callers may omit an approved target. Their first selected release still owns every retry.
+    let selected = semver::Version::parse(&update.version).map_err(|error| DownloadFailed {
+        class: telemetry::UpdateFailureClass::Unknown,
+        problem: Problem::from(error.to_string()),
+    })?;
     log::info!(
         "[app update] downloading {} from {}",
         update.version,
@@ -3595,7 +3602,7 @@ async fn download_app_update(
         update.download_url
     );
     let update = check(Some(feed)).await?;
-    approve_update_target(expected, &update.version)?;
+    approve_update_target(Some(&selected), &update.version)?;
     log::info!(
         "[app update] downloading {} from {}",
         update.version,
@@ -15811,6 +15818,108 @@ mod update_download_fallback_tests {
         serde_json::json!({ "version": "99.0.0", "platforms": platforms })
             .to_string()
             .into_bytes()
+    }
+
+    fn updater_app(endpoints: &[String]) -> tauri::App<tauri::test::MockRuntime> {
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        context.config_mut().plugins.0.insert("updater".into(), serde_json::json!({
+            "pubkey": PUBKEY, "endpoints": endpoints, "dangerousInsecureTransportProtocol": true,
+        }));
+        use tauri_plugin_updater as updater_plugin;
+        tauri::test::mock_builder()
+            .manage(Shell::default())
+            .plugin(updater_plugin::Builder::new().build())
+            .build(context)
+            .unwrap()
+    }
+
+    #[test]
+    fn legacy_download_freezes_the_first_release_before_a_mirror_retry() {
+        let _ports = test_support::hold_ports();
+        let mirror_archive = Arc::new(Mutex::new(String::new()));
+        let first_archive = mirror_archive.clone();
+        let (mirror, _) = serve(move |path| {
+            (path == "/latest.json").then(|| feed(&first_archive.lock().unwrap()))
+        });
+        *mirror_archive.lock().unwrap() = format!("{mirror}/missing-package");
+        let fallback_archive = Arc::new(Mutex::new(String::new()));
+        let second_archive = fallback_archive.clone();
+        let (fallback, asked) = serve(move |path| match path {
+            "/latest.json" => {
+                let mut body: serde_json::Value =
+                    serde_json::from_slice(&feed(&second_archive.lock().unwrap())).unwrap();
+                body["version"] = "100.0.0".into();
+                Some(serde_json::to_vec(&body).unwrap())
+            }
+            "/package" => Some(PACKAGE.to_vec()),
+            _ => None,
+        });
+        *fallback_archive.lock().unwrap() = format!("{fallback}/package");
+        let app = updater_app(&[
+            format!("{mirror}/latest.json"),
+            format!("{fallback}/latest.json"),
+        ]);
+        let endpoints = app_update::endpoints(app.config().plugins.0.get("updater")).unwrap();
+        let downloaded = tauri::async_runtime::block_on(download_app_update(
+            &endpoints,
+            None,
+            |feed| {
+                use tauri_plugin_updater::UpdaterExt;
+                let mut builder = app.updater_builder().on_before_exit(|| {});
+                if let Some(feed) = feed {
+                    builder = builder.endpoints(vec![feed])?;
+                }
+                builder.build()
+            },
+            |_| {},
+            |_, _| {},
+            || {},
+        ));
+        assert!(
+            downloaded.is_err(),
+            "a mirror cannot substitute 100.0.0 for the first selected 99.0.0"
+        );
+        assert_eq!(
+            *asked.lock().unwrap(),
+            ["/latest.json"],
+            "the substituted package is never downloaded"
+        );
+    }
+
+    #[test]
+    fn accepting_a_captured_offer_does_not_install_a_later_known_release() {
+        let _ports = test_support::hold_ports();
+        let (base, asked) = serve(move |path| {
+            (path == "/latest.json").then(|| feed("https://updates.example/package"))
+        });
+        let app = updater_app(&[format!("{base}/latest.json")]);
+        let offer = app_update::Asked::Available {
+            version: "98.0.0".into(),
+            current: "0.1.0".into(),
+            ready: None,
+            notes: None,
+        };
+        let captured = match offer {
+            app_update::Asked::Available { version, .. } => version,
+            _ => unreachable!(),
+        };
+        app.state::<Shell>()
+            .app_update
+            .record(&Ok(Some(semver::Version::parse("99.0.0").unwrap())));
+        let result = tauri::async_runtime::block_on(install_app_update_selected(
+            app.handle().clone(),
+            Some(captured),
+        ));
+        assert!(result
+            .unwrap_err()
+            .said
+            .contains("available update changed"));
+        assert_eq!(*asked.lock().unwrap(), ["/latest.json"]);
+        assert!(!app.state::<Shell>().app_update.installing());
+        assert!(!app
+            .state::<Shell>()
+            .updating
+            .load(std::sync::atomic::Ordering::SeqCst));
     }
 
     /// Every line logged, kept for the test to read.
