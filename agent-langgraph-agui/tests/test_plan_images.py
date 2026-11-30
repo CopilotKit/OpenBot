@@ -204,7 +204,8 @@ async def test_a_picture_is_asked_for_as_codex_asks_and_comes_back_as_the_backen
 @pytest.mark.parametrize(
     ("aspect", "words"),
     [
-        (None, "Make it a square image."),
+        # No shape asked for: the prompt alone, so an edit keeps its picture's shape.
+        (None, None),
         ("square", "Make it a square image."),
         ("portrait", "Make it a tall portrait image, taller than it is wide."),
     ],
@@ -214,7 +215,8 @@ async def test_the_shape_asked_for_goes_into_the_prompt(plan, aspect, words):
 
     assert (await call("POST", "/images", json_body=body)).status_code == 200
 
-    assert plan.requests[0]["body"]["prompt"] == f"a lighthouse\n\n{words}"
+    expected = f"a lighthouse\n\n{words}" if words else "a lighthouse"
+    assert plan.requests[0]["body"]["prompt"] == expected
     assert plan.requests[0]["body"]["size"] == "auto"
 
 
@@ -240,7 +242,8 @@ async def test_a_picture_to_change_makes_it_an_edit_with_the_picture_as_a_data_u
     assert sent["path"] == "/backend-api/codex/images/edits"
     assert sent["body"]["images"] == [{"image_url": f"data:image/png;base64,{source}"}]
     assert sent["body"]["model"] == "gpt-image-2"
-    assert sent["body"]["prompt"].startswith("Same robot, holding a coffee mug.\n\n")
+    # No shape asked for: the picture keeps the one it changes.
+    assert sent["body"]["prompt"] == "Same robot, holding a coffee mug."
 
 
 @pytest.mark.asyncio

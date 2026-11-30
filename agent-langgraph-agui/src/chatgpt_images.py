@@ -98,7 +98,8 @@ class InputImage:
 @dataclass(frozen=True)
 class ImageRequest:
     prompt: str
-    aspect: str = "square"
+    # None: no shape asked for. An edit then keeps the shape of the picture it changes.
+    aspect: str | None = None
     input_images: tuple[InputImage, ...] = ()
 
 
@@ -173,10 +174,8 @@ def parse_request(body) -> ImageRequest:
         raise ImageRequestError("`prompt` must be a non-empty string.")
     if len(prompt) > MAX_PROMPT_CHARS:
         raise ImageRequestError(f"`prompt` must be at most {MAX_PROMPT_CHARS} characters.")
-    aspect = body.get("aspect", "square")
-    if aspect is None:
-        aspect = "square"
-    if aspect not in ASPECTS:
+    aspect = body.get("aspect")
+    if aspect is not None and aspect not in ASPECTS:
         raise ImageRequestError("`aspect` must be square, portrait or landscape.")
     raw_images = body.get("inputImages") or []
     if not isinstance(raw_images, list):
@@ -208,7 +207,12 @@ def parse_request(body) -> ImageRequest:
 
 
 def prompt_for(request: ImageRequest) -> str:
-    """The prompt as the backend is sent it. It picks the size itself, so the shape goes in words."""
+    """The prompt as the backend is sent it. It picks the size itself, so the shape goes in words.
+
+    With no shape asked for, the prompt alone: an edit keeps the picture's own shape.
+    """
+    if request.aspect is None:
+        return request.prompt
     return f"{request.prompt}\n\n{ASPECTS[request.aspect]}"
 
 
