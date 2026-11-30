@@ -31,6 +31,7 @@ import {
 } from "@/lib/load-failure";
 import { connectionOf, pickerGroups } from "@/lib/models/connections";
 import {
+  botDefaultFor,
   effortLabel,
   type ModelPick,
   offeredBotDefault,
@@ -104,7 +105,7 @@ export function DefaultModelSection({
       await onSave(
         useDeploymentDefault || !custom
           ? null
-          : savedDefault(custom, catalogue),
+          : botDefaultFor(custom, catalogue),
       );
       setEditing(false);
     } catch (failure) {
@@ -293,21 +294,6 @@ function modelOf(
  * connection it is on (`source`), never one person's connection. With one connection, no source: the
  * server stamps the one in use, as it always did.
  */
-function savedDefault(
-  pick: ModelPick,
-  catalogue: ModelCatalogue | undefined,
-): { model: string; effort: string | null; source?: string } {
-  const source =
-    pickerGroups(catalogue).length > 0
-      ? connectionOf(catalogue, pick.connection)?.source
-      : undefined;
-  return {
-    model: pick.model,
-    effort: pick.effort,
-    ...(source ? { source } : {}),
-  };
-}
-
 function modelSummary(model: ModelOption, effort: string | null) {
   const thinking = shownEffort(model, effort);
   return thinking ? `${model.label} · ${effortLabel(thinking)}` : model.label;

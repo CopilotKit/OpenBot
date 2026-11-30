@@ -8,6 +8,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **New Bot lets you choose its default model.** A Bot that runs here can start on the model you
+  pick when you make it, such as a design Bot on Claude Opus. Leave it alone and the Bot uses your
+  default, as before. You can still change it later in the Bot's Setup.
+- **Connect more providers from the model picker.** The plus beside the model search opens
+  Settings → AI providers. It shows only to people who can connect one there.
 - **OpenBot Desktop's restart screens look like the rest of setup.** Starting OpenBot, an update
   this computer has no room for, OpenBot stopped, and OpenBot needing a newer version of the app
   were one column, so the window changed shape when an update stopped. Now each has the sidebar:

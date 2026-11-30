@@ -33,6 +33,7 @@ import {
   ISOLATION_UNAVAILABLE,
 } from "@/lib/agents/isolation";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import type { ModelCatalogue } from "@/lib/models/queries";
 import {
   DEPLOYMENT_PATH,
   deploymentResponse,
@@ -51,6 +52,7 @@ import {
   sentRequest,
   TEST_CONNECTION_PATH,
 } from "./bots-api";
+import { catalogueBody, catalogueView } from "./models-api";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -112,9 +114,30 @@ let servers: TodayServer[] = [];
 let requested: string[] = [];
 /** A create the server refuses with this sentence, as it refuses an address it couldn't reach. */
 let createRefusal: string | undefined;
+/** The models this person may pick, or none when the catalogue isn't served. */
+let models: ModelCatalogue | undefined;
+
+const CATALOGUE: ModelCatalogue = {
+  provider: "openai",
+  source: "openai",
+  exposure: "all",
+  default: "gpt-5.5",
+  choosable: true,
+  models: [
+    {
+      id: "gpt-6.1-terra",
+      label: "GPT-6.1 Terra",
+      vendor: "openai",
+      efforts: ["low", "medium", "high"],
+      defaultEffort: "medium",
+    },
+    { id: "gpt-5.5", label: "GPT-5.5", vendor: "openai" },
+  ],
+};
 
 beforeEach(() => {
   createRefusal = undefined;
+  models = undefined;
   builtInAvailable = true;
   isolationAvailable = true;
   mayIsolate = true;
@@ -130,6 +153,11 @@ beforeEach(() => {
     async (path: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       requested.push(String(path));
+      if (
+        models &&
+        catalogueView(new URL(String(path), "http://localhost/")) === "offered"
+      )
+        return Response.json(catalogueBody(models));
       if (path === DEPLOYMENT_PATH) {
         return deploymentResponse({
           edition,
@@ -837,4 +865,90 @@ test("every setup the hint links is a section of the frameworks guide", async ()
     expect(page).toBe(FRAMEWORKS_DOCS);
     expect(anchors.has(anchor ?? "")).toBe(true);
   }
+});
+
+/** The Default model field's picker, by its label. */
+async function defaultModelPicker(view: ReturnType<typeof render>) {
+  const field = (await view.findByText("Default model")).closest(
+    '[data-slot="field"]',
+  ) as HTMLElement;
+  return within(field).getByRole("combobox");
+}
+
+/** The picker's popup: the second dialog, over the sheet's own. */
+async function pickerPopup(view: ReturnType<typeof render>) {
+  await waitFor(() => expect(view.getAllByRole("dialog")).toHaveLength(2));
+  return view.getAllByRole("dialog")[1] as HTMLElement;
+}
+
+/** Back to the sheet alone, once the picker's popup has closed. */
+async function pickerClosed(view: ReturnType<typeof render>) {
+  await waitFor(() => expect(view.getAllByRole("dialog")).toHaveLength(1));
+}
+
+test("a default model picked on New Bot is sent with the create", async () => {
+  models = CATALOGUE;
+  const { view, user } = await opened();
+  await user.type(view.getByLabelText("Name"), "Designer");
+  await user.click(await defaultModelPicker(view));
+  const popup = await pickerPopup(view);
+  await user.click(
+    within(popup).getByRole("option", { name: "GPT-6.1 Terra" }),
+  );
+  await user.click(
+    within(await pickerPopup(view)).getByRole("option", {
+      name: "High",
+    }),
+  );
+  await pickerClosed(view);
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  await waitFor(() => expect(creates).toHaveLength(1));
+  expect(creates[0]?.defaultModel).toEqual({
+    model: "gpt-6.1-terra",
+    effort: "high",
+  });
+});
+
+test("left alone, the Default model field sends nothing", async () => {
+  models = CATALOGUE;
+  const { view, user } = await opened();
+  await defaultModelPicker(view);
+  await user.type(view.getByLabelText("Name"), "Designer");
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  await waitFor(() => expect(creates).toHaveLength(1));
+  expect(Object.hasOwn(creates[0] ?? {}, "defaultModel")).toBe(false);
+});
+
+test("nothing to choose, no Default model field", async () => {
+  models = { ...CATALOGUE, choosable: false };
+  const { view } = await opened();
+  await waitFor(() =>
+    expect(requested.some((path) => path.includes("/model-catalogue"))).toBe(
+      true,
+    ),
+  );
+  await settle();
+  expect(view.queryByText("Default model")).toBeNull();
+});
+
+test("connecting your own agent never sends a default model", async () => {
+  models = CATALOGUE;
+  const { view, user } = await opened();
+  await user.click(await defaultModelPicker(view));
+  await user.click(
+    within(await pickerPopup(view)).getByRole("option", {
+      name: /^GPT-5\.5/,
+    }),
+  );
+  await pickerClosed(view);
+  await user.type(view.getByLabelText("Name"), "Expense Review");
+  await user.click(view.getByRole("button", { name: /^Bring your own agent/ }));
+  await user.click(view.getByRole("button", { name: /^LangChain/ }));
+  await user.type(
+    await view.findByLabelText("Agent address"),
+    "https://agent.example.com/ag-ui",
+  );
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  await waitFor(() => expect(creates).toHaveLength(1));
+  expect(Object.hasOwn(creates[0] ?? {}, "defaultModel")).toBe(false);
 });

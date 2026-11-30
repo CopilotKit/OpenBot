@@ -253,3 +253,23 @@ function requestIn(
     effort,
   };
 }
+
+/**
+ * A Bot's default as createBot and updateBot save it: the pick's model and effort and, where several
+ * AI connections are connected, the kind of connection it is on (`source`), so the server checks it
+ * against that kind and each person runs it on their own connection of it.
+ */
+export function botDefaultFor(
+  pick: ModelPick,
+  catalogue: ModelCatalogue | undefined,
+): { model: string; effort: string | null; source?: string } {
+  const source =
+    pickerGroups(catalogue).length > 0
+      ? connectionOf(catalogue, pick.connection)?.source
+      : undefined;
+  return {
+    model: pick.model,
+    effort: pick.effort,
+    ...(source ? { source } : {}),
+  };
+}
