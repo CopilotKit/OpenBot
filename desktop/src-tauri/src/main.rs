@@ -3408,9 +3408,26 @@ minisign signature does not match the public key compiled into this build.
 async fn install_app_update_now<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
 ) -> Result<(), Problem> {
+    install_app_update_selected(app, None).await
+}
+
+/// The selected and legacy entry points share request and final-failure diagnostics.
+async fn install_app_update_selected<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    version: Option<String>,
+) -> Result<(), Problem> {
     log::info!("[app update] asked to install the update");
     // Returns only when it failed: on success the app has restarted.
-    let installed = install_app_update_steps(app, None).await;
+    let installed = async {
+        let approved = version
+            .map(|version| {
+                semver::Version::parse(&version)
+                    .map_err(|_| Problem::plain("That isn't a version of OpenBot."))
+            })
+            .transpose()?;
+        install_app_update_steps(app, approved).await
+    }
+    .await;
     if let Err(problem) = &installed {
         log::error!(
             "[app update] install failed: {}",
@@ -3418,19 +3435,6 @@ async fn install_app_update_now<R: tauri::Runtime>(
         );
     }
     installed
-}
-
-async fn install_app_update_selected<R: tauri::Runtime>(
-    app: tauri::AppHandle<R>,
-    version: Option<String>,
-) -> Result<(), Problem> {
-    let approved = version
-        .map(|version| {
-            semver::Version::parse(&version)
-                .map_err(|_| Problem::plain("That isn't a version of OpenBot."))
-        })
-        .transpose()?;
-    install_app_update_steps(app, approved).await
 }
 
 async fn install_app_update_steps<R: tauri::Runtime>(
@@ -15933,6 +15937,48 @@ mod update_download_fallback_tests {
             LOGGED.lock().unwrap().push(record.args().to_string());
         }
         fn flush(&self) {}
+    }
+
+    #[test]
+    fn selected_and_legacy_installs_log_requests_and_final_failures() {
+        if test_support::isolated_process("update_download_fallback_tests::selected_and_legacy_installs_log_requests_and_final_failures") { return; }
+        log::set_boxed_logger(Box::new(Keep)).unwrap();
+        log::set_max_level(log::LevelFilter::Info);
+        let app = tauri::test::mock_builder()
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        assert!(
+            tauri::async_runtime::block_on(install_app_update_now(app.handle().clone())).is_err()
+        );
+        assert!(tauri::async_runtime::block_on(install_app_update_selected(
+            app.handle().clone(),
+            Some("99.0.0".into())
+        ))
+        .is_err());
+        assert!(tauri::async_runtime::block_on(install_app_update_selected(
+            app.handle().clone(),
+            Some("invalid".into())
+        ))
+        .is_err());
+        let logged = LOGGED.lock().unwrap();
+        assert_eq!(
+            logged
+                .iter()
+                .filter(|line| line.as_str() == "[app update] asked to install the update")
+                .count(),
+            3
+        );
+        assert_eq!(
+            logged
+                .iter()
+                .filter(|line| line.starts_with("[app update] install failed:"))
+                .count(),
+            3
+        );
+        assert!(logged
+            .iter()
+            .any(|line| line.contains("can't update itself")));
+        assert!(logged.iter().any(|line| line.contains("isn't a version")));
     }
 
     /**
