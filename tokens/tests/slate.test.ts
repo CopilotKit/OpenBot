@@ -11,7 +11,7 @@ function lch(value: string): [number, number, number] {
 /**
  * The grays: every color with a faint tint. White has none, and the accents (the ring, the
  * selected sidebar row, the empty pattern) and the status colors are far more saturated. The chart
- * colors are Tailwind's slate already and are left as they are.
+ * colors are not grays at all; chart.test.ts holds them.
  */
 function grays(mode: "light" | "dark") {
   return TOKENS.filter((token) => !token.startsWith("chart-"))

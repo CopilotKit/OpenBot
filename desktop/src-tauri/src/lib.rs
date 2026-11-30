@@ -49,6 +49,7 @@ pub mod provider;
 pub mod provider_oauth;
 pub mod pull_metrics;
 pub mod quiet;
+pub mod rate_limited;
 pub mod recorder_external;
 pub mod recorder_host;
 pub mod recorder_install;
