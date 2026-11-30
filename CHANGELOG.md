@@ -12,7 +12,64 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   conversation, pick a color for its orb or an emoji, and that conversation's row shows it. Only you
   see it, and only on that device: it is kept in the browser, not on the server. The emoji data is
   served by OpenBot itself, not a CDN, and is fetched only when the picker opens.
-
+- **Moving your Bots into the organization you work in starts one move, however often you press
+  it.** The bar that says your Bots are in another of your organizations offered Move them to it
+  again after a reload while a move was still running, and a quick second press could start another
+  move too. Each move brought every Bot in, so they showed up twice. Now Move can't be pressed again
+  while a move runs. A move that is still running when the page opens shows as moving, with a
+  spinner, until it finishes, and nothing new starts. Once the Bots are here the bar goes, and it
+  stays gone after a reload.
+- **The Computer no longer opens by itself while a Bot browses.** It opened beside the
+  conversation, or over it on a narrow window, as soon as a Bot used its browser, during the first
+  task too, and took the conversation away from whoever was reading it. Now the Computer button
+  shows a green dot while the Bot is using it; open it to watch. It still opens when a Bot needs
+  you there, to take over or type a password.
+- **The scroll-to-latest arrow no longer sits on text.** While you're scrolled up, the conversation
+  fades out under it.
+- **Copy, where you need it.** The latest reply's Copy is always shown, an earlier reply's shows
+  when you point at it, and your own messages have a Copy beside them on hover. On a touch screen
+  they're all shown.
+- **A new Bot answers on OpenBot Desktop's Claude plan.** Since 1.2.1, a Bot made from New Bot on a
+  Claude plan failed its first message with "... can't run because OpenBot's LangGraph engine isn't
+  answering." On a Claude plan Desktop runs the plan's own engine, the Claude Agent SDK, and no
+  LangGraph engine, but new Bots were still sent to a LangGraph engine nothing was running. A new
+  Bot on a Claude plan now runs on the Claude Agent SDK, as one on a ChatGPT plan runs on the OpenAI
+  Agents SDK, and says so in the Bot API's `framework`. With an agent of the person's own picked in
+  setup, a new Bot now says "... isn't running here" rather than "isn't answering", since there is
+  no LangGraph engine to wait for. Where a harness was picked in setup, the server no longer looks
+  for Compose's `agent-langgraph-ts` service.
+- **Clearer words in a few places.** Deleting a conversation says that it and its messages go, the
+  Bot stays, and it can't be undone. When Privatemode, TrustedRouter, OpenAI or Anthropic doesn't
+  answer while you connect it, OpenBot names the provider and says to try again, not "Check the
+  address" for an address you can't see or change; an address you typed still says to check it.
+  OpenBot Desktop says on its Starting screen that everything OpenBot needs runs on your computer,
+  and on its Shutting down screen that it is stopping everything it runs there. Star on GitHub is a
+  button beside Settings → General's title, not the list's last row. The clock beside a
+  conversation's message box that opened New routine is gone; a Bot's Routines page and the
+  Routines page still open it.
+- **A dropdown with less room than its options scrolls to all of them.** Zoomed in, or near the
+  window's edge, a dropdown such as a Bot's Notifications showed a scroll arrow that didn't scroll,
+  so its last option ("Nothing") couldn't be reached. Its arrow, the wheel, a trackpad and the
+  keyboard now reach every option.
+- **Apps can keep up with approvals, tasks, Bots, routines and computers without asking on a
+  timer.** The conversation events socket, which said only what happened in a person's
+  conversations, now also tells an app that asks for it when something else they see changed:
+  their approvals and questions, what needs them, the Bots, what a Bot is doing for them, the
+  routines, or who has control of a Bot's computer and whether it is awake. An app reads that again
+  when it hears so, rather than every few seconds. API: a socket opened on `conversationEvents` with
+  the capability `data-changed` is sent `dataChanged`, which names what changed in `changed`
+  (`approvals`, `needsYou`, `bots`, `activity`, `routines`, `computers`, an `x-extensible-enum`: an
+  app ignores a kind it doesn't know), the organization, and the Bot when it is about one, at most
+  once a second. It is a hint to read again, never the data, and a `resync` covers a missed one. A
+  socket opened without the capability is sent nothing new.
+- **A long conversation opens with its history.** Its history takes the server several
+  seconds to read, and the app gave each read 1.5 seconds before asking again, up to five times on
+  one opening. None could answer in time, so a long conversation opened empty with "Couldn't load
+  earlier messages" unless one read happened to be quick, and each of those reads still made the
+  server build the whole history. Now a conversation asks once as it opens, shows that it is loading
+  until the history arrives, and draws it then. The message box works meanwhile, as before. Only a
+  read that the server refuses, or that gets no answer in 15 seconds, says the history couldn't be
+  loaded.
 - **A Bot on Gemini 3 or later finishes what it started with a tool, on every engine.** 1.2.2 fixed
   this on the LangGraph engines. On Google ADK, AG2, CrewAI, Langroid, Mastra and Strands, a Bot on a
   Gemini key saved in Settings or OpenBot Desktop, or on OpenBot Cloud's AI connection, still stopped

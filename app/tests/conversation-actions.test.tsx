@@ -201,7 +201,7 @@ test("in the personal edition, Delete does not speak of everyone in the conversa
   });
   await waitFor(() =>
     expect(dialog.textContent).toContain(
-      "It's deleted, with all its messages.",
+      "This deletes the conversation and all its messages. The Bot stays. You can't undo this.",
     ),
   );
   expect(dialog.textContent).not.toContain("everyone");
@@ -220,7 +220,7 @@ test("in the team edition, Delete says it goes for everyone in the conversation"
   });
   await waitFor(() =>
     expect(dialog.textContent).toContain(
-      "It disappears for everyone in the conversation.",
+      "This deletes the conversation and all its messages for everyone in it. The Bot stays. You can't undo this.",
     ),
   );
 });

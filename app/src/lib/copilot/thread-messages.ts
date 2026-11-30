@@ -53,6 +53,11 @@ export type StoredThread = {
    * the thread is empty or belongs to another project.
    */
   availability: "ready" | "unavailable";
+  /**
+   * Set on a shared read given up at {@link HISTORY_READ_CEILING_MS} with no answer from the store.
+   * Asking again at once would only have the store build the same history again.
+   */
+  noAnswer?: true;
 };
 
 const UNAVAILABLE_THREAD: StoredThread = {
@@ -61,12 +66,118 @@ const UNAVAILABLE_THREAD: StoredThread = {
   availability: "unavailable",
 };
 
+const NO_ANSWER_THREAD: StoredThread = {
+  ...UNAVAILABLE_THREAD,
+  noAnswer: true,
+};
+
 const THREAD_MESSAGES_DEADLINE_MS = 1500;
 
+/**
+ * How long a shared read of a thread's history is let run before it is given up.
+ *
+ * A LONG CONVERSATION TAKES SECONDS TO READ, AND THAT IS NOT A FAILURE. The store builds the whole
+ * history for every read, so the read of a conversation with a long history takes several seconds
+ * however healthy everything is. It used to be cut off at the 1.5 seconds a message waiting to be
+ * sent can afford, counted as a failure, and asked again, up to five times on one opening, each one
+ * cut off the same way. None of them could answer, so the conversation opened empty and said it
+ * couldn't load earlier messages; and the store went on building every one of those histories to
+ * the end, because only the browser had stopped listening, which made each read after them slower
+ * still. A long conversation opened only when the store happened to answer inside 1.5 seconds.
+ *
+ * So a shared read runs until it answers, up to this, and whoever asks for the same thread while it
+ * is on its way waits for the same answer rather than asking again. Past this the store is taken to
+ * have stopped answering, which a conversation says, as it does for a store that refuses.
+ */
+export const HISTORY_READ_CEILING_MS = 15_000;
+
+/**
+ * The reads one open conversation shares: its opening's read, the read after a slow join and the
+ * refreshes after them are one request while it is on its way. One per conversation on screen
+ * ({@link readShare}), so a conversation never takes an answer another one asked for.
+ */
+export type ReadShare = Map<string, Promise<StoredThread>>;
+
+/** A new {@link ReadShare}, for a conversation as it is put on screen. */
+export function readShare(): ReadShare {
+  return new Map();
+}
+
 type ReadThreadMessagesOptions = {
-  /** Shorter only in tests; production uses the mount/send ordering deadline. */
+  /**
+   * How long this caller waits before it is told the history is unavailable. Shorter only in tests
+   * for an unshared read; production uses the mount/send ordering deadline unless it says more.
+   */
   deadlineMs?: number;
+  /**
+   * Join a read of the same thread on its way in this share instead of starting another, and let
+   * the read run past this caller's deadline (to {@link HISTORY_READ_CEILING_MS}) so the next caller
+   * gets its answer. For the reads a conversation makes as it opens and refreshes; a read that must
+   * see what was stored after it was asked (a turn's own read-back) leaves it unset.
+   */
+  share?: ReadShare;
+  /**
+   * With `share`: ask the store again rather than join a read already on its way, which began before
+   * what this read is for (a Bot's turn just stored). Later reads in the share join this one.
+   */
+  fresh?: boolean;
+  /** Shorter only in tests: how long a shared read runs before it is given up. */
+  ceilingMs?: number;
 };
+
+/** One request for a thread's stored messages. Never rejects: a failure is unavailable history. */
+async function fetchThread(
+  threadId: string,
+  agentId: string,
+  signal: AbortSignal,
+): Promise<StoredThread> {
+  try {
+    const response = await tryClient(
+      `/api/copilotkit/threads/${encodeURIComponent(threadId)}/messages?agentId=${encodeURIComponent(agentId)}`,
+      {
+        signal,
+        // Read in the organization this tab works in, as its runs are (copilot/provider.tsx).
+        headers: organizationHeaders(currentOrganizationId()),
+      },
+    );
+    if (!response.ok) return UNAVAILABLE_THREAD;
+    const body: unknown = await response.json();
+    const stored =
+      typeof body === "object" && body !== null && "messages" in body
+        ? body.messages
+        : null;
+    return Array.isArray(stored) ? readableTurns(stored) : UNAVAILABLE_THREAD;
+  } catch {
+    return UNAVAILABLE_THREAD;
+  }
+}
+
+/**
+ * The read of this thread already on its way, or a new one. It is not stopped when a caller stops
+ * waiting for it: stopping it here would not stop the store building the history, only throw the
+ * answer away. It is given up only at the ceiling.
+ */
+function sharedRead(
+  share: ReadShare,
+  threadId: string,
+  agentId: string,
+  options: { ceilingMs: number; fresh: boolean },
+): Promise<StoredThread> {
+  const key = JSON.stringify([currentOrganizationId(), threadId, agentId]);
+  const onItsWay = share.get(key);
+  if (onItsWay && !options.fresh) return onItsWay;
+  const controller = new AbortController();
+  const ceiling = setTimeout(() => controller.abort(), options.ceilingMs);
+  const read = fetchThread(threadId, agentId, controller.signal)
+    .then((stored) => (controller.signal.aborted ? NO_ANSWER_THREAD : stored))
+    .finally(() => {
+      clearTimeout(ceiling);
+      // What it found is not kept: the next read asks again, for what is stored by then.
+      if (share.get(key) === read) share.delete(key);
+    });
+  share.set(key, read);
+  return read;
+}
 
 /**
  * The turns that parse, kept in order, and a count of the ones that did not.
@@ -256,36 +367,26 @@ export async function readThreadMessages(
   const controller = new AbortController();
   let timeout: ReturnType<typeof setTimeout> | undefined;
   const deadlineMs = options.deadlineMs ?? THREAD_MESSAGES_DEADLINE_MS;
+  const ceilingMs = options.ceilingMs ?? HISTORY_READ_CEILING_MS;
+  const read = options.share
+    ? sharedRead(options.share, threadId, agentId, {
+        ceilingMs,
+        fresh: options.fresh === true,
+      })
+    : fetchThread(threadId, agentId, controller.signal);
+  // A caller that waits as long as the read may run waits for the read, which ends by the ceiling.
+  if (options.share && deadlineMs >= ceilingMs) return read;
 
   try {
-    const read = async () => {
-      const response = await tryClient(
-        `/api/copilotkit/threads/${encodeURIComponent(threadId)}/messages?agentId=${encodeURIComponent(agentId)}`,
-        {
-          signal: controller.signal,
-          // Read in the organization this tab works in, as its runs are (copilot/provider.tsx).
-          headers: organizationHeaders(currentOrganizationId()),
-        },
-      );
-      if (!response.ok) return UNAVAILABLE_THREAD;
-      const body: unknown = await response.json();
-      const stored =
-        typeof body === "object" && body !== null && "messages" in body
-          ? body.messages
-          : null;
-      return Array.isArray(stored) ? readableTurns(stored) : UNAVAILABLE_THREAD;
-    };
-
     const deadline = new Promise<StoredThread>((resolve) => {
       timeout = setTimeout(() => {
-        controller.abort();
+        // Only a read of this caller's own is stopped; a shared one goes on for the next caller.
+        if (!options.share) controller.abort();
         resolve(UNAVAILABLE_THREAD);
       }, deadlineMs);
     });
 
-    return await Promise.race([read(), deadline]);
-  } catch {
-    return UNAVAILABLE_THREAD;
+    return await Promise.race([read, deadline]);
   } finally {
     if (timeout !== undefined) clearTimeout(timeout);
   }
