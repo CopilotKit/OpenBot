@@ -9,11 +9,13 @@ import { Button } from "@/components/ui/button";
 import { conversationTitle } from "@/lib/channels/label";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import { channelListQueryOptions } from "@/lib/channels/queries";
+import { ConversationIconPicker } from "./conversation-icon-picker";
 import { DeleteConversationDialog } from "./delete-conversation-dialog";
 import { failureSaid } from "@/lib/load-failure";
 
 /**
- * Pin and Delete for the conversation that is open, in the Bot panel beside it.
+ * Pin and Delete for the conversation that is open, in the Bot panel beside it, under the icon its
+ * row in the sidebar shows (`ConversationIconPicker`).
  *
  * The same two actions as the sidebar row's right-click menu, which nobody finds without being told
  * it is there. Navigation is the caller's: `leave` takes the person off the conversation before it
@@ -57,6 +59,7 @@ export function ConversationActions({
         This conversation
       </h2>
       <div className="flex flex-col gap-2">
+        <ConversationIconPicker channelId={channelId} />
         {/* The heading names the conversation, so the labels drop it; screen readers still hear it. */}
         <Button
           aria-label={pinned ? "Unpin conversation" : "Pin conversation"}

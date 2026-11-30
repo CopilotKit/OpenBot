@@ -3,6 +3,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { ConversationActions } from "@/components/channels/conversation-actions";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
 import type { ChannelSummary } from "@/lib/channels/queries";
 import { DEPLOYMENT_PATH } from "./admin-settings-api";
 import {
@@ -85,6 +86,10 @@ function draw(leave: () => Promise<unknown> = async () => {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  // Signed in, as the app is wherever this panel shows: the icon above Pin is kept for the person.
+  client.setQueryData(currentUserQueryOptions().queryKey, {
+    id: "user-1",
+  } as never);
   return render(
     <QueryClientProvider client={client}>
       <ConversationActions channelId="c1" leave={leave} />
