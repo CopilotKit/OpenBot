@@ -8,6 +8,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **Text in Figtree, in every app.** The web app, OpenBot Desktop and the browser extension set
+  their text in Figtree instead of Inter, at the same sizes. Figtree has Latin letters only:
+  Cyrillic, Greek and other scripts are drawn in the computer's own face.
+
 - **A dropdown with less room than its options scrolls to all of them.** Zoomed in, or near the
   window's edge, a dropdown such as a Bot's Notifications showed a scroll arrow that didn't scroll,
   so its last option ("Nothing") couldn't be reached. Its arrow, the wheel, a trackpad and the
