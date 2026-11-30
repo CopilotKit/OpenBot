@@ -1,3 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
+import { artifactSharingQueryOptions } from "@/lib/artifacts/sharing/queries";
+
 /**
  * A page artifact, running in its sandbox.
  *
@@ -6,17 +9,28 @@
  * with `sandbox="allow-scripts"` and never `allow-same-origin`, so it runs with an opaque origin and
  * reaches nothing of OpenBot's. The sandbox's frame and its bridge (ready, resize, theme, open-link,
  * errors and "Try fixing") take this one's place when they land; the attributes stay the same.
+ *
+ * The artifact's link is its sharing's `url`. On the artifacts host itself, where the page is that
+ * link, it is the page's own address.
  */
 export function PageFrame({
-  link,
+  artifactId,
   version,
   title,
+  link: given,
 }: {
-  /** The artifact's own address on the artifacts host. */
-  link: string;
+  artifactId: string;
   version: number;
   title: string;
+  /** The artifact's own address, when the caller already has it. */
+  link?: string;
 }) {
+  const sharing = useQuery({
+    ...artifactSharingQueryOptions(artifactId),
+    enabled: given === undefined,
+  });
+  const link = given ?? sharing.data?.url;
+  if (!link) return null;
   const content = `${link.replace(/\/$/, "")}/content?version=${version}`;
   return (
     <iframe

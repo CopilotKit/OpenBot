@@ -1,59 +1,54 @@
 import { z } from "zod";
-import type { ArtifactKind } from "./types";
 
 /**
- * What a chat card draws from: the artifact as it was when the Bot's tool answered. The card is
- * pinned to this version, so a reopened conversation draws what was made at that turn, not what the
- * artifact has become since.
+ * What a chat card draws from: the artifact as an artifact tool's answer named it, the version that
+ * call wrote or read. The card is pinned to this version, so a reopened conversation draws what was
+ * made at that turn, not what the artifact has become since.
  */
 export type ArtifactSnapshot = {
   id: string;
   title: string;
-  kind: ArtifactKind | string;
+  kind: string;
   version: number;
-  /** What changed in this version, in the Bot's words, when it said. */
+  /** The artifact's link, as the answer gave it. */
+  url?: string;
+  /** What changed in this version, in the Bot's words, when it said (the call's `note`). */
   note?: string | null;
-  /** A short excerpt of the content, for the card's preview when there is one. */
-  excerpt?: string | null;
+  /** For a restore, the version it brought back. */
+  restoredFrom?: number | null;
 };
 
-const snapshot = z.object({
-  id: z.string().min(1),
-  title: z.string(),
-  kind: z.string().min(1),
-  version: z.number().int().positive(),
-  note: z.string().nullish(),
-  excerpt: z.string().nullish(),
-});
+/**
+ * One artifact as the artifact tools answer it (shared/artifacts/tools.ts, `ArtifactRef`), read
+ * leniently: a newer server may add fields.
+ */
+const artifactRef = z
+  .object({
+    id: z.string().min(1),
+    title: z.string(),
+    kind: z.string().min(1),
+    version: z.number().int().positive(),
+    url: z.string().optional(),
+  })
+  .passthrough();
 
-/** The fields as the artifact tools write them on a result: `{ artifact: { id, ..., version } }`. */
-const toolResult = z.object({
-  artifact: z
-    .object({
-      id: z.string().min(1),
-      title: z.string(),
-      kind: z.string().min(1),
-      version: z.number().int().positive().optional(),
-      latestVersion: z.number().int().positive().optional(),
-    })
-    .passthrough(),
-  version: z
-    .object({
-      version: z.number().int().positive(),
-      note: z.string().nullish(),
-    })
-    .partial()
-    .nullish(),
-  note: z.string().nullish(),
-  excerpt: z.string().nullish(),
-});
+const answer = z
+  .object({
+    ok: z.literal(true).optional(),
+    artifact: artifactRef,
+    restoredFrom: z.number().int().positive().optional(),
+  })
+  .passthrough();
 
 /**
- * The artifact a tool result is about, or null when it isn't one (a refusal, a result still on
- * its way, a list). Read leniently: a result arrives as text or as an object, and a newer server
- * may add fields.
+ * The artifact an artifact tool's answer is about, or null when it isn't one: a refusal, a list, a
+ * call still on its way. The answer arrives as text or as an object. `args` are the call's
+ * arguments, for the note the Bot gave the version.
  */
-export function artifactSnapshotOf(result: unknown): ArtifactSnapshot | null {
+export function artifactSnapshotOf(
+  result: unknown,
+  args?: unknown,
+): ArtifactSnapshot | null {
   let value = result;
   if (typeof value === "string") {
     try {
@@ -62,20 +57,19 @@ export function artifactSnapshotOf(result: unknown): ArtifactSnapshot | null {
       return null;
     }
   }
-  const flat = snapshot.safeParse(value);
-  if (flat.success) return flat.data;
-  const wrapped = toolResult.safeParse(value);
-  if (!wrapped.success) return null;
-  const { artifact } = wrapped.data;
-  const version =
-    wrapped.data.version?.version ?? artifact.version ?? artifact.latestVersion;
-  if (version === undefined) return null;
+  const parsed = answer.safeParse(value);
+  if (!parsed.success) return null;
+  const { artifact } = parsed.data;
+  const given =
+    args && typeof args === "object" ? (args as { note?: unknown }) : {};
   return {
     id: artifact.id,
     title: artifact.title,
     kind: artifact.kind,
-    version,
-    note: wrapped.data.version?.note ?? wrapped.data.note ?? null,
-    excerpt: wrapped.data.excerpt ?? null,
+    version: artifact.version,
+    ...(artifact.url ? { url: artifact.url } : {}),
+    note:
+      typeof given.note === "string" && given.note.trim() ? given.note : null,
+    restoredFrom: parsed.data.restoredFrom ?? null,
   };
 }

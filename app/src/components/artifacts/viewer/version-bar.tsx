@@ -14,7 +14,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import type { ArtifactVersion } from "@/lib/artifacts/types";
+import type { ArtifactVersion } from "@/lib/artifacts/queries";
 import { authorName } from "@/lib/artifacts/words";
 import { relativeTime } from "@/lib/relative-time";
 
@@ -38,7 +38,7 @@ export function VersionBar({
   /** Show a version; undefined follows the newest. */
   onShow: (version: number | undefined) => void;
 }) {
-  const current = versions?.find((one) => one.version === shown);
+  const current = versions?.find((one) => one.number === shown);
   const go = (version: number) =>
     onShow(version >= latest ? undefined : version);
   return (
@@ -83,11 +83,11 @@ export function VersionBar({
                 {(versions ?? []).map((one) => (
                   <DropdownMenuRadioItem
                     className="items-start"
-                    key={one.version}
-                    value={String(one.version)}
+                    key={one.number}
+                    value={String(one.number)}
                   >
                     <span className="w-7 shrink-0 font-medium tabular-nums">
-                      v{one.version}
+                      v{one.number}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate">

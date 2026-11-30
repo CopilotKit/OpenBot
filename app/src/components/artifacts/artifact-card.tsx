@@ -67,8 +67,8 @@ export function ArtifactCard({
     (record.error.status === 404 || record.error.status === 403);
   const title = record.data?.title ?? artifact.title;
   const newer =
-    record.data && record.data.latestVersion > artifact.version
-      ? record.data.latestVersion
+    record.data && record.data.currentVersion > artifact.version
+      ? record.data.currentVersion
       : null;
 
   if (gone)
@@ -99,9 +99,7 @@ export function ArtifactCard({
       >
         <ArtifactGlimpse
           artifactId={artifact.id}
-          excerpt={artifact.excerpt}
           kind={artifact.kind}
-          link={record.data?.link ?? ""}
           title={title}
           version={artifact.version}
         />
@@ -116,6 +114,9 @@ export function ArtifactCard({
           </p>
           <p className="truncate text-muted-foreground text-xs">
             {kindName(artifact.kind)} · v{artifact.version}
+            {artifact.restoredFrom
+              ? ` · Restored v${artifact.restoredFrom}`
+              : null}
             {artifact.note ? ` · ${artifact.note}` : null}
           </p>
           {newer ? (

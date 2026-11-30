@@ -3,6 +3,7 @@ import {
   IconCopy,
   IconDots,
   IconFiles,
+  IconLock,
   IconMessage,
   IconPin,
   IconPinnedOff,
@@ -23,6 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/toast";
+import { accessEndedSentence, useArtifactEvents } from "@/lib/artifacts/events";
 import { VIEWER_REFRESH_MS } from "@/lib/artifacts/live";
 import {
   duplicateArtifactMutationOptions,
@@ -36,11 +38,7 @@ import {
   artifactVersionsQueryOptions,
 } from "@/lib/artifacts/queries";
 import { sourceFiles } from "@/lib/artifacts/source";
-import {
-  kindName,
-  sourceTabName,
-  VISIBILITY_NAMES,
-} from "@/lib/artifacts/words";
+import { kindName, sourceTabName, visibilityName } from "@/lib/artifacts/words";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { ClientError } from "@/lib/client";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
@@ -65,8 +63,9 @@ export type ArtifactViewerProps = {
    */
   place: "panel" | "page";
   /**
-   * Somebody outside the organization, there by an invite's code or a public link: no Duplicate,
-   * no Pin, no way to the conversation, and the artifact is labelled as made by a Bot.
+   * Somebody outside the organization, there by an invitation's code or a public link: the current
+   * version only, to read and download. No versions, no source, no Duplicate, no Pin, no way into the
+   * conversation it was made in.
    */
   outside?: boolean;
   /** Whether Open full screen is offered: from the panel, in the app. */
@@ -76,6 +75,11 @@ export type ArtifactViewerProps = {
    * (the conversation, a duplicate).
    */
   inApp?: boolean;
+  /**
+   * The artifact's own address, when the page already knows it (the artifacts host, where the page
+   * is that address). Otherwise it is read from its sharing.
+   */
+  link?: string;
   /** Where a duplicate opens once it is made. */
   onOpenArtifact?: (artifactId: string) => void;
 };
@@ -84,7 +88,7 @@ export type ArtifactViewerProps = {
 export const NOT_THERE =
   "This artifact isn't there, or it hasn't been shared with you.";
 
-function failureOf(error: unknown): string {
+export function viewerFailure(error: unknown): string {
   if (
     error instanceof ClientError &&
     (error.status === 404 || error.status === 403)
@@ -97,11 +101,13 @@ function failureOf(error: unknown): string {
  * An artifact, opened: the version on screen with its stepper, Preview and its source, what changed
  * against any earlier version, and what can be done with it (Share, Download, Restore an old version,
  * Duplicate, Copy, open full screen). The same viewer draws in the panel beside a conversation, on
- * the Artifacts page, full screen in the app, and on the artifacts host for people outside.
+ * the Artifacts page, full screen in the app, and on the artifacts host.
  *
- * LIVE. The record is read again every few seconds while it is open, and at once when a Bot's tool
- * result or the socket names a newer version (`lib/artifacts/live.ts`). Following the newest, the
- * viewer steps on to it and says so; looking at an older one, it stays put and offers the newest.
+ * LIVE. The record is asked about every few seconds while it is open, and at once when a Bot's tool
+ * answer in the conversation names a newer version (`lib/artifacts/live.ts`): following the newest,
+ * the viewer steps on to it and says so; on an older one it stays put and offers the newest. Its
+ * socket (`useArtifactEvents`) reads who may see it again when that changes, and closes it when the
+ * person's own access ends.
  */
 export function ArtifactViewer(props: ArtifactViewerProps) {
   const { artifactId, outside = false } = props;
@@ -109,11 +115,22 @@ export function ArtifactViewer(props: ArtifactViewerProps) {
     ...artifactQueryOptions(artifactId),
     refetchInterval: VIEWER_REFRESH_MS,
   });
+  const ended = useArtifactEvents(artifactId);
+  if (ended)
+    return (
+      <div
+        className="flex flex-col items-center gap-2 p-8 text-center"
+        role="alert"
+      >
+        <IconLock aria-hidden className="size-6 text-muted-foreground" />
+        <p className="text-sm">{accessEndedSentence(ended)}</p>
+      </div>
+    );
   if (artifact.isPending) return null;
   if (artifact.error)
     return (
       <p className="p-6 text-destructive text-sm" role="alert">
-        {failureOf(artifact.error)}
+        {viewerFailure(artifact.error)}
       </p>
     );
   return <Opened {...props} artifact={artifact.data} outside={outside} />;
@@ -127,6 +144,7 @@ function Opened({
   outside,
   fullScreen,
   inApp = true,
+  link,
   onOpenArtifact,
 }: ArtifactViewerProps & { artifact: Artifact; outside: boolean }) {
   const me = useQuery({ ...currentUserQueryOptions(), enabled: !outside }).data
@@ -135,11 +153,10 @@ function Opened({
     ...artifactVersionsQueryOptions(artifact.id),
     enabled: !outside,
   });
-  const latest = artifact.latestVersion;
-  // Somebody outside sees the version shared with them, and no other.
-  const shown = outside
-    ? (artifact.sharedVersion ?? latest)
-    : asked !== undefined && asked >= 1 && asked < latest
+  const latest = artifact.currentVersion;
+  // Somebody outside sees the current version, and no other.
+  const shown =
+    !outside && asked !== undefined && asked >= 1 && asked < latest
       ? asked
       : latest;
   const content = useQuery(artifactVersionQueryOptions(artifact.id, shown));
@@ -148,14 +165,14 @@ function Opened({
   const [sharing, setSharing] = useState(false);
   const [said, setSaid] = useState("");
 
-  // The versions list follows the record: a newer version named means the list is read again.
-  const listed = versions.data?.[0]?.version;
+  // The version list follows the record: a newer version named means the list is read again.
+  const listed = versions.data?.[0]?.number;
   const refetchVersions = versions.refetch;
   useEffect(() => {
     if (listed !== undefined && listed < latest) void refetchVersions();
   }, [listed, latest, refetchVersions]);
 
-  // A new version landing while the newest is followed is said, for a screen reader too.
+  // A new version landing is said, for a screen reader too.
   const seen = useRef(latest);
   useEffect(() => {
     if (latest > seen.current) {
@@ -182,12 +199,12 @@ function Opened({
 
   const doRestore = () =>
     restore.mutate(
-      { artifactId: artifact.id, version: shown, ifVersion: latest },
+      { artifactId: artifact.id, version: shown, current: latest },
       {
-        onSuccess: (restored) => {
+        onSuccess: (written) => {
           onVersionChange(undefined);
           toast.add({
-            title: `Restored v${shown} as v${restored.latestVersion}`,
+            title: `Restored v${shown} as v${written.version.number}`,
             type: "success",
           });
         },
@@ -206,9 +223,12 @@ function Opened({
     duplicate.mutate(
       { artifactId: artifact.id, version: shown },
       {
-        onSuccess: (copy) => {
-          toast.add({ title: `Made “${copy.title}”`, type: "success" });
-          onOpenArtifact?.(copy.id);
+        onSuccess: (written) => {
+          toast.add({
+            title: `Made “${written.artifact.title}”`,
+            type: "success",
+          });
+          onOpenArtifact?.(written.artifact.id);
         },
         onError: (error) =>
           toast.add({ title: failureSaid(error), type: "error" }),
@@ -228,7 +248,7 @@ function Opened({
   const toolbar = (
     <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
       {outside ? (
-        <p className="py-1 text-muted-foreground text-xs">
+        <p className="py-1.5 text-muted-foreground text-xs">
           {kindName(artifact.kind)} · Version {shown}
         </p>
       ) : (
@@ -250,7 +270,6 @@ function Opened({
         <DownloadMenu
           artifactId={artifact.id}
           kind={artifact.kind}
-          title={artifact.title}
           version={shown}
         />
         <DropdownMenu>
@@ -285,8 +304,9 @@ function Opened({
               onClick={() => void doCopy()}
             >
               <IconCopy />
-              Copy{" "}
-              {sourceTabName(artifact.kind) === "Code" ? "code" : "contents"}
+              {sourceTabName(artifact.kind) === "Code"
+                ? "Copy code"
+                : "Copy contents"}
             </DropdownMenuItem>
             {outside ? null : (
               <>
@@ -310,13 +330,15 @@ function Opened({
                   {artifact.pinned ? <IconPinnedOff /> : <IconPin />}
                   {artifact.pinned ? "Unpin" : "Pin"}
                 </DropdownMenuItem>
-                {artifact.conversationId && inApp ? (
+                {artifact.source && inApp ? (
                   <>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                       render={
                         <Link
-                          params={{ channelId: artifact.conversationId }}
+                          params={{
+                            channelId: artifact.source.conversationId,
+                          }}
                           to="/channel/$channelId"
                         />
                       }
@@ -334,6 +356,22 @@ function Opened({
     </div>
   );
 
+  const preview = content.data ? (
+    <ArtifactPreview
+      artifactId={artifact.id}
+      content={content.data.content}
+      files={files}
+      kind={artifact.kind}
+      link={link}
+      title={artifact.title}
+      version={shown}
+    />
+  ) : null;
+  const previewClass = cn(
+    "min-h-0 flex-1",
+    artifact.kind === "page" ? "flex flex-col" : "overflow-y-auto",
+  );
+
   return (
     <div
       className="flex h-full min-h-0 flex-1 flex-col"
@@ -342,14 +380,14 @@ function Opened({
       <p aria-live="polite" className="sr-only" role="status">
         {said}
       </p>
-      <div className="flex flex-col gap-2 border-border border-b px-3 pb-2">
+      <div className="flex flex-col gap-2 border-border border-b px-3 pt-1 pb-2">
         {place === "page" ? (
           <ViewerTitle artifact={artifact} outside={outside} />
         ) : null}
         {toolbar}
         {shown < latest && !outside ? (
           <OlderVersion
-            canRestore={artifact.canEdit && !outside}
+            canRestore={artifact.canEdit}
             latest={latest}
             onLatest={() => onVersionChange(undefined)}
             onRestore={doRestore}
@@ -360,23 +398,7 @@ function Opened({
       </div>
       {outside ? (
         <VersionBody content={content}>
-          <div
-            className={cn(
-              "min-h-0 flex-1",
-              artifact.kind === "page" ? "flex flex-col" : "overflow-y-auto",
-            )}
-          >
-            {content.data ? (
-              <ArtifactPreview
-                content={content.data.content}
-                files={files}
-                kind={artifact.kind}
-                link={artifact.link}
-                title={artifact.title}
-                version={shown}
-              />
-            ) : null}
-          </div>
+          <div className={previewClass}>{preview}</div>
         </VersionBody>
       ) : (
         <Tabs
@@ -394,23 +416,8 @@ function Opened({
             </TabsList>
           </div>
           <VersionBody content={content}>
-            <TabsContent
-              className={cn(
-                "min-h-0",
-                artifact.kind === "page" ? "flex flex-col" : "overflow-y-auto",
-              )}
-              value="preview"
-            >
-              {content.data ? (
-                <ArtifactPreview
-                  content={content.data.content}
-                  files={files}
-                  kind={artifact.kind}
-                  link={artifact.link}
-                  title={artifact.title}
-                  version={shown}
-                />
-              ) : null}
+            <TabsContent className={previewClass} value="preview">
+              {preview}
             </TabsContent>
             <TabsContent className="min-h-0 overflow-y-auto" value="source">
               <SourceView files={files} />
@@ -503,6 +510,7 @@ function ViewerTitle({
   artifact: Artifact;
   outside: boolean;
 }) {
+  const owner = artifact.owner.name;
   return (
     <div className="flex min-w-0 items-center gap-3 pt-3">
       <span className="grid size-9 shrink-0 place-items-center rounded-md bg-background text-muted-foreground ring-1 ring-border">
@@ -514,17 +522,15 @@ function ViewerTitle({
         </h1>
         <p className="truncate text-muted-foreground text-xs">
           {kindName(artifact.kind)}
-          {outside ? null : ` · ${VISIBILITY_NAMES[artifact.visibility] ?? ""}`}
-          {outside ? null : ` · ${artifact.owner.name}`}
+          {outside ? null : ` · ${visibilityName(artifact.visibility)}`}
+          {outside || !owner ? null : ` · ${owner}`}
         </p>
       </div>
     </div>
   );
 }
 
-/**
- * The panel's own title for an artifact: its kind and its title, beside the panel's close button.
- */
+/** The panel's own title for an artifact: its kind and its title, beside the panel's close button. */
 export function ArtifactPanelTitle({ artifactId }: { artifactId: string }) {
   const artifact = useQuery(artifactQueryOptions(artifactId));
   if (!artifact.data) return <span className="px-2 text-sm">Artifact</span>;

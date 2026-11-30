@@ -1,4 +1,13 @@
-import type { ArtifactAuthor, ArtifactKind, ArtifactVisibility } from "./types";
+import {
+  type ArtifactExportFormat,
+  EXPORT_FORMAT_LABELS,
+  EXPORT_FORMATS_BY_KIND,
+} from "@openbot/shared/artifacts/export-formats";
+import type {
+  ArtifactAuthor,
+  ArtifactKind,
+  ArtifactVisibility,
+} from "@/lib/api/generated/model";
 
 /** What each kind is called where a person reads it. */
 export const KIND_NAMES: Record<ArtifactKind, string> = {
@@ -20,9 +29,14 @@ export const KINDS: readonly ArtifactKind[] = [
   "page",
 ];
 
-/** A kind a newer server names that this app doesn't know is drawn as a page's source would be. */
+/** A kind a newer server names that this app doesn't know yet is called an artifact. */
 export function kindName(kind: string): string {
   return KIND_NAMES[kind as ArtifactKind] ?? "Artifact";
+}
+
+/** Whether this app knows how to draw a kind. One it doesn't is shown as its source. */
+export function knownKind(kind: string): kind is ArtifactKind {
+  return kind in KIND_NAMES;
 }
 
 /**
@@ -34,65 +48,42 @@ export function sourceTabName(kind: string): string {
 }
 
 /**
- * Who made a version, as the version list says it: "you", "Researcher for Dana Whitfield" when a
- * Bot made it for somebody, or the connected Bot's own name when it acted for nobody.
+ * Who made a version, as the viewer says it: "You", "Researcher for you", "Researcher for Dana
+ * Whitfield" when a Bot made it for somebody, or a connected Bot's own name. A name the server no
+ * longer has (an account that is gone) is "Someone"; an author kind this app doesn't know is read
+ * as a Bot, as the API asks.
  */
 export function authorName(
   author: ArtifactAuthor,
   me: string | undefined,
 ): string {
-  switch (author.kind) {
-    case "person":
-      return author.personId === me ? "You" : author.name;
-    case "bot":
-      return `${author.botName} for ${author.personId === me ? "you" : author.personName}`;
-    case "connected-bot":
-      return author.botName;
-    default:
-      return "Someone";
-  }
+  const name = author.name ?? "Someone";
+  if (author.kind === "person")
+    return author.id !== null && author.id === me ? "You" : name;
+  if (author.kind === "connected-bot") return name;
+  const forWhom = author.onBehalfOf;
+  if (!forWhom) return name;
+  return `${name} for ${forWhom.id === me ? "you" : (forWhom.name ?? "someone")}`;
 }
 
-/** The audience, as the Share button and the list say it. */
+/** The audience, as the viewer and the lists say it. */
 export const VISIBILITY_NAMES: Record<ArtifactVisibility, string> = {
-  private: "Only you",
-  organization: "Organization",
+  private: "Only people added",
+  organization: "Everyone in the organization",
   public: "Anyone with the link",
 };
 
-export type ExportFormat = {
-  /** What the server is asked for (`?format=`). */
-  format: string;
-  /** What the menu says. */
-  label: string;
-  /** The file's extension, shown beside the label. */
-  extension: string;
-};
+export function visibilityName(visibility: string): string {
+  return VISIBILITY_NAMES[visibility as ArtifactVisibility] ?? "";
+}
 
-const PDF: ExportFormat = { format: "pdf", label: "PDF", extension: ".pdf" };
-const PNG: ExportFormat = {
-  format: "png",
-  label: "Picture",
-  extension: ".png",
-};
-
-/** The files each kind can be downloaded as, the most useful first. */
-export const EXPORT_FORMATS: Record<ArtifactKind, readonly ExportFormat[]> = {
-  document: [
-    { format: "docx", label: "Word document", extension: ".docx" },
-    PDF,
-    { format: "md", label: "Markdown", extension: ".md" },
-  ],
-  slides: [{ format: "pptx", label: "PowerPoint", extension: ".pptx" }, PDF],
-  dashboard: [PDF, PNG],
-  sheet: [
-    { format: "xlsx", label: "Excel workbook", extension: ".xlsx" },
-    { format: "csv", label: "CSV", extension: ".csv" },
-  ],
-  diagram: [{ format: "svg", label: "SVG", extension: ".svg" }, PNG, PDF],
-  page: [{ format: "html", label: "Web page", extension: ".html" }, PDF, PNG],
-};
-
-export function exportFormats(kind: string): readonly ExportFormat[] {
-  return EXPORT_FORMATS[kind as ArtifactKind] ?? [PDF];
+/** The files a kind can be downloaded as, the most useful first, with what the menu calls them. */
+export function exportFormats(
+  kind: string,
+): { format: ArtifactExportFormat; label: string }[] {
+  if (!knownKind(kind)) return [];
+  return EXPORT_FORMATS_BY_KIND[kind].map((format) => ({
+    format,
+    label: EXPORT_FORMAT_LABELS[format],
+  }));
 }

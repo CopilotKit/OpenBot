@@ -16,6 +16,7 @@ import { PageFrame } from "./page-frame";
  * which is always readable.
  */
 export function ArtifactPreview({
+  artifactId,
   kind,
   content,
   link,
@@ -23,9 +24,11 @@ export function ArtifactPreview({
   title,
   files,
 }: {
+  artifactId?: string;
   kind: string;
   content: unknown;
-  link: string;
+  /** The artifact's own address, for a page, when the caller has it. */
+  link?: string;
   version: number;
   title: string;
   /** The version's source, for a kind with no renderer. */
@@ -43,7 +46,14 @@ export function ArtifactPreview({
     case "diagram":
       return <DiagramPreview content={content} />;
     case "page":
-      return <PageFrame link={link} title={title} version={version} />;
+      return artifactId ? (
+        <PageFrame
+          artifactId={artifactId}
+          link={link}
+          title={title}
+          version={version}
+        />
+      ) : null;
     default:
       return <SourceView files={files} />;
   }

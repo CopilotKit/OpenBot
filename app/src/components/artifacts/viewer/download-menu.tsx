@@ -1,4 +1,6 @@
-import { IconDownload } from "@tabler/icons-react";
+import type { ArtifactExportFormat } from "@openbot/shared/artifacts/export-formats";
+import { IconDownload, IconLoader2 } from "@tabler/icons-react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -8,58 +10,75 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { organizationId } from "@/lib/api/request";
-import { artifactExportAddress } from "@/lib/artifacts/api";
+import { toast } from "@/components/ui/toast";
+import { makeArtifactFile, saveReadyExport } from "@/lib/artifacts/exports";
 import { exportFormats } from "@/lib/artifacts/words";
+import { failureSaid } from "@/lib/load-failure";
 
 /**
- * Download one version as a real file: the formats its kind can be made into (a deck as PowerPoint
- * or PDF, a sheet as Excel or CSV). Each is a plain link the browser downloads with the session,
- * made on the server from the version on screen.
+ * Download the version on screen as a real file: the formats its kind can be made into (a deck as
+ * PowerPoint, PDF or pictures; a sheet as Excel or CSV). Choosing one asks the server to make it,
+ * says so while it is being made, and hands it to the browser to save when it is ready. A version
+ * never changes, so a file made once is ready at once the next time.
  */
 export function DownloadMenu({
   artifactId,
   kind,
   version,
-  title,
-  /** The address a format downloads from, when the viewer is not inside an organization (outside viewers). */
-  addressOf,
 }: {
   artifactId: string;
   kind: string;
   version: number;
-  title: string;
-  addressOf?: (format: string) => string;
 }) {
   const formats = exportFormats(kind);
-  const address = (format: string) =>
-    addressOf
-      ? addressOf(format)
-      : artifactExportAddress(organizationId(), artifactId, version, format);
+  const [making, setMaking] = useState<ArtifactExportFormat | null>(null);
+  if (formats.length === 0) return null;
+
+  const make = async (format: ArtifactExportFormat, label: string) => {
+    setMaking(format);
+    try {
+      saveReadyExport(await makeArtifactFile({ artifactId, version, format }));
+    } catch (error) {
+      toast.add({
+        title: `Couldn't make the ${label} file`,
+        description: failureSaid(error as Error),
+        type: "error",
+      });
+    } finally {
+      setMaking(null);
+    }
+  };
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<Button aria-label="Download" size="icon-sm" variant="ghost" />}
+        render={
+          <Button
+            aria-label={making ? "Making the file" : "Download"}
+            size="icon-sm"
+            variant="ghost"
+          />
+        }
       >
-        <IconDownload />
+        {making ? (
+          <IconLoader2 className="animate-spin motion-reduce:animate-none" />
+        ) : (
+          <IconDownload />
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuGroup>
           <DropdownMenuLabel>Download v{version} as</DropdownMenuLabel>
           {formats.map((one) => (
             <DropdownMenuItem
+              disabled={making !== null}
               key={one.format}
-              render={
-                <a
-                  download={`${title}${one.extension}`}
-                  href={address(one.format)}
-                />
-              }
+              onClick={() => void make(one.format, one.label)}
             >
               <span className="flex-1">{one.label}</span>
-              <span className="text-muted-foreground text-xs">
-                {one.extension}
-              </span>
+              {making === one.format ? (
+                <span className="text-muted-foreground text-xs">Making…</span>
+              ) : null}
             </DropdownMenuItem>
           ))}
         </DropdownMenuGroup>

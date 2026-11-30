@@ -1,13 +1,12 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
 import {
   duplicateArtifact,
-  pinArtifact,
   restoreArtifactVersion,
-  unpinArtifact,
-} from "./api";
+  updateArtifact,
+} from "@/lib/api/generated/artifacts/artifacts";
+import type { ArtifactWriteResult } from "@/lib/api/generated/model";
+import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { artifactKeys } from "./queries";
-import type { Artifact } from "./types";
 
 const FALLBACK = "Couldn't change this artifact. Try again in a moment.";
 
@@ -15,64 +14,73 @@ function invalidateArtifacts(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: artifactKeys.all });
 }
 
+/** A version's number as the ETag a write names in If-Match: `"3"`. */
+export function versionTag(version: number): string {
+  return `"${version}"`;
+}
+
 /**
- * Restores an old version by copying it to the top. The newest version the person was looking at
- * goes with it, so a restore built on a stale view is refused (412) and they see the newer one.
+ * Restores an earlier version by copying it to the top as a new one: nothing in the history is lost.
+ * The restore names the version the person was looking at as current (If-Match), so one built on a
+ * stale view is refused (412) and they see the newer version first.
  */
 export function restoreArtifactVersionMutationOptions(
   queryClient: QueryClient,
 ) {
   return mutationOptions({
-    mutationFn: async (variables: {
+    mutationFn: (variables: {
       artifactId: string;
       version: number;
-      ifVersion: number;
-    }): Promise<Artifact> =>
-      (
-        await restoreArtifactVersion(
-          organizationId(),
-          variables.artifactId,
-          variables.version,
-          { ifVersion: variables.ifVersion },
-          { "Idempotency-Key": idempotencyKey() },
-          { fallback: "Couldn't restore that version. Try again in a moment." },
-        )
-      ).artifact,
+      current: number;
+    }): Promise<ArtifactWriteResult> =>
+      restoreArtifactVersion(
+        organizationId(),
+        variables.artifactId,
+        variables.version,
+        {
+          "Idempotency-Key": idempotencyKey(),
+          "If-Match": versionTag(variables.current),
+        },
+        {},
+        { fallback: "Couldn't restore that version. Try again in a moment." },
+      ),
     onSettled: () => invalidateArtifacts(queryClient),
   });
 }
 
+/** A copy of one version as a new artifact of the person's own, private to them. */
 export function duplicateArtifactMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (variables: {
+    mutationFn: (variables: {
       artifactId: string;
       version: number;
-    }): Promise<Artifact> =>
-      (
-        await duplicateArtifact(
-          organizationId(),
-          variables.artifactId,
-          { version: variables.version },
-          { "Idempotency-Key": idempotencyKey() },
-          { fallback: "Couldn't duplicate this artifact." },
-        )
-      ).artifact,
+    }): Promise<ArtifactWriteResult> =>
+      duplicateArtifact(
+        organizationId(),
+        variables.artifactId,
+        { "Idempotency-Key": idempotencyKey() },
+        { version: variables.version },
+        { fallback: "Couldn't duplicate this artifact." },
+      ),
     onSuccess: () => invalidateArtifacts(queryClient),
   });
 }
 
+/** Pins an artifact for the person, or unpins it. Pinned ones have a list of their own. */
 export function setArtifactPinnedMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: (variables: {
+    mutationFn: async (variables: {
       artifactId: string;
       pinned: boolean;
-    }): Promise<void> =>
-      (variables.pinned ? pinArtifact : unpinArtifact)(
+    }): Promise<void> => {
+      await updateArtifact(
         organizationId(),
         variables.artifactId,
+        { pinned: variables.pinned },
         { "Idempotency-Key": idempotencyKey() },
         { fallback: FALLBACK },
-      ),
+      );
+    },
     onSuccess: () => invalidateArtifacts(queryClient),
   });
 }

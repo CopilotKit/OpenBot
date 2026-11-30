@@ -1,10 +1,10 @@
 import {
   IconChevronRight,
+  IconLayoutCollage,
   IconLayoutGrid,
   IconList,
   IconPinFilled,
   IconSearch,
-  IconSparkles,
 } from "@tabler/icons-react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -33,12 +33,12 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import {
-  type Artifact,
   type ArtifactKind,
-  type ArtifactScope,
+  type ArtifactListView,
+  type ArtifactSummary,
   artifactListQueryOptions,
 } from "@/lib/artifacts/queries";
-import { authorName, KIND_NAMES, KINDS, kindName } from "@/lib/artifacts/words";
+import { KIND_NAMES, KINDS, kindName } from "@/lib/artifacts/words";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
@@ -46,24 +46,24 @@ import { cn } from "@/lib/utils";
 import { ArtifactGlimpse } from "./artifact-glimpse";
 import { KindIcon } from "./kind-icon";
 
-export type ArtifactsView = "grid" | "list";
+export type ArtifactsLayout = "grid" | "list";
 
 export type ArtifactsFilter = {
-  scope: ArtifactScope;
+  view: ArtifactListView;
   kind: ArtifactKind | undefined;
   search: string;
-  view: ArtifactsView;
+  layout: ArtifactsLayout;
 };
 
-const SCOPES: { scope: ArtifactScope; label: string }[] = [
-  { scope: "all", label: "All" },
-  { scope: "mine", label: "Mine" },
-  { scope: "shared", label: "Shared with me" },
-  { scope: "pinned", label: "Pinned" },
+const VIEWS: { view: ArtifactListView; label: string }[] = [
+  { view: "all", label: "All" },
+  { view: "mine", label: "Mine" },
+  { view: "shared", label: "Shared with me" },
+  { view: "pinned", label: "Pinned" },
 ];
 
 /** What each list says when it has nothing yet, and how something arrives in it. */
-const EMPTY: Record<ArtifactScope, { title: string; says: string }> = {
+const EMPTY: Record<ArtifactListView, { title: string; says: string }> = {
   all: {
     title: "No artifacts yet",
     says: "When a Bot makes a document, a deck, a dashboard or a page for you, it shows up here.",
@@ -93,12 +93,12 @@ function useDebounced<T>(value: T, ms: number): T {
 
 /**
  * Every artifact the person can open: All, their own, those shared with them, and those they pinned,
- * with a search, a filter by kind, and a grid of glimpses or a list of rows. Opening one shows it in
- * the panel beside the list.
+ * with a search by title, a filter by kind, and a grid of glimpses or a list of rows. Opening one
+ * shows it in the panel beside the list.
  *
  * DEVIATES FROM THE ROWS-ONLY LAYOUT, on purpose. The grid is a set of separate cards, as the
  * Connections tiles are, because an artifact is picked out by how it looks, not read down as a list.
- * The list view is the usual `PageRows`.
+ * The list is the usual `PageRows`.
  */
 export function ArtifactsPage({
   filter,
@@ -120,7 +120,7 @@ export function ArtifactsPage({
 
   const list = useInfiniteQuery(
     artifactListQueryOptions({
-      scope: filter.scope,
+      view: filter.view,
       kind: filter.kind,
       search: filter.search || undefined,
     }),
@@ -135,12 +135,12 @@ export function ArtifactsPage({
       title="Artifacts"
     >
       <nav aria-label="Which artifacts" className="flex flex-wrap gap-1">
-        {SCOPES.map(({ scope, label }) => (
+        {VIEWS.map(({ view, label }) => (
           <Button
-            aria-current={filter.scope === scope ? "page" : undefined}
-            className={cn(filter.scope === scope && "bg-muted text-foreground")}
-            key={scope}
-            onClick={() => onFilterChange({ scope })}
+            aria-current={filter.view === view ? "page" : undefined}
+            className={cn(filter.view === view && "bg-muted text-foreground")}
+            key={view}
+            onClick={() => onFilterChange({ view })}
             size="sm"
             variant="ghost"
           >
@@ -188,9 +188,11 @@ export function ArtifactsPage({
           <legend className="sr-only">Show as</legend>
           <Button
             aria-label="Grid"
-            aria-pressed={filter.view === "grid"}
-            className={cn(filter.view === "grid" && "bg-muted text-foreground")}
-            onClick={() => onFilterChange({ view: "grid" })}
+            aria-pressed={filter.layout === "grid"}
+            className={cn(
+              filter.layout === "grid" && "bg-muted text-foreground",
+            )}
+            onClick={() => onFilterChange({ layout: "grid" })}
             size="icon"
             variant="ghost"
           >
@@ -198,9 +200,11 @@ export function ArtifactsPage({
           </Button>
           <Button
             aria-label="List"
-            aria-pressed={filter.view === "list"}
-            className={cn(filter.view === "list" && "bg-muted text-foreground")}
-            onClick={() => onFilterChange({ view: "list" })}
+            aria-pressed={filter.layout === "list"}
+            className={cn(
+              filter.layout === "list" && "bg-muted text-foreground",
+            )}
+            onClick={() => onFilterChange({ layout: "list" })}
             size="icon"
             variant="ghost"
           >
@@ -217,14 +221,14 @@ export function ArtifactsPage({
           <PageEmpty icon={IconSearch} title="No matches">
             {filter.search
               ? `No artifact matches “${filter.search}”.`
-              : `No ${kindName(filter.kind ?? "").toLowerCase()} artifacts here.`}
+              : `There are no ${kindName(filter.kind ?? "").toLowerCase()} artifacts here.`}
           </PageEmpty>
         ) : (
-          <PageEmpty icon={IconSparkles} title={EMPTY[filter.scope].title}>
-            {EMPTY[filter.scope].says}
+          <PageEmpty icon={IconLayoutCollage} title={EMPTY[filter.view].title}>
+            {EMPTY[filter.view].says}
           </PageEmpty>
         )
-      ) : filter.view === "grid" ? (
+      ) : filter.layout === "grid" ? (
         <ul
           aria-label="Artifacts"
           className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2"
@@ -270,9 +274,16 @@ export function ArtifactsPage({
   );
 }
 
-/** Kind, version and the last change: "Document · v3 · Researcher for you, 2 hours ago". */
-function metaLine(artifact: Artifact, me: string | undefined): string {
-  return `${kindName(artifact.kind)} · v${artifact.latestVersion} · ${authorName(artifact.updatedBy, me)}, ${relativeTime(artifact.updatedAt)}`;
+/**
+ * Kind, when it last changed, and whose it is when it isn't the person's own: "Dashboard · Updated
+ * 2 hours ago · Sam Ortiz".
+ */
+function metaLine(artifact: ArtifactSummary, me: string | undefined): string {
+  const owner =
+    artifact.owner.id !== me && artifact.owner.name
+      ? ` · ${artifact.owner.name}`
+      : "";
+  return `${kindName(artifact.kind)} · Updated ${relativeTime(artifact.updatedAt)}${owner}`;
 }
 
 function ArtifactTile({
@@ -281,7 +292,7 @@ function ArtifactTile({
   onOpen,
   open,
 }: {
-  artifact: Artifact;
+  artifact: ArtifactSummary;
   me: string | undefined;
   onOpen: (artifactId: string) => void;
   open: boolean;
@@ -298,9 +309,7 @@ function ArtifactTile({
         artifactId={artifact.id}
         className="h-32"
         kind={artifact.kind}
-        link={artifact.link}
         title={artifact.title}
-        version={artifact.latestVersion}
       />
       <div className="flex items-start gap-3 border-border border-t p-3">
         <span className="grid size-8 shrink-0 place-items-center rounded-md bg-background text-muted-foreground ring-1 ring-border">
@@ -337,7 +346,7 @@ function ArtifactRow({
   onOpen,
   open,
 }: {
-  artifact: Artifact;
+  artifact: ArtifactSummary;
   me: string | undefined;
   onOpen: (artifactId: string) => void;
   open: boolean;

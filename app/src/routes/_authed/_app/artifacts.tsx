@@ -12,25 +12,24 @@ import {
 } from "@/components/artifacts/artifacts-page";
 import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewer";
 import { DetailPanel } from "@/components/layout/detail-panel";
+import type { ArtifactKind } from "@/lib/artifacts/queries";
 import { KINDS } from "@/lib/artifacts/words";
 import { searchText } from "@/lib/search-text";
 
 /**
- * The Artifacts page, under Conversations: everything Bots made that the person can open. Which list,
- * the kind, the search and grid or list are in the address, so the page comes back as it was left;
- * an artifact opened from it shows in the panel beside the list (`?artifact=<id>`).
+ * The Artifacts page, under Conversations: everything Bots made that the person can open. Which list
+ * (`show`), the kind, the search (`q`) and grid or list (`layout`) are in the address, so the page
+ * comes back as it was left; an artifact opened from it shows in the panel beside the list
+ * (`?artifact=<id>`).
  */
 const artifactsSearchSchema = z.object({
-  scope: z
-    .enum(["all", "mine", "shared", "pinned"])
-    .optional()
-    .catch(undefined),
+  show: z.enum(["all", "mine", "shared", "pinned"]).optional().catch(undefined),
   kind: z
-    .enum(KINDS as [string, ...string[]])
+    .enum(KINDS as [ArtifactKind, ...ArtifactKind[]])
     .optional()
     .catch(undefined),
   q: z.preprocess((value) => searchText(value), z.string().optional()),
-  view: z.enum(["grid", "list"]).optional().catch(undefined),
+  layout: z.enum(["grid", "list"]).optional().catch(undefined),
   ...artifactPanelSearch,
 });
 
@@ -43,10 +42,10 @@ function ArtifactsRoute() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const filter: ArtifactsFilter = {
-    scope: search.scope ?? "all",
-    kind: search.kind as ArtifactsFilter["kind"],
+    view: search.show ?? "all",
+    kind: search.kind,
     search: search.q ?? "",
-    view: search.view ?? "grid",
+    layout: search.layout ?? "grid",
   };
   const change = useCallback(
     (next: Partial<ArtifactsFilter>) =>
@@ -54,13 +53,13 @@ function ArtifactsRoute() {
         replace: true,
         search: (previous) => ({
           ...previous,
-          ...("scope" in next
-            ? { scope: next.scope === "all" ? undefined : next.scope }
+          ...("view" in next
+            ? { show: next.view === "all" ? undefined : next.view }
             : {}),
           ...("kind" in next ? { kind: next.kind } : {}),
           ...("search" in next ? { q: next.search || undefined } : {}),
-          ...("view" in next
-            ? { view: next.view === "grid" ? undefined : next.view }
+          ...("layout" in next
+            ? { layout: next.layout === "grid" ? undefined : next.layout }
             : {}),
         }),
       }),

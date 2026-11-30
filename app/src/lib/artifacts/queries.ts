@@ -1,30 +1,38 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import { organizationId } from "@/lib/api/request";
 import {
-  type ArtifactPage,
   getArtifact,
+  getArtifactContent,
   getArtifactVersion,
   listArtifacts,
   listArtifactVersions,
-} from "./api";
+} from "@/lib/api/generated/artifacts/artifacts";
 import type {
   Artifact,
-  ArtifactListFilter,
+  ArtifactKind,
+  ArtifactListView,
+  ArtifactPage,
   ArtifactVersion,
   ArtifactVersionContent,
-} from "./types";
+} from "@/lib/api/generated/model";
+import { organizationId } from "@/lib/api/request";
 
 export type {
   Artifact,
   ArtifactAuthor,
   ArtifactKind,
-  ArtifactListFilter,
-  ArtifactScope,
+  ArtifactListView,
+  ArtifactSummary,
   ArtifactVersion,
   ArtifactVersionContent,
   ArtifactVisibility,
-  PageSource,
-} from "./types";
+} from "@/lib/api/generated/model";
+
+/** Which artifacts a list asks for: the view, the kind, and what was typed in the search box. */
+export type ArtifactListFilter = {
+  view: ArtifactListView;
+  kind?: ArtifactKind;
+  search?: string;
+};
 
 export const artifactKeys = {
   all: ["artifacts"] as const,
@@ -32,9 +40,12 @@ export const artifactKeys = {
   list: (filter: ArtifactListFilter) =>
     ["artifacts", "list", { ...filter }] as const,
   detail: (artifactId: string) => ["artifacts", "detail", artifactId] as const,
+  /** The current version's content, which moves on with every save. */
+  current: (artifactId: string) =>
+    ["artifacts", "current", artifactId] as const,
   versions: (artifactId: string) =>
     ["artifacts", "versions", artifactId] as const,
-  /** A version never changes once written, so its content is kept for good. */
+  /** A version is written once and never changes, so its content is kept for good. */
   version: (artifactId: string, version: number) =>
     ["artifacts", "version", artifactId, version] as const,
 };
@@ -42,8 +53,9 @@ export const artifactKeys = {
 const PAGE = 48;
 
 /**
- * Artifacts the person can open, a page at a time: everything, their own, those shared with them,
- * or those they pinned, narrowed by kind and by what they typed. The server searches and filters.
+ * The artifacts the person can open, a page at a time, most recently changed first: every one, their
+ * own, those shared with them, or those they pinned, narrowed by kind and by part of a title. The
+ * server searches and filters (listArtifacts).
  */
 export function artifactListQueryOptions(filter: ArtifactListFilter) {
   return infiniteQueryOptions({
@@ -52,10 +64,10 @@ export function artifactListQueryOptions(filter: ArtifactListFilter) {
       listArtifacts(
         organizationId(),
         {
-          scope: filter.scope,
-          kind: filter.kind,
-          search: filter.search,
-          cursor: pageParam ?? undefined,
+          view: filter.view,
+          ...(filter.kind ? { kind: [filter.kind] } : {}),
+          ...(filter.search ? { search: filter.search } : {}),
+          ...(pageParam ? { cursor: pageParam } : {}),
           limit: PAGE,
         },
         { signal, fallback: "Couldn't load your artifacts." },
@@ -65,6 +77,7 @@ export function artifactListQueryOptions(filter: ArtifactListFilter) {
   });
 }
 
+/** One artifact's record, with its current version's number and the server's verdicts. */
 export function artifactQueryOptions(artifactId: string) {
   return queryOptions({
     queryKey: artifactKeys.detail(artifactId),
@@ -78,7 +91,7 @@ export function artifactQueryOptions(artifactId: string) {
   });
 }
 
-/** Every version, newest first, read until the last page. */
+/** Every version, newest first, read to the last page. */
 export function artifactVersionsQueryOptions(artifactId: string) {
   return queryOptions({
     queryKey: artifactKeys.versions(artifactId),
@@ -89,17 +102,18 @@ export function artifactVersionsQueryOptions(artifactId: string) {
         const page = await listArtifactVersions(
           organizationId(),
           artifactId,
-          { cursor, limit: 100 },
+          { limit: 100, ...(cursor ? { cursor } : {}) },
           { signal, fallback: "Couldn't load this artifact's versions." },
         );
         all.push(...page.versions);
         cursor = page.nextCursor ?? undefined;
       } while (cursor);
-      return all.sort((a, b) => b.version - a.version);
+      return all.sort((a, b) => b.number - a.number);
     },
   });
 }
 
+/** One version and what it held. Never read again once read: a version can't change. */
 export function artifactVersionQueryOptions(
   artifactId: string,
   version: number,
@@ -111,7 +125,18 @@ export function artifactVersionQueryOptions(
         signal,
         fallback: `Couldn't load version ${version}.`,
       }),
-    // A version is written once and never changes.
     staleTime: Number.POSITIVE_INFINITY,
+  });
+}
+
+/** The current version and what it holds, for a glimpse of an artifact in a list. */
+export function artifactCurrentContentQueryOptions(artifactId: string) {
+  return queryOptions({
+    queryKey: artifactKeys.current(artifactId),
+    queryFn: ({ signal }): Promise<ArtifactVersionContent> =>
+      getArtifactContent(organizationId(), artifactId, {
+        signal,
+        fallback: "Couldn't load this artifact.",
+      }),
   });
 }

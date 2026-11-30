@@ -31,21 +31,23 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import {
-  type ArtifactRole,
-  type ArtifactSharing,
-  artifactSharingQueryOptions,
   changeArtifactSharingMutationOptions,
   type SharingChange,
-} from "@/lib/artifacts/sharing-provisional";
-import type { ArtifactVisibility } from "@/lib/artifacts/types";
+} from "@/lib/artifacts/sharing/mutations";
+import {
+  type ArtifactGrantRole,
+  type ArtifactSharing,
+  type ArtifactVisibilityChoice,
+  artifactSharingQueryOptions,
+  policyAllows,
+} from "@/lib/artifacts/sharing/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { teamListQueryOptions } from "@/lib/teams/queries";
 import { queryClient } from "@/query-client";
 
 const AUDIENCES: Record<
-  ArtifactVisibility,
+  ArtifactVisibilityChoice,
   { label: string; icon: TablerIcon; says: string }
 > = {
   private: {
@@ -61,25 +63,35 @@ const AUDIENCES: Record<
   public: {
     label: "Anyone with the link",
     icon: IconWorld,
-    says: "Anyone with the link can view it, without signing in. It shows the artifact only, never the conversation.",
+    says: "Anyone with the link can view it without signing in. They see the artifact only, never the conversation.",
   },
 };
 
-const ROLES: Record<ArtifactRole, string> = {
+const ROLES: Record<ArtifactGrantRole, string> = {
   viewer: "Viewer",
   editor: "Editor",
 };
+
+/** A role the server names, read as the API asks: one this app doesn't know is a viewer. */
+const roleOf = (role: string): ArtifactGrantRole =>
+  role === "editor" ? "editor" : "viewer";
+
+/** An audience the server names, read as the API asks: one this app doesn't know is private. */
+const audienceOf = (visibility: string): ArtifactVisibilityChoice =>
+  visibility === "organization" || visibility === "public"
+    ? visibility
+    : "private";
 
 /** A rough check, so a typo is caught before it is sent. The server checks properly. */
 const looksLikeAnAddress = (text: string) =>
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text);
 
 /**
- * Who can open an artifact, in one dialog: the link, who the link opens for (only people added,
- * everyone in the organization, or anyone), whether the link shows the newest version or one kept
- * where it is, the people and teams it is shared with as Viewer or Editor, and people outside the
- * organization invited by address. Every change takes effect at once; removing somebody ends their
- * access straight away.
+ * Who can open an artifact, in one dialog: its link; who the link opens for (only people added,
+ * everyone in the organization, or anyone); the people and teams it is shared with as Viewer or
+ * Editor; people who asked for access; and people outside the organization invited by email, who
+ * open it with a one-time code. Every change takes effect at once, and removing somebody ends their
+ * access straight away. What the organization's policy turns off is shown off, with why.
  */
 export function ShareDialog({
   artifactId,
@@ -112,10 +124,12 @@ export function ShareDialog({
   );
 }
 
+type Apply = (change: Omit<SharingChange, "artifactId">) => void;
+
 function ShareBody({ artifactId }: { artifactId: string }) {
   const sharing = useQuery(artifactSharingQueryOptions(artifactId));
   const change = useMutation(changeArtifactSharingMutationOptions(queryClient));
-  const apply = (next: Omit<SharingChange, "artifactId">) =>
+  const apply: Apply = (next) =>
     change.mutate({ artifactId, ...next } as SharingChange);
 
   return (
@@ -126,9 +140,9 @@ function ShareBody({ artifactId }: { artifactId: string }) {
         </p>
       ) : (
         <>
-          <LinkRow link={sharing.data.link} />
+          <LinkRow link={sharing.data.url} />
           <Audience apply={apply} sharing={sharing.data} />
-          <SharedVersion apply={apply} sharing={sharing.data} />
+          <Requests apply={apply} sharing={sharing.data} />
           <PeopleAndTeams apply={apply} sharing={sharing.data} />
           <Outside
             apply={apply}
@@ -145,8 +159,6 @@ function ShareBody({ artifactId }: { artifactId: string }) {
     </DialogBody>
   );
 }
-
-type Apply = (change: Omit<SharingChange, "artifactId">) => void;
 
 function LinkRow({ link }: { link: string }) {
   const [copied, setCopied] = useState<boolean | null>(null);
@@ -181,6 +193,14 @@ function LinkRow({ link }: { link: string }) {
   );
 }
 
+/** Why links anyone can open aren't offered, or nothing when they are. */
+function publicLinksOffSentence(policy: string): string | null {
+  if (policyAllows(policy)) return null;
+  if (policy === "unavailable")
+    return "This OpenBot has no public address, so it can't make links anyone can open.";
+  return "An admin turned off links anyone can open, so it can only be shared inside the organization.";
+}
+
 function Audience({
   sharing,
   apply,
@@ -189,8 +209,11 @@ function Audience({
   apply: Apply;
 }) {
   const id = useId();
-  const current = AUDIENCES[sharing.visibility] ?? AUDIENCES.private;
+  const visibility = audienceOf(sharing.visibility);
+  const effective = audienceOf(sharing.effectiveVisibility);
+  const current = AUDIENCES[visibility];
   const Icon = current.icon;
+  const publicOff = publicLinksOffSentence(sharing.policy.publicLinks);
   return (
     <section aria-labelledby={`${id}-label`} className="flex flex-col gap-2">
       <h3 className="font-medium text-xs" id={`${id}-label`}>
@@ -202,7 +225,7 @@ function Audience({
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <Select
-            disabled={!sharing.canShare}
+            disabled={!sharing.access.canChangeVisibility}
             items={Object.fromEntries(
               Object.entries(AUDIENCES).map(([key, value]) => [
                 key,
@@ -210,106 +233,41 @@ function Audience({
               ]),
             )}
             onValueChange={(value) => {
-              if (value && value !== sharing.visibility)
-                apply({ visibility: value as ArtifactVisibility });
+              if (typeof value === "string" && value !== visibility)
+                apply({ visibility: audienceOf(value) });
             }}
-            value={sharing.visibility}
+            value={visibility}
           >
             <SelectTrigger aria-labelledby={`${id}-label`} className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {(Object.keys(AUDIENCES) as ArtifactVisibility[]).map((value) => (
-                <SelectItem
-                  disabled={value === "public" && !sharing.publicLinksAllowed}
-                  key={value}
-                  value={value}
-                >
-                  {AUDIENCES[value].label}
-                </SelectItem>
-              ))}
+              {(Object.keys(AUDIENCES) as ArtifactVisibilityChoice[]).map(
+                (value) => (
+                  <SelectItem
+                    disabled={value === "public" && publicOff !== null}
+                    key={value}
+                    value={value}
+                  >
+                    {AUDIENCES[value].label}
+                  </SelectItem>
+                ),
+              )}
             </SelectContent>
           </Select>
-          <p className="text-muted-foreground text-xs">{current.says}</p>
-          {!sharing.publicLinksAllowed ? (
+          <p className="text-muted-foreground text-xs">
+            {AUDIENCES[effective].says}
+          </p>
+          {publicOff ? (
+            <p className="text-muted-foreground text-xs">{publicOff}</p>
+          ) : null}
+          {!sharing.access.canChangeVisibility ? (
             <p className="text-muted-foreground text-xs">
-              An admin turned off links anyone can open, so it can only be
-              shared inside the organization.
+              Only its owner can change who the link opens for.
             </p>
           ) : null}
         </div>
       </div>
-    </section>
-  );
-}
-
-function SharedVersion({
-  sharing,
-  apply,
-}: {
-  sharing: ArtifactSharing;
-  apply: Apply;
-}) {
-  const id = useId();
-  const latest = sharing.sharedVersion === null;
-  const versions = Array.from(
-    { length: sharing.latestVersion },
-    (_, index) => sharing.latestVersion - index,
-  );
-  return (
-    <section className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-3">
-        <label className="min-w-0 text-sm" htmlFor={`${id}-latest`}>
-          <span className="block font-medium text-xs">
-            Always share the latest version
-          </span>
-          <span className="block text-muted-foreground text-xs">
-            {latest
-              ? "People with the link see each new version as it lands."
-              : `People with the link see v${sharing.sharedVersion} until you change it.`}
-          </span>
-        </label>
-        <Switch
-          checked={latest}
-          disabled={!sharing.canShare}
-          id={`${id}-latest`}
-          onCheckedChange={(checked) =>
-            apply({ sharedVersion: checked ? null : sharing.latestVersion })
-          }
-        />
-      </div>
-      {latest ? null : (
-        <div className="flex items-center gap-2">
-          <label
-            className="text-muted-foreground text-xs"
-            htmlFor={`${id}-version`}
-          >
-            Sharing
-          </label>
-          <Select
-            disabled={!sharing.canShare}
-            items={Object.fromEntries(
-              versions.map((one) => [String(one), `Version ${one}`]),
-            )}
-            onValueChange={(value) => {
-              if (typeof value === "string")
-                apply({ sharedVersion: Number(value) });
-            }}
-            value={String(sharing.sharedVersion)}
-          >
-            <SelectTrigger className="w-32" id={`${id}-version`} size="sm">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {versions.map((one) => (
-                <SelectItem key={one} value={String(one)}>
-                  Version {one}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
     </section>
   );
 }
@@ -321,9 +279,9 @@ function RoleSelect({
   onChange,
 }: {
   label: string;
-  role: ArtifactRole;
+  role: string;
   disabled: boolean;
-  onChange: (role: ArtifactRole) => void;
+  onChange: (role: ArtifactGrantRole) => void;
 }) {
   return (
     <Select
@@ -332,13 +290,13 @@ function RoleSelect({
       onValueChange={(value) => {
         if (value === "viewer" || value === "editor") onChange(value);
       }}
-      value={role}
+      value={roleOf(role)}
     >
       <SelectTrigger aria-label={label} className="w-24" size="sm">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        {(Object.keys(ROLES) as ArtifactRole[]).map((value) => (
+        {(Object.keys(ROLES) as ArtifactGrantRole[]).map((value) => (
           <SelectItem key={value} value={value}>
             {ROLES[value]}
           </SelectItem>
@@ -350,17 +308,14 @@ function RoleSelect({
 
 function RemoveButton({
   label,
-  disabled,
   onClick,
 }: {
   label: string;
-  disabled: boolean;
   onClick: () => void;
 }) {
   return (
     <Button
       aria-label={label}
-      disabled={disabled}
       onClick={onClick}
       size="icon-sm"
       type="button"
@@ -368,6 +323,70 @@ function RemoveButton({
     >
       <IconX />
     </Button>
+  );
+}
+
+/** People in the organization who asked to open it, for its owner and editors to answer. */
+function Requests({
+  sharing,
+  apply,
+}: {
+  sharing: ArtifactSharing;
+  apply: Apply;
+}) {
+  const id = useId();
+  if (!sharing.access.canShare || sharing.accessRequests.length === 0)
+    return null;
+  return (
+    <section aria-labelledby={`${id}-label`} className="flex flex-col gap-1">
+      <h3 className="font-medium text-xs" id={`${id}-label`}>
+        Asked for access
+      </h3>
+      <ul className="flex flex-col">
+        {sharing.accessRequests.map((request) => {
+          const name = request.person.name ?? request.person.email;
+          return (
+            <li
+              className="flex min-w-0 flex-wrap items-center gap-3 py-1.5"
+              key={request.id}
+            >
+              <PersonAvatar person={request.person} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium text-sm">{name}</p>
+                <p className="truncate text-muted-foreground text-xs">
+                  {request.message ??
+                    `Asked to ${roleOf(request.role) === "editor" ? "edit" : "view"}`}
+                </p>
+              </div>
+              <div className="flex items-center gap-1">
+                <Button
+                  onClick={() => apply({ dismissRequest: request.id })}
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  Dismiss
+                </Button>
+                <Button
+                  onClick={() =>
+                    apply({
+                      person: {
+                        personId: request.person.id,
+                        role: roleOf(request.role),
+                      },
+                    })
+                  }
+                  size="sm"
+                  type="button"
+                >
+                  Share
+                </Button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -379,22 +398,23 @@ function PeopleAndTeams({
   apply: Apply;
 }) {
   const id = useId();
-  const teams = useQuery({
-    ...teamListQueryOptions(),
-    enabled: sharing.canShare,
-  });
-  const added = new Set(sharing.people.map((person) => person.personId));
-  const addedTeams = new Set(sharing.teams.map((team) => team.teamId));
+  const canShare = sharing.access.canShare;
+  const teams = useQuery({ ...teamListQueryOptions(), enabled: canShare });
+  const added = new Set([
+    sharing.owner.id,
+    ...sharing.people.map((grant) => grant.person.id),
+  ]);
+  const addedTeams = new Set(sharing.teams.map((grant) => grant.team.id));
   const offered = (teams.data?.teams ?? []).filter(
     (team) => !addedTeams.has(team.id),
   );
-  const nobody = sharing.people.length === 0 && sharing.teams.length === 0;
+  const ownerName = sharing.owner.name ?? sharing.owner.email;
   return (
     <section aria-labelledby={`${id}-label`} className="flex flex-col gap-2">
       <h3 className="font-medium text-xs" id={`${id}-label`}>
         People and teams
       </h3>
-      {sharing.canShare ? (
+      {canShare ? (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
           <div className="min-w-0 flex-1">
             <PeopleTypeahead
@@ -404,7 +424,13 @@ function PeopleAndTeams({
               onChoose={(person) =>
                 apply({ person: { personId: person.id, role: "viewer" } })
               }
-              unavailable={(person) => (added.has(person.id) ? "Added" : null)}
+              unavailable={(person) =>
+                person.id === sharing.owner.id
+                  ? "Owner"
+                  : added.has(person.id)
+                    ? "Added"
+                    : null
+              }
             />
           </div>
           {offered.length > 0 ? (
@@ -432,95 +458,96 @@ function PeopleAndTeams({
           ) : null}
         </div>
       ) : null}
-      {nobody ? (
-        <p className="text-muted-foreground text-xs">
-          Nobody has been added yet.
-        </p>
-      ) : (
-        <ul aria-label="Shared with" className="flex flex-col">
-          {sharing.people.map((person) => {
-            const name = person.name ?? person.email;
-            return (
-              <li
-                className="flex min-w-0 items-center gap-3 py-1.5"
-                key={person.personId}
-              >
-                <PersonAvatar person={person} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium text-sm">{name}</p>
-                  {person.name ? (
-                    <p className="truncate text-muted-foreground text-xs">
-                      {person.email}
-                    </p>
-                  ) : null}
-                </div>
-                <RoleSelect
-                  disabled={!sharing.canShare}
-                  label={`What ${name} can do`}
-                  onChange={(role) =>
-                    apply({ person: { personId: person.personId, role } })
-                  }
-                  role={person.role}
-                />
-                {sharing.canShare ? (
-                  <RemoveButton
-                    disabled={false}
-                    label={`Remove ${name}`}
-                    onClick={() => apply({ removePerson: person.personId })}
-                  />
-                ) : null}
-              </li>
-            );
-          })}
-          {sharing.teams.map((team) => (
+      <ul aria-label="Who it is shared with" className="flex flex-col">
+        <li className="flex min-w-0 items-center gap-3 py-1.5">
+          <PersonAvatar person={sharing.owner} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-medium text-sm">{ownerName}</p>
+            {sharing.owner.name ? (
+              <p className="truncate text-muted-foreground text-xs">
+                {sharing.owner.email}
+              </p>
+            ) : null}
+          </div>
+          <span className="pr-2 text-muted-foreground text-xs">Owner</span>
+        </li>
+        {sharing.people.map((grant) => {
+          const name = grant.person.name ?? grant.person.email;
+          return (
             <li
               className="flex min-w-0 items-center gap-3 py-1.5"
-              key={team.teamId}
+              key={grant.person.id}
             >
-              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-muted-foreground/10 text-foreground/70">
-                <IconUsersGroup aria-hidden className="size-4" />
-              </span>
+              <PersonAvatar person={grant.person} />
               <div className="min-w-0 flex-1">
-                <p className="truncate font-medium text-sm">{team.name}</p>
-                <p className="truncate text-muted-foreground text-xs">
-                  {team.memberCount === 1
-                    ? "1 person"
-                    : `${team.memberCount} people`}
-                </p>
+                <p className="truncate font-medium text-sm">{name}</p>
+                {grant.person.name ? (
+                  <p className="truncate text-muted-foreground text-xs">
+                    {grant.person.email}
+                  </p>
+                ) : null}
               </div>
               <RoleSelect
-                disabled={!sharing.canShare}
-                label={`What ${team.name} can do`}
+                disabled={!canShare}
+                label={`What ${name} can do`}
                 onChange={(role) =>
-                  apply({ team: { teamId: team.teamId, role } })
+                  apply({ person: { personId: grant.person.id, role } })
                 }
-                role={team.role}
+                role={grant.role}
               />
-              {sharing.canShare ? (
+              {canShare ? (
                 <RemoveButton
-                  disabled={false}
-                  label={`Remove ${team.name}`}
-                  onClick={() => apply({ removeTeam: team.teamId })}
+                  label={`Remove ${name}`}
+                  onClick={() => apply({ removePerson: grant.person.id })}
                 />
               ) : null}
             </li>
-          ))}
-        </ul>
-      )}
+          );
+        })}
+        {sharing.teams.map((grant) => (
+          <li
+            className="flex min-w-0 items-center gap-3 py-1.5"
+            key={grant.team.id}
+          >
+            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-muted-foreground/10 text-foreground/70">
+              <IconUsersGroup aria-hidden className="size-4" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-medium text-sm">{grant.team.name}</p>
+              <p className="truncate text-muted-foreground text-xs">
+                {grant.team.memberCount === 1
+                  ? "1 person"
+                  : `${grant.team.memberCount} people`}
+              </p>
+            </div>
+            <RoleSelect
+              disabled={!canShare}
+              label={`What ${grant.team.name} can do`}
+              onChange={(role) =>
+                apply({ team: { teamId: grant.team.id, role } })
+              }
+              role={grant.role}
+            />
+            {canShare ? (
+              <RemoveButton
+                label={`Remove ${grant.team.name}`}
+                onClick={() => apply({ removeTeam: grant.team.id })}
+              />
+            ) : null}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
 
-function expiresIn(iso: string, now = Date.now()): string {
-  const days = Math.max(
-    0,
-    Math.ceil((new Date(iso).getTime() - now) / 86_400_000),
-  );
-  return days <= 0
-    ? "Expired"
-    : days === 1
-      ? "Code expires tomorrow"
-      : `Code expires in ${days} days`;
+/** Where an outside invitation stands, as its row says it. */
+function inviteState(status: string, expiresAt: string, now = Date.now()) {
+  if (status === "accepted") return "Opened it with their code";
+  if (status === "expired") return "Code expired";
+  const days = Math.ceil((new Date(expiresAt).getTime() - now) / 86_400_000);
+  if (days <= 0) return "Code expired";
+  return days === 1 ? "Code expires tomorrow" : `Code expires in ${days} days`;
 }
 
 function Outside({
@@ -535,7 +562,9 @@ function Outside({
   const id = useId();
   const [address, setAddress] = useState("");
   const [wrong, setWrong] = useState(false);
-  if (!sharing.invitesAllowed && sharing.invites.length === 0) return null;
+  const allowed = policyAllows(sharing.policy.outsideInvites);
+  if (!sharing.access.canShare) return null;
+  if (!allowed && sharing.invites.length === 0) return null;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const email = address.trim();
@@ -554,11 +583,12 @@ function Outside({
           People outside the organization
         </h3>
         <p className="mt-0.5 text-muted-foreground text-xs">
-          They get an email with a code to open it. They can view it, but not
-          edit it.
+          {allowed
+            ? "They get an email with a code to open it. They can view it, not edit it."
+            : "An admin turned off inviting people outside the organization."}
         </p>
       </div>
-      {sharing.canShare && sharing.invitesAllowed ? (
+      {allowed ? (
         <form className="flex items-start gap-2" onSubmit={submit}>
           <div className="min-w-0 flex-1">
             <Input
@@ -606,16 +636,13 @@ function Outside({
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium text-sm">{invite.email}</p>
                 <p className="truncate text-muted-foreground text-xs">
-                  Viewer · {expiresIn(invite.expiresAt)}
+                  Viewer · {inviteState(invite.status, invite.expiresAt)}
                 </p>
               </div>
-              {sharing.canShare ? (
-                <RemoveButton
-                  disabled={false}
-                  label={`Remove ${invite.email}`}
-                  onClick={() => apply({ removeInvite: invite.id })}
-                />
-              ) : null}
+              <RemoveButton
+                label={`Remove ${invite.email}`}
+                onClick={() => apply({ removeInvite: invite.id })}
+              />
             </li>
           ))}
         </ul>

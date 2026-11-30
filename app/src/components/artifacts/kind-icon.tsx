@@ -7,7 +7,7 @@ import {
   IconTable,
   type TablerIcon,
 } from "@tabler/icons-react";
-import type { ArtifactKind } from "@/lib/artifacts/types";
+import type { ArtifactKind } from "@/lib/artifacts/queries";
 
 const ICONS: Record<ArtifactKind, TablerIcon> = {
   document: IconFileText,

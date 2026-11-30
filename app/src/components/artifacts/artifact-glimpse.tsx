@@ -1,7 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { artifactVersionQueryOptions } from "@/lib/artifacts/queries";
+import {
+  artifactCurrentContentQueryOptions,
+  artifactVersionQueryOptions,
+} from "@/lib/artifacts/queries";
 import { sourceFiles } from "@/lib/artifacts/source";
+import { cn } from "@/lib/utils";
 import { KindIcon } from "./kind-icon";
 import { ArtifactPreview } from "./viewer/artifact-preview";
 
@@ -29,55 +33,56 @@ function useNear<T extends Element>() {
 }
 
 /**
- * The top of one version, drawn at half size and cut off at the box's height, fading out at the
- * bottom: the artifact itself, not a picture of it, so it follows light and dark. Read only once it
- * nears the screen, so a long list reads only what is looked at.
+ * The top of an artifact, drawn at half size and cut off at the box's height, fading out at the
+ * bottom: the artifact itself, drawn by the same components as the viewer, not a picture of it, so
+ * it follows light and dark. Read only once it nears the screen, so a long list reads only what is
+ * looked at. A given version (a chat card's) or the current one (a list's).
  *
- * A page is not run here: it shows a browser's outline around its kind, and the start of its code
- * when there is one to show.
+ * A page is not run here: it shows a browser's outline around its kind.
  */
 export function ArtifactGlimpse({
   artifactId,
   kind,
   version,
   title,
-  link,
-  excerpt,
   className = "h-36",
 }: {
   artifactId: string;
   kind: string;
-  version: number;
+  /** The version to show; the current one when absent. */
+  version?: number;
   title: string;
-  link: string;
-  excerpt?: string | null;
   className?: string;
 }) {
   const { ref, near } = useNear<HTMLDivElement>();
   const page = kind === "page";
-  const content = useQuery({
-    ...artifactVersionQueryOptions(artifactId, version),
-    enabled: near && !page,
+  const pinned = useQuery({
+    ...artifactVersionQueryOptions(artifactId, version ?? 1),
+    enabled: near && !page && version !== undefined,
   });
+  const current = useQuery({
+    ...artifactCurrentContentQueryOptions(artifactId),
+    enabled: near && !page && version === undefined,
+  });
+  const content = version === undefined ? current.data : pinned.data;
   return (
     <div
       aria-hidden
-      className={`relative overflow-hidden bg-background ${className}`}
+      className={cn("relative overflow-hidden bg-background", className)}
       data-slot="artifact-glimpse"
       ref={ref}
     >
-      {!page && content.data ? (
+      {!page && content ? (
         <div
           className="pointer-events-none w-[200%] origin-top-left scale-50 select-none"
           inert
         >
           <ArtifactPreview
-            content={content.data.content}
-            files={sourceFiles(kind, content.data.content)}
+            content={content.content}
+            files={sourceFiles(kind, content.content)}
             kind={kind}
-            link={link}
             title={title}
-            version={version}
+            version={content.version.number}
           />
         </div>
       ) : page ? (
@@ -91,11 +96,6 @@ export function ArtifactGlimpse({
           <div className="grid flex-1 place-items-center rounded-md bg-muted">
             <KindIcon className="size-8 text-muted-foreground" kind={kind} />
           </div>
-          {excerpt ? (
-            <p className="truncate font-mono text-muted-foreground text-xs">
-              {excerpt}
-            </p>
-          ) : null}
         </div>
       ) : (
         <div className="grid h-full place-items-center">
