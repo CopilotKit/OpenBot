@@ -8,6 +8,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **Over the request limit, a save says it is saved, and a conversation keeps its history.** A
+  save that worked kept its button on "Saving…" for up to a minute when the refresh after it was
+  refused for too many requests; it now says it is saved at once and refreshes quietly after. A
+  conversation whose history read was refused said "Couldn't load earlier messages" and never read
+  it again; it now waits the time the server gives and reads it, keeping what it already shows.
 - **New Bot lets you choose its default model.** A Bot that runs here can start on the model you
   pick when you make it, such as a design Bot on Claude Opus. Leave it alone and the Bot uses your
   default, as before. You can still change it later in the Bot's Setup.
