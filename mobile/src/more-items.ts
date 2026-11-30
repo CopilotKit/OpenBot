@@ -1,6 +1,6 @@
 /**
  * The parts of the app that have no tab of their own, in the order they are listed: what the More menu offers
- * on iOS (app/(tabs)/_layout.tsx) and what the More screen lists on Android (app/(tabs)/(more)/more.tsx). One
+ * on iOS (./more-menu.tsx) and what the More screen lists on Android (app/(tabs)/(more)/more.tsx). One
  * list, so the two never say different things.
  *
  * It imports nothing, so it can be tested without a phone.
@@ -28,10 +28,11 @@ export const MORE_ITEMS: readonly MoreItem[] = [
     yourBots: false,
   },
   {
-    // What the Bots ask the person (approvals and questions), and whether this phone is told: one place.
+    // Everything that waits on the person (what their Bots ask and what their check-ins found), and whether
+    // this phone is told: one place.
     key: "notifications",
     title: "Notifications",
-    description: "What your Bots ask you, and this phone's alerts",
+    description: "What waits on you, and this phone's alerts",
     route: "/approvals",
     sf: "bell.badge",
     yourBots: false,
@@ -66,10 +67,4 @@ export const MORE_ITEMS: readonly MoreItem[] = [
 export function waitingLabel(count: number): string | undefined {
   if (count <= 0) return undefined;
   return count > 99 ? "99+" : String(count);
-}
-
-/** The same, as the menu says it under Notifications: "3 waiting". Nothing for none. */
-export function waitingLine(count: number): string | undefined {
-  const label = waitingLabel(count);
-  return label ? `${label} waiting` : undefined;
 }

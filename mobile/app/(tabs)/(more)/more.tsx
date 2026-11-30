@@ -1,7 +1,6 @@
 import { router, useFocusEffect } from "expo-router";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { View } from "react-native";
-import { loadApprovalInbox } from "../../../src/api";
 import { authClient } from "../../../src/auth";
 import {
   Icon,
@@ -21,7 +20,7 @@ import {
   type TablerIcon,
 } from "../../../src/icons";
 import { MORE_ITEMS, type MoreItem } from "../../../src/more-items";
-import { useLoad } from "../../../src/use-load";
+import { useWaitingCount } from "../../../src/waiting-count";
 
 /** Each part's glyph in the app's own set, which what is inside a screen is drawn with. */
 const ICONS: Record<MoreItem["key"], TablerIcon> = {
@@ -39,18 +38,10 @@ const ICONS: Record<MoreItem["key"], TablerIcon> = {
  */
 export default function More() {
   const { data: session } = authClient.useSession();
-  // How many approvals and questions wait on the person, read again each time More comes to the front.
-  const loadInbox = useCallback(() => loadApprovalInbox(), []);
-  const inbox = useLoad(loadInbox, Boolean(session));
-  const { refresh: refreshInbox } = inbox;
-  useFocusEffect(
-    useCallback(() => {
-      void refreshInbox();
-    }, [refreshInbox]),
-  );
-  const waiting =
-    (inbox.data?.requests.filter((request) => request.status === "pending")
-      .length ?? 0) + (inbox.data?.questions.length ?? 0);
+  // How many things wait on the person, read again each time More comes to the front.
+  const [front, setFront] = useState(0);
+  useFocusEffect(useCallback(() => setFront((times) => times + 1), []));
+  const waiting = useWaitingCount(Boolean(session), front);
   const row = (item: MoreItem) => (
     <Row
       key={item.key}

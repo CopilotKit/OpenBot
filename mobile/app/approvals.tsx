@@ -4,11 +4,19 @@ import { TextArea } from "heroui-native/text-area";
 import { TextField } from "heroui-native/text-field";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
-import { everyBot, loadApprovalInbox, ME, ORGANIZATION_ID } from "../src/api";
+import {
+  everyBot,
+  everyPage,
+  loadApprovalInbox,
+  ME,
+  ORGANIZATION_ID,
+} from "../src/api";
 import {
   decideApproval,
   respondToQuestion,
 } from "../src/api/generated/approvals/approvals";
+import { listCheckInItems } from "../src/api/generated/check-ins/check-ins";
+import { listTasks } from "../src/api/generated/tasks/tasks";
 import {
   type ApprovalChange,
   approvalChange,
@@ -19,6 +27,7 @@ import {
   type PhoneDecision,
 } from "../src/approval-words";
 import { authClient } from "../src/auth";
+import { hideItem, ItemRow, startItem, TaskRow } from "../src/check-ins";
 import {
   BotOrb,
   cn,
@@ -30,19 +39,38 @@ import {
   Text,
   Toggle,
 } from "../src/components";
-import { IconBell, IconChecks } from "../src/icons";
+import { IconBell } from "../src/icons";
 import {
   pushTurnedOn,
   registerPush,
   unregisterPush,
 } from "../src/notifications";
+import { waitingTasks } from "../src/tasks";
+import { useAction } from "../src/use-action";
 import { useLoad } from "../src/use-load";
+import { showWaitingCount } from "../src/waiting-count";
+
+/** The name over one kind of what waits, on the line the rows' words start on. */
+function Kind({ children }: { children: string }) {
+  return (
+    <Text
+      variant="caption"
+      tone="muted"
+      accessibilityRole="header"
+      className="px-4 pt-6 pb-1 font-medium"
+    >
+      {children}
+    </Text>
+  );
+}
 
 /**
- * Notifications: whether this phone is told, and what waits on the person. The phone's own switch is the first
- * row. Under it, what the person's Bots want to do and asked first about, each with only the answers the
- * server takes, and the questions they asked. Each is a row like a chat's, under its Bot's orb, with hairlines
- * between them. A notification opens it at one of them, which is ringed.
+ * Notifications: whether this phone is told, and everything that waits on the person. The phone's own switch
+ * is the first row. Under it, by kind: what the person's Bots want to do and asked first about, each with only
+ * the answers the server takes, and the questions they asked; what the Bots' check-ins found that the person
+ * hasn't started or hidden; and the tasks started from those that wait on the person. Each is a row like a
+ * chat's, under its Bot's orb. A notification opens it, at the approval or question it is about, which is
+ * ringed. It was two places, the approval inbox and the Needs you tab.
  */
 export default function ApprovalsScreen() {
   const { requestId } = useLocalSearchParams<{ requestId?: string }>();
@@ -72,12 +100,44 @@ export default function ApprovalsScreen() {
   }
   const load = useCallback(() => loadApprovalInbox(), []);
   const inbox = useLoad(load, Boolean(session));
+  // What the Bots' check-ins found, and the tasks: every page, since the count is of all of them.
+  const action = useAction();
+  const loadItems = useCallback(
+    () =>
+      everyPage(
+        (page) => listCheckInItems(ORGANIZATION_ID, page),
+        (page) => page.checkInItems,
+      ),
+    [],
+  );
+  const items = useLoad(loadItems, Boolean(session));
+  const loadTasks = useCallback(
+    () =>
+      everyPage(
+        (page) => listTasks(ORGANIZATION_ID, page),
+        (page) => page.tasks,
+      ),
+    [],
+  );
+  const tasks = useLoad(loadTasks, Boolean(session));
   // Each Bot by its name: the list carries only its id.
   const loadBots = useCallback(() => everyBot(), []);
   const bots = useLoad(loadBots, Boolean(session));
   const botName = (id: string) => bots.data?.find((bot) => bot.id === id)?.name;
   const botSeed = (id: string) =>
     bots.data?.find((bot) => bot.id === id)?.avatarSeed || id;
+  // More's badge follows what this screen lists, once every part of it has been read.
+  const listed =
+    inbox.data && items.data && tasks.data
+      ? inbox.data.requests.filter((request) => request.status === "pending")
+          .length +
+        inbox.data.questions.length +
+        items.data.length +
+        waitingTasks(tasks.data).length
+      : undefined;
+  useEffect(() => {
+    if (listed !== undefined) showWaitingCount(listed);
+  }, [listed]);
   if (!session && !isPending) return <Redirect href="/" />;
   async function decide(id: string, decision: PhoneDecision) {
     setBusy(id);
@@ -117,14 +177,28 @@ export default function ApprovalsScreen() {
     (request) => request.status === "pending",
   );
   const questions = inbox.data?.questions ?? [];
-  const empty = inbox.data && !pending?.length && !questions.length;
-  const problem = error || inbox.error || undefined;
+  const found = items.data ?? [];
+  const waiting = waitingTasks(tasks.data ?? []);
+  const asked = (pending?.length ?? 0) + questions.length;
+  const read = Boolean(inbox.data && items.data && tasks.data);
+  const empty = read && !asked && !found.length && !waiting.length;
+  const problem =
+    error ||
+    action.error ||
+    inbox.error ||
+    items.error ||
+    tasks.error ||
+    undefined;
   return (
     // Rows run the width of the screen, as the Chats and Bots lists do.
     <ScrollScreen
       className="gap-0 px-0 pt-2"
-      refreshing={inbox.pending}
-      onRefresh={() => void inbox.refresh()}
+      refreshing={inbox.pending || items.pending || tasks.pending}
+      onRefresh={() => {
+        void inbox.refresh();
+        void items.refresh();
+        void tasks.refresh();
+      }}
     >
       {problem ? (
         <View className="px-4 pb-2">
@@ -147,16 +221,7 @@ export default function ApprovalsScreen() {
           />
         }
       />
-      {pending?.length || questions.length ? (
-        <Text
-          variant="caption"
-          tone="muted"
-          accessibilityRole="header"
-          className="px-4 pt-6 pb-1 font-medium"
-        >
-          Waiting for you
-        </Text>
-      ) : null}
+      {asked ? <Kind>Approvals and questions</Kind> : null}
       {pending?.map((request, index) => {
         // In the web card's words: what the Bot wants to do, why it asks, and what would change.
         const change = approvalChange(request.action.target);
@@ -272,11 +337,51 @@ export default function ApprovalsScreen() {
           </View>
         </Item>
       ))}
+      {found.length > 0 ? (
+        <>
+          <Kind>From check-ins</Kind>
+          {found.map((item) => (
+            <ItemRow
+              key={item.id}
+              item={item}
+              botName={botName(item.botId) ?? "A Bot"}
+              seed={botSeed(item.botId)}
+              busy={action.busy}
+              onStart={() => {
+                void action.run(`start:${item.id}`, async () => {
+                  await startItem(item);
+                  void items.refresh();
+                  void tasks.refresh();
+                });
+              }}
+              onHide={() => {
+                void action.run(`hide:${item.id}`, async () => {
+                  await hideItem(item);
+                  await items.refresh();
+                });
+              }}
+            />
+          ))}
+        </>
+      ) : null}
+      {waiting.length > 0 ? (
+        <>
+          <Kind>Tasks</Kind>
+          {waiting.map((task) => (
+            <TaskRow
+              key={task.id}
+              task={task}
+              botName={botName(task.botId) ?? "A Bot"}
+              seed={botSeed(task.botId)}
+            />
+          ))}
+        </>
+      ) : null}
       {empty ? (
         <EmptyState
-          icon={IconChecks}
-          title="Nothing to approve"
-          description="When a Bot asks before it acts, or asks you a question, it shows up here."
+          icon={IconBell}
+          title="Nothing needs you"
+          description="When a Bot asks you something or finds something for you, it shows up here."
         />
       ) : null}
     </ScrollScreen>

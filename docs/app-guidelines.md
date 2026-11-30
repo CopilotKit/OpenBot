@@ -228,19 +228,23 @@ Native's, and builds its own only when neither fits. The development build shows
   security floor, the session and the version check have answered, and then the orb glides into
   Welcome, or swells and fades into a signed-in screen. Nothing else draws a loading screen of its
   own while the app opens.
-- **The tabs** are the signed-in app's five, in the platform's tab bar, as icons with no words:
-  Chats, Bots (OpenBot's orb as a flat glyph), your Account in the middle, Needs you (its badge
-  counts what waits), and More (Routines, Notifications with a count of what waits there, Memory,
-  Skills and Connections). Each tab is a stack of its own with the native header, its title at the
+- **The tabs** are the signed-in app's four, in the platform's tab bar, as icons with no words:
+  Chats, Bots (OpenBot's orb as a flat glyph), your Account, and More (Routines, Notifications,
+  Memory, Skills and Connections). More's badge counts what waits on the person, which
+  Notifications lists. Each tab is a stack of its own with the native header, its title at the
   start of the bar. A conversation, a Bot and everything else opened from a tab open in the app's
   stack over the tabs, so the tab bar steps aside and the message box has the bottom to itself.
-- **More is a menu on iOS, and the menu is the system's.** The bar's last button opens iOS's own
-  menu (`@expo/ui`'s `Menu`) over the tab the person is on, and what is picked opens in the app's
-  stack (`mobile/src/more-menu.tsx`). Nothing of the menu is drawn by the app. A tab that only held
-  a list of five links cost a screen and a second tap. Android keeps More as a tab with the same
-  list. Both read `mobile/src/more-items.ts`.
-- **Notifications is one place**, in More: the phone's switch for them, and under it what the
-  person's Bots wait on them for (approvals and questions).
+- **More is a menu on iOS.** The bar's last button opens a small menu above the bar, over the tab
+  the person is on, drawn as iOS draws one (the phone's own glass, SF Symbols), and what is picked
+  opens in the app's stack (`mobile/src/more-menu.tsx`). A tab that only held a list of five links
+  cost a screen and a second tap. It is drawn by the app because iOS's own menu (`@expo/ui`'s
+  `Menu`) always opens over the button that opens it, so it covered the tab bar, and can't be hung
+  from anything else. Android keeps More as a tab with the same list. Both read
+  `mobile/src/more-items.ts`.
+- **Notifications is one place**, in More: the phone's switch for them, and under it everything
+  that waits on the person, by kind: approvals and questions from their Bots, what the Bots'
+  check-ins found, and the tasks that wait. It was the approval inbox and the Needs you tab. The
+  address `needs-you`, which a ping's notification opens, goes there.
 - **A tab's own list runs to the screen's edges, with no card** (`ListRow`): Chats, Bots, and your
   Account, where an organization is a row with its letter and the one worked in has the tick. A
   card of rows with hairlines and icon tiles (`Rows`) is for a page of settings opened from one.

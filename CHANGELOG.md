@@ -8,15 +8,16 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
-- **OpenBot Mobile: Account in the look of the other tabs, More as a menu on iOS, and one place
-  for notifications.** Account is a list to the screen's edges: who is signed in, each organization
-  with its letter and a tick on the one you work in, then Sign out and Delete account. Swipe an
-  organization to delete it, if you own it, or to leave it. The Delete account and Delete
-  organization sheets follow. On iOS the tab bar's last button opens the system's menu (Routines,
-  Notifications, Memory, Skills, Connections) over the tab you are on. Android keeps More as a tab.
-  Notifications is the approval inbox under a new name, with the phone's switch for notifications
-  at its top, which now turns them off too. A list with nothing in it yet says so in the middle of
-  the screen.
+- **OpenBot Mobile: four tabs, one place for notifications, and Account in the look of the other
+  tabs.** The tabs are Chats, Bots, Account and More. Notifications, in More, is everything that
+  waits on you: approvals and questions from your Bots, what their check-ins found, and the tasks
+  that wait, with the phone's switch for notifications at its top, which now turns them off too. It
+  replaces the approval inbox and the Needs you tab, and More's badge counts what is in it. On iOS
+  More opens a small menu above the tab bar, over the tab you are on. Android keeps More as a tab.
+  Account is a list to the screen's edges: who is signed in, each organization with its letter and
+  a tick on the one you work in, then Sign out and Delete account. Swipe an organization to delete
+  it, if you own it, or to leave it. The Delete account and Delete organization sheets follow. A
+  list with nothing in it yet says so in the middle of the screen.
 - **Delete your account from OpenBot Mobile.** Account, then Delete account: type your email address
   and "delete my account". The account goes in 14 days, or at once with Delete now, as in the web
   app. A sign-in older than ten minutes is asked for again first. Somebody who signs in again before
