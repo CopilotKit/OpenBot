@@ -13,7 +13,19 @@ afterEach(async () => {
   resetEmbedForTests();
 });
 
-async function sessionRequest() {
+/**
+ * Better Auth reads the page's origin when the client module first evaluates, and bun shares one
+ * module cache across every test file. Another file that imports a route first evaluates it with no
+ * DOM, and it keeps a relative base for the rest of the run. A query string gives this file its own
+ * evaluation, against the DOM it registered above.
+ */
+async function freshAuthClient() {
+  return (await import(
+    `../src/lib/auth/client?fresh=${crypto.randomUUID()}`
+  )) as typeof import("../src/lib/auth/client");
+}
+
+async function sessionRequest(fresh = true) {
   const seen: { url: string; credentials?: RequestCredentials }[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     seen.push({
@@ -24,7 +36,9 @@ async function sessionRequest() {
       headers: { "content-type": "application/json" },
     });
   }) as typeof fetch;
-  const { authClient } = await import("../src/lib/auth/client");
+  const { authClient } = fresh
+    ? await freshAuthClient()
+    : await import("../src/lib/auth/client");
   await authClient.getSession();
   return seen[0];
 }
@@ -64,7 +78,8 @@ test("embedded on an opaque page origin, a relative API address reaches the API 
       "https://openbot.example.com/api/auth/get-session",
     );
     expect(toApiAddress("/elsewhere")).toBe("/elsewhere");
-    expect(await sessionRequest()).toBeDefined();
+    // The client already built: a new one cannot be made while the origin is opaque.
+    expect(await sessionRequest(false)).toBeDefined();
   } finally {
     if (realOrigin)
       Object.defineProperty(window.location, "origin", realOrigin);

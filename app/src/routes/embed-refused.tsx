@@ -7,9 +7,10 @@ import {
   EMBED_REFUSED_DEFAULT_MESSAGE,
   renewEmbedSession,
 } from "@/lib/embed/session";
+import { type Failure, failureSaid } from "@/lib/load-failure";
 import { organizationKeys } from "@/lib/organizations/queries";
-import { queryClient } from "@/query-client";
 import { searchTextEntry } from "@/lib/search-text";
+import { queryClient } from "@/query-client";
 
 /** The session renewal the button runs. Replaced in tests. */
 export const embedRefusedDeps = { renew: renewEmbedSession };
@@ -32,9 +33,9 @@ export const Route = createFileRoute("/embed-refused")({
   component: function EmbedRefusedRoute() {
     const { message } = Route.useSearch();
     const navigate = useNavigate();
-    const [shown, setShown] = useState(
-      message || EMBED_REFUSED_DEFAULT_MESSAGE,
-    );
+    const [shown, setShown] = useState<Failure>({
+      message: message || EMBED_REFUSED_DEFAULT_MESSAGE,
+    });
     const [trying, setTrying] = useState(false);
 
     const tryAgain = async () => {
@@ -48,7 +49,7 @@ export const Route = createFileRoute("/embed-refused")({
             queryClient.resetQueries({ queryKey: authKeys.currentUser() }),
           ]);
           void navigate({ to: "/" });
-        } else setShown(result.message);
+        } else setShown(result);
       } finally {
         setTrying(false);
       }
@@ -65,7 +66,7 @@ export const Route = createFileRoute("/embed-refused")({
             className="mt-3 text-pretty text-center text-muted-foreground text-sm"
             role="status"
           >
-            {shown}
+            {failureSaid(shown)}
           </p>
           <div className="mt-8 flex w-full flex-col gap-2">
             <Button
