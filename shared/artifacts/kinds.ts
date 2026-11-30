@@ -81,9 +81,11 @@ const themeColorFields = {
   chart: z
     .array(ThemeColor)
     .min(1)
-    .max(8)
+    .max(5)
     .optional()
-    .describe("Chart series colours, first series first"),
+    .describe(
+      "Up to five chart series colours, first series first. Further series repeat them",
+    ),
 };
 
 export const ThemeColors = z
@@ -984,16 +986,16 @@ export const DOCUMENT_DIRECTIVES = [
 ] as const;
 export type DocumentDirective = (typeof DOCUMENT_DIRECTIVES)[number];
 
-const omitType = <T extends z.ZodObject>(schema: T) =>
-  schema.omit({ type: true } as never);
-
 /** The JSON body each component fence takes. Mermaid takes plain source. */
 export const DIRECTIVE_SCHEMAS = {
   chart: ChartSpec,
-  table: omitType(TableBlock),
-  metrics: z.array(omitType(MetricBlock)).min(1).max(6),
-  callout: omitType(CalloutBlock),
-  quote: omitType(QuoteBlock),
+  table: TableBlock.omit({ type: true }),
+  metrics: z
+    .array(MetricBlock.omit({ type: true }))
+    .min(1)
+    .max(6),
+  callout: CalloutBlock.omit({ type: true }),
+  quote: QuoteBlock.omit({ type: true }),
 } as const;
 
 export const DocumentContent = z
