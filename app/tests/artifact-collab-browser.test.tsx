@@ -226,6 +226,15 @@ async function answer(
   await dialog.waitFor({ state: "detached" });
 }
 
+/** Until the shared server says something happened, for at most ten seconds. */
+async function until(happened: () => boolean) {
+  const deadline = Date.now() + 10_000;
+  while (!happened()) {
+    if (Date.now() > deadline) throw new Error("It never happened.");
+    await new Promise((done) => setTimeout(done, 20));
+  }
+}
+
 async function shoot(page: Page, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
@@ -372,8 +381,15 @@ describe.skipIf(!asked)("comments, presence and page capabilities", () => {
       .waitFor();
     expect(server.decisions.model).toBe("deny");
     // Asked again by the page, the person isn't asked again.
+    const reads = () =>
+      server.requests.filter((one) => one.endsWith("/page/permissions")).length;
+    const before = reads();
     await anaFrame.getByRole("button", { name: "Summarise" }).click();
-    await ana.waitForTimeout(200);
+    // The viewer reads the kept answer again, finds the no, and asks nobody.
+    await until(() => reads() > before);
+    await anaFrame
+      .getByText("The model isn't available to this page.")
+      .waitFor();
     expect(await ana.getByRole("dialog").count()).toBe(0);
 
     // Ben lets the model answer, and it streams into his page.
