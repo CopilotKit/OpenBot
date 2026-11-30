@@ -682,3 +682,13 @@ main:has(> .sheet.welcome.page-first) .rail .tile.with-marks > .cloud-marks {
 .cloud-perks li:nth-child(3) .cloud-perk-icon {
   background: color-mix(in oklab, oklch(68% 0.21 350) 14%, var(--card));
 }
+
+/* Sign in to OpenBot Cloud: the hero's one action, large. */
+.sheet.welcome .cloud-hero .row button:not(.quiet) {
+  min-height: 60px;
+  padding: 0 36px;
+  border-radius: 16px;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
