@@ -95,12 +95,14 @@ channels:
     description: >-
       What changed in the signed-in person's conversations, as it happens: a
       new message, a Bot starting or finishing work, a rename, a pin, a
-      removal. Also what else changed that the person sees, as a hint to read
-      it again (dataChanged): their approvals, what needs them, the Bots, the
-      routines. One socket per signed-in person and tab. The server only ever
-      sends; anything a client sends is ignored. Nothing is replayed: on
-      opening the socket, and again on a resync message, a client reads its
-      conversations afresh over REST, and whatever else it shows.
+      removal. And, on a socket opened with the capability data-changed, what
+      else changed that the person sees, as a hint to read it again
+      (dataChanged): their approvals, what needs them, the Bots, a Bot's
+      Activity, the routines, and a Bot's computer. One socket per signed-in
+      person and tab. The server only ever sends; anything a client sends is
+      ignored. Nothing is replayed: on opening the socket, and again on a
+      resync message, a client reads its conversations afresh over REST, and
+      whatever else it shows.
     servers:
       - $ref: "#/servers/openbot"
     parameters:
@@ -120,7 +122,10 @@ channels:
                 OpenBot-Capabilities header lists them on a request: lowercase
                 tokens separated by spaces. A browser can't set a header on a
                 WebSocket, so it is sent here. Optional: a socket opened
-                without it is sent what every release reads.
+                without it is sent what every release reads. The tokens this
+                socket reads: conversation-work-turn, a conversation's work
+                can name the person's own turn (ConversationWork); and
+                data-changed, the socket is sent dataChanged.
         bindingVersion: 0.1.0
     messages:
       conversationActivity:
@@ -1322,9 +1327,17 @@ components:
         costs only freshness, and a resync covers it. It names no
         conversation: a client tells it from a conversation's activity by
         `changed`, and from a resync by having no `resync`. Sent to the people
-        who see what changed, in the organization it changed in.
+        who see what changed, in the organization it changed in, and only on
+        a socket opened with the capability data-changed: releases up to
+        v0.0.7 read every message on this socket as a conversation's
+        activity. At most one a second to a socket: the first at once, and
+        whatever changes in the rest of that second in one more when it is
+        up, its kinds added together. A client reads again only what it
+        shows, and may read once for several messages that come close
+        together.
       required:
         - changed
+        - organizationId
       properties:
         changed:
           type: array
@@ -1334,9 +1347,14 @@ components:
             approvals or its questions (listApprovals, listQuestions).
             `needsYou`: what waits on the person, their check-in items and
             their tasks (listCheckInItems, listTasks). `bots`: a Bot was
-            made, changed, removed, published, paused or resumed, or its
-            activity changed (listBots, getBot, getBotLifecycle,
-            getBotActivity). `routines`: a routine was made, changed or
+            made, changed, removed, published, paused or resumed, or the
+            person hid it, pinned it or changed how it may reach them
+            (listBots, getBot, getBotLifecycle). `activity`: what a Bot is
+            doing for the person changed, when a piece of its work (a
+            follow-up, a routine or a goal and their runs, a hop to another
+            Bot, a wait on the person) is scheduled, changed, handed over,
+            stopped or finished (getBotActivity); never for each message or
+            step of a turn. `routines`: a routine was made, changed or
             removed, or one of its runs started or ended (listRoutines,
             listRoutineRuns). `computers`: a Bot's computer changed hands
             or is changing them (the Bot, or a person, has control; a
@@ -1351,13 +1369,15 @@ components:
               - approvals
               - needsYou
               - bots
+              - activity
               - routines
               - computers
         organizationId:
           type: string
           description: >-
-            The organization it changed in. A client ignores a message for an
-            organization other than the one it shows.
+            The organization it changed in, which is the one the socket was
+            opened in. A client ignores a message for an organization other
+            than the one it shows.
         botId:
           type: string
           description: >-

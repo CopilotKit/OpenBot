@@ -10,13 +10,15 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 - **Apps can keep up with approvals, tasks, Bots, routines and computers without asking on a
   timer.** The conversation events socket, which said only what happened in a person's
-  conversations, now also says when something else they see changed: their approvals and
-  questions, what needs them, the Bots, the routines, or who has control of a Bot's computer and
-  whether it is awake. An app reads that again when it hears so, rather than every few seconds.
-  API: `dataChanged` on `conversationEvents` names what changed in `changed` (`approvals`,
-  `needsYou`, `bots`, `routines`, `computers`, an `x-extensible-enum`: an app ignores a kind it
-  doesn't know), the organization, and the Bot when it is about one. It is a hint to read again,
-  never the data, and a `resync` covers a missed one. An app that doesn't read it sees nothing new.
+  conversations, now also tells an app that asks for it when something else they see changed:
+  their approvals and questions, what needs them, the Bots, what a Bot is doing for them, the
+  routines, or who has control of a Bot's computer and whether it is awake. An app reads that again
+  when it hears so, rather than every few seconds. API: a socket opened on `conversationEvents` with
+  the capability `data-changed` is sent `dataChanged`, which names what changed in `changed`
+  (`approvals`, `needsYou`, `bots`, `activity`, `routines`, `computers`, an `x-extensible-enum`: an
+  app ignores a kind it doesn't know), the organization, and the Bot when it is about one, at most
+  once a second. It is a hint to read again, never the data, and a `resync` covers a missed one. A
+  socket opened without the capability is sent nothing new.
 - **A long conversation opens with its history.** Its history takes the server several
   seconds to read, and the app gave each read 1.5 seconds before asking again, up to five times on
   one opening. None could answer in time, so a long conversation opened empty with "Couldn't load
