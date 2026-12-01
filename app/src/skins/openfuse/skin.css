@@ -8,7 +8,6 @@
 
 :root[data-skin="openfuse"] {
   color-scheme: light;
-  --radius: 1rem;
   --openfuse-font:
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto,
     Helvetica, Arial, sans-serif;
@@ -20,7 +19,6 @@
 
 :root[data-skin="openfuse"].dark {
   color-scheme: dark;
-  --radius: 1rem;
   --openfuse-font:
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto,
     Helvetica, Arial, sans-serif;

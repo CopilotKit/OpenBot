@@ -10,7 +10,6 @@
 
 :root[data-skin="openduet"] {
   color-scheme: light;
-  --radius: 0.875rem;
   --openduet-shadow-float:
     0 0 0 0.5px rgb(1 5 7 / 10%), 0 1px 1.5px rgb(1 5 7 / 6%),
     0 4px 12px -4px rgb(1 5 7 / 12%);
@@ -25,7 +24,6 @@
 
 :root[data-skin="openduet"].dark {
   color-scheme: dark;
-  --radius: 0.875rem;
   --openduet-shadow-float:
     0 0 0 0.5px rgb(255 255 255 / 10%), 0 4px 12px -4px rgb(0 0 0 / 50%);
   --openduet-shadow-card: 0 0 0 1px rgb(255 255 255 / 10%);

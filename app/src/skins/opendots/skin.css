@@ -8,7 +8,6 @@
  */
 :root[data-skin="opendots"] {
   color-scheme: light;
-  --radius: 0.5625rem;
   --opendots-font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --opendots-pane-shadow: -8px 0 28px #20263418;
   --opendots-composer-shadow: 0 3px 14px #00000006;
@@ -16,7 +15,6 @@
 
 :root[data-skin="opendots"].dark {
   color-scheme: dark;
-  --radius: 0.5625rem;
   --opendots-font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --opendots-pane-shadow: -8px 0 28px #00000026;
   --opendots-composer-shadow: 0 3px 14px #0000000a;

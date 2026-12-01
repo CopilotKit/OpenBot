@@ -13,7 +13,14 @@ import {
   channelKeys,
   type RefusedTurn,
 } from "@/lib/channels/queries";
-import { quietRunPeriod, RUN_ENDED_UNHEARD } from "@/lib/copilot/quiet-run";
+import {
+  askTimes,
+  QUIET_RUN_MS,
+  quietRunPeriod,
+  RUN_ENDED_UNHEARD,
+  RUN_ENDING_RETRY_MS,
+  UNANSWERED_RETRY_MS,
+} from "@/lib/copilot/quiet-run";
 import { TURN_CUT_OFF, UNREADABLE_REPLY } from "@/lib/copilot/stopped-turn";
 import { queryClient } from "@/query-client";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
@@ -667,7 +674,17 @@ afterEach(() => {
   botReads = 0;
   transport = "sse";
 });
+/*
+ * How soon the server is asked again about a run, at the scale of the 200 ms quiet period these tests
+ * watch with: the page asks about a run with no ending kept for about twenty seconds.
+ */
+const askedAgain = { ...askTimes };
+beforeAll(() => {
+  askTimes.retryMs = (UNANSWERED_RETRY_MS * 200) / QUIET_RUN_MS;
+  askTimes.endingRetryMs = (RUN_ENDING_RETRY_MS * 200) / QUIET_RUN_MS;
+});
 afterAll(() => {
+  Object.assign(askTimes, askedAgain);
   globalThis.fetch = originalFetch;
   GlobalRegistrator.unregister();
 });
