@@ -29,8 +29,18 @@ export const QUIET_RUN_MS = 45_000;
  */
 export const quietRunPeriod = { ms: QUIET_RUN_MS };
 
-/** How long the server is given to answer. Past this it has not answered. */
-export const LIVENESS_ANSWER_MS = 15_000;
+/**
+ * How long the server is given to answer. Past this it has not answered.
+ *
+ * A SLOW ANSWER IS STILL AN ANSWER. Found on OpenBot Cloud: a Bot handed its work to five subagents
+ * at once, and while they worked the server running the run took 10 to 30 seconds to answer anything.
+ * The page gave each ask 15 seconds, so the server's answers that the run was going came too late to
+ * count, three in a row ended the turn, and a run that went on to succeed was shown as stopped. A
+ * minute is twice the 30 seconds after which the page itself calls a request slow
+ * (`lib/desktop/problems.ts`), and a server that has not answered in that time is not answering.
+ * A server that is down answers at once with a failure, so it is told sooner than that.
+ */
+export const LIVENESS_ANSWER_MS = 60_000;
 
 /**
  * ONE ASK THE SERVER COULD NOT ANSWER IS NOT THE END OF THE RUN. Found on OpenBot Cloud: a long
@@ -38,8 +48,9 @@ export const LIVENESS_ANSWER_MS = 15_000;
  * and the turn ended "lost touch" while the run went on, unharmed, on a server that was up all along.
  * Opened again, the conversation showed the run as it was and the notice and its Carry on were gone.
  * So an ask that is not answered is asked again {@link UNANSWERED_RETRY_MS} later, and only
- * {@link UNANSWERED_TRIES} in a row end the turn: about a minute and a half of a server that does
- * not answer, longer than a dropped connection or a server being replaced.
+ * {@link UNANSWERED_TRIES} in a row end the turn: twenty seconds of a server that refuses every
+ * ask, longer than a dropped connection or a server being replaced, and over three minutes of one
+ * that leaves every ask unanswered.
  */
 export const UNANSWERED_RETRY_MS = 10_000;
 export const UNANSWERED_TRIES = 3;
@@ -122,7 +133,7 @@ export async function askRunGoing(
         { "Idempotency-Key": idempotencyKey() },
         { signal },
       ));
-  const answerMs = options.answerMs ?? LIVENESS_ANSWER_MS;
+  const answerMs = options.answerMs ?? askTimes.answerMs;
   const giveUp = new AbortController();
   const timer = setTimeout(() => giveUp.abort(), answerMs);
   try {
@@ -155,9 +166,10 @@ export async function askRunGoing(
 
 /**
  * How a run this browser stopped hearing turned out, as the server keeps it: it finished, it stopped
- * part way (failed, was stopped, or stopped to ask somebody), or the server can't say.
+ * part way (failed, was stopped, or stopped to ask somebody), it has no ending yet (`going`: still
+ * running, or ended without saying how), or the server can't say.
  */
-export type RunEnding = "finished" | "stopped" | "unknown";
+export type RunEnding = "finished" | "stopped" | "going" | "unknown";
 
 /**
  * NO RUN GOING IS NOT THE SAME AS A RUN THAT STOPPED. Found on OpenBot Cloud in a phone's web view:
@@ -168,10 +180,29 @@ export type RunEnding = "finished" | "stopped" | "unknown";
  *
  * So once the server says no run is going, it is asked how the run this browser last heard start
  * ended (the API's getConversationRun), and only a run that finished is shown as finished. One the
- * server keeps no ending for yet is asked once more {@link RUN_ENDING_RETRY_MS} later: the server
+ * server keeps no ending for yet is asked again {@link RUN_ENDING_RETRY_MS} later: the server
  * writes a run's ending as the run ends, which can be a moment after it stops counting it as going.
+ *
+ * AND A MOMENT CAN BE LONG. Found on OpenBot Cloud, with the server slow to answer anything while a
+ * Bot's subagents worked: the server writes a run's ending without waiting for it, so a server that
+ * is slow writes it late, and the page that heard the run finish and asked twice, two seconds apart,
+ * was told nothing both times and said the Bot had stopped. So a run with no ending yet is asked
+ * about {@link UNANSWERED_TRIES} times more, the last {@link UNANSWERED_RETRY_MS} apart, and an ask
+ * the server does not answer (no answer in time, a failure of its own) is asked again the same way,
+ * as a quiet run's is. A run whose server stopped under it keeps no ending at all, and is said to
+ * have stopped about twenty seconds later than it was.
  */
 export const RUN_ENDING_RETRY_MS = 2_000;
+
+/**
+ * The times the asks here wait, read as each is asked. Always the values above in the app; a test of
+ * the whole screen shortens them with the quiet period (`quietRunPeriod`), at the same scale.
+ */
+export const askTimes = {
+  answerMs: LIVENESS_ANSWER_MS,
+  retryMs: UNANSWERED_RETRY_MS,
+  endingRetryMs: RUN_ENDING_RETRY_MS,
+};
 
 /**
  * The run a RUN_STARTED names: its `runId`, which is the id the server keeps its ending under. Null
@@ -198,15 +229,27 @@ export async function askRunEnding(
       signal: AbortSignal,
     ) => Promise<{ run: { outcome: string | null } }>;
     answerMs?: number;
+    /** How soon it is asked the second time. */
     retryMs?: number;
+    /** How soon it is asked each time after that. */
+    laterMs?: number;
+    /** How many times it is asked again, at most. */
+    tries?: number;
   } = {},
 ): Promise<RunEnding> {
   const read =
     options.read ??
     ((id: string, run: string, signal: AbortSignal) =>
       getConversationRun(organizationId(), id, run, { signal }));
-  const answerMs = options.answerMs ?? LIVENESS_ANSWER_MS;
-  const once = async (): Promise<RunEnding | null> => {
+  const answerMs = options.answerMs ?? askTimes.answerMs;
+  const tries = options.tries ?? UNANSWERED_TRIES;
+  /*
+   * What one ask comes to: an ending, or why there is none yet. No ending kept (`none`), no row for
+   * the run (`not kept`: not written yet, or a server from before it kept endings), or no answer.
+   */
+  const once = async (): Promise<
+    RunEnding | "none" | "not kept" | "no answer"
+  > => {
     const giveUp = new AbortController();
     const timer = setTimeout(() => giveUp.abort(), answerMs);
     try {
@@ -218,7 +261,7 @@ export async function askRunEnding(
           });
         }),
       ]);
-      if (answered === null) return "unknown";
+      if (answered === null) return "no answer";
       const outcome = answered.run.outcome;
       if (outcome === "succeeded") return "finished";
       if (
@@ -228,22 +271,35 @@ export async function askRunEnding(
       )
         return "stopped";
       // Going still, or ended without saying how; any other word is one this app doesn't know.
-      return outcome === null ? null : "unknown";
+      return outcome === null ? "none" : "unknown";
     } catch (error) {
-      // Not kept yet, or a server from before it kept endings: both answer not found.
-      return error instanceof ClientError && error.status === 404
-        ? null
+      if (!(error instanceof ClientError)) return "no answer";
+      if (error.status === 404) return "not kept";
+      // The server failing, or too busy: not an answer about the run. Any other refusal is.
+      return error.status === 0 ||
+        error.status === 408 ||
+        error.status === 429 ||
+        error.status >= 500
+        ? "no answer"
         : "unknown";
     } finally {
       clearTimeout(timer);
     }
   };
-  const first = await once();
-  if (first !== null) return first;
-  await new Promise((resolve) =>
-    setTimeout(resolve, options.retryMs ?? RUN_ENDING_RETRY_MS),
-  );
-  return (await once()) ?? "unknown";
+  for (let asked = 0; ; asked += 1) {
+    const answer = await once();
+    if (answer !== "none" && answer !== "not kept" && answer !== "no answer")
+      return answer;
+    if (asked >= tries) return answer === "none" ? "going" : "unknown";
+    await new Promise((resolve) =>
+      setTimeout(
+        resolve,
+        asked === 0
+          ? (options.retryMs ?? askTimes.endingRetryMs)
+          : (options.laterMs ?? askTimes.retryMs),
+      ),
+    );
+  }
 }
 
 /**
@@ -296,7 +352,7 @@ export function watchQuietRun(options: {
   over: Promise<QuietEnding>;
 } {
   const quietMs = options.quietMs ?? QUIET_RUN_MS;
-  const retryMs = options.retryMs ?? UNANSWERED_RETRY_MS;
+  const retryMs = options.retryMs ?? askTimes.retryMs;
   const unansweredTries = options.unansweredTries ?? UNANSWERED_TRIES;
   const silentAfter = options.silentAfter;
   let timer: ReturnType<typeof setTimeout> | undefined;

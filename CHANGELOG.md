@@ -8,6 +8,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **A Bot that finished while its subagents worked says it finished.** A Bot that handed its work
+  to subagents went quiet for minutes, and with the server slow to answer meanwhile, the
+  conversation said "The Bot stopped before it finished" with Carry on under a run that went on to
+  its answer. The app now gives the server a minute to answer instead of 15 seconds, asks again how
+  the run ended for about twenty seconds when the server has not written it yet, and follows a run
+  still going again rather than calling it stopped. When it does lose touch with a run, it says so
+  ("OpenBot lost touch with the Bot") instead of saying the Bot stopped.
 - **Over the request limit, a save says it is saved, and a conversation keeps its history.** A
   save that worked kept its button on "Saving…" for up to a minute when the refresh after it was
   refused for too many requests; it now says it is saved at once and refreshes quietly after. A
