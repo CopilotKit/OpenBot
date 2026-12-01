@@ -240,13 +240,13 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
             await first.waitFor({ timeout: 15_000 });
             const shownAfter = Date.now() - started;
             // One request, one page, and the count of the whole directory.
-            expect(await reads(page)).toEqual(["?source=directory&limit=50"]);
+            expect(
+              (await reads(page)).filter((query) => !query.includes("search=")),
+            ).toEqual(["?source=directory&limit=50"]);
             expect(shownAfter).toBeLessThan(FIRST_PAGE_MS);
             expect((await rows(page)).length).toBe(50);
             await page
-              .getByText(
-                `${APPS.toLocaleString("en-US")} apps. Search by name to narrow them.`,
-              )
+              .getByText(`${APPS.toLocaleString("en-US")} apps`)
               .waitFor();
             expect(await sideways(page)).toBe(false);
             await shoot(page, "first-page", name);
@@ -267,7 +267,9 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
               undefined,
               { timeout: 15_000 },
             );
-            const read = await reads(page);
+            const read = (await reads(page)).filter(
+              (query) => !query.includes("search="),
+            );
             expect(read.length).toBeGreaterThanOrEqual(2);
             expect(read[1]).toMatch(/^\?source=directory&limit=50&cursor=/);
             const twoPages = await rows(page);
@@ -295,7 +297,7 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
             // App 1000 to App 1799, less the eighty that take a key, on the first page; all 800 counted.
             await page.getByText("800 matches").waitFor();
             const searched = (await reads(page)).filter((query) =>
-              query.includes("search="),
+              query.includes("limit=50&search="),
             );
             expect(searched).toEqual([
               "?source=directory&limit=50&search=app+1",

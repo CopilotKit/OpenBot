@@ -8,6 +8,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- Browse apps opens with popular apps and category shortcuts. Search and Add custom MCP stay
+  within reach as you scroll through the directory or your connections.
+
 ## 1.2.6
 
 **Before upgrading.**

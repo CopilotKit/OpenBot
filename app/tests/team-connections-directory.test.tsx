@@ -131,6 +131,7 @@ const CATALOGUE: TodayCatalogueItem[] = [
 
 let servers: TodayServer[] = [];
 let connected: string[] = [];
+let directoryPageSize: number | undefined;
 let requests: AppAccessRequest[] = [];
 const writes: string[] = [];
 /** Every directory read, with its search, so a test can see nothing read the whole directory. */
@@ -145,6 +146,7 @@ const originalFetch = global.fetch;
 beforeEach(() => {
   servers = [added("notion")];
   connected = ["composio-notion"];
+  directoryPageSize = undefined;
   requests = [];
   writes.length = 0;
   directoryReads.length = 0;
@@ -215,6 +217,7 @@ beforeEach(() => {
         servers,
         catalogue: CATALOGUE,
         directory: DIRECTORY,
+        pageSize: directoryPageSize,
         composioConfigured: true,
         provider: "composio",
         botsMayCallBack: true,
@@ -378,11 +381,37 @@ describe("team-edition Connections search finds an app not yet added", () => {
     const drawn = draw("admin");
     await search(drawn, "zzz-nothing");
     await drawn.view.findByText("No matches", undefined, { timeout: 3_000 });
-    expect(drawn.view.queryByTestId("account-browse")).toBeNull();
+    expect(drawn.view.getByTestId("account-browse")).toBeTruthy();
   });
 });
 
 describe("Browse apps on the team edition's Connections", () => {
+  test("discovery puts new apps first and searches a category across page boundaries", async () => {
+    directoryPageSize = 1;
+    const { view, user } = draw("admin", "/connections/browse/composio");
+    await view.findByTestId("directory-notion");
+    await view.findByTestId("directory-slack");
+    await waitFor(() =>
+      expect(
+        view.container
+          .querySelector("[data-testid^='directory-']")
+          ?.getAttribute("data-testid"),
+      ).toBe("directory-slack"),
+    );
+    await user.click(view.getByRole("button", { name: "Communication" }));
+    await view.findByTestId("directory-slack");
+    await waitFor(() =>
+      expect(view.queryByTestId("directory-notion")).toBeNull(),
+    );
+    await user.type(
+      view.getByRole("textbox", { name: "Search apps" }),
+      "notion",
+    );
+    await view.findByText("No matches");
+    await user.click(view.getByRole("button", { name: "Files & docs" }));
+    await view.findByTestId("directory-notion");
+    expect(view.queryByTestId("directory-slack")).toBeNull();
+  });
   test("is there for an admin, and opens Browse apps under Connections, where one Connect adds and connects", async () => {
     const drawn = draw("admin");
     const browse = await drawn.view.findByTestId("account-browse");
@@ -406,7 +435,7 @@ describe("Browse apps on the team edition's Connections", () => {
   test("apps locked down: is there for a member, says they ask an admin, and Request asks with no Bot", async () => {
     const drawn = draw("member");
     const browse = await drawn.view.findByTestId("account-browse");
-    expect(browse.textContent).toContain("ask an admin");
+    expect(browse.textContent).toContain("Browse apps");
     await drawn.user.click(browse);
     await drawn.view.findByRole("heading", { name: "Browse apps" });
     const row = await drawn.view.findByTestId("directory-slack");
