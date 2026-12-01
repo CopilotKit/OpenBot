@@ -1,7 +1,7 @@
 import { Redirect, router, Stack, useFocusEffect } from "expo-router";
 import { Button } from "heroui-native/button";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert } from "react-native";
+import { ActivityIndicator, Alert, View } from "react-native";
 import { useCSSVariable } from "uniwind";
 import { ME, ORGANIZATION_ID } from "../src/api";
 import { createApp, deleteApp, getApp } from "../src/api/generated/apps/apps";
@@ -12,6 +12,7 @@ import {
 import type { DirectoryAppEntry } from "../src/api/generated/model";
 import { authClient } from "../src/auth";
 import {
+  AppLogo,
   EmptyState,
   Notice,
   Row,
@@ -56,6 +57,27 @@ const STANDING: Record<AppStanding, string> = {
   shared: "Your organization's shared account. Bots act as it here.",
   on: "On. It needs no account.",
 };
+
+/**
+ * What leads an app's row, as the web app's Connections draws it: the app's logo, or its first letter where it has
+ * none or the logo doesn't load, on the tile a row's glyph sits on, so every row lines up.
+ */
+function AppMark({ logo, name }: { logo: string | null; name: string }) {
+  const initial = (
+    <Text className="font-semibold text-sm text-muted">
+      {name.trim()[0]?.toUpperCase() ?? "?"}
+    </Text>
+  );
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      className="size-8 items-center justify-center rounded-md border border-border bg-background"
+    >
+      <AppLogo logo={logo} size={18} fallback={initial} />
+    </View>
+  );
+}
 
 /** How long the typing settles before the directory is searched: each distinct term is a request to its vendor. */
 const SETTLE_MS = 250;
@@ -316,6 +338,7 @@ export default function Connections() {
             >
               <Row
                 icon={IconPlug}
+                leading={<AppMark logo={app.logo} name={app.title} />}
                 title={app.title}
                 description={STANDING[app.standing]}
                 // The organization's shared account, and an app with no account, have nothing here to open.

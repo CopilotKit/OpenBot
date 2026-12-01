@@ -267,6 +267,8 @@ export type YourApp = {
   /** How the person connects their account: with a key, or by signing in. Null where there is nothing to connect. */
   connect: "key" | "sign-in" | null;
   standing: AppStanding;
+  /** The address of the app's logo, where it has one. */
+  logo: string | null;
 };
 
 /** An app as listApps answers it, as far as Connections reads it. */
@@ -274,6 +276,7 @@ export type ListedApp = Pick<
   App,
   | "id"
   | "title"
+  | "logo"
   | "source"
   | "connectsWith"
   | "accountMode"
@@ -327,6 +330,7 @@ export function yourApps(input: {
     rows.push({
       id: app.id,
       title: app.title,
+      logo: app.logo ?? null,
       connect: "sign-in",
       standing: standing(app.id),
     });
@@ -337,6 +341,7 @@ export function yourApps(input: {
       rows.push({
         id: app.id,
         title: app.title,
+        logo: app.logo ?? null,
         connect: null,
         standing: "shared",
       });
@@ -344,6 +349,7 @@ export function yourApps(input: {
       rows.push({
         id: app.id,
         title: app.title,
+        logo: app.logo ?? null,
         connect: app.connectsWith === "key" ? "key" : "sign-in",
         standing: standing(app.id),
       });
@@ -355,10 +361,17 @@ export function yourApps(input: {
         ? {
             id: app.id,
             title: app.title,
+            logo: app.logo ?? null,
             connect: "sign-in",
             standing: standing(app.id),
           }
-        : { id: app.id, title: app.title, connect: null, standing: "on" },
+        : {
+            id: app.id,
+            title: app.title,
+            logo: app.logo ?? null,
+            connect: null,
+            standing: "on",
+          },
     );
   }
   const inUse = (row: YourApp) => row.standing !== "not_connected";

@@ -361,21 +361,47 @@ test("Connections lists the apps added here by the web app's rules, what is in u
     ],
   });
   expect(listed).toEqual([
-    { id: "gmail", title: "Gmail", connect: "sign-in", standing: "connected" },
-    { id: "linear", title: "Linear", connect: "key", standing: "reconnect" },
-    { id: "slack", title: "Slack", connect: null, standing: "shared" },
-    { id: "weather", title: "Weather", connect: null, standing: "on" },
+    {
+      id: "gmail",
+      title: "Gmail",
+      connect: "sign-in",
+      standing: "connected",
+      logo: null,
+    },
+    {
+      id: "linear",
+      title: "Linear",
+      connect: "key",
+      standing: "reconnect",
+      logo: null,
+    },
+    {
+      id: "slack",
+      title: "Slack",
+      connect: null,
+      standing: "shared",
+      logo: null,
+    },
+    {
+      id: "weather",
+      title: "Weather",
+      connect: null,
+      standing: "on",
+      logo: null,
+    },
     {
       id: "google-drive",
       title: "Google Drive",
       connect: "sign-in",
       standing: "not_connected",
+      logo: null,
     },
     {
       id: "wiki",
       title: "Wiki",
       connect: "sign-in",
       standing: "not_connected",
+      logo: null,
     },
   ]);
 });

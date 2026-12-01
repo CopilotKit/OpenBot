@@ -1,12 +1,12 @@
 import { Redirect } from "expo-router";
 import { Button } from "heroui-native/button";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Image, View } from "react-native";
-import { SvgUri } from "react-native-svg";
+import { ActivityIndicator, View } from "react-native";
 import { useCSSVariable } from "uniwind";
 import type { DirectoryAppEntry } from "../src/api/generated/model";
 import { authClient } from "../src/auth";
 import {
+  AppLogo,
   EmptyState,
   Notice,
   Screen,
@@ -23,35 +23,6 @@ import { loadYourConnections } from "../src/your-apps";
 
 /** How long the typing settles before the directory is searched: each distinct term is a request to its vendor. */
 const SETTLE_MS = 250;
-
-/** How big an app's logo is drawn beside its name. */
-const LOGO = 20;
-
-/**
- * An app's logo from the directory, as the web app shows it, small beside its name. Directory logos are SVG, served
- * from addresses with no .svg at the end, so it is drawn by react-native-svg first; one that isn't SVG is tried as an
- * image, and an app whose logo doesn't load shows none.
- */
-function AppLogo({ logo }: { logo: string | null }) {
-  const [as, setAs] = useState<"svg" | "image" | "none">("svg");
-  if (!logo || as === "none") return null;
-  return as === "svg" ? (
-    <SvgUri
-      uri={logo}
-      width={LOGO}
-      height={LOGO}
-      onError={() => setAs("image")}
-    />
-  ) : (
-    <Image
-      source={{ uri: logo }}
-      style={{ width: LOGO, height: LOGO }}
-      resizeMode="contain"
-      onError={() => setAs("none")}
-      accessibilityIgnoresInvertColors
-    />
-  );
-}
 
 /** The list as read so far, for the search it answers. */
 type Listing = {
