@@ -26,6 +26,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   for any other app it allows nothing. They ask for `openbot` and `offline_access`, and ask a server
   that does not list `openbot` in its metadata for every scope it lists instead. Apps that ask for
   the scopes by name keep working.
+- **Changed: a token of OpenBot's own apps is allowed every scope, whatever it was granted.** A
+  Desktop signed in before `openbot` holds the list of scopes there were then, and a refresh can't
+  widen it, so each new scope refused it. Now it reaches every scope, new ones included. A token of
+  any other app is allowed exactly the scopes it was granted.
 
 ## 1.2.7
 
