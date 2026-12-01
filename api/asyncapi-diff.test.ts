@@ -186,7 +186,11 @@ test.skipIf(!installed)(
       ),
     ).toEqual([
       // Every value after it moves up one, and the last place goes.
-      "remove /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/6",
+      "remove /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/10",
+      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/9",
+      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/8",
+      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/7",
+      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/6",
       "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/5",
       "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/4",
       "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/3",
