@@ -584,10 +584,17 @@ type By = "typing" | "starter";
  * is when the page next took up a task after that, so whatever the page did straight after putting
  * the line in, before it could be drawn, counts too. What is left between `free` and the frame that
  * draws the line is the browser's wait for its next frame, which is what stretches on a loaded
- * runner (eight files at once, Chromium and WebKit each). The bound used to be read off the frames'
- * own timestamps, and Chromium stamps a frame with when it began it: a frame begun just before Send
- * and drawn after the line was in was left out as too early, and the next frame, a starved frame's
- * length later, counted instead, so the more starved the frames, the later the line seemed.
+ * runner (eight files at once, Chromium and WebKit each).
+ *
+ * The next task is not always the page's next moment, though: after a click or a key, the browser
+ * draws first, and the task waits behind that frame, a starved frame's length on a loaded runner. A
+ * frame begins only once the page's task is over, so the first frame read once the line was in
+ * marks the page free just as well, and `read` takes whichever came first.
+ *
+ * The bound used to be read off the frames' own timestamps, and Chromium stamps a frame with when
+ * it began it: a frame begun just before Send and drawn after the line was in was left out as too
+ * early, and the next frame, a starved frame's length later, counted instead, so the more starved
+ * the frames, the later the line seemed.
  */
 async function watchFrames(page: Page, by: By) {
   await page.evaluate(
@@ -603,14 +610,6 @@ async function watchFrames(page: Page, by: By) {
       watch.frames = [];
       watch.sent = null;
       watch.watching = true;
-      const diag = watch as unknown as { long: number[][] };
-      diag.long = [];
-      try {
-        new PerformanceObserver((list) => {
-          for (const entry of list.getEntries())
-            diag.long.push([Math.round(entry.startTime), Math.round(entry.duration)]);
-        }).observe({ type: "longtask" });
-      } catch {}
       watch.laidOut = null;
       watch.free = null;
       watch.observer?.disconnect();
@@ -643,10 +642,8 @@ async function watchFrames(page: Page, by: By) {
           if (
             watch.sent === null &&
             (by === "starter" || (event as KeyboardEvent).key === "Enter")
-          ) {
+          )
             watch.sent = performance.now();
-            (watch as unknown as { eventAt: number }).eventAt = event.timeStamp;
-          }
         },
         { capture: true },
       );
@@ -772,19 +769,11 @@ async function framesToWords(page: Page) {
       free: number | null;
     };
     watch.watching = false;
-    const diag = watch as unknown as { eventAt: number; long: number[][] };
-    const s = watch.sent;
-    const between = watch.frames.filter(
-      (f) => watch.laidOut !== null && watch.free !== null && f.at > watch.laidOut && f.at < watch.free,
-    ).length;
-    const before = watch.frames.filter((f) => f.at >= s && watch.laidOut !== null && f.at < watch.laidOut).length;
-    (globalThis as unknown as { lastDiag: string }).lastDiag = "";
     return {
       frames: watch.frames,
       sent: watch.sent,
       laidOut: watch.laidOut,
       free: watch.free,
-      diag: `firstFrameAfterIn=${(() => { const f = watch.frames.find((x) => watch.laidOut !== null && x.at >= watch.laidOut); return f ? Math.round(f.at - s) : null; })()} inputDelay=${Math.round(s - diag.eventAt)} framesSentToIn=${before} framesInToFree=${between} long=${JSON.stringify(diag.long.filter(([at, d]) => at + d >= s - 50 && at <= (watch.free ?? s) + 50).map(([at, d]) => [at - Math.round(s), d]))}`,
     };
   });
 }
@@ -820,9 +809,21 @@ function read({
   );
   const since = (at: number | null) =>
     at === null ? null : Math.round(at - sent);
+  // Free once the page took up its next task, or began its next frame if it drew first: either way
+  // the work it did once the line was in is over (see `watchFrames`).
+  const drawing =
+    laidOut === null
+      ? undefined
+      : frames.find((frame) => frame.at >= laidOut)?.at;
+  const freed =
+    free === null
+      ? (drawing ?? null)
+      : drawing === undefined
+        ? free
+        : Math.min(free, drawing);
   return {
     laidOutAfterMs: since(laidOut),
-    freeAfterMs: since(free),
+    freeAfterMs: since(freed),
     shownAfterMs: since(first?.at ?? null),
     framesWithout: before
       .slice(Math.max(from, 0))
@@ -901,16 +902,19 @@ describe.skipIf(!asked)(
             while (chunks.sent < chunks.asked)
               await new Promise((done) => setTimeout(done, 50));
             await sendWatched(page, sent.by);
-            const got = await framesToWords(page);
-            const seen = read(got);
-            console.log(
-              `DIAG ${engine} ${named(sent)} laidOut=${seen.laidOutAfterMs} free=${seen.freeAfterMs} shown=${seen.shownAfterMs} ${got.diag}`,
-            );
+            const seen = read(await framesToWords(page));
             expect(new URL(page.url()).pathname).toMatch(OPENS(sent.adds));
             expect(seen.wordsDrawn).toBe(true);
             expect(seen.shownAfterMs).not.toBeNull();
             // The page's own part, strictly: in, and free to be drawn, within the bound. Every
             // frame from then on shows it (`framesWithout`), however late the browser draws one.
+            console.log(
+              `DIAG AFTER ${engine} ${named(sent)} laidOut=${seen.laidOutAfterMs} free=${seen.freeAfterMs} shown=${seen.shownAfterMs}`,
+            );
+            if (ownWork(seen) > SHOWN_WITHIN_MS)
+              console.error(
+                `"Thinking" after Send: in at ${seen.laidOutAfterMs} ms, page free at ${seen.freeAfterMs} ms, first drawn at ${seen.shownAfterMs} ms`,
+              );
             expect(ownWork(seen)).toBeLessThanOrEqual(SHOWN_WITHIN_MS);
             expect(seen.framesWithout).toEqual([]);
             expect(seen.goneWithWords).toBe(true);
