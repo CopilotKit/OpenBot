@@ -103,11 +103,17 @@ mod tests {
         let waits: Vec<_> = (0..1000)
             .map(|_| Backoff::new(S(3600), S(3600)).next_wait())
             .collect();
-        assert!(waits.iter().all(|wait| *wait >= S(1800) && *wait <= S(3600)));
+        assert!(waits
+            .iter()
+            .all(|wait| *wait >= S(1800) && *wait <= S(3600)));
         let mut distinct = waits.clone();
         distinct.sort();
         distinct.dedup();
-        assert!(distinct.len() > 900, "waits barely spread: {}", distinct.len());
+        assert!(
+            distinct.len() > 900,
+            "waits barely spread: {}",
+            distinct.len()
+        );
     }
 
     #[test]
