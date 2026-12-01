@@ -3,12 +3,6 @@ import {
   type AttachmentsConfig,
   useAttachments,
 } from "@copilotkit/react-core/v2";
-import {
-  IconArrowUp,
-  IconLoader2,
-  IconPlayerStopFilled,
-  IconPlus,
-} from "@/components/icons";
 import { PromptArea, type PromptAreaHandle } from "prompt-area";
 import {
   isSegmentsEmpty,
@@ -29,6 +23,12 @@ import {
   useState,
 } from "react";
 import { attachmentModality } from "@/components/channels/chat-messages";
+import {
+  IconArrowUp,
+  IconLoader2,
+  IconPlayerStopFilled,
+  IconPlus,
+} from "@/components/icons";
 import { IconWaveform } from "@/components/icons/waveform";
 import { useTouchTyping } from "@/hooks/use-touch-typing";
 import {
@@ -159,9 +159,9 @@ function stagedMimeType(attachment: Attachment): string {
 
 const MAX_HEIGHT_PX = 220;
 /**
- * Two 22.5px lines: the compact composer's message box opens two lines tall and grows from there.
+ * Two 24px lines: the compact composer's message box opens two lines tall and grows from there.
  */
-const COMPACT_MIN_HEIGHT_PX = 45;
+const COMPACT_MIN_HEIGHT_PX = 48;
 /**
  * One 24px line: a one-line box opens at this height. Given to PromptArea itself, whose own
  * minimum (80px) is an inline style no class can beat.
@@ -1984,10 +1984,11 @@ export function Composer({
     </p>
   ) : null;
 
-  // Match the transcript. At fractional zoom, WebKit can report a pixel of horizontal overflow
-  // even when the text wraps. Keep PromptArea's vertical scrolling for long drafts.
+  // 16px, a pixel over the transcript's 15: iPhone Safari zooms the page into a field set any
+  // smaller. At fractional zoom, WebKit can report a pixel of horizontal overflow even when the
+  // text wraps. Keep PromptArea's vertical scrolling for long drafts.
   const inputClassName = cn(
-    "w-full border-0 bg-transparent p-0 text-(length:--text-conversation)/(--text-conversation--line-height) shadow-none [&_.prompt-area-editor]:overflow-x-hidden",
+    "w-full border-0 bg-transparent p-0 text-(length:--text-composer)/(--text-composer--line-height) shadow-none [&_.prompt-area-editor]:overflow-x-hidden",
     editorClassName,
   );
 
