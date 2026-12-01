@@ -97,7 +97,7 @@ function Layout() {
   const signedIn = Boolean(session);
   // Whether a signed-in person has setting up to finish (the terms, onboarding, their AI): src/setup-gate.tsx.
   const setup = useSetupGate(signedIn, session?.user.id);
-  // Whether the person's account is scheduled to be deleted: then only that is shown (src/deletion-gate.tsx).
+  // Whether the person's account is being deleted: then only that page is shown (src/deletion-gate.tsx).
   const deletion = useDeletionGate(signedIn);
   // Once set up, the cards this app draws are announced, as the web app does on load: src/gallery/announce.ts.
   const setUp = signedIn && setup.facts !== null && setup.step === null;
@@ -273,9 +273,13 @@ function Layout() {
           </Stack.Protected>
         </Stack>
       </OrbFlightProvider>
-      {/* Finishing setting up, over the app until it is done; Update OpenBot over that. */}
-      <SetupGate gate={setup} />
-      {/* An account scheduled to be deleted: when it goes and how to cancel, over everything but an update. */}
+      {/*
+       * Finishing setting up, over the app until it is done; Update OpenBot over that. Not while the account is being
+       * deleted: OpenBot refuses setting up's questions then, and on Android this would cover the Delete account sheet
+       * that the being-deleted page opens. The web app also checks the deletion before the terms.
+       */}
+      {deletion.deleting ? null : <SetupGate gate={setup} />}
+      {/* An account being deleted: only the page that says so, over everything but an update. */}
       <DeletionGate gate={deletion} />
       <VersionGate verdict={verdict} onRetry={() => void check()} />
     </View>

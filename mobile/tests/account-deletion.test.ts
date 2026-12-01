@@ -5,14 +5,12 @@
 
 import { expect, test } from "bun:test";
 import {
+  beingDeleted,
   blockerWayOn,
   blockerWords,
   DELETE_PHRASE,
-  DELETION_WAIT_DAYS,
-  deletionDay,
-  deletionScheduled,
+  deleteAgainSaid,
   refusalKind,
-  scheduledSentence,
   typedOrganizationName,
   typedRight,
 } from "../src/account-deletion";
@@ -20,9 +18,9 @@ import { authorizationUrl, readMetadata } from "../src/oauth";
 
 const EMAIL = "dana@acme.com";
 
-/** A refusal as the app's API client throws it (src/api/request.ts): OpenBot's sentence, with its code. */
-const refused = (message: string, code: string) =>
-  Object.assign(new Error(message), { code });
+/** A refusal as the app's API client throws it (src/api/request.ts): OpenBot's sentence, the status and the code. */
+const refused = (message: string, status: number, code?: string) =>
+  Object.assign(new Error(message), { status, code });
 
 test("the button waits for the person's own email address and the phrase", () => {
   expect(typedRight(EMAIL, EMAIL, DELETE_PHRASE)).toBe(true);
@@ -43,30 +41,82 @@ test("a sign-in that names no email address can't confirm", () => {
   expect(typedRight("", "", DELETE_PHRASE)).toBe(false);
 });
 
-test("the wait is the API's 14 days", () => {
-  expect(DELETION_WAIT_DAYS).toBe(14);
-  expect(DELETE_PHRASE).toBe("delete my account");
-});
-
-test("a deletion is scheduled for any state but none, a state from a later OpenBot included", () => {
-  expect(deletionScheduled("none")).toBe(false);
-  expect(deletionScheduled(undefined)).toBe(false);
-  expect(deletionScheduled("scheduled")).toBe(true);
-  expect(deletionScheduled("deleting")).toBe(true);
+test("the account is being deleted in any state but none, scheduled from an older OpenBot and a state from a later one included", () => {
+  expect(beingDeleted("none")).toBe(false);
+  expect(beingDeleted(undefined)).toBe(false);
+  expect(beingDeleted("deleting")).toBe(true);
+  // An OpenBot older than 1.2.4 can still answer scheduled.
+  expect(beingDeleted("scheduled")).toBe(true);
+  // A later OpenBot can add a state, and the API says to read it as deleting.
+  expect(beingDeleted("a_state_from_later")).toBe(true);
 });
 
 test("a refusal is read by the API's code", () => {
-  expect(refusalKind(refused("Sign in again.", "REAUTHENTICATE"))).toBe(
+  expect(refusalKind(refused("Sign in again.", 403, "REAUTHENTICATE"))).toBe(
     "sign-in-again",
   );
   expect(
-    refusalKind(refused("An organization.", "ACCOUNT_DELETION_BLOCKED")),
+    refusalKind(refused("An organization.", 409, "ACCOUNT_DELETION_BLOCKED")),
   ).toBe("blocked");
   expect(
-    refusalKind(refused("Not your email.", "ACCOUNT_DELETION_NOT_CONFIRMED")),
+    refusalKind(
+      refused(
+        "Your account is partly deleted. Try again to finish deleting it.",
+        503,
+        "ACCOUNT_DELETION_INCOMPLETE",
+      ),
+    ),
+  ).toBe("incomplete");
+  expect(
+    refusalKind(
+      refused(
+        "Your account is already being deleted. Try again in a moment.",
+        409,
+        "ACCOUNT_DELETION_UNDER_WAY",
+      ),
+    ),
+  ).toBe("under-way");
+  expect(
+    refusalKind(
+      refused("Not your email.", 422, "ACCOUNT_DELETION_NOT_CONFIRMED"),
+    ),
   ).toBe("other");
   expect(refusalKind(new Error("offline"))).toBe("other");
   expect(refusalKind(null)).toBe("other");
+});
+
+test("a 401 reads as the account gone, as after an answer lost on the way back", () => {
+  expect(
+    refusalKind(
+      refused("Authentication required.", 401, "AUTH_UNAUTHENTICATED"),
+    ),
+  ).toBe("gone");
+  expect(refusalKind(refused("Request failed (401).", 401))).toBe("gone");
+});
+
+test("a hosted OpenBot's sign-in that needs renewing is not the account gone: the sign-in still works", () => {
+  expect(
+    refusalKind(
+      refused("Sign in again.", 401, "HOSTED_SIGN_IN_RENEWAL_REQUIRED"),
+    ),
+  ).toBe("other");
+});
+
+test("only a deletion that stopped partway, or one under way in another request, gets the app's own words", () => {
+  expect(deleteAgainSaid("incomplete")).toBe(
+    "Your account isn't fully deleted yet. Press Delete account again to finish.",
+  );
+  expect(deleteAgainSaid("under-way")).toBe(
+    "Your account is already being deleted. Try again in a moment.",
+  );
+  const saidInTheServersWords = [
+    "sign-in-again",
+    "blocked",
+    "gone",
+    "other",
+  ] as const;
+  for (const kind of saidInTheServersWords)
+    expect(deleteAgainSaid(kind)).toBeUndefined();
 });
 
 test("an organization that stops the deletion says what to do, and an unknown reason says to leave", () => {
@@ -86,28 +136,6 @@ test("an organization that stops the deletion says what to do, and an unknown re
   );
   expect(blockerWords(blocker("a_reason_from_later"))).toBe(
     "Leave this organization first.",
-  );
-});
-
-test("the day the account goes reads as a date, with the year only when it is another one", () => {
-  const now = new Date("2026-11-30T12:00:00Z");
-  expect(deletionDay("2026-12-14T12:00:00Z", now)).toMatch(/14/);
-  expect(deletionDay("2026-12-14T12:00:00Z", now)).not.toMatch(/2026/);
-  expect(deletionDay("2027-01-03T12:00:00Z", now)).toMatch(/2027/);
-  expect(deletionDay(undefined, now)).toBeUndefined();
-  expect(deletionDay("not a date", now)).toBeUndefined();
-});
-
-test("the person is told when the account goes, or that it is going now", () => {
-  const now = new Date("2026-11-30T12:00:00Z");
-  expect(scheduledSentence("2026-12-14T12:00:00Z", false, now)).toMatch(
-    /^Your account will be deleted on .*14.*\. Sign in before then to cancel\.$/,
-  );
-  expect(scheduledSentence(undefined, false, now)).toBe(
-    "Your account will be deleted. Sign in before then to cancel.",
-  );
-  expect(scheduledSentence("2026-11-30T12:00:00Z", true, now)).toBe(
-    "Your account is being deleted.",
   );
 });
 

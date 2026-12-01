@@ -10,9 +10,8 @@ import {
   blockerWayOn,
   blockerWords,
   DELETE_PHRASE,
-  DELETION_WAIT_DAYS,
+  deleteAgainSaid,
   refusalKind,
-  scheduledSentence,
   typedRight,
 } from "../src/account-deletion";
 import { rereadOrganizations } from "../src/api";
@@ -67,15 +66,20 @@ function Outcome({
 
 /**
  * Deleting the person's own account, started here in the app, as the App Store asks of an app people can make
- * an account in. The same step as the web app's (Settings, Delete my account), in its words.
+ * an account in. It has the same steps and words as the web app's (Settings, General, Delete account).
  *
- * The person types their email address and the phrase. The account goes in 14 days, or at once with Delete now.
- * OpenBot signs them out everywhere when it takes the request, so the app forgets its sign-in and says when the
- * account goes. Signing in again before then shows only that, and a way to cancel (src/deletion-gate.tsx).
+ * The person types their email address and the phrase. Delete account works only when both match, and one press
+ * deletes the account at once. OpenBot ends every sign-in of the account with it. Then the app forgets its own
+ * sign-in, says that the account is deleted, and shows the sign-in screen.
  *
  * OpenBot takes the request only from a sign-in of the last ten minutes. An older one is refused, and Sign in
- * again opens the sign-in once more, which makes a new one. An organization the person still has to hand over
- * stops the deletion, and each is listed with what to do about it.
+ * again opens the sign-in once more, which makes a new one. An organization that the person still has to deal
+ * with stops the deletion. The sheet lists each one, with the way on from it where the phone has one.
+ *
+ * The person presses Delete account again to answer two refusals: the deletion stopped partway, or another
+ * request deletes the account now. The app says these two in its own words, and every other refusal in the
+ * server's own words. The being-deleted page (src/deletion-gate.tsx) opens this same sheet from its Finish
+ * deleting button.
  */
 export default function DeleteAccount() {
   const { data: session } = authClient.useSession();
@@ -83,9 +87,7 @@ export default function DeleteAccount() {
   const standing = useLoad(loadStanding, Boolean(session));
   const [typedEmail, setTypedEmail] = useState("");
   const [typedPhrase, setTypedPhrase] = useState("");
-  const [busy, setBusy] = useState<"" | "later" | "now" | "sign-in" | "leave">(
-    "",
-  );
+  const [busy, setBusy] = useState<"" | "delete" | "sign-in" | "leave">("");
   const [error, setError] = useState("");
   const [signInAgain, setSignInAgain] = useState(false);
   const muted = useCSSVariable("--color-muted") as string | undefined;
@@ -102,28 +104,38 @@ export default function DeleteAccount() {
   const ready =
     typedRight(session?.user.email, typedEmail, typedPhrase) && !busy;
 
-  async function remove(immediate: boolean) {
-    setBusy(immediate ? "now" : "later");
+  async function remove() {
+    setBusy("delete");
     setError("");
     setSignInAgain(false);
     try {
-      const scheduled = await requestAccountDeletion({
+      // No key of its own: src/api/request.ts makes a new Idempotency-Key for each press. So a press after a
+      // refusal really sends the request again, and the server does not answer it as a repeat.
+      await requestAccountDeletion({
         confirmEmail: typedEmail.trim(),
         confirmPhrase: typedPhrase.trim(),
-        ...(immediate ? { immediate: true } : {}),
+        immediate: true,
       });
-      // OpenBot has ended this sign-in with the request: the phone forgets it, and the sign-in screen is next.
+      // Any answer that is not a refusal means that the account is gone (an OpenBot older than 1.2.4 answers 202).
+      // OpenBot ended every sign-in with it, so the phone forgets its own, and the sign-in screen is next.
       await authClient.signedOutByOpenBot();
-      Alert.alert(scheduledSentence(scheduled.deleteAfter, immediate));
+      Alert.alert("Your account is deleted.");
     } catch (failure) {
       const kind = refusalKind(failure);
+      // The sign-in ended with the request, as it does once the account is gone, for example after an answer was
+      // lost on the way back.
+      if (kind === "gone") {
+        await authClient.signedOutByOpenBot();
+        return;
+      }
       // What stops it is read again, and the list takes the form's place.
       if (kind === "blocked") await standing.refresh();
       setSignInAgain(kind === "sign-in-again");
       setError(
-        failure instanceof Error
-          ? failure.message
-          : "Couldn't delete your account. Try again.",
+        deleteAgainSaid(kind) ??
+          (failure instanceof Error
+            ? failure.message
+            : "Couldn't delete your account. Try again."),
       );
     } finally {
       setBusy("");
@@ -131,7 +143,7 @@ export default function DeleteAccount() {
   }
 
   /** What a tap on an organization that stops the deletion does: the way on from it, where the phone has one. */
-  function wayOn(blocker: AccountDeletionBlocker): (() => void) | undefined {
+  function wayOn(blocker: AccountDeletionBlocker) {
     const way = blockerWayOn(blocker);
     if (way === "delete")
       return () =>
@@ -252,7 +264,7 @@ export default function DeleteAccount() {
         ) : (
           <View className="gap-7 px-4">
             <Text>
-              {`Your account is deleted in ${DELETION_WAIT_DAYS} days. Sign in before then to cancel. Delete now deletes it straight away, and you can't undo it.`}
+              Your account is deleted right away. You can't undo this.
             </Text>
             <View className="gap-5">
               <Outcome
@@ -261,15 +273,16 @@ export default function DeleteAccount() {
                 title="Deleted"
                 lines={[
                   "Your conversations, memory, Bots, skills and routines that are only yours.",
-                  "Your saved logins, connections and computer.",
+                  "Your saved logins, connections, files and computer.",
                 ]}
               />
               <Outcome
                 icon={IconArchive}
-                title="Kept"
+                title="Kept, without your name"
                 lines={[
-                  "Messages you sent in organizations you share with others. They show as from Deleted user.",
-                  "Security log entries, for 180 days, without your name or email.",
+                  "Messages you sent in conversations others are in. They show as from Deleted user.",
+                  "Bots others use. They pass to the organization's owner.",
+                  "Security log entries, for 180 days.",
                 ]}
               />
             </View>
@@ -298,24 +311,13 @@ export default function DeleteAccount() {
                 />
               </TextField>
             </View>
-            <View className="gap-2.5">
-              <Button
-                variant="danger"
-                isDisabled={!ready}
-                onPress={() => void remove(false)}
-              >
-                {busy === "later"
-                  ? "Deleting…"
-                  : `Delete in ${DELETION_WAIT_DAYS} days`}
-              </Button>
-              <Button
-                variant="danger-soft"
-                isDisabled={!ready}
-                onPress={() => void remove(true)}
-              >
-                {busy === "now" ? "Deleting…" : "Delete now"}
-              </Button>
-            </View>
+            <Button
+              variant="danger"
+              isDisabled={!ready}
+              onPress={() => void remove()}
+            >
+              {busy === "delete" ? "Deleting…" : "Delete account"}
+            </Button>
           </View>
         )}
       </ScrollScreen>

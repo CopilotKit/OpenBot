@@ -2,9 +2,9 @@
  * Deleting the person's own account from the phone: what they type to confirm, how OpenBot's refusals are read,
  * and the words for each.
  *
- * The API does the deleting (`requestAccountDeletion`, api/openapi.yaml). The account goes 14 days after the
- * person asks, or at once. From the moment they ask they are signed out everywhere, and signing in again shows
- * only when the account goes and a way to cancel (./deletion-gate.tsx).
+ * The API deletes the account in the one request that asks for it (`requestAccountDeletion`, api/openapi.yaml).
+ * The same request, sent again, finishes a deletion that stopped partway. The page for such a deletion is
+ * ./deletion-gate.tsx.
  *
  * Imports nothing that needs a phone, so it can be tested.
  */
@@ -12,12 +12,14 @@ import type { AccountDeletionBlocker } from "./api/generated/model";
 
 /** The words the person types, as the API matches them: without regard to case or the spaces around them. */
 export const DELETE_PHRASE = "delete my account";
-/** How long the account waits before it is deleted, unless the person says now. */
-export const DELETION_WAIT_DAYS = 14;
 
 /** The API's codes for the refusals this app answers with something other than the sentence it sent. */
 const REAUTHENTICATE = "REAUTHENTICATE";
 const ACCOUNT_DELETION_BLOCKED = "ACCOUNT_DELETION_BLOCKED";
+const ACCOUNT_DELETION_INCOMPLETE = "ACCOUNT_DELETION_INCOMPLETE";
+const ACCOUNT_DELETION_UNDER_WAY = "ACCOUNT_DELETION_UNDER_WAY";
+/** A 401 that ends no sign-in: a hosted OpenBot's sign-in needs renewing, and ./api/request.ts offers it. */
+const RENEWAL_REQUIRED = "HOSTED_SIGN_IN_RENEWAL_REQUIRED";
 
 const same = (typed: string, wanted: string) =>
   typed.trim().toLowerCase() === wanted.trim().toLowerCase();
@@ -40,10 +42,13 @@ export function typedRight(
 }
 
 /**
- * Whether a deletion is scheduled. A state this app doesn't know reads as scheduled, as the API says to read
- * one: the person is then shown when the account goes and how to cancel, which is right for any state but none.
+ * Whether the account is being deleted. Any state but none says that it is:
+ *
+ * - `deleting`: a deletion that the person confirmed earlier is not finished yet.
+ * - A state that this app does not know. The API says to read it as deleting.
+ * - `scheduled`, from an OpenBot older than 1.2.4.
  */
-export function deletionScheduled(status: string | undefined): boolean {
+export function beingDeleted(status: string | undefined) {
   return status !== undefined && status !== "none";
 }
 
@@ -52,18 +57,56 @@ export function deletionScheduled(status: string | undefined): boolean {
  *
  * - `sign-in-again`: the sign-in is older than ten minutes. The person signs in again, then asks again.
  * - `blocked`: an organization stops it. The screen reads again what stops it, and lists each.
+ * - `incomplete`: the deletion stopped partway. The person presses Delete account again to finish it.
+ * - `under-way`: another request deletes the account now. The person asks again in a moment.
+ * - `gone`: the sign-in ended with the request, as it does once the account is deleted (for example, after an
+ *   answer was lost on the way back). The app goes to sign-in.
  * - `other`: the sentence OpenBot sent says it all.
  */
-export type RefusalKind = "sign-in-again" | "blocked" | "other";
+export type RefusalKind =
+  | "sign-in-again"
+  | "blocked"
+  | "incomplete"
+  | "under-way"
+  | "gone"
+  | "other";
 
-export function refusalKind(error: unknown): RefusalKind {
-  const code =
-    typeof error === "object" && error !== null
-      ? (error as { code?: unknown }).code
-      : undefined;
-  if (code === REAUTHENTICATE) return "sign-in-again";
-  if (code === ACCOUNT_DELETION_BLOCKED) return "blocked";
-  return "other";
+/**
+ * What a refusal of `requestAccountDeletion` needs next. `error` is what the request threw. The API's code
+ * decides first, then the status.
+ */
+export function refusalKind(error: unknown) {
+  // The app's API client throws an ApiError with the API's `code` and the response's `status` (./api/request.ts).
+  // That file needs a phone, so this one reads the two fields from any object.
+  const refusal: { code?: unknown; status?: unknown } =
+    typeof error === "object" && error !== null ? error : {};
+  switch (refusal.code) {
+    case REAUTHENTICATE:
+      return "sign-in-again";
+    case ACCOUNT_DELETION_BLOCKED:
+      return "blocked";
+    case ACCOUNT_DELETION_INCOMPLETE:
+      return "incomplete";
+    case ACCOUNT_DELETION_UNDER_WAY:
+      return "under-way";
+    case RENEWAL_REQUIRED:
+      return "other";
+    default:
+      return refusal.status === 401 ? "gone" : "other";
+  }
+}
+
+/**
+ * The app's words for a refusal that the person answers when they press Delete account again. These words name
+ * the button, so the app shows them in place of the server's sentence. The app says every other refusal in the
+ * server's own words.
+ */
+export function deleteAgainSaid(kind: RefusalKind) {
+  if (kind === "incomplete")
+    return "Your account isn't fully deleted yet. Press Delete account again to finish.";
+  if (kind === "under-way")
+    return "Your account is already being deleted. Try again in a moment.";
+  return undefined;
 }
 
 /**
@@ -99,32 +142,4 @@ export function blockerWayOn(blocker: AccountDeletionBlocker): BlockerWayOn {
 /** Whether what the person typed is the organization's name, which deleting it waits for, as the web app does. */
 export function typedOrganizationName(name: string, typed: string): boolean {
   return Boolean(name.trim()) && typed.trim() === name.trim();
-}
-
-/** The day an account goes, as a person reads a date: "December 14", with the year when it is another one. */
-export function deletionDay(
-  deleteAfter: string | undefined,
-  now = new Date(),
-): string | undefined {
-  if (!deleteAfter) return undefined;
-  const day = new Date(deleteAfter);
-  if (Number.isNaN(day.getTime())) return undefined;
-  return day.toLocaleDateString(undefined, {
-    month: "long",
-    day: "numeric",
-    ...(day.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-  });
-}
-
-/** What the person is told once the deletion is scheduled, before the app goes back to the sign-in screen. */
-export function scheduledSentence(
-  deleteAfter: string | undefined,
-  immediate: boolean,
-  now = new Date(),
-): string {
-  if (immediate) return "Your account is being deleted.";
-  const day = deletionDay(deleteAfter, now);
-  return day
-    ? `Your account will be deleted on ${day}. Sign in before then to cancel.`
-    : "Your account will be deleted. Sign in before then to cancel.";
 }
