@@ -43,6 +43,8 @@ function FullScreenArtifact() {
               to: "/artifacts/$artifactId",
             })
           }
+          // Deleted: back to the Artifacts page, in place of the page that showed it.
+          onDeleted={() => navigate({ replace: true, to: "/artifacts" })}
           onVersionChange={(next) =>
             void navigate({ replace: true, search: { version: next } })
           }

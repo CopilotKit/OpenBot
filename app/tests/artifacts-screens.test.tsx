@@ -11,9 +11,14 @@ import { compile } from "tailwindcss";
 import {
   ARTIFACTS_HOST,
   DASHBOARD_ID,
+  DECK_ID,
   PAGE_ID,
+  PAGE_MAKING_ID,
   PLAN_ID,
   SHARED_ID,
+  SHEET_ID,
+  THUMBNAIL_DARK_SHA,
+  THUMBNAIL_LIGHT_SHA,
 } from "./artifacts-api";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
@@ -112,6 +117,8 @@ async function stylesheet(classes: string[]): Promise<string> {
 
 let browser: Browser;
 const scripts: Record<string, string> = {};
+/** A page version's still pictures, by SHA-256, as the server draws them: real JPEGs of the page. */
+const pictures = new Map<string, Buffer>();
 
 beforeAll(async () => {
   if (!asked) return;
@@ -121,6 +128,18 @@ beforeAll(async () => {
   const chromium: BrowserType = playwright.chromium;
   // The CI job installs full Chromium without the headless shell.
   browser = await chromium.launch({ channel: "chromium" });
+  // The page in light and dark, drawn at 1280 by 720 as the server's renderer draws it.
+  for (const [sha, html] of [
+    [THUMBNAIL_LIGHT_SHA, PAGE_CONTENT],
+    [THUMBNAIL_DARK_SHA, PAGE_CONTENT_DARK],
+  ] as const) {
+    const drawing = await browser.newPage({
+      viewport: { width: 1280, height: 720 },
+    });
+    await drawing.setContent(html);
+    pictures.set(sha, await drawing.screenshot({ type: "jpeg", quality: 80 }));
+    await drawing.close();
+  }
 }, 180_000);
 
 afterAll(async () => {
@@ -129,6 +148,11 @@ afterAll(async () => {
 
 /** What a sandboxed page artifact's content looks like when the artifacts host serves it. */
 const PAGE_CONTENT = `<!doctype html><html><head><meta charset="utf-8"></head><body style="font-family:system-ui;margin:0;padding:24px;background:#fff;color:#111"><h1 style="margin:0 0 8px">Pricing</h1><p>Seats × price, as a page a Bot built.</p></body></html>`;
+/** The same page as the bridge draws it when the app is dark: the server's dark picture of it. */
+const PAGE_CONTENT_DARK = PAGE_CONTENT.replace(
+  "background:#fff;color:#111",
+  "background:#0e131b;color:#f2f4f7",
+);
 
 type Opened = {
   page: Page;
@@ -189,6 +213,18 @@ async function open(options: {
             "content-disposition": 'attachment; filename="Q3 launch plan.pdf"',
           },
         });
+      // A page version's still picture, through the artifact's asset route.
+      const asset = /\/artifacts\/[^/]+\/assets\/([0-9a-f]{64})$/.exec(path);
+      if (asset) {
+        const picture = pictures.get(asset[1] as string);
+        return picture
+          ? route.fulfill({
+              status: 200,
+              body: picture,
+              headers: { "content-type": "image/jpeg" },
+            })
+          : route.fulfill({ status: 404, body: "" });
+      }
       // A page artifact's content, as the artifacts host serves it: sandboxed, whatever frames it.
       if (/\/content$/.test(path))
         return route.fulfill({
@@ -607,7 +643,7 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
     });
     try {
       const tiles = page.locator("[data-slot=artifact-tile]");
-      expect(await tiles.count()).toBe(6);
+      expect(await tiles.count()).toBe(9);
       // The sidebar's Artifacts row is the current page, under Conversations.
       await page.getByRole("link", { name: "Artifacts" }).first().waitFor();
 
@@ -705,6 +741,113 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
       } finally {
         await page.close();
       }
+    }
+  }, 60_000);
+
+  /*
+   * FOUND IN THE SECOND END-TO-END RUN. Full screen and wide, the comments sit in a column beside
+   * the artifact. A deck (each slide drawn at its own size, then scaled) or a wide sheet made the
+   * artifact's side of that row as wide as what it held, so the slide ran past the window and the
+   * comments column was pushed off screen.
+   */
+  test("full screen and wide, a deck or a sheet leaves the comments on screen beside it", async () => {
+    for (const id of [DECK_ID, SHEET_ID]) {
+      const { page } = await open({
+        entry: "app",
+        path: `/artifacts/${id}`,
+        theme: "light",
+        window: WIDE,
+        ready: (one) =>
+          one
+            .getByRole("complementary", {
+              name: "Comments beside the artifact",
+            })
+            .waitFor(),
+      });
+      try {
+        // The deck's slide is measured and scaled after it is drawn: let it settle.
+        await still(page);
+        const placed = await page.evaluate(() => {
+          const aside = document
+            .querySelector('[aria-label="Comments beside the artifact"]')
+            ?.getBoundingClientRect();
+          const viewer = document
+            .querySelector("[data-slot=artifact-viewer]")
+            ?.getBoundingClientRect();
+          return {
+            asideLeft: aside?.left ?? Number.NaN,
+            asideRight: aside?.right ?? Number.NaN,
+            viewerRight: viewer?.right ?? Number.NaN,
+            width: innerWidth,
+          };
+        });
+        expect(placed.asideRight).toBeLessThanOrEqual(placed.width + 0.5);
+        expect(placed.asideLeft).toBeLessThan(placed.width - 300);
+        expect(placed.viewerRight).toBeLessThanOrEqual(placed.width + 0.5);
+        expect(await measured(page)).toEqual(HOLDS);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
+
+  /*
+   * FOUND IN THE SECOND END-TO-END RUN. An owner had no way to delete an artifact in the app: the
+   * record said canDelete and the API deleted, but no screen offered it.
+   */
+  test("the owner deletes an artifact from the viewer's menu, after saying so; somebody else's offers no Delete", async () => {
+    const { page } = await open({
+      entry: "app",
+      path: `/artifacts?artifact=${PLAN_ID}`,
+      theme: "light",
+      window: WIDE,
+      ready: (one) =>
+        one.getByRole("button", { name: "More actions" }).waitFor(),
+    });
+    try {
+      const tiles = page.locator("[data-slot=artifact-tile]");
+      // However many the list holds (the fixtures grow), Delete takes exactly one away.
+      await tiles.first().waitFor();
+      const before = await tiles.count();
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Delete" }).click();
+      const dialog = page.getByRole("dialog", {
+        name: /^Delete .Q3 launch plan.\?$/,
+      });
+      await dialog.waitFor();
+      await restyle(page);
+      expect(await measured(page)).toEqual(HOLDS);
+      await shoot(page, "artifact-delete-confirm-light-1440");
+      await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+      // The panel closes, the list stays, without it.
+      await page.waitForFunction(
+        () => new URL(location.href).searchParams.get("artifact") === null,
+      );
+      await page.getByText("Deleted “Q3 launch plan”").waitFor();
+      await page.waitForFunction(
+        (left) =>
+          document.querySelectorAll("[data-slot=artifact-tile]").length ===
+          left,
+        before - 1,
+      );
+      expect(await tiles.count()).toBe(before - 1);
+      const deletes = (await asks(page)).filter(
+        (one) => one.method === "DELETE",
+      );
+      expect(deletes.map((one) => one.path)).toEqual([
+        `/api/v2/organizations/default/artifacts/${PLAN_ID}`,
+      ]);
+      expect(deletes[0]?.key).toBeTruthy();
+      // Somebody else's artifact: no Delete in its menu.
+      await page.goto(`${ORIGIN}/artifacts?artifact=${SHARED_ID}`);
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Pin" }).waitFor();
+      expect(await page.getByRole("menuitem", { name: "Delete" }).count()).toBe(
+        0,
+      );
+      expect(await unanswered(page)).toEqual([]);
+    } finally {
+      await page.close();
     }
   }, 60_000);
 
@@ -926,6 +1069,294 @@ describe.skipIf(!asked)("the artifacts host", () => {
   }, 60_000);
 });
 
+/* ----------------------------------------------------------------- Glimpses: every kind, pictured */
+
+/** The card a tool's answer drew for the artifact called `title`. */
+const cardOf = (page: Page, title: string) =>
+  page.locator("[data-slot=artifact-card]", {
+    has: page.getByRole("button", { name: `Open ${title}`, exact: true }),
+  });
+/** What a glimpse shows once it has read its artifact: a page's picture or frame, a kind's own. */
+const DRAWN =
+  ":is([data-slot=artifact-page-thumbnail],[data-slot=artifact-page-live],[data-mode=thumbnail])";
+
+/** Whether every one of `inner`'s boxes lies inside `outer`'s. */
+async function inside(
+  outer: import("playwright-core").Locator,
+  inner: import("playwright-core").Locator[],
+) {
+  const box = await outer.boundingBox();
+  if (!box) return false;
+  for (const one of inner) {
+    const rect = await one.boundingBox();
+    if (!rect) return false;
+    if (
+      rect.x < box.x - 0.5 ||
+      rect.y < box.y - 0.5 ||
+      rect.x + rect.width > box.x + box.width + 0.5 ||
+      rect.y + rect.height > box.y + box.height + 0.5
+    )
+      return false;
+  }
+  return true;
+}
+
+describe.skipIf(!asked)("glimpses show every kind as itself", () => {
+  test("a page's card shows its picture; one still being made runs the page in its sandbox until the picture comes; no card is a placeholder", async () => {
+    const { page } = await open({
+      entry: "conversation",
+      path: conversation(),
+      theme: "light",
+      window: WIDE,
+      ready: cardsReady,
+    });
+    try {
+      // Every card, each brought on screen: drawn as its artifact, never a stand-in.
+      const titles = [
+        "Q3 launch plan",
+        "Pipeline dashboard",
+        "Pricing calculator",
+        "Board update, November",
+        "Hiring tracker",
+        "Signup flow",
+        "Mortgage calculator",
+        "Launch countdown",
+      ];
+      for (const title of titles) {
+        const glimpse = cardOf(page, title)
+          .first()
+          .locator("[data-slot=artifact-glimpse]");
+        await glimpse.scrollIntoViewIfNeeded();
+        // Drawn by classes the stylesheet was not built for yet: attached first, styled below.
+        await glimpse.locator(DRAWN).first().waitFor({ state: "attached" });
+      }
+      await restyle(page);
+
+      // A page with its picture: the light one, loaded, and the page itself not run.
+      const priced = cardOf(page, "Pricing calculator");
+      const picture = priced.locator("[data-slot=artifact-page-thumbnail]");
+      await picture.waitFor();
+      expect(await picture.getAttribute("src")).toContain(
+        `/artifacts/${PAGE_ID}/assets/${THUMBNAIL_LIGHT_SHA}`,
+      );
+      await page.waitForFunction(
+        (sha) =>
+          [...document.querySelectorAll("img")].some(
+            (img) =>
+              img.src.includes(sha) &&
+              img.complete &&
+              img.naturalWidth === 1280,
+          ),
+        THUMBNAIL_LIGHT_SHA,
+      );
+      expect(
+        await priced.locator("[data-slot=artifact-page-live]").count(),
+      ).toBe(0);
+
+      // A page whose picture is still being made: the page itself, sandboxed, out of reach.
+      const making = cardOf(page, "Mortgage calculator");
+      const frame = making.locator("[data-slot=artifact-page-live]");
+      await frame.waitFor();
+      expect(await frame.getAttribute("sandbox")).toBe("allow-scripts");
+      expect(await frame.getAttribute("src")).toStartWith(
+        `${ARTIFACTS_HOST}/${PAGE_MAKING_ID}/v/1/content`,
+      );
+      expect(await frame.getAttribute("tabindex")).toBe("-1");
+      expect(
+        await frame.evaluate((element) => {
+          const box = element.parentElement as HTMLElement;
+          return {
+            inert: box.inert,
+            pointer: getComputedStyle(box).pointerEvents,
+          };
+        }),
+      ).toEqual({ inert: true, pointer: "none" });
+      // It runs: the page's own heading drew inside the frame.
+      await page
+        .frameLocator(
+          `[data-slot=artifact-page-live][src*="${PAGE_MAKING_ID}"]`,
+        )
+        .getByRole("heading", { name: "Pricing" })
+        .waitFor();
+      expect(
+        await making.locator("[data-slot=artifact-page-thumbnail]").count(),
+      ).toBe(0);
+
+      // A picture that arrives while the card is on screen takes the frame's place.
+      const later = cardOf(page, "Launch countdown");
+      await later.scrollIntoViewIfNeeded();
+      await later
+        .locator("[data-slot=artifact-page-thumbnail]")
+        .waitFor({ timeout: 15_000 });
+      await later
+        .locator("[data-slot=artifact-page-live]")
+        .waitFor({ state: "detached", timeout: 15_000 });
+      expect(await unanswered(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
+  test("in dark, a page's card shows its dark picture", async () => {
+    const { page } = await open({
+      entry: "conversation",
+      path: conversation(),
+      theme: "dark",
+      window: WIDE,
+      ready: cardsReady,
+    });
+    try {
+      const picture = cardOf(page, "Pricing calculator").locator(
+        "[data-slot=artifact-page-thumbnail]",
+      );
+      await picture.waitFor({ state: "attached" });
+      await restyle(page);
+      await picture.waitFor();
+      expect(await picture.getAttribute("src")).toContain(THUMBNAIL_DARK_SHA);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  /*
+   * A page's picture is its 1280 by 720 first screen. The card cut it from the top into a wider,
+   * shorter box (`object-cover`), so the card showed mostly empty top and lost the page's lower half.
+   * Now it is drawn whole, 16:9, as large as fits inside the card's preview, as a deck's slide is.
+   * The page running in its sandbox before its picture comes is fitted the same way.
+   */
+  for (const theme of THEMES)
+    for (const window of [WIDE, PHONE])
+      test(`a page's card shows its whole picture, 16:9, inside the preview, ${theme} ${window.width}px`, async () => {
+        const { page } = await open({
+          entry: "conversation",
+          path: conversation(),
+          theme,
+          window,
+          ready: cardsReady,
+        });
+        try {
+          /** The drawn box's shape and whether it fits its card's preview whole, and fills it. */
+          const fit = async (title: string, slot: string) => {
+            const glimpse = cardOf(page, title)
+              .first()
+              .locator("[data-slot=artifact-glimpse]");
+            await glimpse.scrollIntoViewIfNeeded();
+            const drawn = glimpse.locator(`[data-slot=${slot}]`);
+            // Drawn by classes the stylesheet was not built for yet: attached first, styled, then seen.
+            await drawn.waitFor({ state: "attached" });
+            await restyle(page);
+            await drawn.waitFor();
+            await still(page);
+            const outer = await glimpse.boundingBox();
+            const inner = await drawn.boundingBox();
+            if (!outer || !inner) return null;
+            return {
+              inside: await inside(glimpse, [drawn]),
+              ratio: Math.round((inner.width / inner.height) * 100) / 100,
+              // As large as fits: as tall as the preview, or as wide, less the room around it.
+              fills:
+                Math.abs(inner.height - (outer.height - 24)) <= 1.5 ||
+                Math.abs(inner.width - (outer.width - 24)) <= 1.5,
+            };
+          };
+          const whole = { inside: true, ratio: 1.78, fills: true };
+          expect(
+            await fit("Pricing calculator", "artifact-page-thumbnail"),
+          ).toEqual(whole);
+          expect(
+            await fit("Mortgage calculator", "artifact-page-live"),
+          ).toEqual(whole);
+          if (shots) {
+            mkdirSync(shots, { recursive: true });
+            await cardOf(page, "Pricing calculator")
+              .first()
+              .screenshot({
+                path: join(
+                  shots,
+                  `card-page-whole-${theme}-${window.width}.png`,
+                ),
+              });
+            await cardOf(page, "Board update, November")
+              .first()
+              .screenshot({
+                path: join(
+                  shots,
+                  `card-slides-beside-${theme}-${window.width}.png`,
+                ),
+              });
+          }
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+  for (const window of [WIDE, PHONE])
+    test(`a deck's card and tile show its whole first slide, and a diagram's card the whole diagram, ${window.width}px`, async () => {
+      const { page } = await open({
+        entry: "conversation",
+        path: conversation(),
+        theme: "light",
+        window,
+        ready: cardsReady,
+      });
+      try {
+        const glimpse = cardOf(page, "Board update, November").locator(
+          "[data-slot=artifact-glimpse]",
+        );
+        await glimpse.scrollIntoViewIfNeeded();
+        const title = glimpse.getByText("Board update", { exact: true });
+        const subtitle = glimpse.getByText("November 2026", { exact: true });
+        await subtitle.waitFor();
+        await restyle(page);
+        expect(await inside(glimpse, [title, subtitle])).toBe(true);
+
+        // A diagram's card shows the whole diagram too.
+        const diagram = cardOf(page, "Signup flow").locator(
+          "[data-slot=artifact-glimpse]",
+        );
+        await diagram.scrollIntoViewIfNeeded();
+        const drawing = diagram.locator("svg").first();
+        await drawing.waitFor({ state: "attached" });
+        await diagram
+          .getByText("Invite the team")
+          .waitFor({ state: "attached" });
+        await restyle(page);
+        expect(await inside(diagram, [drawing])).toBe(true);
+      } finally {
+        await page.close();
+      }
+
+      const list = await open({
+        entry: "app",
+        path: "/artifacts",
+        theme: "light",
+        window,
+        ready: (one) =>
+          one.getByRole("button", { name: "Board update, November" }).waitFor(),
+      });
+      try {
+        const tile = list.page.locator("[data-slot=artifact-tile]", {
+          has: list.page.getByRole("button", {
+            name: "Board update, November",
+          }),
+        });
+        const glimpse = tile.locator("[data-slot=artifact-glimpse]");
+        await glimpse.scrollIntoViewIfNeeded();
+        const subtitle = glimpse.getByText("November 2026", { exact: true });
+        await subtitle.waitFor();
+        await restyle(list.page);
+        expect(
+          await inside(glimpse, [
+            glimpse.getByText("Board update", { exact: true }),
+            subtitle,
+          ]),
+        ).toBe(true);
+      } finally {
+        await list.page.close();
+      }
+    }, 60_000);
+});
+
 /* ----------------------------------------------------------------------- Every screen, looked at */
 
 type Screen = {
@@ -1023,12 +1454,49 @@ const SCREENS: Screen[] = [
         .scrollIntoViewIfNeeded();
     },
   },
+  // Each card's glimpse, on screen: every kind drawn as itself, a page as its picture or itself.
+  ...(
+    [
+      ["card-slides", "Board update, November"],
+      ["card-sheet", "Hiring tracker"],
+      ["card-diagram", "Signup flow"],
+      ["card-page", "Pricing calculator"],
+      ["card-page-making", "Mortgage calculator"],
+    ] as const
+  ).map(
+    ([name, title]): Screen => ({
+      name,
+      entry: "conversation",
+      path: conversation(),
+      ready: cardsReady,
+      press: async (page) => {
+        const card = cardOf(page, title);
+        await card.scrollIntoViewIfNeeded();
+        await card.locator(DRAWN).first().waitFor({ state: "attached" });
+        await card.evaluate((element) =>
+          element.scrollIntoView({ block: "center" }),
+        );
+      },
+    }),
+  ),
   {
     name: "artifacts-grid",
     entry: "app",
     path: "/artifacts",
     ready: (page) =>
       page.getByRole("button", { name: "Pricing calculator" }).waitFor(),
+  },
+  {
+    name: "artifacts-grid-end",
+    entry: "app",
+    path: "/artifacts",
+    ready: (page) =>
+      page.getByRole("button", { name: "Pricing calculator" }).waitFor(),
+    press: async (page) => {
+      const last = page.locator("[data-slot=artifact-tile]").last();
+      await last.scrollIntoViewIfNeeded();
+      await last.locator(DRAWN).first().waitFor({ state: "attached" });
+    },
   },
   {
     name: "artifacts-list",
@@ -1062,6 +1530,33 @@ const SCREENS: Screen[] = [
     entry: "app",
     path: `/artifacts/Zx3Ty8Wq1Pk6Lm2Nb7Vc4D`,
     ready: (page) => inViewer(page).getByText("Highlights").first().waitFor(),
+  },
+  // A person's cream theme on the deck and the dashboard: the content takes it, the viewer doesn't.
+  {
+    name: "panel-themed-slides",
+    entry: "app",
+    path: `/artifacts?themed=1&artifact=Zx3Ty8Wq1Pk6Lm2Nb7Vc4D`,
+    ready: (page) => inViewer(page).getByText("Board update").first().waitFor(),
+  },
+  {
+    name: "full-screen-themed-slides",
+    entry: "app",
+    path: `/artifacts/Zx3Ty8Wq1Pk6Lm2Nb7Vc4D?themed=1`,
+    ready: (page) => inViewer(page).getByText("Board update").first().waitFor(),
+  },
+  {
+    name: "panel-themed-dashboard",
+    entry: "app",
+    path: `/artifacts?themed=1&artifact=${DASHBOARD_ID}`,
+    ready: (page) =>
+      inViewer(page).getByText("Deals by stage").first().waitFor(),
+  },
+  {
+    name: "full-screen-themed-dashboard",
+    entry: "app",
+    path: `/artifacts/${DASHBOARD_ID}?themed=1`,
+    ready: (page) =>
+      inViewer(page).getByText("Deals by stage").first().waitFor(),
   },
   {
     name: "host-outside-public",

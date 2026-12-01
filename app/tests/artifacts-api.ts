@@ -74,7 +74,19 @@ export type SeedVersion = {
   createdAt: string;
   content: Record<string, unknown>;
   restoredFrom?: number | null;
+  /**
+   * A page version's still picture: `made` (named at once), `making` (null on every read, as while
+   * the server is drawing it), or `{ after }` (null for that many reads, then made).
+   */
+  thumbnail?: "made" | "making" | { after: number };
 };
+
+/**
+ * The two pictures every page version with one names, by SHA-256. The test serves them on the
+ * asset route (`downloadArtifactAsset`) as real JPEGs it drew of the page in light and dark.
+ */
+export const THUMBNAIL_LIGHT_SHA = "1".repeat(64);
+export const THUMBNAIL_DARK_SHA = "2".repeat(64);
 
 export type SeedArtifact = {
   id: string;
@@ -281,12 +293,40 @@ export function createArtifactsServer(options: {
     currentVersion: artifact.versions.length,
     ...(options.outside ? {} : { contentUrl: contentUrl(artifact) }),
   });
+  /** How many times each page version's picture was asked for, for `{ after }`. */
+  const pictureReads = new Map<string, number>();
+  const picture = (artifact: Stored, number: number) => {
+    if (artifact.kind !== "page") return {};
+    const wanted = (artifact.versions[number - 1] as SeedVersion).thumbnail;
+    const key = `${artifact.id}/${number}`;
+    const reads = (pictureReads.get(key) ?? 0) + 1;
+    pictureReads.set(key, reads);
+    const made =
+      wanted === "made" || (typeof wanted === "object" && reads > wanted.after);
+    if (!made) return { thumbnail: null };
+    const asset = (sha256: string) => ({
+      sha256,
+      contentType: "image/jpeg",
+      bytes: 24_000,
+      url: `${ARTIFACTS_PATH}/${artifact.id}/assets/${sha256}`,
+      ref: `asset:${sha256}`,
+    });
+    return {
+      thumbnail: {
+        width: 1280,
+        height: 720,
+        light: asset(THUMBNAIL_LIGHT_SHA),
+        dark: asset(THUMBNAIL_DARK_SHA),
+      },
+    };
+  };
   const content = (artifact: Stored, number: number) => ({
     artifactId: artifact.id,
     kind: artifact.kind,
     version: versionOf(artifact, number),
     content: (artifact.versions[number - 1] as SeedVersion).content,
     contentUrl: contentUrl(artifact, number),
+    ...picture(artifact, number),
   });
   const sharing = (artifact: Stored): ArtifactSharing => {
     const owner = artifact.owner.id === options.me.id;
@@ -462,6 +502,18 @@ export function createArtifactsServer(options: {
       if (change.pinned !== undefined) artifact.pinned = change.pinned;
       if (change.title !== undefined) artifact.title = change.title;
       return spec(UpdateArtifactResponse, { artifact: record(artifact) });
+    }
+    if (rest === "" && method === "DELETE") {
+      keyed(headers);
+      // Only its owner may, as the real server rules (the record's canDelete).
+      if (artifact.owner.id !== options.me.id)
+        return problem(
+          403,
+          "ARTIFACT_FORBIDDEN",
+          "Only its owner can delete this artifact.",
+        );
+      store.delete(artifact.id);
+      return { status: 204 };
     }
     if (rest === "/content" && method === "GET")
       return spec(
@@ -808,6 +860,19 @@ export const DECK_ID = "Zx3Ty8Wq1Pk6Lm2Nb7Vc4D";
 export const SHEET_ID = "Hn5Rf2Kd8Js1Qa9Ue3Wp6Y";
 export const PAGE_ID = "Pc7Gm4Xs1Vb9Nk2Tz5Lq8R";
 export const SHARED_ID = "Sd2Wf8Lk3Mn6Pq1Rt9Xv4B";
+export const DIAGRAM_ID = "Dg4Hk8Pw2Qs6Xm1Zr9Tn3V";
+/** A page whose picture the server is still drawing: null on every read. */
+export const PAGE_MAKING_ID = "Pm2Kx7Wd4Rt9Ls1Vq6Nb3J";
+/** A page whose picture comes after two reads, as one does a moment after a save. */
+export const PAGE_LATER_ID = "Pl8Zc3Mv6Hy1Qw4Tf9Rk2G";
+
+const PAGE_SOURCE = {
+  files: {
+    "App.tsx":
+      "export default function App() {\n  return <h1>Pricing</h1>;\n}\n",
+  },
+  entry: "App.tsx",
+};
 
 export function seedArtifacts(): SeedArtifact[] {
   return [
@@ -1001,13 +1066,59 @@ export function seedArtifacts(): SeedArtifact[] {
           author: botFor(DANA),
           note: null,
           createdAt: "2026-11-27T10:00:00.000Z",
+          content: PAGE_SOURCE,
+          thumbnail: "made",
+        },
+      ],
+    },
+    {
+      id: DIAGRAM_ID,
+      title: "Signup flow",
+      kind: "diagram",
+      owner: DANA,
+      conversationId: "launch",
+      versions: [
+        {
+          author: botFor(DANA),
+          note: null,
+          createdAt: "2026-11-27T09:00:00.000Z",
           content: {
-            files: {
-              "App.tsx":
-                "export default function App() {\n  return <h1>Pricing</h1>;\n}\n",
-            },
-            entry: "App.tsx",
+            format: "mermaid",
+            source:
+              "flowchart LR\n  A[Visit pricing] --> B{Pick a plan}\n  B -->|Team| C[Start trial]\n  B -->|Enterprise| D[Talk to sales]\n  C --> E[Invite the team]",
           },
+        },
+      ],
+    },
+    {
+      id: PAGE_MAKING_ID,
+      title: "Mortgage calculator",
+      kind: "page",
+      owner: DANA,
+      conversationId: "launch",
+      versions: [
+        {
+          author: botFor(DANA),
+          note: null,
+          createdAt: "2026-11-26T12:00:00.000Z",
+          content: PAGE_SOURCE,
+          thumbnail: "making",
+        },
+      ],
+    },
+    {
+      id: PAGE_LATER_ID,
+      title: "Launch countdown",
+      kind: "page",
+      owner: DANA,
+      conversationId: "launch",
+      versions: [
+        {
+          author: botFor(DANA),
+          note: null,
+          createdAt: "2026-11-26T11:00:00.000Z",
+          content: PAGE_SOURCE,
+          thumbnail: { after: 2 },
         },
       ],
     },

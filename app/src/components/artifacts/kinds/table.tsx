@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { ALIGN_CLASS, alignOf, CellText } from "./cells";
+import { useArtifactMedium } from "./medium";
 
 export type SortState = { column: number; ascending: boolean } | null;
 
@@ -90,6 +91,7 @@ export function ArtifactTable({
   className?: string;
 }) {
   const [sort, setSort] = useState<SortState>(null);
+  const onPaper = useArtifactMedium() === "print";
   const ordered = sortRows(
     rows.map((cells, position) => ({ cells, position })),
     columns,
@@ -131,18 +133,31 @@ export function ArtifactTable({
                   key={column.key}
                   style={column.width ? { minWidth: column.width } : undefined}
                 >
-                  <button
-                    className={cn(
-                      "flex h-full w-full items-center gap-1.5 px-3 hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-                      align === "right" && "flex-row-reverse text-right",
-                      align === "center" && "justify-center",
-                    )}
-                    onClick={() => setSort(nextSort(sort, index))}
-                    type="button"
-                  >
-                    <span className="truncate">{column.label}</span>
-                    <SortIcon active={active} ascending={sort?.ascending} />
-                  </button>
+                  {onPaper ? (
+                    // Paper can't be sorted: the heading alone.
+                    <span
+                      className={cn(
+                        "flex h-full w-full items-center px-3",
+                        align === "right" && "justify-end text-right",
+                        align === "center" && "justify-center",
+                      )}
+                    >
+                      <span className="truncate">{column.label}</span>
+                    </span>
+                  ) : (
+                    <button
+                      className={cn(
+                        "flex h-full w-full items-center gap-1.5 px-3 hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                        align === "right" && "flex-row-reverse text-right",
+                        align === "center" && "justify-center",
+                      )}
+                      onClick={() => setSort(nextSort(sort, index))}
+                      type="button"
+                    >
+                      <span className="truncate">{column.label}</span>
+                      <SortIcon active={active} ascending={sort?.ascending} />
+                    </button>
+                  )}
                 </TableHead>
               );
             })}

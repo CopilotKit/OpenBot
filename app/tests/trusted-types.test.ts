@@ -224,8 +224,11 @@ const UNAUTHENTICATED = {
 };
 
 /**
- * The one violation that is expected: A2UI's own older copy of Zod tries `new Function("")` once
- * to learn whether it may compile parsers, whatever it is told, and is refused (it then doesn't).
+ * The one violation that is expected here: AG-UI's older copy of Zod (the `zod/v4` in Zod 3.25)
+ * tries `new Function("")` once to learn whether it may compile parsers, and is refused (it then
+ * doesn't). This bundle is made by `Bun.build`; the app's own build makes that copy read the shared
+ * `jitless` (`shareZodSettings` in vite.config.ts), and trusted-types-build.test.ts holds the built
+ * app to no violation at all.
  */
 const ZOD_PROBE_VIOLATION =
   /^TT-VIOLATION require-trusted-types-for Function\|[\s(){}]*$/;

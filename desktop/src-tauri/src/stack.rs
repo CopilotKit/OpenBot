@@ -10624,7 +10624,9 @@ fn main() {
     Start raises the stack with, with the credentials Start mints. The store and its bucket's set-up
     sit on `data` alone and publish nothing, the set-up makes the bucket and switches versioning on,
     the server waits for it and is pointed at it with exactly the settings the server reads, and the
-    store's volume is one a reset and an uninstall claim (`ordinary_project_volume`).
+    store's volume is one a reset and an uninstall claim (`ordinary_project_volume`). With the ports
+    Start records, the server is also given its artifacts host, a port of its own on 127.0.0.1, so a
+    page artifact can be framed.
 
     With `OPENBOT_RENDERED_COMPOSE` set, the rendered file is written there too, for running the
     stack on a machine with an engine.
@@ -10637,6 +10639,14 @@ fn main() {
         std::fs::write(
             root.join("docker-compose.yml"),
             include_str!("../../../docker-compose.yml"),
+        )
+        .unwrap();
+        // The ports Start records in `.env`, which Compose reads for the file's `${...}`.
+        let ports = crate::env::Ports::default();
+        crate::env::write(
+            &root.join(".env"),
+            &ports.settings(),
+            &std::collections::BTreeMap::new(),
         )
         .unwrap();
         let secrets: Secrets = crate::env::MINTED
@@ -10721,9 +10731,48 @@ fn main() {
         ] {
             assert_eq!(environment[name], value, "{name}");
         }
+        /*
+         * The artifacts host, where an artifact's page is served for the app to frame: a port of
+         * its own on 127.0.0.1 and nowhere else, published to this same server, and named to it.
+         * Without it the server framed no page and every one read "This page can't be shown here".
+         * Never on [::1] (IPv6 loopback can be off) and never on any other interface: Desktop has
+         * no public address and makes no public links.
+         */
+        let artifacts = ports.artifacts.to_string();
+        assert_eq!(
+            environment["ARTIFACTS_PUBLIC_HOST"],
+            format!("127.0.0.1:{artifacts}").as_str()
+        );
+        let published: Vec<(&str, &str, u64)> = server["ports"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|port| {
+                (
+                    port["host_ip"].as_str().unwrap_or(""),
+                    port["published"].as_str().unwrap_or(""),
+                    port["target"].as_u64().unwrap_or(0),
+                )
+            })
+            .collect();
+        let on_artifacts: Vec<_> = published
+            .iter()
+            .filter(|(_, port, _)| *port == artifacts)
+            .collect();
+        assert_eq!(
+            on_artifacts,
+            vec![&("127.0.0.1", artifacts.as_str(), 3001)],
+            "{published:?}"
+        );
+        for (_, port, _) in &published {
+            assert_ne!(port, &"", "a port nothing names: {published:?}");
+        }
+        assert!(published
+            .iter()
+            .all(|(ip, _, _)| matches!(*ip, "127.0.0.1" | "::1")));
+        assert_ne!(ports.artifacts, ports.app);
         // The artifacts store reads its own keys only: none under the files store's S3 names.
         for absent in [
-            "ARTIFACTS_PUBLIC_HOST",
             "S3_BUCKET",
             "FILES_STORE",
             "S3_ACCESS_KEY_ID",
@@ -10999,11 +11048,20 @@ fn main() {
             let mut published = 0;
             for (_, service) in before["services"].as_object_mut().unwrap() {
                 if let Some(ports) = service.get_mut("ports").and_then(serde_json::Value::as_array_mut) {
-                    // Each published port is on both loopbacks; the server publishes two.
-                    let both = ports.len();
-                    assert_eq!(both % 2, 0, "the released port pattern must exercise dual loopback");
+                    // Each published port is on both loopbacks (the server publishes two), except
+                    // the artifacts host's, which is on 127.0.0.1 alone.
+                    let ipv6: Vec<serde_json::Value> = ports
+                        .iter()
+                        .filter(|port| port["host_ip"] == "::1")
+                        .cloned()
+                        .collect();
+                    assert!(!ipv6.is_empty(), "the released port pattern must exercise dual loopback");
+                    for twin in &ipv6 {
+                        assert!(ports.iter().any(|port| port["host_ip"] == "127.0.0.1"
+                            && port["published"] == twin["published"]
+                            && port["target"] == twin["target"]));
+                    }
                     ports.retain(|port| port["host_ip"] == "127.0.0.1");
-                    assert_eq!(ports.len(), both / 2);
                     published += 1;
                 }
             }

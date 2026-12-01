@@ -10,11 +10,15 @@ import {
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import {
+  chartData,
+  filteredRows,
+  initialFilterState,
+} from "@openbot/shared/artifacts/dashboard-data";
 import { act } from "@testing-library/react";
 import type { Root } from "react-dom/client";
 import { mountPrint } from "@/artifact-print/app";
 import type { PrintJob } from "@/artifact-print/contract";
-import { chartData, filteredRows } from "@/artifact-print/dashboard-data";
 import viteConfig, { buildPages } from "../vite.config";
 import { DASHBOARD, DECK, JOBS } from "./artifact-print.fixture";
 import { settleReactWork } from "./settle-react-work";
@@ -116,21 +120,26 @@ describe("the print page", () => {
     expect(slides[1]?.querySelector("footer")?.textContent).toBe(
       "Q3 business review · Internal2",
     );
+    // Drawn by the app's own slide: every slide is the in-app renderer's, in a printed page.
+    for (const slide of slides)
+      expect(slide.querySelector('[data-slot="slide"]')).not.toBeNull();
     // Every chart type, the stored image and the web image's placeholder.
     expect(
       new Set(
-        [...page.container.querySelectorAll("[data-print-chart]")].map(
-          (chart) => chart.getAttribute("data-print-chart"),
-        ),
+        [
+          ...page.container.querySelectorAll('[data-slot="artifact-chart"]'),
+        ].map((chart) => chart.getAttribute("data-chart")),
       ),
     ).toEqual(new Set(["bar", "line", "area", "pie", "progress"]));
     expect(
       page.container.querySelector('img[src^="data:image/svg+xml"]'),
     ).not.toBeNull();
     expect(
-      page.container.querySelector("[data-print-image-placeholder]")
+      page.container.querySelector('[data-slot="artifact-image-placeholder"]')
         ?.textContent,
     ).toBe("Map of partner offices across Europe");
+    // Nothing on a printed slide can be pressed.
+    expect(page.container.querySelectorAll("button").length).toBe(0);
     expect(document.documentElement.classList.contains("dark")).toBe(false);
     expect(requests).toEqual([]);
   });
@@ -153,7 +162,9 @@ describe("the print page", () => {
       "[data-print-figure]",
     );
     expect(figure?.style.width).toBe("642px");
-    expect(figure?.querySelector('[data-print-chart="bar"]')).not.toBeNull();
+    expect(
+      figure?.querySelector('[data-slot="artifact-chart"][data-chart="bar"]'),
+    ).not.toBeNull();
     expect(figure?.textContent).toContain("Bookings by region");
     expect(requests).toEqual([]);
     const refused = await print({
@@ -175,15 +186,19 @@ describe("the print page", () => {
       "[data-print-page='document']",
     );
     expect(article?.querySelector("h1")?.textContent).toBe("Q3 review: EMEA");
-    expect(page.container.querySelectorAll("[data-print-chart]").length).toBe(
-      1,
-    );
-    expect(page.container.querySelectorAll("[data-print-metric]").length).toBe(
-      3,
-    );
-    expect(page.container.querySelectorAll("[data-print-callout]").length).toBe(
-      3,
-    );
+    // The app's own document, with its chart, figures and notes.
+    expect(article?.querySelector('[data-kind="document"]')).not.toBeNull();
+    expect(
+      page.container.querySelectorAll('[data-slot="artifact-chart"]').length,
+    ).toBe(1);
+    for (const figure of ["$1,620,000", "New logos", "Churn"])
+      expect(page.container.textContent).toContain(figure);
+    for (const note of [
+      "APAC pipeline",
+      "Renewal at risk",
+      "EMEA finishes the year 16% ahead",
+    ])
+      expect(page.container.textContent).toContain(note);
     expect(page.container.textContent).toContain("Northwind Traders");
     expect(page.container.textContent).toContain(
       "We had our first workflow live",
@@ -203,9 +218,11 @@ describe("the print page", () => {
   test("draws a dashboard with every widget type, its filters applied and said", async () => {
     const page = await print(JOBS.dashboard);
     expect(page.ready).toBe("true");
-    const widgets = [
-      ...page.container.querySelectorAll("[data-print-widget]"),
-    ].map((widget) => widget.getAttribute("data-print-widget"));
+    // The app's own dashboard: its widgets, and no filter controls on paper.
+    const widgets = [...page.container.querySelectorAll("[data-widget]")].map(
+      (widget) => widget.getAttribute("data-widget"),
+    );
+    expect(page.container.querySelector('[role="combobox"]')).toBeNull();
     expect(new Set(widgets)).toEqual(
       new Set([
         "metric",
@@ -224,8 +241,11 @@ describe("the print page", () => {
     // Revenue for EMEA only (the Region filter), against EMEA's target: 2,915,000 vs 2,655,000.
     expect(page.container.textContent).toContain("$2,915,000");
     expect(page.container.textContent).toContain("+9.8%");
-    // The table is sorted by value and cut to its limit.
-    expect(page.container.textContent).toContain("6 of 8 rows");
+    // The table is cut to its limit, every row of it on paper.
+    expect(
+      page.container.querySelectorAll('[data-widget-id="top-deals"] tbody tr')
+        .length,
+    ).toBe(6);
     expect(requests).toEqual([]);
   });
 
@@ -288,7 +308,7 @@ describe("dashboard data", () => {
     const data = chartData(
       widget,
       pipeline,
-      filteredRows(pipeline, DASHBOARD.filters),
+      filteredRows(pipeline, DASHBOARD.filters, initialFilterState(DASHBOARD)),
     );
     expect(data.labels).toEqual(["Negotiation", "Proposal", "Qualified"]);
     expect(data.series.map((line) => line.name)).toEqual([

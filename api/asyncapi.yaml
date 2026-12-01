@@ -142,7 +142,7 @@ channels:
     title: Artifact events
     description: >-
       What changed about one artifact while somebody has it open: who may
-      see it changed, or the viewer's own access ended. Opened by every
+      see it changed, it was renamed, or the viewer's own access ended. Opened by every
       open viewer of an artifact, on the app's address or on the artifacts
       address (the host of the artifact's link). Signed in the way the
       viewer is: the web app's session on either address, the cookie an
@@ -970,8 +970,8 @@ components:
       name: artifactAccessChanged
       title: Artifact access changed
       summary: >-
-        Who may see or edit the artifact changed. Read its sharing and the
-        viewer's own access again.
+        Who may see or edit the artifact changed, or it was renamed. Read
+        its sharing, the viewer's own access and the artifact again.
       payload:
         $ref: "#/components/schemas/ArtifactAccessChanged"
     ArtifactAccessEnded:
@@ -1480,10 +1480,10 @@ components:
     ArtifactAccessChanged:
       type: object
       description: >-
-        A hint that who may see or edit the artifact changed: read its
-        sharing (getArtifactSharing) and the artifact again. Sent to every
-        open viewer who can still view it, so an editor made a viewer stops
-        offering to edit.
+        A hint that who may see or edit the artifact changed, or that it was
+        renamed: read its sharing (getArtifactSharing) and the artifact again.
+        Sent to every open viewer who can still view it, so an editor made a
+        viewer stops offering to edit, and an open viewer shows the new title.
       required:
         - artifactId
         - organizationId

@@ -6,6 +6,7 @@ export function GalleryFrame({
   caption,
   action,
   className,
+  pendingTitle,
   children,
 }: {
   /** For a frame placed in a layout of its own, such as a dashboard's grid: its width and margin. */
@@ -15,6 +16,8 @@ export function GalleryFrame({
   caption?: string;
   /** Buttons that act on what is shown, drawn beside the title rather than under the body. */
   action?: ReactNode;
+  /** Keep the title row in place while the first arguments are arriving. */
+  pendingTitle?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -25,11 +28,15 @@ export function GalleryFrame({
         className,
       )}
     >
-      {(title || action) && (
+      {(title || action || pendingTitle) && (
         <figcaption className="flex items-start justify-between gap-4 border-b border-border px-4 py-3">
           <div className="min-w-0">
             {title ? (
               <p className="truncate text-sm font-medium">{title}</p>
+            ) : pendingTitle ? (
+              <div className="flex h-5 w-32 items-center">
+                <GalleryPlaceholder className="h-2.5 w-full" />
+              </div>
             ) : null}
             {caption ? (
               <p className="mt-0.5 text-xs text-muted-foreground">{caption}</p>
@@ -40,6 +47,19 @@ export function GalleryFrame({
       )}
       <div className="px-4 py-3">{children}</div>
     </figure>
+  );
+}
+
+/** A decorative part of a loading component. Its parent supplies the status. */
+export function GalleryPlaceholder({ className }: { className: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "image-painting block rounded-md bg-muted-foreground/15",
+        className,
+      )}
+    />
   );
 }
 

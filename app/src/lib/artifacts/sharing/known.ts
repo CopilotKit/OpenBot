@@ -139,6 +139,22 @@ export function audienceChoice(
   };
 }
 
+/**
+ * Why this OpenBot can't reach anybody outside it, when it has no public address (the server says
+ * public links are `unavailable`), or null when it has one. The Share dialog then offers neither
+ * "Anyone with the link" nor invitations by email, and says this instead. OpenBot Desktop (the
+ * personal edition) runs on the person's own computer; OpenBot Cloud is where sharing reaches anyone.
+ */
+export function noPublicAddress(
+  sharing: Pick<ArtifactSharing, "policy">,
+  edition: "team" | "personal" | undefined,
+): string | null {
+  if (knownPolicy(sharing.policy.publicLinks) !== "unavailable") return null;
+  return edition === "personal"
+    ? "This OpenBot runs only on your computer, so nobody else can open its links. To share with anyone, use OpenBot Cloud."
+    : "This OpenBot has no public address, so people outside the organization can't open its links or be invited.";
+}
+
 /** Why outside people can't be invited, or null when they can. */
 export function outsideInvitesUnavailable(
   sharing: Pick<ArtifactSharing, "policy">,

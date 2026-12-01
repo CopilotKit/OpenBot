@@ -11,6 +11,7 @@ import type {
   ArtifactKind,
   ArtifactListView,
   ArtifactPage,
+  ArtifactThumbnail,
   ArtifactVersion,
   ArtifactVersionContent,
 } from "@/lib/api/generated/model";
@@ -22,6 +23,7 @@ export type {
   ArtifactKind,
   ArtifactListView,
   ArtifactSummary,
+  ArtifactThumbnail,
   ArtifactVersion,
   ArtifactVersionContent,
   ArtifactVisibility,
@@ -48,6 +50,9 @@ export const artifactKeys = {
   /** A version is written once and never changes, so its content is kept for good. */
   version: (artifactId: string, version: number) =>
     ["artifacts", "version", artifactId, version] as const,
+  /** A page version's still picture, asked for again while the server is still making it. */
+  thumbnail: (artifactId: string, version: number) =>
+    ["artifacts", "thumbnail", artifactId, version] as const,
 };
 
 const PAGE = 48;
@@ -126,6 +131,37 @@ export function artifactVersionQueryOptions(
         fallback: `Couldn't load version ${version}.`,
       }),
     staleTime: Number.POSITIVE_INFINITY,
+  });
+}
+
+/** How often a page's picture is asked for again while the server makes it, and how many times. */
+const THUMBNAIL_POLL_MS = 3_000;
+const THUMBNAIL_POLLS = 40;
+
+/**
+ * A page version's still picture (`thumbnail` of the version read), for a glimpse whose first read
+ * came before the picture was made. Read again every few seconds while there is none, a bounded
+ * number of times, apart from the version's own entry, so a viewer showing that version keeps its
+ * frame's address and doesn't load the page again. Null while there is none.
+ */
+export function artifactThumbnailQueryOptions(
+  artifactId: string,
+  version: number,
+) {
+  return queryOptions({
+    queryKey: artifactKeys.thumbnail(artifactId, version),
+    queryFn: async ({ signal }): Promise<ArtifactThumbnail | null> =>
+      (
+        await getArtifactVersion(organizationId(), artifactId, version, {
+          signal,
+          fallback: `Couldn't load version ${version}.`,
+        })
+      ).thumbnail ?? null,
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchInterval: (query) =>
+      query.state.data === null && query.state.dataUpdateCount < THUMBNAIL_POLLS
+        ? THUMBNAIL_POLL_MS
+        : false,
   });
 }
 

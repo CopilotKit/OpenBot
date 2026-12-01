@@ -100,6 +100,25 @@ const HEADS: Record<string, string> = {
 };
 BODIES.palette = `<p id="note" style="color:var(--muted);border:1px solid var(--border)">Annual fixed rate</p>`;
 
+/**
+ * A page that handles its forms in script, as a Bot writes one: a question with a submit button, and
+ * a search box with none (Enter submits it).
+ */
+BODIES.forms = `<form id="ask"><input id="question" name="question" required><button id="go">Ask</button></form>
+<form id="find"><input id="term" name="term"></form>
+<p id="out"></p>
+<script>
+document.getElementById("ask").addEventListener("submit", function (event) {
+  event.preventDefault();
+  var by = event.submitter ? event.submitter.id : "none";
+  document.getElementById("out").textContent += "ask:" + document.getElementById("question").value + ":" + by + ";";
+});
+document.getElementById("find").addEventListener("submit", function (event) {
+  event.preventDefault();
+  document.getElementById("out").textContent += "find:" + document.getElementById("term").value + ";";
+});
+</script>`;
+
 /** A page whose load is held back while the attacker posts, so its runtime hears them first. */
 const SLOW = new Set(["victim"]);
 BODIES.victim = BODIES.basic;
@@ -485,6 +504,40 @@ describe.skipIf(!asked)("the artifact bridge in Chromium", () => {
         "https://example.com/opened",
       ]);
       // The page stayed where it was: no second load, so no "left itself".
+      expect(
+        (await events(page, "art")).filter((event) => event.type === "error"),
+      ).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  /*
+   * FOUND IN THE SECOND END-TO-END RUN. A Bot's "ask the model" page put its question in a form and
+   * handled `submit` in script. In the sandbox (no allow-forms) the browser dropped the submission
+   * before that handler ran, so pressing Ask did nothing: no consent question, no answer.
+   */
+  test("a form the page handles in script submits: the button, Enter, requestSubmit, after the field checks", async () => {
+    const page = await openHost();
+    try {
+      const frame = await mount(page, "art", "forms");
+      const out = () => frame.locator("#out").innerText();
+      // A required field left empty: the browser's own check stops it, as a submission would be.
+      await frame.click("#go");
+      expect(await out()).toBe("");
+      await frame.fill("#question", "why");
+      await frame.click("#go");
+      await frame.fill("#question", "how");
+      await frame.press("#question", "Enter");
+      await frame.fill("#term", "plans");
+      await frame.press("#term", "Enter");
+      await frame.evaluate(() =>
+        (document.getElementById("ask") as HTMLFormElement).requestSubmit(),
+      );
+      expect(await out()).toBe(
+        "ask:why:go;ask:how:go;find:plans;ask:how:none;",
+      );
+      // Nothing was sent anywhere: the page is still the same page.
       expect(
         (await events(page, "art")).filter((event) => event.type === "error"),
       ).toEqual([]);

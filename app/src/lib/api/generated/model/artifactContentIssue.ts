@@ -21,4 +21,19 @@ export interface ArtifactContentIssue {
    * @maxLength 2000
    */
   message: string;
+  /**
+   * For a page's build, the file it is in, by its path. A package's own file starts node_modules/.
+   * @maxLength 1000
+   */
+  file?: string;
+  /**
+   * For a page's build, the line in file, counted from 1.
+   * @minimum 1
+   */
+  line?: number;
+  /**
+   * For a page's build, the column on that line, counted from 1.
+   * @minimum 1
+   */
+  column?: number;
 }

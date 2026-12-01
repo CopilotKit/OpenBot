@@ -24,6 +24,7 @@ import {
   IconPinnedOff,
   IconShare,
   IconShieldCheck,
+  IconTrash,
 } from "@/components/icons";
 import { copyText } from "@/components/settings/linked-accounts";
 import { Button } from "@/components/ui/button";
@@ -32,6 +33,7 @@ import {
   DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -47,7 +49,9 @@ import { toast } from "@/components/ui/toast";
 import { accessEndedSentence, useArtifactEvents } from "@/lib/artifacts/events";
 import { VIEWER_REFRESH_MS } from "@/lib/artifacts/live";
 import {
+  deleteArtifactMutationOptions,
   duplicateArtifactMutationOptions,
+  forgetArtifact,
   restoreArtifactVersionMutationOptions,
   setArtifactPinnedMutationOptions,
 } from "@/lib/artifacts/mutations";
@@ -98,6 +102,11 @@ export type ArtifactViewerProps = {
   inApp?: boolean;
   /** Where a duplicate opens once it is made. */
   onOpenArtifact?: (artifactId: string) => void;
+  /**
+   * Where the person goes once they delete it: away from the viewer, which has nothing left to
+   * show. Delete is offered only where this is given, and only to the owner.
+   */
+  onDeleted?: () => void | Promise<void>;
 };
 
 /** What a person reads when an artifact can't be opened: gone, or never theirs to open. */
@@ -166,6 +175,7 @@ function Opened({
   fullScreen,
   inApp = true,
   onOpenArtifact,
+  onDeleted,
 }: ArtifactViewerProps & { artifact: Artifact; outside: boolean }) {
   const me = useQuery({ ...currentUserQueryOptions(), enabled: !outside }).data
     ?.id;
@@ -187,6 +197,7 @@ function Opened({
   // What the person picked in the artifact to comment on, and Page permissions open.
   const [selection, setSelection] = useState<CommentSelection | null>(null);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const previewRef = useRef<HTMLDivElement>(null);
   // Comments, presence and a page's capabilities are for people in the organization alone.
   const together = !outside;
@@ -227,6 +238,8 @@ function Opened({
   );
   const duplicate = useMutation(duplicateArtifactMutationOptions(queryClient));
   const pin = useMutation(setArtifactPinnedMutationOptions(queryClient));
+  const remove = useMutation(deleteArtifactMutationOptions(queryClient));
+  const canDelete = artifact.canDelete && !outside && inApp && !!onDeleted;
 
   const files = content.data
     ? sourceFiles(artifact.kind, content.data.content)
@@ -395,6 +408,18 @@ function Opened({
                     </DropdownMenuItem>
                   </>
                 ) : null}
+                {canDelete ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={() => setDeleting(true)}
+                      variant="destructive"
+                    >
+                      <IconTrash />
+                      Delete
+                    </DropdownMenuItem>
+                  </>
+                ) : null}
               </>
             )}
           </DropdownMenuContent>
@@ -473,7 +498,9 @@ function Opened({
           className={cn("flex min-h-0 flex-1 flex-col", wide && "lg:flex-row")}
         >
           <Tabs
-            className="min-h-0 flex-1 gap-0"
+            // min-w-0: wide, the artifact and its comments share a row, and what the artifact holds
+            // (a deck drawn at its own size, a wide sheet) must not push the comments off screen.
+            className="min-h-0 min-w-0 flex-1 gap-0"
             onValueChange={(value) => setTab(value as Tab)}
             value={tab}
           >
@@ -555,6 +582,61 @@ function Opened({
             <DialogBody className="mt-4 overflow-y-auto">
               <PagePermissions artifactId={artifact.id} />
             </DialogBody>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+      {canDelete ? (
+        <Dialog
+          onOpenChange={(next) => (next ? undefined : setDeleting(false))}
+          open={deleting}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Delete “{artifact.title}”?</DialogTitle>
+              <DialogDescription>
+                Every version, its comments and its link go for everyone it was
+                shared with. You can't undo this.
+              </DialogDescription>
+            </DialogHeader>
+            {remove.error ? (
+              <p className="text-destructive text-sm" role="alert">
+                {failureSaid(remove.error)}
+              </p>
+            ) : null}
+            <DialogFooter className="mt-4">
+              <Button
+                onClick={() => setDeleting(false)}
+                size="sm"
+                variant="outline"
+              >
+                Cancel
+              </Button>
+              <Button
+                disabled={remove.isPending}
+                onClick={() =>
+                  remove.mutate(
+                    { artifactId: artifact.id },
+                    {
+                      onSuccess: () => {
+                        setDeleting(false);
+                        toast.add({
+                          title: `Deleted “${artifact.title}”`,
+                          type: "success",
+                        });
+                        // Away first, then drop its reads: the viewer never reads it again.
+                        void Promise.resolve(onDeleted?.()).then(() =>
+                          forgetArtifact(queryClient, artifact.id),
+                        );
+                      },
+                    },
+                  )
+                }
+                size="sm"
+                variant="destructive"
+              >
+                {remove.isPending ? "Deleting…" : "Delete"}
+              </Button>
+            </DialogFooter>
           </DialogContent>
         </Dialog>
       ) : null}
