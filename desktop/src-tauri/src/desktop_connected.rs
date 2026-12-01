@@ -24,6 +24,12 @@ pub const NOTHING_HERE: &str = "This app is connected to an OpenBot that runs so
 /// Told to the setup window while OpenBot shows in connected mode: `{ kind, message }`.
 pub const ENDED_EVENT: &str = "connection-ended";
 
+/// How `sign_in_refused`'s refusal starts when the sign-in is kept because OpenBot could not be
+/// asked: no answer, a 5xx, a 429. The page waits for OpenBot, and asks again.
+pub const KEPT_UNREACHABLE: &str = "unreachable";
+/// And when OpenBot takes the sign-in: the page's refusal is not the sign-in's, and it asks again.
+pub const KEPT_SIGNED_IN: &str = "signed-in";
+
 /// The connection this session holds, and what the setup window is to be told next.
 #[derive(Default)]
 pub struct State {
@@ -478,7 +484,7 @@ pub fn show_connected_at<R: tauri::Runtime>(
             "OpenBot isn't connected to an address. Choose where OpenBot runs.",
         ));
     };
-    let metadata = address::probe(address)?;
+    let metadata = probe_saved(address)?;
     let session = sign_in::resume(address, &metadata, store(app))?;
     show(
         app,
@@ -532,6 +538,45 @@ pub async fn use_this_computer<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> R
 #[tauri::command]
 pub async fn take_connection_notice<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Option<Notice> {
     state(&app).connected.notice.lock().unwrap().take()
+}
+
+/**
+OpenBot's page was refused as not signed in: whether the sign-in has ended, decided by asking
+OpenBot (`sign_in::Session::check_refused`). Ended only when OpenBot itself refused it, and then as
+when the relay finds it ended (`session_ended`): forgotten, the relay stopped, and the setup window
+saying why. Anything else keeps it, and the refusal says which (`KEPT_UNREACHABLE`,
+`KEPT_SIGNED_IN`).
+*/
+pub fn sign_in_refused_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(), String> {
+    let Some(session) = live_session(app) else {
+        return Err(format!(
+            "{KEPT_UNREACHABLE}: OpenBot isn't showing through this app, so the sign-in is kept"
+        ));
+    };
+    match session.check_refused() {
+        Ok(()) => Err(format!(
+            "{KEPT_SIGNED_IN}: the OpenBot at {} takes this sign-in",
+            session.host()
+        )),
+        Err(problem)
+            if openbot_desktop_lib::connected::kind_of(&problem) == Some(Kind::SessionEnded) =>
+        {
+            log::info!(
+                "[connect] the page was refused, and the OpenBot at {} has ended the sign-in: {}",
+                session.host(),
+                problem.detail.as_deref().unwrap_or("")
+            );
+            session_ended(app, session.host());
+            Ok(())
+        }
+        Err(problem) => {
+            log::info!(
+                "[connect] the page was refused, and the sign-in is kept: {}",
+                problem.detail.as_deref().unwrap_or(&problem.said)
+            );
+            Err(format!("{KEPT_UNREACHABLE}: {}", problem.said))
+        }
+    }
 }
 
 /// The setup window's next `take_connection_notice` says to open at the choice of where OpenBot
@@ -669,7 +714,7 @@ fn show_connected_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<()
             "OpenBot isn't connected to an address. Choose where OpenBot runs.",
         ));
     };
-    let metadata = address::probe(address)?;
+    let metadata = probe_saved(address)?;
     let session = sign_in::resume(address, &metadata, store(app))?;
     show(
         app,
@@ -677,6 +722,25 @@ fn show_connected_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<()
         chosen.organization_id.as_deref(),
         "/",
     )
+}
+
+/**
+The OpenBot on record, asked again before its saved sign-in is used. It was an OpenBot when the
+person signed in to it, so an answer that isn't one is something in between (a Wi-Fi network's
+sign-in page, a proxy's error page) and is said as out of reach: the sign-in is kept, and the setup
+window waits for that OpenBot (`App.tsx`) and never shows it as signed out.
+*/
+pub(crate) fn probe_saved(saved: &str) -> Result<address::Metadata, Problem> {
+    address::probe(saved).map_err(|problem| {
+        if openbot_desktop_lib::connected::kind_of(&problem) == Some(Kind::NotOpenBot) {
+            Kind::Unreachable.problem(
+                &openbot_desktop_lib::connected::host_of(saved),
+                problem.detail.unwrap_or(problem.said),
+            )
+        } else {
+            problem
+        }
+    })
 }
 
 /// Start the relay for `session` and point the window at it, at the app's page `to`.
@@ -969,6 +1033,20 @@ pub(crate) fn use_for_test<R: tauri::Runtime>(
 ) {
     *state(app).connected.config_dir.lock().unwrap() = Some(config_dir);
     *state(app).connected.store.lock().unwrap() = Some(store);
+}
+
+/// As `show` leaves things for `session`, with a real relay in front of it, without the window
+/// going anywhere: what a test of the page's commands needs. Returns the relay's origin.
+#[cfg(test)]
+pub(crate) fn show_for_test<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    session: Arc<sign_in::Session>,
+) -> String {
+    let relay = relay::Relay::start(session.clone(), None, |_| {}).unwrap();
+    let origin = relay.origin();
+    *state(app).connected.live.lock().unwrap() = Some(Live { relay, session });
+    crate::trust_owned_app(app, &origin);
+    origin
 }
 
 /// As `show` leaves things once a relay is up at `origin`: taken to be showing, and trusted.

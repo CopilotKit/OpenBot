@@ -3135,6 +3135,12 @@
           "markdownDescription": "Enables the settle_ai_connection command without any pre-configured scope."
         },
         {
+          "description": "Enables the sign_in_refused command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-sign-in-refused",
+          "markdownDescription": "Enables the sign_in_refused command without any pre-configured scope."
+        },
+        {
           "description": "Enables the sign_out command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:allow-sign-out",
@@ -3385,6 +3391,12 @@
           "type": "string",
           "const": "openbot-desktop:deny-settle-ai-connection",
           "markdownDescription": "Denies the settle_ai_connection command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sign_in_refused command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-sign-in-refused",
+          "markdownDescription": "Denies the sign_in_refused command without any pre-configured scope."
         },
         {
           "description": "Denies the sign_out command without any pre-configured scope.",

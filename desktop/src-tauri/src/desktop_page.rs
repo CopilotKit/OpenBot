@@ -44,7 +44,9 @@
 //! are granted both too (`capabilities/default.json`).
 //!
 //! And where OpenBot runs (`connection`, `sign_out`, `change_connection`, `set_organization`): on
-//! this computer, or at an address the app is connected to (`desktop_connected`). While it is
+//! this computer, or at an address the app is connected to (`desktop_connected`). And
+//! `sign_in_refused`: the page was refused as not signed in, and the desktop decides whether the
+//! sign-in has really ended. While it is
 //! connected, `status` answers the app's own facts only, and what is about an OpenBot on this
 //! computer (`restart`, `stop`, `intelligence`, `ai_connection`, `change_ai_connection`) is refused.
 //!
@@ -68,9 +70,10 @@ pub const PLUGIN: &str = "openbot-desktop";
 pub const QUIT_SHORTCUT_PAGE: &str = include_str!("quit-shortcut.js");
 
 /// The permissions a page needs for every command here.
-pub const PERMISSIONS: [&str; 42] = [
+pub const PERMISSIONS: [&str; 43] = [
     "openbot-desktop:allow-connection",
     "openbot-desktop:allow-sign-out",
+    "openbot-desktop:allow-sign-in-refused",
     "openbot-desktop:allow-change-connection",
     "openbot-desktop:allow-set-organization",
     "openbot-desktop:allow-appearance",
@@ -182,6 +185,27 @@ async fn sign_out(app: tauri::AppHandle) -> Result<(), String> {
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+/**
+OpenBot refused the page as not signed in (a 401 from `/api/me`): whether the sign-in has really
+ended is decided here, where the sign-in is (`desktop_connected::sign_in_refused_now`). Never a
+sign-out of its own.
+
+Answers nothing once OpenBot itself has refused it (`invalid_grant` to a refresh, or 401 to a token
+it has just issued): the sign-in is forgotten and the setup window says why, as when it ends while
+OpenBot shows. The page asking goes with it. Refused, with the sign-in kept, otherwise: the refusal
+starts with `unreachable` when OpenBot could not be asked (no answer, a 5xx, a 429), and with
+`signed-in` when it takes the sign-in, and the page asks again. A page from before this command
+signs out (`sign_out`) as it always did.
+*/
+#[tauri::command]
+pub async fn sign_in_refused<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::desktop_connected::sign_in_refused_now(&app)
+    })
+    .await
+    .map_err(|error| format!("{}: {error}", crate::desktop_connected::KEPT_UNREACHABLE))?
 }
 
 /// Settings' Change on where OpenBot runs: the setup window at that choice, after signing out of
@@ -627,6 +651,7 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             zoom,
             connection,
             sign_out,
+            sign_in_refused,
             change_connection,
             set_organization,
             move_to_cloud,
@@ -668,7 +693,7 @@ mod tests {
     /// The two 1Password commands are the page's own, each with its permission, listed once.
     #[test]
     fn the_page_may_ask_the_two_1password_commands() {
-        assert_eq!(super::PERMISSIONS.len(), 42);
+        assert_eq!(super::PERMISSIONS.len(), 43);
         for permission in [
             "openbot-desktop:allow-onepassword-available",
             "openbot-desktop:allow-onepassword-fill",

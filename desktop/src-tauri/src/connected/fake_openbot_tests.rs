@@ -10,7 +10,13 @@ loopback port that answers the addresses the app uses as the real one does.
   back with a code or with `error=access_denied`;
 - the token endpoint: form-encoded, the client's id in the body, the verifier really checked
   against the challenge, a code that burns on its first use (right or wrong), and refresh tokens
-  that rotate, where one used a second time answers `invalid_grant` and ends the family;
+  that rotate as the request arrives. As OpenBot's Better Auth does, a refresh token used again
+  within `REUSE_WINDOW` of its rotation gets the same answer back, so a client whose answer was
+  lost on the way can claim it; used again after that, it answers `invalid_grant` and ends the
+  whole family;
+- on request, a token answer decided and then lost: the connection closed before it is sent
+  (`drop_token_answers`), and the whole server gone from the network and back on the same port
+  (`go_offline`, `come_back_online`);
 - revocation (RFC 7009);
 - `/api/copilotkit/info` and a few `/api/v2` addresses that honour a Bearer access token and nothing else, one
   of them a stream and one a WebSocket;
@@ -37,7 +43,16 @@ use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// How long OpenBot answers a rotated refresh token, used again, with the answer it gave: 120 s at
+/// the real one, a few seconds here so a test can wait it out. Desktop's own replay
+/// (`sign_in::REPLAY_FOR`) is made shorter than this in the same proportion.
+pub const REUSE_WINDOW: Duration = Duration::from_secs(3);
+
+/// The header an answer carries, inside the stand-in only, when its connection is to be closed in
+/// place of sending it (`drop_token_answers`).
+const DROP: &str = "x-fake-drop-the-answer";
 
 /// What is listening at the address.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -92,6 +107,9 @@ fn api_scopes() -> Vec<&'static str> {
         .filter_map(|line| line.trim().split_once(": ").map(|(name, _)| name))
         .collect()
 }
+
+/// The scope a token answer says it granted: what Desktop asks for.
+pub const GRANTED_SCOPE: &str = "openbot offline_access";
 
 /// What the metadata's `scopes_supported` lists at an OpenBot of this shape.
 pub fn listed_scopes(shape: &Shape) -> Vec<String> {
@@ -159,12 +177,30 @@ struct State {
     gateway_answered: Vec<u16>,
     /// Paths answered 429 for now, with the `Retry-After` each says: see `rate_limit`.
     rate_limited: HashMap<String, u64>,
+    /// Each rotated refresh token, when it was rotated and the answer it got, for a use again
+    /// within `reuse_window`.
+    rotated: HashMap<String, (Instant, serde_json::Value)>,
+    /// `REUSE_WINDOW`, or what a test set (`reuse_window`); zero is an OpenBot from before it.
+    reuse_window: Duration,
+    /// Rotated refresh tokens answered again with the answer they got, in order.
+    replayed: Vec<String>,
+    /// Families ended because a refresh token was used again after its window.
+    families_ended: usize,
+    /// How many more token answers are decided and then lost (`drop_token_answers`).
+    drop_token_answers: usize,
+    /// What `/api/copilotkit/info` answers whatever the token (`info_answers`).
+    info_forced: Option<u16>,
 }
 
 pub struct FakeOpenBot {
     address: String,
     state: Arc<Mutex<State>>,
-    _runtime: tokio::runtime::Runtime,
+    shape: Shape,
+    /// The task accepting connections, while it is on the network.
+    serving: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// Bumped to close every open connection at once (`go_offline`).
+    cut: tokio::sync::watch::Sender<u64>,
+    runtime: tokio::runtime::Runtime,
 }
 
 type Body = BoxBody<Bytes, Infallible>;
@@ -209,15 +245,38 @@ impl FakeOpenBot {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
-        let state = Arc::new(Mutex::new(State::default()));
+        let state = Arc::new(Mutex::new(State {
+            reuse_window: REUSE_WINDOW,
+            ..State::default()
+        }));
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .build()
             .unwrap();
-        let (serving_state, serving_address) = (state.clone(), address.clone());
-        runtime.spawn(async move {
-            let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+        let (cut, _) = tokio::sync::watch::channel(0);
+        let openbot = Self {
+            address,
+            state,
+            shape,
+            serving: Mutex::new(None),
+            cut,
+            runtime,
+        };
+        let listener = {
+            let _inside = openbot.runtime.enter();
+            tokio::net::TcpListener::from_std(listener).unwrap()
+        };
+        openbot.serve(listener);
+        openbot
+    }
+
+    /// Accept connections on `listener` and answer them, until `go_offline`.
+    fn serve(&self, listener: tokio::net::TcpListener) {
+        let (serving_state, serving_address, shape) =
+            (self.state.clone(), self.address.clone(), self.shape.clone());
+        let cut = self.cut.subscribe();
+        let accepting = self.runtime.spawn(async move {
             loop {
                 let Ok((stream, _)) = listener.accept().await else {
                     return;
@@ -227,6 +286,7 @@ impl FakeOpenBot {
                     serving_address.clone(),
                     shape.clone(),
                 );
+                let mut cut = cut.clone();
                 tokio::spawn(async move {
                     let answered = Arc::new(std::sync::atomic::AtomicUsize::new(0));
                     let closing = Arc::new(tokio::sync::Notify::new());
@@ -248,7 +308,17 @@ impl FakeOpenBot {
                                 closing.notify_one();
                                 std::future::pending::<()>().await;
                             }
-                            answer(request, state, address, shape).await
+                            let answered = answer(request, state, address, shape).await;
+                            if answered
+                                .as_ref()
+                                .is_ok_and(|answer| answer.headers().contains_key(DROP))
+                            {
+                                // Decided, and lost on the way back: the connection closes with
+                                // nothing sent.
+                                closing.notify_one();
+                                std::future::pending::<()>().await;
+                            }
+                            answered
                         }
                     });
                     let connection = hyper::server::conn::http1::Builder::new()
@@ -257,15 +327,80 @@ impl FakeOpenBot {
                     tokio::select! {
                         _ = connection => {}
                         _ = close.notified() => {}
+                        _ = cut.changed() => {}
                     }
                 });
             }
         });
-        Self {
-            address,
-            state,
-            _runtime: runtime,
+        *self.serving.lock().unwrap() = Some(accepting);
+    }
+
+    /// Off the network, as on a train or with the Wi-Fi off: every connection open to it is closed,
+    /// and a new one is refused, so nothing sent reaches it. Returns once a connection is refused.
+    pub fn go_offline(&self) {
+        if let Some(accepting) = self.serving.lock().unwrap().take() {
+            accepting.abort();
         }
+        self.cut.send_modify(|cut| *cut += 1);
+        let at = self.address.trim_start_matches("http://").to_owned();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while std::net::TcpStream::connect(&at).is_ok() {
+            assert!(
+                Instant::now() < deadline,
+                "the stand-in is still on the network"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Back on the network at the same address, with everything it knew.
+    pub fn come_back_online(&self) {
+        let at: std::net::SocketAddr = self.address.trim_start_matches("http://").parse().unwrap();
+        let listener = {
+            let _inside = self.runtime.enter();
+            let socket = tokio::net::TcpSocket::new_v4().unwrap();
+            // The port's closed connections may still be waiting out their time.
+            socket.set_reuseaddr(true).unwrap();
+            socket.bind(at).unwrap();
+            socket.listen(1024).unwrap()
+        };
+        self.serve(listener);
+    }
+
+    /// The next `count` answers of the token endpoint are decided as usual (a refresh token rotated
+    /// as the request arrives), and then lost: the connection closes before the answer is sent, as
+    /// when the network drops at that moment.
+    pub fn drop_token_answers(&self, count: usize) {
+        self.state.lock().unwrap().drop_token_answers = count;
+    }
+
+    /// From now on `/api/copilotkit/info` answers `status` whatever the token: 401 as an OpenBot
+    /// that no longer takes this sign-in's tokens, a 5xx or a 429 as one failing or over its limit.
+    /// `None` brings it back to checking the token.
+    pub fn info_answers(&self, status: Option<u16>) {
+        self.state.lock().unwrap().info_forced = status;
+    }
+
+    /// How long a rotated refresh token, used again, gets the same answer back. Zero is an OpenBot
+    /// from before that window, where any use again ends the family.
+    pub fn reuse_window(&self, window: Duration) {
+        self.state.lock().unwrap().reuse_window = window;
+    }
+
+    /// The rotated refresh tokens that were used again within the window and answered with the
+    /// answer they got, in order.
+    pub fn replayed(&self) -> Vec<String> {
+        self.state.lock().unwrap().replayed.clone()
+    }
+
+    /// How many sign-ins ended because a refresh token was used again after its window.
+    pub fn families_ended(&self) -> usize {
+        self.state.lock().unwrap().families_ended
+    }
+
+    /// Whether `refresh` is a current refresh token: it would be granted.
+    pub fn refresh_works(&self, refresh: &str) -> bool {
+        self.state.lock().unwrap().refresh.get(refresh) == Some(&true)
     }
 
     pub fn address(&self) -> String {
@@ -364,6 +499,8 @@ impl FakeOpenBot {
         for current in state.refresh.values_mut() {
             *current = false;
         }
+        // Nothing ended is answered again.
+        state.rotated.clear();
     }
 
     /// From now on it behaves as a load balancer or an ingress in front of OpenBot does when it
@@ -656,10 +793,16 @@ async fn answer(
             let (answer, delay) = {
                 let mut state = state.lock().unwrap();
                 state.token_requests.push(sent.clone());
-                let answer = match state.token_forced.clone() {
+                let mut answer = match state.token_forced.clone() {
                     Some((status, error)) => forced_answer(status, error.as_deref()),
                     None => token_answer(&mut state, encoded, &sent),
                 };
+                if state.drop_token_answers > 0 {
+                    state.drop_token_answers -= 1;
+                    answer
+                        .headers_mut()
+                        .insert(DROP, hyper::header::HeaderValue::from_static("1"));
+                }
                 (answer, state.token_delay)
             };
             // Only the answer waits: the grant is decided, and a refresh token rotated, as the
@@ -711,6 +854,10 @@ async fn answer(
                 return Ok(oauth_error("invalid_request", "a token is required"));
             }
             let mut ended = state.access.remove(token);
+            // A revoked sign-in is never answered again to the token it replaced.
+            state
+                .rotated
+                .retain(|_, (_, given)| given["refresh_token"] != token);
             if state.refresh.get(token) == Some(&true) {
                 state.refresh.insert(token.to_owned(), false);
                 let issued: Vec<String> = state
@@ -726,6 +873,13 @@ async fn answer(
             }
             state.revoke_ended.push(ended);
             json(StatusCode::OK, serde_json::json!({}))
+        }
+        ("GET", "/api/copilotkit/info") if state.lock().unwrap().info_forced.is_some() => {
+            let status = state.lock().unwrap().info_forced.unwrap_or(500);
+            json(
+                StatusCode::from_u16(status).unwrap(),
+                serde_json::json!({ "error": "forced" }),
+            )
         }
         ("GET", "/api/copilotkit/info") => match (authorized, &shape) {
             (Some(_), Shape::InfoAnswers(status)) => json(
@@ -858,8 +1012,9 @@ async fn answer(
     })
 }
 
-/// The token endpoint's answer to `sent`: a code or a refresh token used up, and a refresh token
-/// used a second time ending its whole family, as the real one does.
+/// The token endpoint's answer to `sent`: a code or a refresh token used up as the request arrives.
+/// A refresh token used again gets the answer its rotation got, within `reuse_window` of it, and
+/// after that ends its whole family, as OpenBot's Better Auth does.
 fn token_answer(
     state: &mut State,
     encoded: bool,
@@ -872,49 +1027,68 @@ fn token_answer(
     if get("client_id") != CLIENT_ID {
         return oauth_error("invalid_client", "client_id is required in the body");
     }
-    let granted = match get("grant_type") {
+    let rotating = match get("grant_type") {
         "authorization_code" => {
             // Burned whatever comes next: a code is good for one try.
             let code = state.codes.remove(get("code"));
-            code.is_some_and(|code| {
+            let granted = code.is_some_and(|code| {
                 code.redirect == get("redirect_uri")
                     && code.challenge == pkce_challenge(get("code_verifier"))
-            })
+            });
+            if !granted {
+                return oauth_error("invalid_grant", "the grant is not valid");
+            }
+            None
         }
-        "refresh_token" => match state.refresh.get(get("refresh_token")).copied() {
-            Some(true) => {
-                state.refresh.insert(get("refresh_token").to_owned(), false);
-                true
-            }
-            // Used a second time: the whole family ends.
-            Some(false) => {
-                state.access.clear();
-                for current in state.refresh.values_mut() {
-                    *current = false;
+        "refresh_token" => {
+            let used = get("refresh_token").to_owned();
+            match state.refresh.get(&used).copied() {
+                Some(true) => {
+                    state.refresh.insert(used.clone(), false);
+                    Some(used)
                 }
-                false
+                Some(false) => {
+                    let window = state.reuse_window;
+                    if let Some((_, given)) = state
+                        .rotated
+                        .get(&used)
+                        .filter(|(at, _)| at.elapsed() < window)
+                        .cloned()
+                    {
+                        // The same answer again, for a client that never got it.
+                        state.replayed.push(used);
+                        return json(StatusCode::OK, given);
+                    }
+                    // Used again after its window: the whole family ends.
+                    state.access.clear();
+                    for current in state.refresh.values_mut() {
+                        *current = false;
+                    }
+                    state.rotated.clear();
+                    state.families_ended += 1;
+                    return oauth_error("invalid_grant", "the refresh token was used again");
+                }
+                None => return oauth_error("invalid_grant", "the grant is not valid"),
             }
-            None => false,
-        },
+        }
         _ => return oauth_error("unsupported_grant_type", "unknown grant"),
     };
-    if !granted {
-        return oauth_error("invalid_grant", "the grant is not valid");
-    }
     let access = format!("oba_{}", random());
     let refresh = format!("obr_{}", random());
     state.access.insert(access.clone());
     state.issued_with.insert(access.clone(), refresh.clone());
     state.refresh.insert(refresh.clone(), true);
-    json(
-        StatusCode::OK,
-        serde_json::json!({
-            "access_token": access,
-            "refresh_token": refresh,
-            "token_type": "Bearer",
-            "expires_in": 3600,
-        }),
-    )
+    let given = serde_json::json!({
+        "access_token": access,
+        "refresh_token": refresh,
+        "token_type": "Bearer",
+        "expires_in": 3600,
+        "scope": GRANTED_SCOPE,
+    });
+    if let Some(used) = rotating {
+        state.rotated.insert(used, (Instant::now(), given.clone()));
+    }
+    json(StatusCode::OK, given)
 }
 
 /// What the token endpoint answers when `token_endpoint_answers` has set it: the status, and a JSON
