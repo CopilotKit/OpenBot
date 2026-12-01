@@ -70,9 +70,14 @@ const CONVERSATION_NEEDED = "COMPUTER_STEP_CONVERSATION_NEEDED";
  */
 async function takesStepsByReference(queries: QueryClient): Promise<boolean> {
   try {
+    // Not asked again on a failure: the step waits on this, and the whole conversation always works.
     return (
-      (await queries.fetchQuery(deploymentCapabilitiesQueryOptions()))
-        .computerStepsByReference === true
+      (
+        await queries.fetchQuery({
+          ...deploymentCapabilitiesQueryOptions(),
+          retry: false,
+        })
+      ).computerStepsByReference === true
     );
   } catch {
     return false;
