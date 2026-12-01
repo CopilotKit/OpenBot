@@ -1,4 +1,9 @@
 import {
+  ARTIFACT_COMMENT_REPLY_TOOL,
+  ARTIFACT_COMMENT_RESOLVE_TOOL,
+  ARTIFACT_COMMENTS_READ_TOOL,
+} from "./artifacts/comment-tools";
+import {
   ARTIFACT_CREATE_TOOL,
   ARTIFACT_EDIT_TOOL,
   ARTIFACT_EXPORT_TOOL,
@@ -797,6 +802,23 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Shared an artifact",
     attempted: "Share an artifact",
     failed: "Didn't share the artifact",
+  },
+  // The comments people leave on an artifact.
+  [ARTIFACT_COMMENTS_READ_TOOL]: {
+    running: "Reading comments",
+    done: "Read comments",
+  },
+  [ARTIFACT_COMMENT_REPLY_TOOL]: {
+    running: "Replying to a comment",
+    done: "Replied to a comment",
+    attempted: "Reply to a comment",
+    failed: "Didn't reply to the comment",
+  },
+  [ARTIFACT_COMMENT_RESOLVE_TOOL]: {
+    running: "Resolving a comment",
+    done: "Resolved a comment",
+    attempted: "Resolve a comment",
+    failed: "Didn't resolve the comment",
   },
 
   // Skills: the ones it learned, and the ones a person writes with it.
