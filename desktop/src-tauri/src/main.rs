@@ -1682,7 +1682,7 @@ fn on_podman_at_stop(shell: &Shell, root: &Path) -> bool {
 }
 
 /// The person chose Continue before the password prompt, which lets it come up, or Try again after
-/// closing it, so Install asks again now rather than after its short wait. See `install::GoAhead`.
+/// closing it, the only thing that asks again. See `install::GoAhead`.
 /// False when nothing was waiting for it.
 #[tauri::command]
 fn allow_podman_install() -> bool {

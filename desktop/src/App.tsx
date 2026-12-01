@@ -1414,7 +1414,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   }, [startAsked]);
 
   // The person closed macOS's password prompt: whichever screen they are on says so, with Try
-  // again, while Install asks again by itself. See `install::GoAhead`.
+  // again, and Install waits for it. See `install::GoAhead`.
   const goAhead = goAheadNow(steps);
   // On a Mac whose own Podman OpenBot can't use: the offer to pause it while OpenBot runs, on
   // whichever screen the person is on, with the button that says yes. See `own_machine`.
