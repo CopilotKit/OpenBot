@@ -10,8 +10,20 @@ import {
   listApps,
 } from "./api/generated/apps/apps";
 import { listConnections } from "./api/generated/connections/connections";
-import type { AppSetup, Connection } from "./api/generated/model";
-import { phoneConnects, type YourApp, yourApps } from "./connect-app";
+import type {
+  AppSetup,
+  CatalogueAppEntry,
+  Connection,
+} from "./api/generated/model";
+import { getAppsSetting } from "./api/generated/organization-settings/organization-settings";
+import {
+  type AppToAdd,
+  addsApps,
+  appsToAdd,
+  phoneConnects,
+  type YourApp,
+  yourApps,
+} from "./connect-app";
 
 /** Every connection the person holds, page by page. */
 export function everyConnection(): Promise<Connection[]> {
@@ -26,6 +38,10 @@ export type YourConnections = {
   setup: AppSetup;
   /** Whether the phone may connect an app here (`mobileConnections`). */
   phoneConnects: boolean;
+  /** The catalogue's apps the person can add and connect in one press; empty where they can't add apps. */
+  toAdd: AppToAdd[];
+  /** Whether the organization's apps are locked down, so only an admin adds one. */
+  lockedDown: boolean;
 };
 
 /**
@@ -33,24 +49,40 @@ export type YourConnections = {
  * person's connections would say Connect over accounts they already have.
  */
 export async function loadYourConnections(): Promise<YourConnections> {
-  const [apps, catalogue, setup, connections, deployment] = await Promise.all([
-    everyPage(
-      (page) => listApps(ORGANIZATION_ID, page),
-      (page) => page.apps,
-    ),
-    everyPage(
-      (page) =>
-        listAppDirectory(ORGANIZATION_ID, { source: "catalogue", ...page }),
-      (page) => page.entries,
-    ),
-    getAppSetup(ORGANIZATION_ID),
-    everyConnection(),
-    // A deployment that can't be read offers nothing new: the list still shows.
-    readDeployment(true).catch(() => undefined),
-  ]);
+  const [apps, catalogue, setup, connections, deployment, appsSetting] =
+    await Promise.all([
+      everyPage(
+        (page) => listApps(ORGANIZATION_ID, page),
+        (page) => page.apps,
+      ),
+      everyPage(
+        (page) =>
+          listAppDirectory(ORGANIZATION_ID, { source: "catalogue", ...page }),
+        (page) => page.entries,
+      ),
+      getAppSetup(ORGANIZATION_ID),
+      everyConnection(),
+      // A deployment that can't be read offers nothing new: the list still shows.
+      readDeployment(true).catch(() => undefined),
+      // Whether anybody may add an app in the press that connects it: the organization's switch. Unread, nobody is
+      // offered what the server might refuse.
+      getAppsSetting(ORGANIZATION_ID).catch(() => undefined),
+    ]);
+  const edition = deployment?.edition;
+  const lockedDown = edition === "personal" ? false : appsSetting?.lockedDown;
+  const added = new Set(apps.map((app) => app.id));
   return {
     apps: yourApps({ apps, catalogue, setup, connections }),
     setup,
     phoneConnects: phoneConnects(deployment),
+    toAdd: addsApps(edition, lockedDown)
+      ? appsToAdd(
+          catalogue.filter(
+            (entry): entry is CatalogueAppEntry => entry.source === "catalogue",
+          ),
+          added,
+        )
+      : [],
+    lockedDown: lockedDown !== false,
   };
 }

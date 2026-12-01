@@ -346,6 +346,74 @@ export function yourApps(input: {
   return [...rows.filter(inUse), ...rows.filter((row) => !inUse(row))];
 }
 
+/** An app of OpenBot's catalogue the person can add and connect in one press, as the web app's Connect an app offers. */
+export type AppToAdd = {
+  /** The catalogue entry's id, for createApp's `directoryEntryId`. */
+  entryId: string;
+  title: string;
+  summary: string;
+  /** Whether connecting means signing in (`user-oauth`), or the app needs no account at all (`none`). */
+  signIn: boolean;
+};
+
+/** The catalogue's app every Bot has without adding it, which the web app never offers to add. */
+const ALWAYS_ON_APP = "routines";
+
+/** A catalogue entry as listAppDirectory answers it, as far as adding one reads it. */
+export type CatalogueToAdd = {
+  id: string;
+  source: string;
+  title: string;
+  summary: string;
+  auth: string;
+  appId: string | null;
+  perInstance: boolean;
+  oneStep: boolean;
+};
+
+/**
+ * The catalogue's apps nobody has added yet that one press adds and connects: the web app's rule
+ * (app/src/lib/connections/rows.ts `catalogueToAddRows`). Only those that need nothing typed first (`oneStep`), aren't
+ * one host per customer, and are reached by each person's own sign-in or need no account.
+ */
+export function appsToAdd(
+  catalogue: readonly CatalogueToAdd[],
+  added: ReadonlySet<string>,
+): AppToAdd[] {
+  return catalogue
+    .filter((entry) => {
+      const key = catalogueKey(entry.id);
+      return (
+        entry.source === "catalogue" &&
+        key !== ALWAYS_ON_APP &&
+        entry.appId === null &&
+        !added.has(key) &&
+        entry.oneStep &&
+        !entry.perInstance &&
+        (entry.auth === "user-oauth" || entry.auth === "none")
+      );
+    })
+    .map((entry) => ({
+      entryId: entry.id,
+      title: entry.title,
+      summary: entry.summary,
+      signIn: entry.auth === "user-oauth",
+    }));
+}
+
+/**
+ * Whether the person adds an app here, as the web app's Connections decides it (`useAppsOpen`): anybody on a personal
+ * OpenBot, and in an organization only while its apps are open (not locked down), when anybody adds one in the press
+ * that connects it. Locked down, an admin adds apps on the computer.
+ */
+export function addsApps(
+  edition: string | undefined,
+  lockedDown: boolean | undefined,
+): boolean {
+  if (edition === "personal") return true;
+  return lockedDown === false;
+}
+
 /** What disconnecting would also end, as the web app says it, or null when nothing. */
 export function disconnectWarning(
   preview: Partial<DisconnectPreview> | undefined,

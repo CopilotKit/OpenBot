@@ -17,8 +17,6 @@ import {
 import { getApp, getAppSetup } from "../src/api/generated/apps/apps";
 import {
   authorizeConnectionAction,
-  confirmConnection,
-  connectApp,
   disconnectApp,
   disconnectConnectedAccount,
   getConnection,
@@ -45,8 +43,6 @@ import {
 } from "../src/components";
 import {
   type ConnectOutcome,
-  type ConnectSteps,
-  confirmOrRead,
   connectAccount,
   disconnectWarning,
   formValues,
@@ -60,6 +56,7 @@ import {
   startingValues,
 } from "../src/connect-app";
 import { BROWSER_OPTIONS } from "../src/link-company";
+import { confirmed, PHONE_CONNECT } from "../src/phone-connect";
 import { useAction } from "../src/use-action";
 import { webLink } from "../src/web-link";
 
@@ -68,25 +65,6 @@ import { webLink } from "../src/web-link";
  * a connection approves them one at a time (`perAction`, getAppSetup's `authorizesPerAction`), as on the web app:
  * reading them asks the app itself.
  */
-/** Whether the person's account is connected, after the app's sign-in: src/connect-app.ts `confirmOrRead`. */
-function confirmed(appId: string) {
-  return confirmOrRead(appId, {
-    confirm: (id) => confirmConnection(ORGANIZATION_ID, ME, id),
-    read: async (id) => {
-      try {
-        await getConnection(ORGANIZATION_ID, ME, id);
-        return true;
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 404) return false;
-        throw error;
-      }
-    },
-    // An app whose sign-in OpenBot keeps itself: "That app doesn't connect this way."
-    nothingToConfirm: (error) =>
-      error instanceof ApiError && error.status === 400,
-  });
-}
-
 async function readConnection(appId: string, perAction: Promise<boolean>) {
   let connection: Awaited<ReturnType<typeof getConnection>> | null;
   try {
@@ -234,12 +212,7 @@ export default function ConnectionScreen() {
   const keyApp = (params.connect || about?.app?.connect) === "key";
   const phone = about?.phone ?? false;
 
-  const steps: ConnectSteps = {
-    start: (id, body) => connectApp(ORGANIZATION_ID, ME, id, body),
-    open: (url, returnTo) =>
-      WebBrowser.openAuthSessionAsync(url, returnTo, BROWSER_OPTIONS),
-    confirm: confirmed,
-  };
+  const steps = PHONE_CONNECT;
 
   /** What one press came to: a form to fill in, a sentence, or a connection to read again. */
   async function settle(outcome: ConnectOutcome, anotherAccount: boolean) {
