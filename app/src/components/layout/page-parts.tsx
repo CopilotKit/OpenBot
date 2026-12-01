@@ -143,7 +143,7 @@ export function PageHeader({
 }) {
   const heading = (
     <h1
-      className="font-semibold text-2xl tracking-tight"
+      className="min-w-0 font-semibold text-2xl tracking-tight [overflow-wrap:anywhere]"
       data-slot="page-title"
     >
       {title}
@@ -152,6 +152,8 @@ export function PageHeader({
   return (
     <header className="flex flex-col gap-2" data-slot="page-header">
       <div className="flex flex-row items-center justify-between gap-4">
+        {/* A title with no spaces in it, a site's address on Sign in to…, wraps where it must
+            instead of pushing the page sideways on a phone. */}
         {media ? (
           <div className="flex min-w-0 items-center gap-3">
             {media}
@@ -160,7 +162,7 @@ export function PageHeader({
         ) : (
           heading
         )}
-        {action}
+        {action ? <div className="shrink-0">{action}</div> : null}
       </div>
       {description ? (
         <PageIntro learnMore={learnMore}>{description}</PageIntro>
