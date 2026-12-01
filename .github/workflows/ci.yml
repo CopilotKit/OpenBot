@@ -769,6 +769,7 @@ jobs:
             app/tests/queue-send-now-layout.test.tsx
             app/tests/reached-as-the-person-browser.test.tsx
             app/tests/rejoin-fresh-token-browser.test.tsx
+            app/tests/reload-keeps-answer-browser.test.tsx
             app/tests/renderer-crash.test.ts
             app/tests/renewal-keeps-typing-browser.test.tsx
             app/tests/roster-working.test.tsx

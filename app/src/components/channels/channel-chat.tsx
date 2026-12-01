@@ -214,6 +214,17 @@ import { newId } from "../../lib/new-id";
  */
 const JOIN_DEADLINE_MS = 1500;
 
+/** One join's gate (`joinSettled`): open once that join has replayed the thread, or given up. */
+type JoinedGate = { promise: Promise<void>; open: () => void };
+
+function joinedGate(): JoinedGate {
+  let open: () => void = () => {};
+  const promise = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { promise, open };
+}
+
 /**
  * How long the runtime is given to say whether a turn the roster reports can still be heard, before
  * the join is ended. Shorter than a quiet run's ask: the conversation shows nothing while it waits.
@@ -871,15 +882,30 @@ export function ChannelChat({
   /**
    * Opened once the join has replayed the thread, or given up, and before history is read. Every
    * read of the store waits for it; see `pull` below.
+   *
+   * ONE GATE PER JOIN, AND THE WAIT IS FOR THE NEWEST. The join below can run more than once as
+   * the conversation opens: in development React runs it twice on mount (StrictMode, main.tsx), and
+   * the conversation's agent is kept and ready at once (`useKeptAgent`), so both runs join the
+   * thread; the agent changing, or OpenBot answering again (`joins`), runs it again too. The first
+   * join, given up for the second, is over at once, and a gate it opened let a read through before
+   * the second had replayed the thread. FOUND BY THE STOCK AG-UI APPROVAL JOURNEY, reloaded a moment
+   * after the Bot answered: the sidebar's list arrived and its read merged the whole stored history
+   * onto the agent; the second join's replay then rebuilt the agent from the thread's first run and
+   * was cut at its deadline before the second, which held the answer; and the opening's own read had
+   * been taken over by the list's, so nothing read the store again. The answer was on screen for half
+   * a second, then gone until the conversation was opened again. Each join now has a gate of its own,
+   * and `joinSettled` waits until the newest join's gate is open.
    */
-  const openJoined = useRef<() => void>(() => {});
-  const joinedGate = useRef<Promise<void> | null>(null);
-  if (joinedGate.current === null) {
-    joinedGate.current = new Promise<void>((resolve) => {
-      openJoined.current = resolve;
-    });
-  }
-  const joinedPromise = joinedGate.current;
+  const joined = useRef<JoinedGate | null>(null);
+  if (joined.current === null) joined.current = joinedGate();
+  const joinSettled = useCallback(async () => {
+    for (;;) {
+      const gate = joined.current;
+      if (!gate) return;
+      await gate.promise;
+      if (joined.current === gate) return;
+    }
+  }, []);
 
   /** Promise gate so messages typed before runtime readiness wait instead of being discarded. */
   const openReadyGate = useRef<() => void>(() => {});
@@ -1024,7 +1050,7 @@ export function ChannelChat({
     // Just made here: nothing to join or read, and the first message is not held for it (`fresh`).
     // Asked again when OpenBot answers again (`joins`), it is joined as any conversation is.
     if (fresh && joins === 0) {
-      openJoined.current();
+      joined.current?.open();
       openJoinGate.current();
       return;
     }
@@ -1039,7 +1065,7 @@ export function ChannelChat({
      */
     if (liveJoin(agent)) {
       setRestoring(false);
-      openJoined.current();
+      joined.current?.open();
       openJoinGate.current();
       void joinsEnded(agent).then(() => {
         if (current) setJoins((count) => count + 1);
@@ -1049,6 +1075,12 @@ export function ChannelChat({
       };
     }
     const version = ++historyReadVersion.current;
+    // This join's own gate: reads wait for this join, not one an earlier run of this effect made
+    // (`joinSettled`). Whoever waits on the earlier gate is let through once this one opens.
+    const previousGate = joined.current;
+    const gate = joinedGate();
+    joined.current = gate;
+    if (previousGate) void gate.promise.then(previousGate.open);
     // Before the connect: it is handed the subscribers the agent has when it starts.
     const lastRun = followLastRun(agent);
     /*
@@ -1214,7 +1246,7 @@ export function ChannelChat({
         joinOver = true;
         // The stored copy stays up until the history below is on the agent: see `earlyHistory`.
         if (current) setReplaying(false);
-        openJoined.current();
+        gate.open();
       }
       /*
        * A JOIN ENDED WITH A RUN THE REPLAY HAD OPEN AND NONE GOING ON THE SERVER: HISTORY, OR A RUN
@@ -1553,7 +1585,7 @@ export function ChannelChat({
          * reload. The roster can announce a Bot's turn at any moment, the moment the conversation
          * opens included, so every read waits for the join to be over.
          */
-        await joinedPromise;
+        await joinSettled();
         // Nor while a run of a turn going on in a chat that closed is joined: see `rejoining`.
         await rejoining.current;
         if (!isCurrent()) return;
@@ -1696,7 +1728,7 @@ export function ChannelChat({
     channel.id,
     channel.threadId,
     joinGatePromise,
-    joinedPromise,
+    joinSettled,
     runtimeAgentId,
     historyShare,
   ]);
@@ -1714,7 +1746,7 @@ export function ChannelChat({
     const off = onRunStartedAway(channel.id, () => {
       const previous = rejoining.current;
       rejoining.current = (async () => {
-        await joinedPromise;
+        await joinSettled();
         await previous;
         const target = agentRef.current;
         if (!current || turnsRef.current > 0 || target.isRunning) return;
@@ -1729,7 +1761,7 @@ export function ChannelChat({
       current = false;
       off();
     };
-  }, [channel.id, copilotkit, joinedPromise]);
+  }, [channel.id, copilotkit, joinSettled]);
 
   // Tool calls from this conversation act on this coworker's own computer.
   useActiveBot(runtimeAgentId);
@@ -1991,7 +2023,7 @@ export function ChannelChat({
     let current = true;
     void (async () => {
       // After the conversation has joined its thread: a run going then streams in through that join.
-      await joinedPromise;
+      await joinSettled();
       while (current && carriedByServerRef.current) {
         const target = agentRef.current;
         // This tab's own turn follows the server's runs itself (`deliver`), and a join is a run.
@@ -2021,7 +2053,7 @@ export function ChannelChat({
     return () => {
       current = false;
     };
-  }, [carriedByServer, isReady, channel.id, copilotkit, joinedPromise]);
+  }, [carriedByServer, isReady, channel.id, copilotkit, joinSettled]);
   /*
    * A TURN CUT OFF HERE THAT THE SERVER CARRIED TO ITS ANSWER NO LONGER SAYS IT STOPPED. Its notice
    * is put away while the server works (`stoppedTurn`), and comes back once the server is done only
