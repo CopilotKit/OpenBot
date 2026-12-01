@@ -195,7 +195,9 @@ jobs:
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/oasdiff.tar.gz"
-          curl -fsSL -o "$archive" "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
+          # Retried on any error: github.com's release downloads answered some runs HTTP 618, which
+          # curl's plain --retry does not count as transient, and failed the job on 30 November.
+          curl -fsSL --retry 5 --retry-all-errors -o "$archive" "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
           echo "${OASDIFF_SHA256}  $archive" | sha256sum -c -
           tar -xzf "$archive" -C "$RUNNER_TEMP" oasdiff
       # A merge group is held to the main it is built on, so pull requests merged together are
@@ -800,7 +802,7 @@ jobs:
             *) echo "no pinned Compose v2.24.5 for $(uname -m)" >&2; exit 1 ;;
           esac
           compose="$RUNNER_TEMP/docker-compose-2.24.5"
-          curl -fsSL --retry 3 -o "$compose" "https://github.com/docker/compose/releases/download/v2.24.5/docker-compose-linux-$arch"
+          curl -fsSL --retry 5 --retry-all-errors -o "$compose" "https://github.com/docker/compose/releases/download/v2.24.5/docker-compose-linux-$arch"
           echo "$sum  $compose" | sha256sum -c -
           chmod +x "$compose"
           "$compose" version
