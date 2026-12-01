@@ -1370,12 +1370,36 @@ export function ChannelChat({
     let lastSeen = initialActivity;
     let cancelled = false;
 
+    /**
+     * Whether the transcript's newest Bot line is the one the list announced. The list keeps a reply
+     * as plain text on one line, cut at 200 characters, so the two are compared by their letters
+     * and digits (`rosterLineMatches`).
+     */
+    const holdsLine = (activity: ChannelActivitySignature) =>
+      rosterLineMatches(
+        runReply(agentRef.current.messages, new Set(), authoredComponents())
+          ?.text ?? "",
+        activity.text,
+      );
+
     /*
      * `opening`: read for the opening, whose own read may still be on its way and is joined. Any
      * other read is for news (a Bot's turn, a turn finished away, OpenBot answering again), which a
      * read begun before it may not hold, so it asks the store again.
+     *
+     * `news`: the Bot's line the list announced, when that is what the read is for. A read that
+     * answers is the last one, unless it doesn't hold that line yet: the store can be a beat behind
+     * the list, and only then is it asked again. It used to be asked three times whenever the first
+     * answer brought nothing new to the screen, which for a line already on screen is always, so a
+     * long conversation's whole history was built three times for every Bot reply.
      */
-    const pull = ({ opening = false }: { opening?: boolean } = {}) => {
+    const pull = ({
+      opening = false,
+      news,
+    }: {
+      opening?: boolean;
+      news?: ChannelActivitySignature;
+    } = {}) => {
       const version = ++historyReadVersion.current;
       const isCurrent = () =>
         !cancelled && version === historyReadVersion.current;
@@ -1454,9 +1478,12 @@ export function ChannelChat({
             stored.messages,
             { removed: snapshotRemoved.current },
           );
-          if (messages === current.messages) continue;
-          current.setMessages(messages);
-          return;
+          if (messages !== current.messages) {
+            current.setMessages(messages);
+            return;
+          }
+          // Nothing new, and the line it was for is on screen already: nothing more to read.
+          if (!news || holdsLine(news)) return;
         }
       };
       void (async () => {
@@ -1475,7 +1502,7 @@ export function ChannelChat({
       if (activity && !sameActivity(activity, lastSeen)) {
         lastSeen = activity;
         if (sameActivity(selfReportedBotActivity.current, activity)) return;
-        pull();
+        pull({ news: activity });
       }
     });
     /*
@@ -1492,7 +1519,7 @@ export function ChannelChat({
       if (sameActivity(line, lastSeen)) return;
       lastSeen = line;
       if (sameActivity(selfReportedBotActivity.current, line)) return;
-      pull();
+      pull({ news: line });
     });
     pullHistoryRef.current = pull;
     /*
@@ -1506,12 +1533,7 @@ export function ChannelChat({
      * a reply whose list line drops other text, such as link addresses and list numbers): read for
      * as before, which is safe.
      */
-    const openedWith = (activity: ChannelActivitySignature) =>
-      rosterLineMatches(
-        runReply(agentRef.current.messages, new Set(), authoredComponents())
-          ?.text ?? "",
-        activity.text,
-      );
+    const openedWith = holdsLine;
     void (async () => {
       await joinGatePromise;
       if (
@@ -1520,7 +1542,7 @@ export function ChannelChat({
         !sameActivity(selfReportedBotActivity.current, initialActivity) &&
         !openedWith(initialActivity)
       ) {
-        pull({ opening: true });
+        pull({ opening: true, news: initialActivity });
       }
     })();
     return () => {
