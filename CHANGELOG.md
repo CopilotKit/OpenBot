@@ -8,13 +8,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
-- **A Bot that finished while its subagents worked says it finished.** A Bot that handed its work
-  to subagents went quiet for minutes, and with the server slow to answer meanwhile, the
-  conversation said "The Bot stopped before it finished" with Carry on under a run that went on to
-  its answer. The app now gives the server a minute to answer instead of 15 seconds, asks again how
-  the run ended for about twenty seconds when the server has not written it yet, and follows a run
-  still going again rather than calling it stopped. When it does lose touch with a run, it says so
-  ("OpenBot lost touch with the Bot") instead of saying the Bot stopped.
+- **A conversation opened again reads only what is new.** It used to read its whole history on
+  every visit. It now asks for what follows the turns it already has, from the start of its newest
+  turn, and keeps the rest. This needs a CopilotKit Intelligence and a CopilotKit runtime that
+  understand `after` on a thread's messages; against older ones the whole history is read, as
+  before.
 - **A Bot reads an app's long answer to the end.** A meeting's transcript, a long document or any
   other answer longer than 20,000 characters used to be cut there, with no way for the Bot to read
   the rest: asked to sum up a meeting, a Bot never saw most of it and went looking elsewhere. Now
@@ -25,6 +23,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   through the same permissions, approvals and audit trail as any call. A change's answer is
   still cut at 20,000 characters, since reading the rest would make the change again. One answer
   is kept up to 2,000,000 characters.
+- **A Bot that finished while its subagents worked says it finished.** A Bot that handed its work
+  to subagents went quiet for minutes, and with the server slow to answer meanwhile, the
+  conversation said "The Bot stopped before it finished" with Carry on under a run that went on to
+  its answer. The app now gives the server a minute to answer instead of 15 seconds, asks again how
+  the run ended for about twenty seconds when the server has not written it yet, and follows a run
+  still going again rather than calling it stopped. When it does lose touch with a run, it says so
+  ("OpenBot lost touch with the Bot") instead of saying the Bot stopped.
 - **Over the request limit, a save says it is saved, and a conversation keeps its history.** A
   save that worked kept its button on "Saving…" for up to a minute when the refresh after it was
   refused for too many requests; it now says it is saved at once and refreshes quietly after. A

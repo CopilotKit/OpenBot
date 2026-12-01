@@ -968,8 +968,11 @@ export function ChannelChat({
     // This run's stored copy is on screen, so the cleanup has it to take down.
     let earlyUp = false;
     // Shared, so every read of this opening is this one request: see `HISTORY_READ_CEILING_MS`.
+    // Only what is newer than what was kept, when anything was (`historyAnchor`).
     const early = readThreadMessages(channel.threadId, runtimeAgentId, {
       share: historyShare,
+      known: kept?.messages,
+      knownUnreadable: kept?.unreadable,
     });
     void early.then((stored) => {
       if (
@@ -1169,6 +1172,8 @@ export function ChannelChat({
               // built again from the start.
               await readThreadMessages(channel.threadId, runtimeAgentId, {
                 share: historyShare,
+                known: kept?.messages,
+                knownUnreadable: kept?.unreadable,
               });
         // A read that worked counts: one failing after it does not say the history is lost.
         const stored =
@@ -1302,6 +1307,8 @@ export function ChannelChat({
     joins,
     fresh,
     historyShare,
+    // Taken once per mount, so it never restarts the join; read by the history reads above.
+    kept,
   ]);
 
   /*
@@ -1623,6 +1630,12 @@ export function ChannelChat({
    * conversation loads as one never kept, and what was kept before it is let go.
    */
   const workingRef = useRef(false);
+  /*
+   * And how many of its stored messages could not be read, so a conversation opened again still says
+   * so: its next read is of the whole history rather than only what is new (`knownUnreadable`).
+   */
+  const unreadableRef = useRef(unreadable);
+  unreadableRef.current = unreadable;
   useEffect(() => {
     const threadId = channel.threadId;
     // Into the store it opened in: signing out empties it before this conversation closes.
@@ -1632,7 +1645,7 @@ export function ChannelChat({
       keepTranscript(
         threadId,
         workingRef.current ? [] : agentRef.current.messages,
-        openedIn,
+        { openedIn, unreadable: unreadableRef.current },
       );
     };
   }, [channel.threadId]);
@@ -2893,7 +2906,7 @@ export function ChannelChat({
    */
   const shown = shownTranscript({
     live: earlyShown ? earlyHistory : agent.messages,
-    kept: declared ? kept : null,
+    kept: declared ? (kept?.messages ?? null) : null,
     loading: historyLoading,
   });
   /**

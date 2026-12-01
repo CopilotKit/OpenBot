@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import type { Message } from "@ag-ui/core";
 import {
+  historyAnchor,
   readableTurns,
   readShare,
   readThreadMessages,
@@ -445,6 +447,159 @@ describe("thread history retrieval outcomes", () => {
       messages: [],
       unreadable: 1,
       availability: "ready",
+    });
+  });
+});
+
+/**
+ * Reading only what is new. A conversation opened again already has its history up to some message
+ * (`kept-transcripts.ts`), so the read asks for what comes after it (`after=`), from the start of the
+ * newest turn, which may still have been changing. A server that found that message sends only what
+ * follows; one that did not, or one that does not know `after`, sends everything, as before.
+ */
+describe("reading only what is new", () => {
+  const known: Message[] = [
+    { id: "u1", role: "user", content: "first" },
+    { id: "a1", role: "assistant", content: "first answer" },
+    { id: "u2", role: "user", content: "second" },
+    { id: "a2", role: "assistant", content: "second answer, part" },
+  ];
+
+  const answering = async (
+    body: unknown,
+    run: (asked: URL[]) => Promise<void>,
+  ) => {
+    const asked: URL[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (input: Parameters<typeof fetch>[0]) => {
+        asked.push(
+          new URL(
+            typeof input === "string"
+              ? input
+              : input instanceof URL
+                ? input.href
+                : input.url,
+            "http://localhost",
+          ),
+        );
+        return Response.json(body);
+      },
+      { preconnect: original.preconnect },
+    );
+    try {
+      await run(asked);
+    } finally {
+      globalThis.fetch = original;
+    }
+  };
+
+  test("the anchor is the message before the newest turn, and what comes before it is kept", () => {
+    expect(historyAnchor(known)).toEqual({
+      messageId: "a1",
+      before: known.slice(0, 2),
+    });
+  });
+
+  test("no anchor for a conversation whose newest turn is its first", () => {
+    expect(historyAnchor(known.slice(0, 2))).toBeNull();
+    expect(historyAnchor([])).toBeNull();
+  });
+
+  test("asks for what comes after the anchor, and puts what it kept in front of it", async () => {
+    await answering(
+      {
+        messages: [
+          { id: "u2", role: "user", content: "second" },
+          { id: "a2", role: "assistant", content: "second answer, whole" },
+          { id: "u3", role: "user", content: "third" },
+        ],
+        after: { messageId: "a1", found: true },
+      },
+      async (asked) => {
+        const read = await readThreadMessages("thread-1", "agent-1", { known });
+
+        expect(asked[0]?.searchParams.get("after")).toBe("a1");
+        expect(read.availability).toBe("ready");
+        expect(read.messages.map((message) => message.id)).toEqual([
+          "u1",
+          "a1",
+          "u2",
+          "a2",
+          "u3",
+        ]);
+        // The newest turn is the server's, not the copy kept while it was still being written.
+        expect(read.messages[3]?.content).toBe("second answer, whole");
+      },
+    );
+  });
+
+  test("a server that did not find the anchor sends everything, and everything is what is read", async () => {
+    await answering(
+      {
+        messages: [{ id: "x1", role: "user", content: "all of it" }],
+        after: { messageId: "a1", found: false },
+      },
+      async () => {
+        const read = await readThreadMessages("thread-1", "agent-1", { known });
+
+        expect(read.messages.map((message) => message.id)).toEqual(["x1"]);
+      },
+    );
+  });
+
+  test("a server that does not know `after` sends everything, and everything is what is read", async () => {
+    await answering(
+      { messages: [{ id: "x1", role: "user", content: "all of it" }] },
+      async () => {
+        const read = await readThreadMessages("thread-1", "agent-1", { known });
+
+        expect(read.messages.map((message) => message.id)).toEqual(["x1"]);
+      },
+    );
+  });
+
+  test("a found answer about another message is not trusted", async () => {
+    await answering(
+      {
+        messages: [{ id: "x1", role: "user", content: "all of it" }],
+        after: { messageId: "something-else", found: true },
+      },
+      async () => {
+        const read = await readThreadMessages("thread-1", "agent-1", { known });
+
+        expect(read.messages.map((message) => message.id)).toEqual(["x1"]);
+      },
+    );
+  });
+
+  test("what is known with an unreadable message in it is read again whole", async () => {
+    await answering({ messages: [] }, async (asked) => {
+      await readThreadMessages("thread-1", "agent-1", {
+        known,
+        knownUnreadable: 1,
+      });
+
+      expect(asked[0]?.searchParams.has("after")).toBe(false);
+    });
+  });
+
+  test("what is known with nothing unreadable in it asks after the anchor", async () => {
+    await answering({ messages: [] }, async (asked) => {
+      await readThreadMessages("thread-1", "agent-1", {
+        known,
+        knownUnreadable: 0,
+      });
+
+      expect(asked[0]?.searchParams.get("after")).toBe("a1");
+    });
+  });
+
+  test("without what is known, nothing is asked after", async () => {
+    await answering({ messages: [] }, async (asked) => {
+      await readThreadMessages("thread-1", "agent-1");
+
+      expect(asked[0]?.searchParams.has("after")).toBe(false);
     });
   });
 });
