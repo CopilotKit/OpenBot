@@ -78,9 +78,9 @@ test("after one is deleted or left, the list is read again and a pick that is go
   expect(await choice.current("token")).toBe("org_own");
 });
 
-test("Account's rows swipe for the way out, and both ways read the person's organizations again", () => {
+test("Organizations' rows swipe for the way out, and both ways read the person's organizations again", () => {
   // The screens need a phone, so their source is read.
-  const account = source("app", "(tabs)", "(account)", "account.tsx");
+  const account = source("app", "organizations.tsx");
   expect(account).toContain("action={swipe(organization)}");
   expect(account).toContain("wayOut(organization)");
   expect(account).toContain("await rereadOrganizations();");
