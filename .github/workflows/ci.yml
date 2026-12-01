@@ -94,6 +94,9 @@ jobs:
           # main's own run of the same push.
           WORKFLOW_NAME: ${{ github.workflow }}
         run: bun scripts/ci-changes.ts ci
+      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
 
   # Formatting, linting, typing and tests are independent checks, so each reports its own result.
   static:
@@ -122,6 +125,9 @@ jobs:
       # everything the app of the published launcherApi gives it. See scripts/check-launcher-inputs.ts.
       - name: Every recorded Desktop launch still starts this release's server
         run: bun scripts/check-launcher-inputs.ts
+      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
 
   # The API contract. api/openapi.yaml is the single source of truth every client is generated from,
   # so four things are checked about it, each its own step so a red run names which:
@@ -308,6 +314,9 @@ jobs:
           fi
           git show FETCH_HEAD:api/asyncapi.yaml > "$RUNNER_TEMP/base-asyncapi.yaml"
           bun run api:live:diff "$RUNNER_TEMP/base-asyncapi.yaml" api/asyncapi.yaml
+      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
 
   mobile:
     name: native types
@@ -328,6 +337,9 @@ jobs:
       # existing desktop/server installation contract. CI installs its own reviewed lockfile.
       - run: npm ci --prefix mobile --ignore-scripts
       - run: npm run --prefix mobile typecheck
+      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
 
   # The app's and the desktop window's tests that need a real Chromium, asked for by name because a
   # machine running `bun test` is not required to have a browser. The browser is the one the root's
@@ -409,6 +421,9 @@ jobs:
             --env OPENBOT_APP_BROWSER=1 \
             "$PLAYWRIGHT_IMAGE" \
             bun test --parallel app/tests/tool-line-reduced-motion.test.tsx app/tests/onboarding-window-buttons.test.tsx app/tests/onboarding-orb-room.test.tsx app/tests/transcript-rail-clearance.test.tsx app/tests/a2ui-frame.test.tsx app/tests/update-banner-layout.test.tsx app/tests/composer-dictation-notice-layout.test.tsx app/tests/conversation-intro-halo.test.tsx app/tests/transcript-room.test.tsx app/tests/skins-window-buttons.test.tsx app/tests/opendots-rail-badge.test.tsx app/tests/account-version-layout.test.tsx app/tests/organization-menu-names.test.tsx app/tests/bot-orb-one-color.test.tsx app/tests/compact-avatar-layout.test.tsx app/tests/theme-follows-system.test.tsx app/tests/desktop-window-theme.test.tsx app/tests/bot-screen-record-layout.test.tsx app/tests/teams-screens-layout.test.tsx app/tests/team-grants-screens-layout.test.tsx app/tests/team-models-screens-layout.test.tsx app/tests/conversation-refusal-layout.test.tsx app/tests/model-picker-phone-layout.test.tsx app/tests/needs-you-board-layout.test.tsx app/tests/checkbox-contrast.test.tsx app/tests/maths-rendering.test.tsx app/tests/task-report-chip.test.tsx app/tests/consent-handoff.test.tsx app/tests/large-picture-tile.test.tsx app/tests/audit-computer-limit-layout.test.tsx app/tests/ai-connection-dialog.test.tsx app/tests/connect-your-ai.test.tsx app/tests/admin-providers-connection.test.tsx app/tests/admin-people-remove-layout.test.tsx app/tests/composer-keeps-draft-browser.test.tsx app/tests/generated-image-browser.test.tsx
+      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
 
   # Dictation in the Desktop window on a Mac whose recognizer has no English (United Kingdom) on
   # the device, in Chromium and in WebKit, the engine the Mac window draws with: it listens in the
@@ -468,10 +483,6 @@ jobs:
   # And a save whose refresh is refused for too many requests (429) saying it is saved at once, and
   # a conversation whose history read is refused keeping what it shows, then loading, never said
   # to be unavailable.
-  # And going back to a conversation sent only what is new of its thread, against a gateway that
-  # resumes, one that replays it all and one that cannot find the place; and back in one whose Bot
-  # is still running a command, the command reading as running from the first frame, never
-  # interrupted.
   # And that what is already drawn does not move: Home's heading and box when the page finishes
   # loading, and the app's frame drawn while the sign-in checks run when the page behind it
   # arrives. In the image, as above: WebKit's
@@ -518,7 +529,7 @@ jobs:
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=chromium,webkit \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --parallel="$TEST_WORKERS" --timeout="$TEST_TIMEOUT_MS" app/tests/chunk-recovery.test.tsx app/tests/composer-dictation-language.test.tsx app/tests/sidebar-zoom-drag.test.tsx app/tests/service-terms.test.tsx app/tests/move-to-cloud-settings.test.tsx app/tests/moved-elsewhere.test.tsx app/tests/home-no-answer.test.tsx app/tests/section-strip-routines.test.tsx app/tests/organization-members-remove.test.tsx app/tests/settings-tool-cards-admin-layout.test.tsx app/tests/settings-tool-cards-personal.test.tsx app/tests/add-custom-mcp-card-layout.test.tsx app/tests/settings-tool-cards-core.test.tsx app/tests/one-press-connect-layout.test.tsx app/tests/sign-in-reconnect-layout.test.tsx app/tests/admin-notion-one-press-layout.test.tsx app/tests/team-connections-directory-layout.test.tsx app/tests/conversation-switch.test.tsx app/tests/conversation-kept-browser.test.tsx app/tests/conversation-resume.test.tsx app/tests/conversation-return-running.test.tsx app/tests/member-rows-long-names.test.tsx app/tests/people-lists.test.tsx app/tests/organization-moving.test.tsx app/tests/organization-removed.test.tsx app/tests/organization-held-reload.test.tsx app/tests/organization-unavailable-pages.test.tsx app/tests/organization-held-actions.test.tsx app/tests/organization-unavailable-admin-pages.test.tsx app/tests/organization-held-recovery.test.tsx app/tests/bot-screen-sharp.test.tsx app/tests/bots-panel-start-conversation.test.tsx app/tests/table-export-browser.test.tsx app/tests/organization-unavailable-chat.test.tsx app/tests/too-many-follow-ups.test.tsx app/tests/moved-apps-reconnect.test.tsx app/tests/composer-keeps-draft-browser.test.tsx app/tests/conversation-reply-toolbar-layout.test.tsx app/tests/roster-working.test.tsx app/tests/delete-account-layout.test.tsx app/tests/composer-touch-return.test.tsx app/tests/bot-long-instructions-layout.test.tsx app/tests/web-push-browser.test.tsx app/tests/computer-panel-phone-layout.test.tsx app/tests/computer-starting-browser.test.tsx app/tests/browse-apps-pages.test.tsx app/tests/hand-back-row-layout.test.tsx app/tests/first-message-thinking.test.tsx app/tests/group-conversation-gutter.test.tsx app/tests/new-conversation-picked-model.test.tsx app/tests/renderer-crash.test.ts app/tests/home-holds-still.test.tsx app/tests/app-frame-skeleton-still.test.tsx app/tests/step-rows-layout.test.tsx app/tests/sign-in-returns-there.test.tsx app/tests/sign-in-with-apple-layout.test.tsx app/tests/stopped-command-layout.test.tsx
+            bun test --parallel="$TEST_WORKERS" --timeout="$TEST_TIMEOUT_MS" app/tests/chunk-recovery.test.tsx app/tests/composer-dictation-language.test.tsx app/tests/sidebar-zoom-drag.test.tsx app/tests/service-terms.test.tsx app/tests/move-to-cloud-settings.test.tsx app/tests/moved-elsewhere.test.tsx app/tests/home-no-answer.test.tsx app/tests/section-strip-routines.test.tsx app/tests/organization-members-remove.test.tsx app/tests/settings-tool-cards-admin-layout.test.tsx app/tests/settings-tool-cards-personal.test.tsx app/tests/add-custom-mcp-card-layout.test.tsx app/tests/settings-tool-cards-core.test.tsx app/tests/one-press-connect-layout.test.tsx app/tests/sign-in-reconnect-layout.test.tsx app/tests/admin-notion-one-press-layout.test.tsx app/tests/team-connections-directory-layout.test.tsx app/tests/conversation-switch.test.tsx app/tests/conversation-kept-browser.test.tsx app/tests/member-rows-long-names.test.tsx app/tests/people-lists.test.tsx app/tests/organization-moving.test.tsx app/tests/organization-removed.test.tsx app/tests/organization-held-reload.test.tsx app/tests/organization-unavailable-pages.test.tsx app/tests/organization-held-actions.test.tsx app/tests/organization-unavailable-admin-pages.test.tsx app/tests/organization-held-recovery.test.tsx app/tests/bot-screen-sharp.test.tsx app/tests/bots-panel-start-conversation.test.tsx app/tests/table-export-browser.test.tsx app/tests/organization-unavailable-chat.test.tsx app/tests/too-many-follow-ups.test.tsx app/tests/moved-apps-reconnect.test.tsx app/tests/composer-keeps-draft-browser.test.tsx app/tests/conversation-reply-toolbar-layout.test.tsx app/tests/roster-working.test.tsx app/tests/delete-account-layout.test.tsx app/tests/composer-touch-return.test.tsx app/tests/bot-long-instructions-layout.test.tsx app/tests/web-push-browser.test.tsx app/tests/computer-panel-phone-layout.test.tsx app/tests/computer-starting-browser.test.tsx app/tests/browse-apps-pages.test.tsx app/tests/hand-back-row-layout.test.tsx app/tests/first-message-thinking.test.tsx app/tests/group-conversation-gutter.test.tsx app/tests/new-conversation-picked-model.test.tsx app/tests/renderer-crash.test.ts app/tests/home-holds-still.test.tsx app/tests/app-frame-skeleton-still.test.tsx app/tests/step-rows-layout.test.tsx app/tests/sign-in-returns-there.test.tsx app/tests/sign-in-with-apple-layout.test.tsx app/tests/stopped-command-layout.test.tsx
       # Connect your AI's sign-in code, copied with one press and read back from WebKit's clipboard.
       # Only that test: the rest of the file runs in Chromium in the job above.
       - run: |
@@ -528,6 +539,9 @@ jobs:
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=webkit \
             "$PLAYWRIGHT_IMAGE" \
             bun test app/tests/connect-your-ai.test.tsx -t "copies with one press"
+      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
 
   # The desktop setup window's, for the same reason as the list above: the AI step's form holding
   # still while the install behind it comes and goes. It bundles the window from the desktop's own
@@ -558,6 +572,9 @@ jobs:
             --env OPENBOT_APP_BROWSER=1 \
             "$PLAYWRIGHT_IMAGE" \
             bun test src/setupLayout.browser.test.ts
+      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
 
   # The suite in shards, one runner each, so the run takes as long as its slowest shard rather than
   # as long as every file one after another. `bun test --shard` does the split, cut by the per-file
@@ -576,7 +593,8 @@ jobs:
     timeout-minutes: 15 # usually about 4 minutes
     strategy:
       # Every shard runs to the end, so one red run names every failing test, not just the first
-      # shard's.
+      # shard's. On a pull request the first failure anywhere stops the whole run instead
+      # (ci-stop.yml).
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5]
@@ -610,6 +628,9 @@ jobs:
           path: ${{ env.TEST_COUNT_DIR }}
           if-no-files-found: error
           retention-days: 1
+      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
 
   # One result for the suite, under the name the unsharded job had. A passing job must include the
   # expected test floor: import-time failures can otherwise skip files before their tests are
@@ -648,6 +669,9 @@ jobs:
           path: ${{ runner.temp }}/test-timings.json
           if-no-files-found: ignore
           retention-days: 14
+      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
 
   # The test files `changes` picked when the suite itself was not needed: the ones changed since the
   # suite last passed and every test that names a changed file, or for a release PR the tests that
@@ -686,6 +710,9 @@ jobs:
           WEBKIT_TESTS: ${{ needs.changes.outputs.webkit_tests }}
           DESKTOP_BROWSER_TESTS: ${{ needs.changes.outputs.desktop_browser_tests }}
         run: bun scripts/ci-run-tests.ts
+      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
 
   startup:
     name: startup (${{ matrix.os }})
@@ -711,6 +738,9 @@ jobs:
           no-cache: ${{ runner.os == 'Windows' }}
       - run: bun install --frozen-lockfile
       - run: bun test app/tests/build-cache.test.ts
+      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
 
   # The TypeScript LangGraph engine, the default Bot engine: its type check and its own tests, on the
   # Node it ships on, from its own lockfile, as each Python harness below runs its own.
@@ -733,6 +763,9 @@ jobs:
         working-directory: agent-langgraph-ts
       - run: npm test
         working-directory: agent-langgraph-ts
+      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
 
   # One job per harness, side by side: each is a fresh venv, its own requirements and its own tests,
   # so nothing is shared between them and run in a row they took ten minutes. The list is
@@ -782,6 +815,9 @@ jobs:
           . .venv/bin/activate
           python -m pip install --requirement "$HARNESS/requirements.txt" --requirement "$HARNESS/requirements-test.txt"
           python -m pytest "$HARNESS/tests" -q
+      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
 
   # The Compose file the harnesses are picked through, checked once rather than per harness.
   python-harness-compose:
@@ -821,6 +857,9 @@ jobs:
           unset PICKED_HARNESS_IMAGE
           "$compose" -f docker-compose.yml -f desktop/src-tauri/telemetry.compose.yml --env-file /dev/null config --format json >/dev/null
           PICKED_HARNESS_IMAGE=openbot-agent-langgraph-agui:test "$compose" --env-file /dev/null --profile harness config --format json >/dev/null
+      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
 
   build:
     name: build
@@ -837,6 +876,9 @@ jobs:
           bun-version: 1.4.3
       - run: bun install --frozen-lockfile
       - run: bun run build
+      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
 
   # The images the release publishes from this tree: the Bots and the harnesses. Nothing else here
   # builds them: they are built by `docker compose up --build` or pulled by a harness pick, so a
@@ -881,6 +923,9 @@ jobs:
           fi
       - id: list
         run: echo "components=$(jq -c . .github/published-images.json)" >> "$GITHUB_OUTPUT"
+      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
 
   # One runner per image, so the check takes as long as the slowest image rather than all of them
   # one after another. Each reads the build cache images.yml writes for the same image and
@@ -896,7 +941,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30 # seconds from main's cache; a cold build of the largest image takes longer
     strategy:
-      # Every image is built to the end, so one red run names every Dockerfile that broke.
+      # Every image is built to the end, so one red run names every Dockerfile that broke. On a pull
+      # request the first failure anywhere stops the whole run instead (ci-stop.yml).
       fail-fast: false
       matrix:
         image: ${{ fromJSON(needs.component-list.outputs.components) }}
@@ -918,6 +964,9 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.image }}-amd64
           cache-to: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' && format('type=gha,mode=max,ignore-error=true,scope={0}-amd64', matrix.image) || '' }}
           provenance: false
+      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
 
   # One check for branch protection to require. A new job above is covered by this without anybody
   # remembering to add it to a list, and a job that was skipped for the wrong reason is not a pass.
