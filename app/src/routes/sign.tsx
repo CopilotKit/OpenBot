@@ -227,7 +227,7 @@ function SignScreen() {
               : `Continue with ${providerName(provider)}`}
           </span>
           {/* Balances the mark so the label sits in the middle of the button. */}
-          <span aria-hidden="true" className="size-[18px]" />
+          <span aria-hidden="true" className="size-4.5 shrink-0" />
         </Button>
       ))}
     </div>
@@ -244,10 +244,10 @@ function SignScreen() {
   };
 
   return (
-    <div className="flex flex-col h-dvh w-full items-center justify-center -mt-12">
+    <div className="flex min-h-dvh w-full flex-col items-center pb-24">
       <motion.div
         animate="shown"
-        className="flex-1 flex w-full max-w-82 flex-col items-center justify-center p-4"
+        className="my-auto flex w-full max-w-82 flex-col items-center p-4"
         initial="hidden"
         variants={{
           hidden: {},
@@ -322,7 +322,7 @@ function SignScreen() {
                     value={email}
                   />
                   <Button
-                    className="mt-2 h-10 w-full tracking-tight"
+                    className="mt-2 h-auto min-h-10 w-full whitespace-normal py-2 tracking-tight"
                     disabled={opening !== null || email.trim().length === 0}
                     size="lg"
                     type="submit"
