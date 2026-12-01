@@ -7,7 +7,12 @@ import {
 } from "react";
 import { z } from "zod";
 import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
-import { FigureLink, GalleryFrame, isWebAddress } from "./frame";
+import {
+  FigureLink,
+  GalleryFrame,
+  GalleryPlaceholder,
+  isWebAddress,
+} from "./frame";
 import { seriesColour } from "./palette";
 import { byPosition } from "./positions";
 import { GalleryStreamingContext } from "./streaming";
@@ -180,18 +185,30 @@ function chartScale(values: readonly number[]) {
   };
 }
 
-function ChartGuides({ scale }: { scale: ReturnType<typeof chartScale> }) {
+function ChartGuides({
+  scale,
+  hideLabels,
+}: {
+  scale: ReturnType<typeof chartScale>;
+  hideLabels?: boolean;
+}) {
+  const guides = hideLabels ? [0, 50, 100] : scale.ticks.map(scale.percent);
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0">
-      {scale.ticks.map((tick) => (
+      {byPosition(guides).map(({ item: position, key }, index) => (
         <div
           className="absolute inset-x-0 border-t border-border"
-          key={tick}
-          style={{ top: `${scale.percent(tick)}%` }}
+          key={key}
+          style={{ top: `${position}%` }}
         >
-          <span className="absolute right-full mr-2 -translate-y-1/2 whitespace-nowrap text-xs tabular-nums text-muted-foreground">
-            {formatNumber(tick, Math.abs(tick) >= 1000)}
-          </span>
+          {!hideLabels && (
+            <span className="absolute right-full mr-2 -translate-y-1/2 whitespace-nowrap text-xs tabular-nums text-muted-foreground">
+              {formatNumber(
+                scale.ticks[index],
+                Math.abs(scale.ticks[index] ?? 0) >= 1000,
+              )}
+            </span>
+          )}
         </div>
       ))}
     </div>
@@ -228,28 +245,75 @@ function useCompactFigures(row: HTMLElement | null): boolean {
   return compact;
 }
 
-/**
- * Nothing to draw is a sentence. An empty axis reads as a component that failed.
- *
- * NOT WHILE THE FIGURES ARE ARRIVING. A chart has no points until its first one streams in, and it
- * read "There is no data to chart." for that whole wait, as if the Bot had come back empty. While the
- * call's arguments may still arrive it shimmers as a running tool line does, at the chart's height
- * so nothing moves when the figures land. A call that was stopped, or reloaded with no result, is
- * not arriving (see `ArgumentsArrivingContext`), so it says there is no data instead of shimmering
- * for good.
- */
-function Empty() {
+const COLUMN_LAYOUT = "relative mt-5 mb-6 ml-10 flex items-stretch gap-2";
+const COLUMN_HEIGHTS = [40, 60, 50] as const;
+
+function PendingColumn({ height }: { height: number }) {
+  return (
+    <div
+      aria-hidden
+      className="relative flex min-w-0 flex-1 items-end justify-center"
+    >
+      <div className="w-3/5 max-w-12" style={{ height: `${height}%` }}>
+        <GalleryPlaceholder className="h-full w-full" />
+      </div>
+      <GalleryPlaceholder className="absolute top-full mt-2 h-2 w-1/2 max-w-10" />
+    </div>
+  );
+}
+
+/** A live chart reserves its plot. An empty, settled chart explains what happened. */
+function Empty({ shape = "line" }: { shape?: "line" | "donut" | "progress" }) {
   const arriving = useContext(GalleryStreamingContext);
   if (arriving) {
     return (
-      <p
-        className="flex items-center justify-center text-sm text-muted-foreground"
-        // `status`, as a running tool line's is: the words say what the shimmer shows.
-        role="status"
-        style={{ height: HEIGHT }}
-      >
-        <span className="tool-line-running">Drawing the chart…</span>
-      </p>
+      <div role="status" data-slot="chart-placeholder">
+        <span className="sr-only">Drawing the chart…</span>
+        {shape === "donut" ? (
+          <div aria-hidden className="flex flex-wrap items-center gap-6">
+            <span className="image-painting size-40 shrink-0 rounded-full border-[28px] border-muted" />
+            <div className="min-w-24 flex-1 space-y-3">
+              <GalleryPlaceholder className="h-2.5 w-2/3" />
+              <GalleryPlaceholder className="h-2.5 w-1/2" />
+              <GalleryPlaceholder className="h-2.5 w-3/5" />
+            </div>
+          </div>
+        ) : shape === "progress" ? (
+          <div className="space-y-3">
+            {COLUMN_HEIGHTS.map((height) => (
+              <div key={height} className="space-y-1.5">
+                <GalleryPlaceholder className="h-4 w-1/3" />
+                <GalleryPlaceholder className="h-2 w-full" />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="relative mt-4 mb-5 ml-10" style={{ height: HEIGHT }}>
+            <div
+              aria-hidden
+              className="absolute inset-0 flex flex-col justify-between"
+            >
+              <span className="border-t border-border" />
+              <span className="border-t border-border" />
+              <span className="border-t border-border" />
+            </div>
+            <svg
+              aria-hidden
+              className="image-painting absolute inset-0 h-full w-full text-muted-foreground/20"
+              preserveAspectRatio="none"
+              viewBox="0 0 100 100"
+            >
+              <path
+                d="M0 74L22 61L46 68L69 39L87 48L100 29"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                vectorEffect="non-scaling-stroke"
+              />
+            </svg>
+          </div>
+        )}
+      </div>
     );
   }
   return (
@@ -369,6 +433,7 @@ export function BarChartCard({
   ...origin
 }: Partial<z.infer<typeof BarChartProps>>) {
   const points = given ?? [];
+  const streaming = useContext(GalleryStreamingContext);
   const values = points.map((entry) => entry.value).filter(isValue);
   const scale = chartScale(values);
   const zero = scale.percent(0);
@@ -376,8 +441,8 @@ export function BarChartCard({
   const [row, setRow] = useState<HTMLDivElement | null>(null);
   const compact = useCompactFigures(row);
   return (
-    <GalleryFrame caption={caption} title={title}>
-      {points.length === 0 ? (
+    <GalleryFrame caption={caption} pendingTitle={streaming} title={title}>
+      {points.length === 0 && !streaming ? (
         <Empty />
       ) : values.every((value) => value >= 0) &&
         points.some((entry) => isLongLabel(entry.label)) ? (
@@ -387,15 +452,23 @@ export function BarChartCard({
         />
       ) : (
         <div
-          className="relative mt-5 mb-6 ml-10 flex items-stretch gap-2"
+          aria-busy={streaming || undefined}
+          className={COLUMN_LAYOUT}
           ref={setRow}
           style={{ height: HEIGHT }}
         >
-          <ChartGuides scale={scale} />
-          {byPosition(points).map(({ item: entry, key }) => {
-            const value = isValue(entry.value)
-              ? scale.percent(entry.value)
-              : zero;
+          <ChartGuides scale={scale} hideLabels={values.length === 0} />
+          {streaming && values.length === 0 && (
+            <span role="status" className="sr-only">
+              Drawing the chart…
+            </span>
+          )}
+          {byPosition(points).map(({ item: entry, key }, index) => {
+            const hasValue = isValue(entry.value);
+            const pending = streaming && !hasValue;
+            const placeholderHeight =
+              COLUMN_HEIGHTS[index % COLUMN_HEIGHTS.length] ?? 40;
+            const value = hasValue ? scale.percent(entry.value) : zero;
             const top = Math.min(value, zero);
             return (
               <FigureLink
@@ -430,30 +503,39 @@ export function BarChartCard({
                 <span
                   aria-hidden
                   data-bar=""
-                  className={`absolute w-3/5 max-w-12 rounded-md motion-safe:transition-[top,height] ${isValue(entry.value) ? "" : "bg-muted"}`}
+                  className={`absolute w-3/5 max-w-12 rounded-md motion-safe:transition-[top,height] ${pending ? "image-painting bg-muted-foreground/15" : hasValue ? "" : "bg-muted"}`}
                   style={{
-                    top:
-                      Math.abs(value - zero) < 1
+                    top: pending
+                      ? `${100 - placeholderHeight}%`
+                      : Math.abs(value - zero) < 1
                         ? `min(${top}%, calc(100% - 2px))`
                         : `${top}%`,
-                    height:
-                      value === zero
+                    height: pending
+                      ? `${placeholderHeight}%`
+                      : value === zero
                         ? "2px"
                         : `max(${Math.abs(value - zero)}%, 2px)`,
-                    ...(isValue(entry.value)
-                      ? { background: seriesColour(0) }
-                      : {}),
+                    ...(hasValue ? { background: seriesColour(0) } : {}),
                   }}
                 />
                 <span
                   className="absolute top-full mt-1.5 w-full truncate text-center text-xs text-muted-foreground"
                   title={entry.label}
                 >
-                  {entry.label}
+                  {entry.label ||
+                    (streaming ? (
+                      <GalleryPlaceholder className="mx-auto mt-0.5 h-2 w-1/2 max-w-10" />
+                    ) : null)}
                 </span>
               </FigureLink>
             );
           })}
+          {streaming &&
+            byPosition(COLUMN_HEIGHTS)
+              .slice(points.length)
+              .map(({ key, item }) => (
+                <PendingColumn height={item} key={`pending-${key}`} />
+              ))}
         </div>
       )}
       <Sources {...origin} />
@@ -475,6 +557,7 @@ export function PieChartCard({
   ...origin
 }: Partial<z.infer<typeof PieChartProps>>) {
   const points = given ?? [];
+  const streaming = useContext(GalleryStreamingContext);
   const size = 160;
   const stroke = 28;
   const radius = (size - stroke) / 2;
@@ -501,9 +584,9 @@ export function PieChartCard({
   });
 
   return (
-    <GalleryFrame caption={caption} title={title}>
+    <GalleryFrame caption={caption} pendingTitle={streaming} title={title}>
       {points.length === 0 || total <= 0 ? (
-        <Empty />
+        <Empty shape="donut" />
       ) : (
         <div className="flex flex-wrap items-center gap-6">
           {/* One circle per slice: dasharray controls length and dashoffset controls start. */}
@@ -655,14 +738,20 @@ function Plot({
 }
 
 export function LineChartCard(args: Partial<LineArgs>) {
+  const streaming = useContext(GalleryStreamingContext);
   const labels = args.labels ?? [];
   const series = (args.series ?? []).map((line) => ({
     name: line.name ?? "",
     values: line.values ?? [],
   }));
   return (
-    <GalleryFrame caption={args.caption} title={args.title}>
-      {series.length === 0 || labels.length === 0 ? (
+    <GalleryFrame
+      caption={args.caption}
+      pendingTitle={streaming}
+      title={args.title}
+    >
+      {!series.some((line) => line.values.some(isValue)) ||
+      labels.length === 0 ? (
         <Empty />
       ) : (
         <Plot filled={false} labels={labels} series={series} />
@@ -675,14 +764,20 @@ export function LineChartCard(args: Partial<LineArgs>) {
 export const AreaChartProps = LineChartProps;
 
 export function AreaChartCard(args: Partial<LineArgs>) {
+  const streaming = useContext(GalleryStreamingContext);
   const labels = args.labels ?? [];
   const series = (args.series ?? []).map((line) => ({
     name: line.name ?? "",
     values: line.values ?? [],
   }));
   return (
-    <GalleryFrame caption={args.caption} title={args.title}>
-      {series.length === 0 || labels.length === 0 ? (
+    <GalleryFrame
+      caption={args.caption}
+      pendingTitle={streaming}
+      title={args.title}
+    >
+      {!series.some((line) => line.values.some(isValue)) ||
+      labels.length === 0 ? (
         <Empty />
       ) : (
         <Plot filled labels={labels} series={series} />
@@ -715,10 +810,11 @@ export function ProgressChartCard({
   ...origin
 }: Partial<z.infer<typeof ProgressChartProps>>) {
   const points = given ?? [];
+  const streaming = useContext(GalleryStreamingContext);
   return (
-    <GalleryFrame caption={caption} title={title}>
+    <GalleryFrame caption={caption} pendingTitle={streaming} title={title}>
       {points.length === 0 ? (
-        <Empty />
+        <Empty shape="progress" />
       ) : (
         <ul className="space-y-3">
           {byPosition(points).map(({ item: entry, key }, index) => {
