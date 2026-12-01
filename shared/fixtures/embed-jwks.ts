@@ -5,6 +5,7 @@ import {
   type JWTHeaderParameters,
   SignJWT,
 } from "jose";
+import { EMBED_SESSION_TOKEN_TYPE } from "../embed-token";
 
 export type EmbedAlg = "ES256" | "RS256" | "EdDSA";
 
@@ -23,6 +24,19 @@ export async function makeKey(alg: EmbedAlg, kid: string): Promise<EmbedKey> {
   return { kid, alg, privateKey, publicJwk };
 }
 
+/** A header without the fields a caller set to undefined, so `{ typ: undefined }` drops `typ`. */
+function dropUndefined(
+  header: Partial<JWTHeaderParameters>,
+): JWTHeaderParameters {
+  return Object.fromEntries(
+    Object.entries(header).filter(([, value]) => value !== undefined),
+  ) as JWTHeaderParameters;
+}
+
+/**
+ * A token signed with `key`. A session token by default (`typ` {@link EMBED_SESSION_TOKEN_TYPE});
+ * pass `{ typ: undefined }` or another `typ` in `header` for a bearer token.
+ */
 export async function signEmbedToken(
   key: EmbedKey,
   claims: Record<string, unknown> = {},
@@ -46,7 +60,14 @@ export async function signEmbedToken(
     if (value === undefined) delete merged[name];
   }
   return new SignJWT(merged as Record<string, never>)
-    .setProtectedHeader({ alg: key.alg, kid: key.kid, ...header })
+    .setProtectedHeader(
+      dropUndefined({
+        alg: key.alg,
+        kid: key.kid,
+        typ: EMBED_SESSION_TOKEN_TYPE,
+        ...header,
+      }),
+    )
     .sign(key.privateKey);
 }
 

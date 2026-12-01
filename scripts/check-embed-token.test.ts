@@ -10,7 +10,7 @@ import { checkEmbedToken } from "./check-embed-token";
 
 const ISSUER = "https://app.example.com";
 const AUDIENCE = "https://openbot.example.com";
-const ACCEPTED = "OpenBot would accept this token.";
+const ACCEPTED = "OpenBot would accept this token to start a session.";
 const JTI_NOTE = "Not checked here: whether this token's jti was already used.";
 
 let key: EmbedKey;
@@ -62,6 +62,97 @@ describe("checkEmbedToken", () => {
     expect(text).toContain("role: member");
     expect(text).toMatch(/expires: \d{4}-\d\d-\d\dT.*\(\d+ s from now\)/);
     expect(lines.at(-1)).toContain(JTI_NOTE);
+  });
+
+  test("reads the email from the claim --claim-email names, and refuses it without the flag", async () => {
+    const token = await signEmbedToken(key, {
+      email: undefined,
+      upn: "ada@example.com",
+    });
+    const named = await run([
+      ...flags(),
+      "--claim-email",
+      "upn",
+      "--token",
+      token,
+    ]);
+    expect(named.code).toBe(0);
+    expect(named.text).toContain("email: ada@example.com");
+    const unnamed = await run([...flags(), "--token", token]);
+    expect(unnamed.code).toBe(1);
+    expect(unnamed.text).toContain("email");
+  });
+
+  test("reads the name, organization and role from the claims the flags name", async () => {
+    const token = await signEmbedToken(key, {
+      org: undefined,
+      role: undefined,
+      tenant: { id: "org-2", name: "Other Org" },
+      groupRole: "admin",
+    });
+    const { code, text } = await run([
+      ...flags(),
+      "--claim-name",
+      "displayName",
+      "--claim-org",
+      "tenant",
+      "--claim-role",
+      "groupRole",
+      "--token",
+      token,
+    ]);
+    expect(code).toBe(0);
+    expect(text).toContain("org: org-2 (Other Org)");
+    expect(text).toContain("role: admin");
+  });
+
+  test("keys that cannot be fetched exit 2: the check could not run", async () => {
+    const token = await signEmbedToken(key);
+    const { code } = await run([
+      ...flags({ jwks: "http://127.0.0.1:1/.well-known/jwks.json" }),
+      "--token",
+      token,
+    ]);
+    expect(code).toBe(2);
+  });
+
+  test("checks a session token by default and says so", async () => {
+    const token = await signEmbedToken(key);
+    const { code, text } = await run([...flags(), "--token", token]);
+    expect(code).toBe(0);
+    expect(text).toContain("use: session");
+  });
+
+  test("refuses a token without the session typ unless --use bearer", async () => {
+    const token = await signEmbedToken(key, {}, { typ: undefined });
+    const session = await run([...flags(), "--token", token]);
+    expect(session.code).toBe(1);
+    expect(session.text).toContain("openbot-embed-session+jwt");
+    const bearer = await run([...flags(), "--use", "bearer", "--token", token]);
+    expect(bearer.code).toBe(0);
+    expect(bearer.lines[0]).toBe(
+      "OpenBot would accept this token as a bearer token.",
+    );
+    expect(bearer.text).toContain("use: bearer");
+  });
+
+  test("refuses a session token with --use bearer", async () => {
+    const token = await signEmbedToken(key);
+    const { code, text } = await run([
+      ...flags(),
+      "--use",
+      "bearer",
+      "--token",
+      token,
+    ]);
+    expect(code).toBe(1);
+    expect(text).toContain("this token only starts a session");
+  });
+
+  test("an unknown --use exits 2", async () => {
+    const token = await signEmbedToken(key);
+    const { code } = await run([...flags(), "--use", "api", "--token", token]);
+    expect(code).toBe(2);
   });
 
   test("says org is none when the token has no organization", async () => {

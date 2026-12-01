@@ -760,11 +760,16 @@ is the token contract a host app builds against and the token checker below.
 
 - Header: `alg` is `ES256`, `RS256` or `EdDSA`, and `kid` is required. Every key in the JWKS has a
   `kid`. To rotate, publish the new key before signing with it.
+- `typ` says what the token is for. The token that starts a web session (the one `getAssertion`
+  returns) has the header `{ "alg": "ES256", "kid": "<kid>", "typ": "openbot-embed-session+jwt" }`.
+  A token sent as `Authorization: Bearer` must not carry that `typ`; any other `typ`, or none, is
+  fine. A session outlives a five-minute bearer token, so a leaked bearer token can't be traded for
+  a long session.
 - Claims: `iss`, `aud`, `sub` (stable and never reused for another person), `email`, `iat`, `exp`
   (at most `iat` + 300 seconds) and `jti` (required, and accepted once, at sign-in) are required.
   `name`, `org` (`{ id, name }`) and `role` are optional. Without `name`, OpenBot uses the email.
-  Without `org`, the person isn't placed in a host organization. A `role` other than `"admin"`
-  means `member`.
+  Without `org`, everyone works in the one organization (`local`). Where there are several, a token
+  without `org` is refused. A `role` other than `"admin"` means `member`.
 - Clock skew of at most 60 seconds is tolerated.
 
 | Variable                        | Meaning                                                                                                                                |
@@ -786,7 +791,8 @@ OpenBot refuses to start when the settings break one of three rules. The JWKS UR
 `OPENBOT_SINGLE_USER` or `OPENBOT_ORGANIZATION_AUTH_URL`.
 
 **Web.** The host page sets `window.__OPENBOT_EMBED__` or calls
-`configureEmbed({ apiBaseUrl, getAssertion, onSignedOut })`. The app POSTs the token to
+`configureEmbed({ apiBaseUrl, getAssertion, onSignedOut })`. `getAssertion` returns a token whose
+header has `"typ": "openbot-embed-session+jwt"`. The app POSTs the token to
 `/api/auth/embed/session` and gets OpenBot's normal session cookie back. When a request returns
 `401`, it asks `getAssertion` for a fresh token and renews, once per page visit, never on a link
 hover. When the person signs out inside OpenBot, the app calls `onSignedOut`, stays on the host page
@@ -797,15 +803,17 @@ a new function counts as a new configuration and ends the sign-out, so the next 
 person back in. Calling `configureEmbed` again with the same `apiBaseUrl` and `getAssertion` changes
 nothing. A conversation-events socket that closes before it opens renews once and
 reconnects. **Native apps and devices** skip the
-cookie and send `Authorization: Bearer <token>` to `/api/v2` and `/api/copilotkit`.
+cookie and send `Authorization: Bearer <token>` to `/api/v2` and `/api/copilotkit`, with a token
+that does not carry the session `typ`.
 
 **Removing people.** A bearer token lasts at most five minutes. A web session lasts
 `OPENBOT_EMBED_SESSION_SECONDS` (default an hour) and is not renewed once the host stops issuing
 tokens. To remove someone at once, use `revokePersonAccess` with an admin API key, or SCIM.
 
-**Trust.** A new embedded account is linked to an existing person with the same email. The trusted
-issuer can therefore sign in as any address the allowed email domains admit, including accounts
-that already exist. Trust only an issuer you would trust with those accounts.
+**Trust.** OpenBot knows an embedded person by the issuer and `sub` alone, never by email. A token
+with a new `sub` and an email another account already holds is refused (`EMBED_EMAIL_TAKEN`). The
+issuer still decides who is signed in and their role, so the host must only put addresses it has
+verified in `email`. Trust only an issuer you would trust with your people's OpenBot accounts.
 
 **Organizations.** With `OPENBOT_ORGANIZATION_AUTHORITY=local`, everyone works in one organization.
 With `intelligence-platform`, there is one OpenBot organization per host `org.id`, created by the
@@ -821,11 +829,16 @@ person's session is ended, but any Recorder they started keeps running until it 
 **Check a token.** Before wiring up a host, check one against the same rules:
 
 ```sh
-bun scripts/check-embed-token.ts --jwks <url> --issuer <iss> --audience <aud> [--token <jwt>]
+bun scripts/check-embed-token.ts --jwks <url> --issuer <iss> --audience <aud> [--token <jwt>] \
+  [--use session|bearer] [--claim-email <name>] [--claim-name <name>] [--claim-org <name>] [--claim-role <name>]
 ```
 
-Without `--token` it reads the token from stdin. It exits `0` when the token is accepted, `1` when
-it is refused and `2` on a usage error. It does not check `jti` reuse.
+Without `--token` it reads the token from stdin. `--use` says what the token is for: `session` (the
+default), a token from `getAssertion`, which must have the session `typ`; or `bearer`, which must
+not. Pass the `--claim-*` flags when the server sets
+`OPENBOT_EMBED_CLAIM_*`; each defaults to the field's own name. It exits `0` when the token is
+accepted, `1` when it is refused, and `2` on a usage error or when the issuer's keys could not be
+fetched. It does not check `jti` reuse.
 
 ## One Bot handing work to another
 
