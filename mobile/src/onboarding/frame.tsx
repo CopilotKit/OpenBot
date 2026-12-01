@@ -10,7 +10,6 @@
  * Android, and a disabled button in the platform's quiet fill.
  */
 import MenuView from "@expo/ui/community/menu";
-import { Button } from "heroui-native/button";
 import { type ReactNode, useEffect } from "react";
 import { BackHandler, Platform, Pressable, View } from "react-native";
 import {
@@ -20,7 +19,7 @@ import {
 import Animated, { FadeInLeft, FadeInRight } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { withUniwind } from "uniwind";
-import { Icon, Notice, Text } from "../components";
+import { Icon, Notice, PrimaryButton, Text } from "../components";
 import { cn } from "../components/cn";
 import {
   IconArrowLeft,
@@ -209,29 +208,19 @@ export function OnboardingFrame({
         <View className="w-full max-w-[440px] gap-2 self-center">
           <Notice message={notice} />
           {footnote ? <View className="px-2 pb-2">{footnote}</View> : null}
-          <Button
-            size="lg"
-            className={cn(
-              "rounded-full",
-              primary.done && "bg-success",
-              // The platforms' own disabled look: a quiet fill and a quiet label, not the button faded.
-              disabled && "bg-foreground/10 disabled:opacity-100",
-            )}
-            isDisabled={disabled}
+          <PrimaryButton
+            className={primary.done ? "bg-success" : undefined}
+            labelClassName={primary.done ? "text-background" : undefined}
+            disabled={disabled}
             onPress={primary.done ? undefined : primary.onPress}
+            leading={
+              primary.done ? (
+                <Icon icon={IconCheck} size={18} color="accent-background" />
+              ) : undefined
+            }
           >
-            {primary.done ? (
-              <Icon icon={IconCheck} size={18} color="accent-background" />
-            ) : null}
-            <Button.Label
-              className={cn(
-                primary.done && "text-background",
-                disabled && "text-foreground/40",
-              )}
-            >
-              {primary.label}
-            </Button.Label>
-          </Button>
+            {primary.label}
+          </PrimaryButton>
         </View>
       </StickyView>
     </View>

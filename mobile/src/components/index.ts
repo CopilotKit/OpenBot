@@ -30,6 +30,7 @@ export {
 } from "./message";
 export { Notice } from "./notice";
 export { PersonAvatar } from "./person-avatar";
+export { PrimaryButton } from "./primary-button";
 export { Row, Rows } from "./rows";
 export { Refresh, Screen, ScreenList, ScrollScreen } from "./screen";
 export { SearchBar } from "./search-bar";
