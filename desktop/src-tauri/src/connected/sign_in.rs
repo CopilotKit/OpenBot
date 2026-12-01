@@ -1120,7 +1120,7 @@ fn page(stream: &mut TcpStream, status: &str, ending: Ending) {
 #[cfg(test)]
 mod tests {
     use super::super::credentials::in_memory;
-    use super::super::fake_openbot::{no_browser, Browser, FakeOpenBot, Shape};
+    use super::super::fake_openbot::{listed_scopes, no_browser, Browser, FakeOpenBot, Shape};
     use super::super::kind_of;
     use super::*;
     use std::sync::Arc;
@@ -1157,9 +1157,13 @@ mod tests {
         assert_eq!(redirect.host_str(), Some("127.0.0.1"));
         assert_eq!(redirect.path(), "/callback");
         assert!(redirect.port().is_some());
-        let scopes: Vec<&str> = asked["scope"].split(' ').collect();
-        assert_eq!(scopes, metadata.scopes);
-        assert!(scopes.contains(&"offline_access"));
+        // One scope for the whole API, and a refresh token, however many scopes the OpenBot lists
+        // (more than ninety): the address the browser is sent to stays well inside what browsers
+        // and the edges in front of an OpenBot take.
+        assert!(listed_scopes(&Shape::Current).len() > 90);
+        assert_eq!(asked["scope"], "openbot offline_access");
+        let opened = browser.opened();
+        assert!(opened.len() < 1024, "{} characters: {opened}", opened.len());
         // What the tab said, on a page that may load nothing but its own styles.
         let tab = browser.tab();
         assert!(tab.contains(SIGNED_IN_PAGE), "{tab}");
@@ -1187,6 +1191,33 @@ mod tests {
         assert_eq!(exchange["client_id"], "openbot-desktop-oauth");
         assert_eq!(exchange["redirect_uri"], asked["redirect_uri"]);
         assert!(!exchange.contains_key("client_secret"));
+    }
+
+    /// An OpenBot from before `openbot` stood for every scope lists no `openbot`, and is asked for
+    /// every scope it lists, as the app always asked: its screens use the whole API.
+    #[test]
+    fn an_openbot_that_lists_no_openbot_scope_is_asked_for_every_scope_it_lists() {
+        let openbot = FakeOpenBot::start(Shape::BeforeOpenbotScope);
+        let (address, metadata) = check(&openbot);
+        let browser = Browser::approves();
+        let session = sign_in(
+            &address,
+            &metadata,
+            in_memory(),
+            &Attempt::default(),
+            Duration::from_secs(20),
+            browser.opener(),
+        )
+        .unwrap();
+
+        let asked = browser.asked();
+        let scopes: Vec<&str> = asked["scope"].split(' ').collect();
+        let listed = listed_scopes(&Shape::BeforeOpenbotScope);
+        assert_eq!(scopes, listed);
+        assert!(scopes.len() > 90);
+        assert!(scopes.contains(&"offline_access"));
+        assert!(!scopes.contains(&"openbot"));
+        assert!(openbot.honours(&session.access().unwrap()));
     }
 
     /// A request to the listener with another `state` is not this sign-in's answer: it is refused,

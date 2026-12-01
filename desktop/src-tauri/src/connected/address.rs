@@ -17,6 +17,8 @@ pub const DEPLOYMENT: &str = "/api/v2/organizations/default/deployment";
 const METADATA: &str = "/.well-known/oauth-authorization-server/api/auth";
 /// What keeps a sign-in going after its first hour: a refresh token.
 const OFFLINE_ACCESS: &str = "offline_access";
+/// Every scope OpenBot's own apps can have, in one, for OpenBot's own apps only.
+const OPENBOT: &str = "openbot";
 
 /// How this app signs in to an OpenBot, as that OpenBot publishes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,7 +30,11 @@ pub struct Metadata {
     /// RP-Initiated Logout's `end_session_endpoint`). A hosted OpenBot publishes one; one that
     /// runs on a team's own servers does not.
     pub end_session_endpoint: Option<String>,
-    /// Every scope it lists. The app's screens use the whole API, so all of them are asked for.
+    /// The scopes this app asks for. The app's screens use the whole API. An OpenBot that lists
+    /// `openbot` is asked for it and `offline_access` alone: `openbot` stands for every other
+    /// scope, decided as each request is made, so the address the browser is sent to stays short
+    /// and a sign-in also gets scopes the OpenBot adds later. One that does not, a release from
+    /// before `openbot`, is asked for every scope it lists.
     pub scopes: Vec<String>,
 }
 
@@ -217,6 +223,11 @@ fn metadata_from(
     if !scopes.iter().any(|scope| scope == OFFLINE_ACCESS) {
         return Err(format!("the metadata lists no {OFFLINE_ACCESS} scope"));
     }
+    let scopes = if scopes.iter().any(|scope| scope == OPENBOT) {
+        vec![OPENBOT.to_owned(), OFFLINE_ACCESS.to_owned()]
+    } else {
+        scopes
+    };
     let supports_s256 = document
         .get("code_challenge_methods_supported")
         .and_then(serde_json::Value::as_array)

@@ -9167,7 +9167,7 @@ paths:
         - Components
       operationId: listComponents
       summary: List components
-      description: 'Return one page of the components the organization''s Bots draw in conversations: charts, cards and the ones an admin wrote in Playground. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components written in Playground, each published one with the source a conversation draws it from. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the components the organization''s Bots draw in conversations: charts, cards and the ones an admin wrote in Playground. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components written in Playground, each published one with the source a conversation draws it from. view says how much of each to send: a screen that lists components without drawing or editing them asks for summary, and a conversation that only draws them asks for published. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged, so a client reading it again costs little.'
       security:
         - webSession: []
         - appOAuth:
@@ -9175,6 +9175,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/ComponentKind'
+        - $ref: '#/components/parameters/ComponentListView'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -9182,7 +9183,9 @@ paths:
           description: One page of components.
           headers:
             Cache-Control:
-              $ref: '#/components/headers/PrivateNoStore'
+              $ref: '#/components/headers/PrivateRevalidate'
+            ETag:
+              $ref: '#/components/headers/ComponentPageETag'
             X-Request-Id:
               $ref: '#/components/headers/RequestId'
           content:
@@ -9192,6 +9195,13 @@ paths:
               examples:
                 admin:
                   $ref: '#/components/examples/ComponentPageExample'
+        '304':
+          description: The page the caller holds, named in If-None-Match, is unchanged.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ComponentPageETag'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -9667,7 +9677,7 @@ paths:
         - Components
       operationId: listBotComponents
       summary: List the components a Bot may draw
-      description: 'Return one page of the components this Bot may draw now: every published component it isn''t held back from, each with the description the model reads. A client offers the Bot these as tools, and checks again before drawing one (checkBotComponent). Anybody who can use the Bot may list them. Ordered by name. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the components this Bot may draw now: every published component it isn''t held back from, each with the description the model reads. A client offers the Bot these as tools, and checks again before drawing one (checkBotComponent). Anybody who can use the Bot may list them. Ordered by name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged.'
       security:
         - webSession: []
         - appOAuth:
@@ -9681,7 +9691,9 @@ paths:
           description: One page of the Bot's components.
           headers:
             Cache-Control:
-              $ref: '#/components/headers/PrivateNoStore'
+              $ref: '#/components/headers/PrivateRevalidate'
+            ETag:
+              $ref: '#/components/headers/ComponentPageETag'
             X-Request-Id:
               $ref: '#/components/headers/RequestId'
           content:
@@ -9691,6 +9703,13 @@ paths:
               examples:
                 held:
                   $ref: '#/components/examples/BotComponentPageExample'
+        '304':
+          description: The page the caller holds, named in If-None-Match, is unchanged.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ComponentPageETag'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -22042,6 +22061,41 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/app-errors:
+    post:
+      tags:
+        - Product events
+      operationId: recordSignedOutAppError
+      summary: Report an error the app hit before anyone signed in
+      description: 'Tell OpenBot about an error the app hit and did not handle before anyone is signed in to an organization: while signing in, or on the sign-in page. A signed-in app keeps using recordAppError. Nobody is signed in here, so the report names nobody: OpenBot attaches no person and no organization to it. As with recordAppError, OpenBot forwards it with the rest of its product telemetry and takes out of its message and stack anything that could name a person, quote what they wrote, or carry a secret before it leaves. It is best effort: a client sends one per error, waits on nothing, and sends it with keepalive. Where this OpenBot has product telemetry switched off, it is accepted and dropped. OpenBot limits how many it takes from one address and in all, and answers 429 past either. The Idempotency-Key is required as on every write, and the answer is never kept.'
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppError'
+            examples:
+              errorScreen:
+                $ref: '#/components/examples/AppErrorBoundary'
+      responses:
+        '204':
+          description: The error is accepted.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/nudge-events:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -28713,6 +28767,8 @@ components:
 
         Consent. The person is asked once for each app in each organization they sign it in to, and not again for scopes they already allowed it there.
 
+        OpenBot's own apps ask for two scopes: `openbot` and `offline_access`. `openbot` is every other scope here, decided as each request is made, so a sign-in also gets scopes added after it was made, and the address the person's browser is sent to stays short. A server that does not list `openbot` in its metadata's `scopes_supported` is asked for every scope it lists instead. A server that lists `openbot` allows a token of OpenBot's own apps every scope, whatever scopes it was granted, so a sign-in made before `openbot` also gets the scopes added after it. A token of any other app is allowed exactly the scopes it was granted.
+
         An install for one person on one computer has no sign-in, so it has no OAuth: there is nobody to authorize an app as.
       flows:
         authorizationCode:
@@ -28720,6 +28776,7 @@ components:
           tokenUrl: /api/auth/oauth2/token
           refreshUrl: /api/auth/oauth2/token
           scopes:
+            openbot: Everything the signed-in person can do through OpenBot's own apps, every other scope here, including ones added later, decided as each request is made. Only OpenBot's own apps (`openbot-desktop-oauth`, `openbot-mobile`, `openbot-cli`) may use it; for any other app it allows nothing.
             conversations:read: Read the signed-in person's conversations, and watch a Bot's runs in them.
             conversations:write: Start, rename, pin and delete the signed-in person's conversations, and send messages and files in them.
             tasks:read: Read the signed-in person's tasks.
@@ -29168,6 +29225,18 @@ components:
         minLength: 1
         pattern: \S
       example: playground
+    ComponentListView:
+      name: view
+      in: query
+      description: 'How much of each component to send. full, the default, sends everything the caller may see, as before this parameter. summary sends no source and no draft: both are null, for an admin too. published sends no draft (null, for an admin too) and the source of each published Playground component, which is all a conversation draws from.'
+      schema:
+        type: string
+        enum:
+          - full
+          - summary
+          - published
+        default: full
+      example: summary
     ComponentId:
       name: componentId
       in: path
@@ -29838,6 +29907,17 @@ components:
         minLength: 1
         maxLength: 128
       example: req_5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+    PrivateRevalidate:
+      description: The page is the caller's alone, and may be kept by the caller's own browser only to ask with its ETag whether it changed.
+      schema:
+        type: string
+        const: private, no-cache
+    ComponentPageETag:
+      description: Names this page as the caller sees it. Sent back in If-None-Match, it is answered 304 with no body while the page is unchanged.
+      schema:
+        type: string
+        minLength: 1
+      example: '"c-3f2a9d81b0e4"'
     PartETag:
       description: The part's SHA-256 in hex, quoted.
       schema:
@@ -31313,6 +31393,23 @@ components:
           type: integer
           minimum: 1
           description: The version of what the OpenBot Recorder and this OpenBot exchange.
+        dataChanged:
+          type: array
+          description: 'The kinds of change this OpenBot sends as a hint on the conversation events socket (dataChanged in api/asyncapi.yaml), to a socket opened with the capability data-changed. A client may stop polling a list whose kind is named here and read it again on the hint instead; a list whose kind is missing is polled as before, slowly. Absent from a release before it was published: a client then takes none as sent.'
+          items:
+            type: string
+            x-extensible-enum:
+              - approvals
+              - needsYou
+              - bots
+              - activity
+              - routines
+              - computers
+              - artifacts
+              - components
+              - grants
+              - deliveries
+              - memory
     AllowlistEntry:
       type: string
       minLength: 1
