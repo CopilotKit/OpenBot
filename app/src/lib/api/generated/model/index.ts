@@ -607,6 +607,7 @@ export * from "./componentConflictResponse";
 export * from "./componentDraft";
 export * from "./componentDraftInput";
 export * from "./componentKindParameter";
+export * from "./componentListViewParameter";
 export * from "./componentNotFoundResponse";
 export * from "./componentPage";
 export * from "./computer";

@@ -58,4 +58,6 @@ export interface Deployment {
    * @minimum 1
    */
   extensionApi?: number;
+  /** The kinds of change this OpenBot sends as a hint on the conversation events socket (dataChanged in api/asyncapi.yaml), to a socket opened with the capability data-changed. A client may stop polling a list whose kind is named here and read it again on the hint instead; a list whose kind is missing is polled as before, slowly. Absent from a release before it was published: a client then takes none as sent. */
+  dataChanged?: string[];
 }
