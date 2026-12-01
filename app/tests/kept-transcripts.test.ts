@@ -105,6 +105,22 @@ describe("keptTranscript", () => {
     expect(keptTranscript("thread-a")).toBeNull();
   });
 
+  test("a conversation opened before a sign-out is not kept as it closes after it", () => {
+    const openedIn = transcriptEra();
+    forgetTranscripts();
+    keepTranscript("thread-a", [turn("1")], openedIn);
+
+    expect(keptTranscript("thread-a")).toBeNull();
+  });
+
+  test("a conversation opened after a sign-out is kept", () => {
+    forgetTranscripts();
+    const openedIn = transcriptEra();
+    keepTranscript("thread-a", [turn("1")], openedIn);
+
+    expect(keptTranscript("thread-a")).not.toBeNull();
+  });
+
   test("a conversation opened before another organization is not kept as it closes after the change", () => {
     setCurrentOrganization("org-1");
     const openedIn = transcriptEra();
