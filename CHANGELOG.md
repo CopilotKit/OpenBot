@@ -13,6 +13,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   refused for too many requests; it now says it is saved at once and refreshes quietly after. A
   conversation whose history read was refused said "Couldn't load earlier messages" and never read
   it again; it now waits the time the server gives and reads it, keeping what it already shows.
+- **OpenBot Desktop counts a connection from its first screen, and the engine setup measured.**
+  While you share usage data, signing in to OpenBot Cloud or connecting to your company's OpenBot
+  from the first screen says it started, then completed, failed or was cancelled, with how long it
+  took, and never the address. Quitting after such a connection no longer counts as setup
+  abandoned. Setup on this computer says once what it measured of the engine it
+  runs on (CPUs, memory and free disk against what setup needs), not only when the engine is too
+  small ([desktop/TELEMETRY.md](desktop/TELEMETRY.md)).
 - **New Bot lets you choose its default model.** A Bot that runs here can start on the model you
   pick when you make it, such as a design Bot on Claude Opus. Leave it alone and the Bot uses your
   default, as before. You can still change it later in the Bot's Setup.

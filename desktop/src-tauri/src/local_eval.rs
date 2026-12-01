@@ -2011,10 +2011,21 @@ The onboarding check of the engine, before the account screen asks about the agr
 here; the CLI's own check still runs at Start.
 */
 pub fn engine_size_terms() -> Option<Terms> {
+    engine_size_terms_measured().and_then(|(_, terms)| terms)
+}
+
+/// [`engine_size_terms`], with what it measured of the engine whenever it measured it, too small
+/// or not (`desktop_telemetry::engine_measured`). Nothing when the engine's size is not known.
+pub fn engine_size_terms_measured() -> Option<(EngineMeasure, Option<Terms>)> {
     let address = cli_engine()?;
     let check = EngineCheck::of(&address);
     let (cpus, memory) = check.size?;
     let free = check.free_disk();
+    let measured = EngineMeasure {
+        cpus,
+        memory_bytes: memory,
+        free_disk_bytes: free,
+    };
     let short = engine_shortfall(cpus, memory, free);
     // While the person is asked to free space, the downloads behind the step hold, so they do not
     // fill the disk meanwhile: on Windows F free space went from 15.0 to 11.0 GB on this step.
@@ -2024,10 +2035,10 @@ pub fn engine_size_terms() -> Option<Terms> {
         crate::early_downloads::room_again();
     }
     if !short.named() {
-        return None;
+        return Some((measured, None));
     }
     log_check("before local setup", &check);
-    Some(Terms::EngineTooSmall {
+    let too_small = Terms::EngineTooSmall {
         podman: check.podman,
         cpu: short.cpu,
         memory: short.memory,
@@ -2038,13 +2049,10 @@ pub fn engine_size_terms() -> Option<Terms> {
         mac: short.disk
             && check.drive_named()
             && check.drive.as_ref().is_some_and(|drive| drive.mac),
-        measured: EngineMeasure {
-            cpus,
-            memory_bytes: memory,
-            free_disk_bytes: free,
-        },
+        measured,
         drive: check.drive.and_then(|drive| drive.drive),
-    })
+    };
+    Some((measured, Some(too_small)))
 }
 
 /// The free disk the account step's check counts (`EngineCheck::free_disk`) on the engine the back
