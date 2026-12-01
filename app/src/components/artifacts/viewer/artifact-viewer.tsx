@@ -72,6 +72,7 @@ import { KindIcon } from "../kind-icon";
 import { ArtifactPreview, SourceView } from "./artifact-preview";
 import { ChangesView } from "./changes-view";
 import { DownloadMenu } from "./download-menu";
+import { OVER_THE_PANEL } from "./over-the-panel";
 import { VersionBar } from "./version-bar";
 
 type Tab = "preview" | "source" | "changes" | "comments";
@@ -570,7 +571,7 @@ function Opened({
       )}
       {together && artifact.kind === "page" ? (
         <Dialog onOpenChange={setPermissionsOpen} open={permissionsOpen}>
-          <DialogContent>
+          <DialogContent overlayClassName={OVER_THE_PANEL}>
             <DialogHeader>
               <DialogTitle>Page permissions</DialogTitle>
               <DialogDescription>

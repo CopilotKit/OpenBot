@@ -2,6 +2,7 @@ import type { PageCapability } from "@openbot/shared/artifacts/page-protocol";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { OVER_THE_PANEL } from "@/components/artifacts/viewer/over-the-panel";
 import {
   IconDatabase,
   IconPlug,
@@ -115,7 +116,7 @@ export function PageConsentDialog({
       }}
       open={request !== null}
     >
-      <DialogContent>
+      <DialogContent overlayClassName={OVER_THE_PANEL}>
         {words ? (
           <>
             <DialogHeader>
