@@ -2357,6 +2357,7 @@ export const getGetArtifactCollaborationSettingQueryOptions = <
   TError =
     | UnauthenticatedResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2404,6 +2405,7 @@ export type GetArtifactCollaborationSettingQueryResult = NonNullable<
 export type GetArtifactCollaborationSettingQueryError =
   | UnauthenticatedResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2412,6 +2414,7 @@ export function useGetArtifactCollaborationSetting<
   TError =
     | UnauthenticatedResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2443,6 +2446,7 @@ export function useGetArtifactCollaborationSetting<
   TError =
     | UnauthenticatedResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2474,6 +2478,7 @@ export function useGetArtifactCollaborationSetting<
   TError =
     | UnauthenticatedResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2501,6 +2506,7 @@ export function useGetArtifactCollaborationSetting<
   TError =
     | UnauthenticatedResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2594,6 +2600,7 @@ export const getUpdateArtifactCollaborationSettingMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2648,6 +2655,7 @@ export type UpdateArtifactCollaborationSettingMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateArtifactCollaborationSettingMutationVariables = {
@@ -2666,6 +2674,7 @@ export const useUpdateArtifactCollaborationSetting = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

@@ -26,6 +26,7 @@ import type {
   LeaveArtifactPresenceHeaders,
   ListArtifactViewersParams,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -112,6 +113,7 @@ export const getListArtifactViewersQueryOptions = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -166,6 +168,7 @@ export type ListArtifactViewersQueryError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | ArtifactCommentsNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -175,6 +178,7 @@ export function useListArtifactViewers<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -209,6 +213,7 @@ export function useListArtifactViewers<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -243,6 +248,7 @@ export function useListArtifactViewers<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -273,6 +279,7 @@ export function useListArtifactViewers<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -365,6 +372,7 @@ export const getJoinArtifactPresenceMutationOptions = <
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -417,6 +425,7 @@ export type JoinArtifactPresenceMutationError =
   | UnauthenticatedResponse
   | ArtifactCommentsNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type JoinArtifactPresenceMutationVariables = {
@@ -434,6 +443,7 @@ export const useJoinArtifactPresence = <
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -516,6 +526,7 @@ export const getLeaveArtifactPresenceMutationOptions = <
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -568,6 +579,7 @@ export type LeaveArtifactPresenceMutationError =
   | UnauthenticatedResponse
   | ArtifactCommentsNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type LeaveArtifactPresenceMutationVariables = {
@@ -585,6 +597,7 @@ export const useLeaveArtifactPresence = <
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

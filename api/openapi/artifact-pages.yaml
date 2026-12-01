@@ -62,6 +62,8 @@ paths:
           $ref: './common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/ArtifactPageNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -124,6 +126,8 @@ paths:
           $ref: '#/components/responses/ArtifactPageNotFound'
         '409':
           $ref: '#/components/responses/ArtifactPageCapabilityUnavailable'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -155,6 +159,8 @@ paths:
           $ref: '#/components/responses/ArtifactPageNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -209,6 +215,8 @@ paths:
           $ref: '#/components/responses/ArtifactPagePermissionRequired'
         '404':
           $ref: '#/components/responses/ArtifactPageNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -259,6 +267,8 @@ paths:
           $ref: '#/components/responses/ArtifactPagePermissionRequired'
         '404':
           $ref: '#/components/responses/ArtifactPageNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -325,6 +335,8 @@ paths:
           $ref: '#/components/responses/ArtifactPageNotFound'
         '409':
           $ref: '#/components/responses/ArtifactPageDocumentChanged'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -365,6 +377,8 @@ paths:
           $ref: '#/components/responses/ArtifactPageNotFound'
         '409':
           $ref: '#/components/responses/ArtifactPageDocumentChanged'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -431,6 +445,8 @@ paths:
           $ref: '#/components/responses/ArtifactPageNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -484,6 +500,8 @@ paths:
           $ref: '#/components/responses/ArtifactPageNotFound'
         '409':
           $ref: '#/components/responses/ArtifactPageCapabilityUnavailable'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -554,6 +572,8 @@ paths:
           $ref: '#/components/responses/ArtifactPageNotFound'
         '409':
           $ref: '#/components/responses/ArtifactPageCapabilityUnavailable'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -601,6 +621,8 @@ paths:
           $ref: '#/components/responses/ArtifactPagePermissionRequired'
         '404':
           $ref: '#/components/responses/ArtifactPageNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:

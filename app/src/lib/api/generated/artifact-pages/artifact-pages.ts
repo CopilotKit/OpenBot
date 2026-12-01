@@ -47,6 +47,7 @@ import type {
   ServerErrorResponse,
   SetArtifactPagePermissionHeaders,
   SetArtifactPagePermissionRequest,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -117,6 +118,7 @@ export const getGetArtifactPagePermissionsQueryOptions = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -170,6 +172,7 @@ export type GetArtifactPagePermissionsQueryError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | ArtifactPageNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -179,6 +182,7 @@ export function useGetArtifactPagePermissions<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -212,6 +216,7 @@ export function useGetArtifactPagePermissions<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -245,6 +250,7 @@ export function useGetArtifactPagePermissions<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -274,6 +280,7 @@ export function useGetArtifactPagePermissions<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -372,6 +379,7 @@ export const getSetArtifactPagePermissionMutationOptions = <
     | UnauthenticatedResponse
     | ArtifactPageNotFoundResponse
     | ArtifactPageCapabilityUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -428,6 +436,7 @@ export type SetArtifactPagePermissionMutationError =
   | UnauthenticatedResponse
   | ArtifactPageNotFoundResponse
   | ArtifactPageCapabilityUnavailableResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type SetArtifactPagePermissionMutationVariables = {
@@ -447,6 +456,7 @@ export const useSetArtifactPagePermission = <
     | UnauthenticatedResponse
     | ArtifactPageNotFoundResponse
     | ArtifactPageCapabilityUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -531,6 +541,7 @@ export const getResetArtifactPagePermissionMutationOptions = <
     | UnauthenticatedResponse
     | ArtifactPageNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -584,6 +595,7 @@ export type ResetArtifactPagePermissionMutationError =
   | UnauthenticatedResponse
   | ArtifactPageNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ResetArtifactPagePermissionMutationVariables = {
@@ -602,6 +614,7 @@ export const useResetArtifactPagePermission = <
     | UnauthenticatedResponse
     | ArtifactPageNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -687,6 +700,7 @@ export const getListArtifactPageDocumentsQueryOptions = <
     | UnauthenticatedResponse
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -750,6 +764,7 @@ export type ListArtifactPageDocumentsQueryError =
   | UnauthenticatedResponse
   | ArtifactPagePermissionRequiredResponse
   | ArtifactPageNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -760,6 +775,7 @@ export function useListArtifactPageDocuments<
     | UnauthenticatedResponse
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -796,6 +812,7 @@ export function useListArtifactPageDocuments<
     | UnauthenticatedResponse
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -832,6 +849,7 @@ export function useListArtifactPageDocuments<
     | UnauthenticatedResponse
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -864,6 +882,7 @@ export function useListArtifactPageDocuments<
     | UnauthenticatedResponse
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -948,6 +967,7 @@ export const getGetArtifactPageDocumentQueryOptions = <
     | UnauthenticatedResponse
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1008,6 +1028,7 @@ export type GetArtifactPageDocumentQueryError =
   | UnauthenticatedResponse
   | ArtifactPagePermissionRequiredResponse
   | ArtifactPageNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1018,6 +1039,7 @@ export function useGetArtifactPageDocument<
     | UnauthenticatedResponse
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1054,6 +1076,7 @@ export function useGetArtifactPageDocument<
     | UnauthenticatedResponse
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1090,6 +1113,7 @@ export function useGetArtifactPageDocument<
     | UnauthenticatedResponse
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1122,6 +1146,7 @@ export function useGetArtifactPageDocument<
     | UnauthenticatedResponse
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1227,6 +1252,7 @@ export const getPutArtifactPageDocumentMutationOptions = <
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
     | ArtifactPageDocumentChangedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1285,6 +1311,7 @@ export type PutArtifactPageDocumentMutationError =
   | ArtifactPagePermissionRequiredResponse
   | ArtifactPageNotFoundResponse
   | ArtifactPageDocumentChangedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type PutArtifactPageDocumentMutationVariables = {
@@ -1306,6 +1333,7 @@ export const usePutArtifactPageDocument = <
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
     | ArtifactPageDocumentChangedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1413,6 +1441,7 @@ export const getDeleteArtifactPageDocumentMutationOptions = <
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
     | ArtifactPageDocumentChangedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1470,6 +1499,7 @@ export type DeleteArtifactPageDocumentMutationError =
   | ArtifactPagePermissionRequiredResponse
   | ArtifactPageNotFoundResponse
   | ArtifactPageDocumentChangedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteArtifactPageDocumentMutationVariables = {
@@ -1491,6 +1521,7 @@ export const useDeleteArtifactPageDocument = <
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
     | ArtifactPageDocumentChangedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1580,6 +1611,7 @@ export const getAskArtifactPageModelMutationOptions = <
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -1636,6 +1668,7 @@ export type AskArtifactPageModelMutationError =
   | ArtifactPagePermissionRequiredResponse
   | ArtifactPageNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ModelFailedResponse
   | ModelNotConfiguredResponse
@@ -1657,6 +1690,7 @@ export const useAskArtifactPageModel = <
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -1742,6 +1776,7 @@ export const getListArtifactPageAppActionsQueryOptions = <
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
     | ArtifactPageCapabilityUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1798,6 +1833,7 @@ export type ListArtifactPageAppActionsQueryError =
   | ArtifactPagePermissionRequiredResponse
   | ArtifactPageNotFoundResponse
   | ArtifactPageCapabilityUnavailableResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1809,6 +1845,7 @@ export function useListArtifactPageAppActions<
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
     | ArtifactPageCapabilityUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1845,6 +1882,7 @@ export function useListArtifactPageAppActions<
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
     | ArtifactPageCapabilityUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1881,6 +1919,7 @@ export function useListArtifactPageAppActions<
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
     | ArtifactPageCapabilityUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1913,6 +1952,7 @@ export function useListArtifactPageAppActions<
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
     | ArtifactPageCapabilityUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2012,6 +2052,7 @@ export const getCallArtifactPageAppActionMutationOptions = <
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
     | ArtifactPageCapabilityUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2067,6 +2108,7 @@ export type CallArtifactPageAppActionMutationError =
   | ArtifactPagePermissionRequiredResponse
   | ArtifactPageNotFoundResponse
   | ArtifactPageCapabilityUnavailableResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CallArtifactPageAppActionMutationVariables = {
@@ -2086,6 +2128,7 @@ export const useCallArtifactPageAppAction = <
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
     | ArtifactPageCapabilityUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2152,6 +2195,7 @@ export const getGetArtifactPageUserQueryOptions = <
     | UnauthenticatedResponse
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2206,6 +2250,7 @@ export type GetArtifactPageUserQueryError =
   | UnauthenticatedResponse
   | ArtifactPagePermissionRequiredResponse
   | ArtifactPageNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2216,6 +2261,7 @@ export function useGetArtifactPageUser<
     | UnauthenticatedResponse
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2250,6 +2296,7 @@ export function useGetArtifactPageUser<
     | UnauthenticatedResponse
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2284,6 +2331,7 @@ export function useGetArtifactPageUser<
     | UnauthenticatedResponse
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2314,6 +2362,7 @@ export function useGetArtifactPageUser<
     | UnauthenticatedResponse
     | ArtifactPagePermissionRequiredResponse
     | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(

@@ -269,7 +269,6 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "learning.skill_closed": "Close a skill review",
   "learning.sharing_requested": "Ask to share a learned skill",
   "learning.sharing_decided": "Answer a request to share a learned skill",
-<<<<<<< HEAD
   "artifact.shared": "Share an artifact",
   "artifact.unshared": "Stop sharing an artifact",
   "artifact.visibility_changed": "Change who an artifact is open to",

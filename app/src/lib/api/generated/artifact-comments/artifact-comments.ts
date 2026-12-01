@@ -37,6 +37,7 @@ import type {
   SendArtifactCommentThreadToBotHeaders,
   SendArtifactCommentThreadToBotRequest,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -123,6 +124,7 @@ export const getListArtifactCommentThreadsQueryOptions = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -177,6 +179,7 @@ export type ListArtifactCommentThreadsQueryError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | ArtifactCommentsNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -186,6 +189,7 @@ export function useListArtifactCommentThreads<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -220,6 +224,7 @@ export function useListArtifactCommentThreads<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -254,6 +259,7 @@ export function useListArtifactCommentThreads<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -284,6 +290,7 @@ export function useListArtifactCommentThreads<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -382,6 +389,7 @@ export const getCreateArtifactCommentThreadMutationOptions = <
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -436,6 +444,7 @@ export type CreateArtifactCommentThreadMutationError =
   | UnauthenticatedResponse
   | ArtifactCommentsNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateArtifactCommentThreadMutationVariables = {
@@ -454,6 +463,7 @@ export const useCreateArtifactCommentThread = <
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -522,6 +532,7 @@ export const getGetArtifactCommentThreadQueryOptions = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -578,6 +589,7 @@ export type GetArtifactCommentThreadQueryError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | ArtifactCommentsNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -587,6 +599,7 @@ export function useGetArtifactCommentThread<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -621,6 +634,7 @@ export function useGetArtifactCommentThread<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -655,6 +669,7 @@ export function useGetArtifactCommentThread<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -685,6 +700,7 @@ export function useGetArtifactCommentThread<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -785,6 +801,7 @@ export const getCreateArtifactCommentMutationOptions = <
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -839,6 +856,7 @@ export type CreateArtifactCommentMutationError =
   | UnauthenticatedResponse
   | ArtifactCommentsNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateArtifactCommentMutationVariables = {
@@ -858,6 +876,7 @@ export const useCreateArtifactComment = <
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -950,6 +969,7 @@ export const getDeleteArtifactCommentMutationOptions = <
     | ArtifactCommentNotYoursResponse
     | ArtifactCommentsNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1006,6 +1026,7 @@ export type DeleteArtifactCommentMutationError =
   | ArtifactCommentNotYoursResponse
   | ArtifactCommentsNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteArtifactCommentMutationVariables = {
@@ -1026,6 +1047,7 @@ export const useDeleteArtifactComment = <
     | ArtifactCommentNotYoursResponse
     | ArtifactCommentsNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1111,6 +1133,7 @@ export const getResolveArtifactCommentThreadMutationOptions = <
     | ArtifactCommentNotYoursResponse
     | ArtifactCommentsNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1165,6 +1188,7 @@ export type ResolveArtifactCommentThreadMutationError =
   | ArtifactCommentNotYoursResponse
   | ArtifactCommentsNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ResolveArtifactCommentThreadMutationVariables = {
@@ -1184,6 +1208,7 @@ export const useResolveArtifactCommentThread = <
     | ArtifactCommentNotYoursResponse
     | ArtifactCommentsNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1269,6 +1294,7 @@ export const getReopenArtifactCommentThreadMutationOptions = <
     | ArtifactCommentNotYoursResponse
     | ArtifactCommentsNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1323,6 +1349,7 @@ export type ReopenArtifactCommentThreadMutationError =
   | ArtifactCommentNotYoursResponse
   | ArtifactCommentsNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReopenArtifactCommentThreadMutationVariables = {
@@ -1342,6 +1369,7 @@ export const useReopenArtifactCommentThread = <
     | ArtifactCommentNotYoursResponse
     | ArtifactCommentsNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1432,6 +1460,7 @@ export const getSendArtifactCommentThreadToBotMutationOptions = <
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
     | ArtifactCommentBotUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1487,6 +1516,7 @@ export type SendArtifactCommentThreadToBotMutationError =
   | UnauthenticatedResponse
   | ArtifactCommentsNotFoundResponse
   | ArtifactCommentBotUnavailableResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type SendArtifactCommentThreadToBotMutationVariables = {
@@ -1506,6 +1536,7 @@ export const useSendArtifactCommentThreadToBot = <
     | UnauthenticatedResponse
     | ArtifactCommentsNotFoundResponse
     | ArtifactCommentBotUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
