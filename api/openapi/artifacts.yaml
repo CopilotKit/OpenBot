@@ -181,10 +181,23 @@ paths:
         Return an artifact's record and its current version's number. Its
         content is read with getArtifactContent. An artifact the caller
         can't open is not found, the same as one that doesn't exist.
+
+
+        On the artifacts address, somebody outside the organization reads
+        it too: with nobody signed in when it is open to anyone with the
+        link, with an invitation's cookie (artifactInvite) when an
+        invitation is for it, or signed in to OpenBot without being a
+        member. Their answer has no source (never the conversation it was
+        made in), the owner's name null, pinned and every can field false.
+        Turning the artifact private, taking the invitation back, or an
+        admin switching public links or outside invitations off ends it
+        from the next read.
       security:
         - webSession: []
         - appOAuth: [artifacts:read]
         - apiKey: []
+        - artifactInvite: []
+        - {}
       responses:
         '200':
           description: The artifact.
@@ -330,11 +343,16 @@ paths:
       description: >-
         Return the content of the artifact's current version, with that
         version. The ETag is the version, for the next save's If-Match.
+        Somebody outside the organization reads it on the artifacts address
+        as getArtifact says, with the version's author unnamed and its note
+        null, and a page's contentUrl with no ticket.
       x-openbot-singleton: true
       security:
         - webSession: []
         - appOAuth: [artifacts:read]
         - apiKey: []
+        - artifactInvite: []
+        - {}
       responses:
         '200':
           description: The current version and its content.
@@ -667,11 +685,16 @@ paths:
       description: >-
         Return one version of the artifact with its content, exactly as it
         was saved. A version never changes. A chat card shows the version
-        that existed when it was drawn by reading it here.
+        that existed when it was drawn by reading it here. Somebody outside
+        the organization reads the current version here on the artifacts
+        address, as getArtifactContent says; any other version is not found
+        for them.
       security:
         - webSession: []
         - appOAuth: [artifacts:read]
         - apiKey: []
+        - artifactInvite: []
+        - {}
       responses:
         '200':
           description: The version and its content.
@@ -984,11 +1007,15 @@ paths:
       summary: Download an asset
       description: >-
         Return the bytes of a file the artifact uses, with the type it was
-        uploaded as. The ETag is its SHA-256.
+        uploaded as. The ETag is its SHA-256. Somebody outside the
+        organization who may read the artifact (getArtifact) downloads its
+        files too, on the artifacts address.
       security:
         - webSession: []
         - appOAuth: [artifacts:read]
         - apiKey: []
+        - artifactInvite: []
+        - {}
       responses:
         '200':
           description: The asset's bytes.
@@ -1135,7 +1162,7 @@ components:
           description: The person's id.
         name:
           type: [string, 'null']
-          description: What OpenBot calls them. Null when they haven't said, or their account is gone.
+          description: What OpenBot calls them. Null when they haven't said, or their account is gone, and to somebody outside the organization.
     ArtifactAuthor:
       type: object
       description: Who made a version.
@@ -1145,10 +1172,10 @@ components:
           $ref: '#/components/schemas/ArtifactAuthorKind'
         id:
           type: [string, 'null']
-          description: The person's id, or the Bot's. Null when their account is gone.
+          description: The person's id, or the Bot's. Null when their account is gone, and to somebody outside the organization.
         name:
           type: [string, 'null']
-          description: The person's or the Bot's name, as it was when the version was made.
+          description: The person's or the Bot's name, as it was when the version was made. Null to somebody outside the organization.
         onBehalfOf:
           oneOf:
             - $ref: '#/components/schemas/ArtifactPerson'

@@ -495,6 +495,8 @@ export const getGetArtifactUrl = (
 
 /**
  * Return an artifact's record and its current version's number. Its content is read with getArtifactContent. An artifact the caller can't open is not found, the same as one that doesn't exist.
+ *
+ * On the artifacts address, somebody outside the organization reads it too: with nobody signed in when it is open to anyone with the link, with an invitation's cookie (artifactInvite) when an invitation is for it, or signed in to OpenBot without being a member. Their answer has no source (never the conversation it was made in), the owner's name null, pinned and every can field false. Turning the artifact private, taking the invitation back, or an admin switching public links or outside invitations off ends it from the next read.
  * @summary Read an artifact
  */
 export const getArtifact = async (
@@ -1030,7 +1032,7 @@ export const getGetArtifactContentUrl = (
 };
 
 /**
- * Return the content of the artifact's current version, with that version. The ETag is the version, for the next save's If-Match.
+ * Return the content of the artifact's current version, with that version. The ETag is the version, for the next save's If-Match. Somebody outside the organization reads it on the artifacts address as getArtifact says, with the version's author unnamed and its note null, and a page's contentUrl with no ticket.
  * @summary Read an artifact's current content
  */
 export const getArtifactContent = async (
@@ -2080,7 +2082,7 @@ export const getGetArtifactVersionUrl = (
 };
 
 /**
- * Return one version of the artifact with its content, exactly as it was saved. A version never changes. A chat card shows the version that existed when it was drawn by reading it here.
+ * Return one version of the artifact with its content, exactly as it was saved. A version never changes. A chat card shows the version that existed when it was drawn by reading it here. Somebody outside the organization reads the current version here on the artifacts address, as getArtifactContent says; any other version is not found for them.
  * @summary Read one version of an artifact
  */
 export const getArtifactVersion = async (
@@ -3124,7 +3126,7 @@ export const getDownloadArtifactAssetUrl = (
 };
 
 /**
- * Return the bytes of a file the artifact uses, with the type it was uploaded as. The ETag is its SHA-256.
+ * Return the bytes of a file the artifact uses, with the type it was uploaded as. The ETag is its SHA-256. Somebody outside the organization who may read the artifact (getArtifact) downloads its files too, on the artifacts address.
  * @summary Download an asset
  */
 export const downloadArtifactAsset = async (

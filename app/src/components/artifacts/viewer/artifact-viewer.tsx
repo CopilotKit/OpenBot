@@ -83,10 +83,15 @@ export type ArtifactViewerProps = {
 export const NOT_THERE =
   "This artifact isn't there, or it hasn't been shared with you.";
 
+/**
+ * What the viewer says when it can't read an artifact. Not there, not theirs, and (for somebody not
+ * signed in on the artifacts host) not signed in are one answer: the artifact isn't there, or it
+ * hasn't been shared with them. Only a failure to reach the server says something else.
+ */
 export function viewerFailure(error: unknown): string {
   if (
     error instanceof ClientError &&
-    (error.status === 404 || error.status === 403)
+    (error.status === 404 || error.status === 403 || error.status === 401)
   )
     return NOT_THERE;
   return loadFailure(error, "Couldn't load this artifact.") as string;

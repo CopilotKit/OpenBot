@@ -818,6 +818,19 @@ components:
         person disconnects the browser, when their sign-in ends, or when it
         expires.
     # ---- computers sub-area C (sign-in requests, saved logins, the Recorder): security scheme end ----
+    artifactInvite:
+      type: apiKey
+      in: cookie
+      name: openbot-artifact-invite
+      description: >-
+        Somebody outside the organization, on the artifacts address (Cloud's
+        artifacts.open.bot). The cookie the artifacts address sets when an
+        invitation's code is used (redeemArtifactInvite), named
+        __Host-openbot-artifact-invite over HTTPS. It opens the artifact each
+        invitation is for, to view, for as long as the invitation stands and
+        the organization lets people outside it in, and only the reads an
+        artifact's link makes: its record, its current version, the files it
+        uses and a file of it.
   parameters:
     OrganizationId:
       name: organizationId

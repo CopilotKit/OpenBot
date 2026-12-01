@@ -9,6 +9,8 @@ import * as zod from "zod";
  * PowerPoint, Word and Excel files are native: a deck's text, tables and charts are PowerPoint's own and stay editable, a sheet keeps its column types, frozen header and formulas, and every such file is opened again and checked before it is offered. PDF and PNG are drawn the way OpenBot shows the artifact. Pictures an artifact links from the web are not fetched for a file; pictures stored with the artifact are.
  *
  * The file is made in the background: read getArtifactExport until its status is ready, then downloadArtifactExport. A version never changes, so the same version and format is made once and answered ready at once after that. One that failed, or that an earlier OpenBot made, is made again. Anybody who can open the artifact can export it. The file is kept with the artifact and removed with it.
+ *
+ * Somebody outside the organization who may read the artifact on the artifacts address (getArtifact) can make a file of its current version there, and of no other version. Their Idempotency-Key is checked but not kept: asking again answers the same export.
  * @summary Turn a version of an artifact into a file
  */
 
@@ -141,7 +143,7 @@ export const CreateArtifactExportResponse = zod.object({
 });
 
 /**
- * Return where an export stands: preparing, ready (with the file's name, type, size and SHA-256) or failed (with a sentence saying why; createArtifactExport makes it again). Anybody who can open the artifact can read its exports; anybody else is answered 404.
+ * Return where an export stands: preparing, ready (with the file's name, type, size and SHA-256) or failed (with a sentence saying why; createArtifactExport makes it again). Anybody who can open the artifact can read its exports; anybody else is answered 404. Somebody outside the organization reads the exports of its current version, on the artifacts address.
  * @summary Read an artifact export
  */
 
@@ -250,7 +252,7 @@ export const GetArtifactExportResponse = zod.object({
 });
 
 /**
- * Return a ready export's file, streamed as bytes, as an attachment named after the artifact (Content-Disposition) with the extension of its format: .pptx, .docx, .xlsx, .pdf, .png, .svg, .html, .md, .csv, or .zip for a deck's slides as pictures or a sheet's tabs as CSV. The export's mediaType says what the file is. The ETag is the file's SHA-256. A Range header of one byte range (bytes=N- or bytes=N-M) answers 206 with that range, so a dropped download of a large file resumes where it stopped. Anybody who can open the artifact can download it.
+ * Return a ready export's file, streamed as bytes, as an attachment named after the artifact (Content-Disposition) with the extension of its format: .pptx, .docx, .xlsx, .pdf, .png, .svg, .html, .md, .csv, or .zip for a deck's slides as pictures or a sheet's tabs as CSV. The export's mediaType says what the file is. The ETag is the file's SHA-256. A Range header of one byte range (bytes=N- or bytes=N-M) answers 206 with that range, so a dropped download of a large file resumes where it stopped. Anybody who can open the artifact can download it, somebody outside the organization the file of its current version, on the artifacts address.
  * @summary Download an artifact export's file
  */
 

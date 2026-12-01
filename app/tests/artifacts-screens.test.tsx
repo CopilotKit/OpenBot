@@ -299,7 +299,9 @@ const HOLDS = { sideways: false, cut: [], dialogInside: true };
 
 async function unanswered(page: Page): Promise<string[]> {
   return page.evaluate(() =>
-    window.unanswered.filter((line) => line.startsWith("SPEC")),
+    window.unanswered.filter(
+      (line) => line.startsWith("SPEC") || line.startsWith("REFUSED"),
+    ),
   );
 }
 
@@ -748,6 +750,119 @@ describe.skipIf(!asked)("the artifacts host", () => {
       expect(
         await page.getByRole("button", { name: "Previous version" }).count(),
       ).toBe(0);
+      // Only what the real server answers somebody outside: the record and the current version.
+      expect(await unanswered(page)).toEqual([]);
+      expect(
+        (await asks(page)).map((one) => `${one.method} ${one.path}`),
+      ).toEqual(
+        expect.arrayContaining([
+          `GET /api/v2/organizations/default/artifacts/${SHARED_ID}`,
+        ]),
+      );
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("signed out, the viewer never asks what the real server refuses somebody outside", async () => {
+    const { page } = await open({
+      entry: "app",
+      path: `/${SHARED_ID}?outside=1`,
+      host: true,
+      theme: "light",
+      window: WIDE,
+      ready: (one) =>
+        one.getByText("Nine renewals are due this quarter.").waitFor(),
+    });
+    try {
+      // The fake answers as the real server does: the list, the history, sharing and every write
+      // are the sign-in's 401 to somebody outside, whatever the artifact.
+      const refused = await page.evaluate(async (id) => {
+        // A second version, so the first is one somebody outside can't read.
+        const artifact = window.artifactsServer.store.get(id);
+        const first = artifact?.versions[0];
+        if (artifact && first) artifact.versions.push({ ...first });
+        const base = `/api/v2/organizations/default/artifacts/${id}`;
+        const status = async (path: string, init?: RequestInit) =>
+          (await fetch(path, init)).status;
+        const write = {
+          method: "PUT",
+          headers: {
+            "content-type": "application/json",
+            "idempotency-key": "k1",
+            "if-match": '"1"',
+          },
+          body: JSON.stringify({ content: { markdown: "x" } }),
+        };
+        return {
+          list: await status("/api/v2/organizations/default/artifacts"),
+          versions: await status(`${base}/versions`),
+          sharing: await status(`${base}/sharing`),
+          save: await status(`${base}/content`, write),
+          olderVersion: await status(`${base}/versions/1`),
+        };
+      }, SHARED_ID);
+      expect(refused).toEqual({
+        list: 401,
+        versions: 401,
+        sharing: 401,
+        save: 401,
+        olderVersion: 404,
+      });
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("signed out, an open public artifact closes once it is made private, saying it isn't shared", async () => {
+    const { page } = await open({
+      entry: "app",
+      path: `/${SHARED_ID}?outside=1`,
+      host: true,
+      theme: "light",
+      window: WIDE,
+      ready: (one) =>
+        one.getByText("Nine renewals are due this quarter.").waitFor(),
+    });
+    try {
+      await page.evaluate((id) => {
+        const artifact = window.artifactsServer.store.get(id);
+        if (artifact) artifact.visibility = "private";
+      }, SHARED_ID);
+      // The viewer reads the record again on its own; the next read is refused.
+      await page
+        .getByText(
+          "This artifact isn't there, or it hasn't been shared with you.",
+        )
+        .waitFor({ timeout: 20_000 });
+      expect(await page.getByText("Couldn't load").count()).toBe(0);
+      expect(
+        await page.getByText("Nine renewals are due this quarter.").count(),
+      ).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("signed out, an admin switching public links off ends an open public artifact", async () => {
+    const { page } = await open({
+      entry: "app",
+      path: `/${SHARED_ID}?outside=1`,
+      host: true,
+      theme: "light",
+      window: WIDE,
+      ready: (one) =>
+        one.getByText("Nine renewals are due this quarter.").waitFor(),
+    });
+    try {
+      await page.evaluate(() => {
+        window.artifactsServer.policy.publicLinks = "off";
+      });
+      await page
+        .getByText(
+          "This artifact isn't there, or it hasn't been shared with you.",
+        )
+        .waitFor({ timeout: 20_000 });
     } finally {
       await page.close();
     }
