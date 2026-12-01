@@ -65,7 +65,10 @@ type Page = {
   evaluate<T, A = undefined>(run: (arg: A) => T, arg?: A): Promise<T>;
   waitForTimeout(ms: number): Promise<void>;
   screenshot(options: { path: string }): Promise<unknown>;
-  keyboard: { press(key: string): Promise<void> };
+  keyboard: {
+    press(key: string): Promise<void>;
+    type(text: string): Promise<void>;
+  };
   mouse: {
     click(x: number, y: number): Promise<void>;
     move(x: number, y: number): Promise<void>;
@@ -85,6 +88,7 @@ type Chromium = {
   launch(options: {
     channel: string;
     ignoreDefaultArgs?: string[];
+    args?: string[];
   }): Promise<Browser>;
 };
 
@@ -2119,6 +2123,289 @@ describe.skipIf(!asked)("Connect your AI on a ChatGPT plan", () => {
     }, 30_000);
   }
 });
+
+/*
+ * Seen on Windows in release gate D, on "Connect your AI" with Anthropic chosen:
+ *
+ * - The tab row ("Sign in with my plan", "Use an API key") sat 27px lower on the API key tab than on
+ *   the plan tab. The chosen provider's body centred its panel, and the panel is a different height
+ *   on each tab, while a sign-in waits and when one fails, so the row moved with it. The body reads
+ *   from the top now, as the catalogue does.
+ * - The key's dots ran under the eye WebView2 draws inside a password field, which the field had
+ *   left no room for. The key fields are the app's `InputGroup` now: the text stops short of one
+ *   show/hide button of OpenBot's own at the field's end, and WebView2's eye is hidden.
+ *
+ * Chromium draws Edge's eye with `--enable-blink-features=PasswordReveal`, so the field is measured
+ * with it there. Run with `OPENBOT_APP_ENGINE=webkit` too, the engine the Mac window draws with: CI
+ * does. `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each tab, light and dark.
+ */
+describe.skipIf(!asked)(
+  "Connect your AI: the key field and the tab row",
+  () => {
+    const engine = process.env.OPENBOT_APP_ENGINE ?? "chromium";
+    const KEY = `sk-ant-api03-${"x".repeat(96)}`;
+    const FAILED =
+      "OpenBot could not finish signing in. Check your connection and try again.";
+
+    /** Anthropic chosen, on its plan tab with the plan's caution under it, its sign-in held open. */
+    async function toAnthropic(page: Page) {
+      await open(page);
+      await page.getByRole("heading", { name: "Set up OpenBot" }).waitFor();
+      await page.evaluate(async () => {
+        const catalogue = (await globalThis.__workbench!.call("providers")) as {
+          id: string;
+          caution: unknown;
+        }[];
+        globalThis.__workbench!.setAnswer("providers", {
+          mode: "value",
+          value: catalogue.map((row) =>
+            row.id === "anthropic"
+              ? {
+                  ...row,
+                  caution: {
+                    says: "A Claude plan carries a separate monthly pool of Agent SDK credits. When that pool is empty, Bots stop until it renews or you add API credits.",
+                    reads_more_at: "https://openbot.test/plan-credits",
+                  },
+                }
+              : row,
+          ),
+        });
+        globalThis.__workbench!.setAnswer("begin_claude_sign_in", {
+          mode: "value",
+          value: "https://openbot.test/approve",
+        });
+        globalThis.__workbench!.setAnswer("finish_claude_sign_in", {
+          mode: "never",
+        });
+      });
+      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await page.getByRole("heading", { name: "Connect your AI" }).waitFor();
+      await page.getByText("Anthropic", { exact: true }).click();
+      await settled(page);
+    }
+
+    for (const [width, height] of [
+      [1000, 800],
+      [720, 560],
+    ] as const) {
+      for (const colorScheme of ["light", "dark"] as const) {
+        test(`${width}x${height} ${colorScheme}: the tab row holds its place on either tab, with a key typed, while a sign-in waits and when it fails`, async () => {
+          const page = await browser.newPage({
+            viewport: { width, height },
+            colorScheme,
+          });
+          const shot = async (state: string) => {
+            const shots = process.env.OPENBOT_APP_SHOTS;
+            if (shots)
+              await page.screenshot({
+                path: `${shots}/connect-your-ai-${state}-${width}x${height}-${colorScheme}-${engine}.png`,
+              });
+          };
+          const row = async () => {
+            await settled(page);
+            return page.locator(".chosen-provider > .segmented").boundingBox();
+          };
+          try {
+            await toAnthropic(page);
+            const plan = await row();
+            expect(plan).not.toBeNull();
+            await shot("plan-tab");
+            const seen: Record<string, Box> = {};
+            await page
+              .getByRole("tab", { name: "Use an API key", exact: true })
+              .click();
+            seen["the API key tab"] = await row();
+            await shot("api-key-tab-empty");
+            await page
+              .getByLabel("Anthropic API key", { exact: true })
+              .fill(KEY);
+            seen["a key typed"] = await row();
+            await shot("api-key-tab-filled");
+            await page
+              .getByRole("tab", { name: "Sign in with my plan", exact: true })
+              .click();
+            seen["the plan tab again"] = await row();
+            await page
+              .getByRole("button", {
+                name: "Sign in with Anthropic",
+                exact: true,
+              })
+              .click();
+            await page
+              .getByText("Waiting for you to approve it…", { exact: true })
+              .waitFor();
+            seen["a sign-in waiting"] = await row();
+            await page.evaluate(
+              (said) =>
+                globalThis.__workbench!.setAnswer("finish_claude_sign_in", {
+                  mode: "fail",
+                  problem: {
+                    said,
+                    detail:
+                      "The sign-in service could not be reached. Try signing in again after the connection is restored.",
+                  },
+                }),
+              FAILED,
+            );
+            await page.getByText(FAILED, { exact: true }).waitFor();
+            seen["the sign-in failed"] = await row();
+            expect(seen).toEqual(
+              Object.fromEntries(
+                Object.keys(seen).map((state) => [state, plan]),
+              ),
+            );
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+      }
+    }
+
+    for (const colorScheme of ["light", "dark"] as const) {
+      test(`1000x800 ${colorScheme}: a key's text stops short of the field's one show/hide button, which shows and hides it`, async () => {
+        // WebView2 draws Edge's eye inside a password field on Windows. Chromium draws it with this.
+        const drawn =
+          engine === "webkit"
+            ? browser
+            : await sharedChromium(
+                () =>
+                  chromium.launch({
+                    channel: "chromium",
+                    args: ["--enable-blink-features=PasswordReveal"],
+                  }),
+                "chromium-password-reveal",
+              );
+        const page = await drawn.newPage({
+          viewport: { width: 1000, height: 800 },
+          colorScheme,
+        });
+        const shot = async (state: string) => {
+          const shots = process.env.OPENBOT_APP_SHOTS;
+          if (shots)
+            await page.screenshot({
+              path: `${shots}/key-field-${state}-1000x800-${colorScheme}-${engine === "webkit" ? "webkit" : "chromium-edge-eye"}.png`,
+            });
+        };
+        /** The field's own box, its text's end, and the buttons and eyes inside it. */
+        const look = (id: string) =>
+          page.evaluate((id) => {
+            const input = document.getElementById(id) as HTMLInputElement;
+            const field = input.closest(".field")!;
+            const toggles = [...field.querySelectorAll("button")].filter(
+              (button) =>
+                /^(Show|Hide) API key$/.test(
+                  button.getAttribute("aria-label") ?? "",
+                ),
+            );
+            const style = getComputedStyle(input);
+            const box = input.getBoundingClientRect();
+            const textEnds =
+              box.right -
+              Number.parseFloat(style.paddingRight) -
+              Number.parseFloat(style.borderRightWidth);
+            const frame = input.parentElement!.getBoundingClientRect();
+            const toggle = toggles[0]?.getBoundingClientRect();
+            const hit =
+              toggle &&
+              document.elementFromPoint(
+                toggle.x + toggle.width / 2,
+                toggle.y + toggle.height / 2,
+              );
+            return {
+              toggles: toggles.length,
+              eyes: field.querySelectorAll("svg.icon-eye, svg.icon-eye-off")
+                .length,
+              // The input's box holds its text, and Edge's eye wherever one is drawn.
+              inputEndsBeforeToggle: !!toggle && box.right <= toggle.left,
+              textEndsBeforeToggle: !!toggle && textEnds <= toggle.left,
+              toggleInsideField:
+                !!toggle &&
+                toggle.left >= frame.left &&
+                toggle.right <= frame.right &&
+                toggle.top >= frame.top &&
+                toggle.bottom <= frame.bottom,
+              toggleReached: !!hit && toggles[0]!.contains(hit),
+            };
+          }, id);
+        const whole = {
+          toggles: 1,
+          eyes: 1,
+          inputEndsBeforeToggle: true,
+          textEndsBeforeToggle: true,
+          toggleInsideField: true,
+          toggleReached: true,
+        };
+        try {
+          await toAnthropic(page);
+          await page
+            .getByRole("tab", { name: "Use an API key", exact: true })
+            .click();
+          const field = page.getByLabel("Anthropic API key", { exact: true });
+          // Typed key by key: Edge shows its eye only once something is typed into an empty field.
+          await field.click();
+          await page.keyboard.type(KEY);
+          await settled(page);
+          await shot("typed");
+          expect(await look("key")).toEqual(whole);
+          // WebView2 hides its own eye for a field the page hides it on. Chromium and WebKit don't
+          // read that rule, so it is read from the window's stylesheet, as WebView2 gets it.
+          expect(built.style).toMatch(
+            /\.input-group>input::-ms-reveal\{display:none\}|\.input-group > input::-ms-reveal\s*\{\s*display:\s*none;?\s*\}/,
+          );
+
+          // Reached from the field with Tab, and pressed with the keyboard: the key shows, then hides.
+          // On a Mac, Tab reaches buttons only with Keyboard navigation turned on, and Option-Tab always.
+          await page.keyboard.press(
+            engine === "webkit" && process.platform === "darwin"
+              ? "Alt+Tab"
+              : "Tab",
+          );
+          expect(
+            await page.evaluate(() =>
+              document.activeElement?.getAttribute("aria-label"),
+            ),
+          ).toBe("Show API key");
+          await page.keyboard.press("Enter");
+          const shown = page.getByRole("button", {
+            name: "Hide API key",
+            exact: true,
+          });
+          await shown.waitFor();
+          expect(
+            await page.evaluate(() => {
+              const input = document.getElementById("key") as HTMLInputElement;
+              return { type: input.type, value: input.value };
+            }),
+          ).toEqual({ type: "text", value: KEY });
+          await settled(page);
+          await shot("shown");
+          expect(await look("key")).toEqual(whole);
+          await page.keyboard.press(" ");
+          await page
+            .getByRole("button", { name: "Show API key", exact: true })
+            .waitFor();
+          expect(
+            await page.evaluate(
+              () => (document.getElementById("key") as HTMLInputElement).type,
+            ),
+          ).toBe("password");
+
+          // A provider whose key goes with its endpoint has the same field.
+          await page
+            .getByRole("button", { name: "Choose a different provider" })
+            .click();
+          await page.getByText("xAI", { exact: true }).click();
+          await page.getByLabel("xAI API key", { exact: true }).click();
+          await page.keyboard.type(KEY);
+          await settled(page);
+          expect(await look("ekey")).toEqual(whole);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+    }
+  },
+);
 
 /*
  * Seen on Windows G: the background row read "Installing OpenBot in the backgr..." beside its
@@ -5456,7 +5743,6 @@ describe.skipIf(!asked)("approved layout: provider", () => {
               bodyOverflow: body.scrollWidth > body.clientWidth,
               panelWidth: p.width,
               leftOffset: p.left - b.left,
-              centerY: (p.top + p.bottom - b.top - b.bottom) / 2,
               topOffset:
                 p.top -
                 b.top -
@@ -5564,9 +5850,8 @@ describe.skipIf(!asked)("approved layout: provider", () => {
             )!.scrollTop = 0;
           });
           const waiting = await check();
-          if (width === 1000)
-            expect(Math.abs(waiting.centerY)).toBeLessThanOrEqual(1);
-          else expect(Math.abs(waiting.topOffset)).toBeLessThanOrEqual(1);
+          // Read from the top at every size, so the tab row stays where it is as the panel changes.
+          expect(Math.abs(waiting.topOffset)).toBeLessThanOrEqual(1);
           await shot("waiting");
           // The initial narrow view must say what is happening before the fallback link.
           const waitingStatus = await page

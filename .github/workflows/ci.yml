@@ -577,6 +577,15 @@ jobs:
             --env OPENBOT_APP_BROWSER=1 \
             "$PLAYWRIGHT_IMAGE" \
             bun test src/setupLayout.browser.test.ts
+      # Connect your AI's key field and tab row, in WebKit, the engine the Mac window draws with.
+      # Only those tests: the rest of the file runs in Chromium in the step above.
+      - run: |
+          docker run --rm --ipc=host \
+            --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE/desktop" \
+            --volume "$(command -v bun):/usr/local/bin/bun:ro" \
+            --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINE=webkit \
+            "$PLAYWRIGHT_IMAGE" \
+            bun test src/setupLayout.browser.test.ts -t "the key field and the tab row"
       # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
