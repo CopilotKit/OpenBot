@@ -15,6 +15,20 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   older runs 1.2.5's migrations as well: read 1.2.5's Before upgrading first.
 - **No downtime, and nothing new is required.** No setting is added or changed.
 
+**Artifacts.**
+
+- **Artifacts open in apps signed in before 1.2.5.** 1.2.5 gave artifacts permissions of their own,
+  and an app's sign-in keeps the permissions it was first given through every refresh. So OpenBot
+  Desktop, the phone app and the CLI, signed in before 1.2.5, were refused every artifact, and the
+  card in the conversation and the Artifacts page said each new one "was deleted, or it isn't shared
+  with you any more". The server now lets such a sign-in open artifacts as it could open the Bots, a
+  read for a read and a change for a change, as it does for the other things that got permissions
+  of their own later, so they open with no new sign-in and no app update. A browser was never
+  affected.
+- **A refused sign-in no longer looks like a deleted artifact.** Only "not found" means an artifact
+  is gone or isn't the person's now. When a sign-in may not see artifacts, the card, the viewer and
+  the Artifacts page say "This sign-in can't see your artifacts. Sign in again." instead.
+
 **Your account.**
 
 - **Deleting your account on OpenBot Cloud finishes.** Since 1.2.4 deleted an account at once, a
