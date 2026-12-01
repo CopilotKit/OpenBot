@@ -157,7 +157,7 @@ function NameRow({
           <ItemTitle>Name</ItemTitle>
         </ItemContent>
         <ItemActions className="min-w-0 max-w-[60%]">
-          <span className="truncate text-muted-foreground text-sm">
+          <span className="text-end text-muted-foreground text-sm [overflow-wrap:anywhere]">
             {organization.name}
           </span>
         </ItemActions>
