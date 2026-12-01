@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Browser, BrowserContext, Page } from "playwright-core";
+import type { Browser, BrowserContext, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { servedHeaders } from "../serve";
 import { ME_PATH, meResponse } from "./accounts-api";
@@ -166,6 +166,7 @@ const browsers: Browser[] = [];
 beforeAll(async () => {
   if (!asked) return;
   script = await bundle();
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -179,6 +180,10 @@ beforeAll(async () => {
         return new Response(Bun.file(join(APP, "public", "sw.js")), {
           headers: servedHeaders("/sw.js"),
         });
+      // Figtree, which the app's stylesheet asks for at ./files/: the widths are the app's own.
+      const font = join(figtree, url.pathname.split("/").pop() ?? "");
+      if (url.pathname.startsWith("/files/") && existsSync(font))
+        return new Response(Bun.file(font));
       if (url.pathname.startsWith("/api/")) {
         const text = await request.text();
         const body = text ? JSON.parse(text) : undefined;
@@ -801,6 +806,44 @@ describe.skipIf(!asked)("notifications in this browser, on screen", () => {
         }
 });
 
+/**
+ * The offers' windows: those above, and 400px, where the conversation's sentence once read one word
+ * to a line. Its two buttons still fitted beside it there, so they stayed on its line and the
+ * sentence gave up its width to them; at 390px they no longer fitted and went under it.
+ */
+const OFFER_WINDOWS = [...WINDOWS, { width: 400, height: 844 }];
+
+/**
+ * How the offer's sentence is drawn: the width of the column it is set in beside the row's, and
+ * the words on each of its lines, read off the text's own boxes, one count per line it wraps to.
+ */
+function sentenceDrawn(row: Locator) {
+  return row.evaluate((item) => {
+    const title = item.querySelector("[data-slot='item-title']");
+    const column = item.querySelector("[data-slot='item-content']");
+    if (!title || !column) throw new Error("no sentence");
+    const range = document.createRange();
+    const lines = new Map<number, number>();
+    const walker = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent ?? "";
+      for (const word of text.matchAll(/\S+/g)) {
+        range.setStart(node, word.index);
+        range.setEnd(node, word.index + word[0].length);
+        const top = Math.round(range.getBoundingClientRect().top);
+        lines.set(top, (lines.get(top) ?? 0) + 1);
+      }
+    }
+    return {
+      width: column.getBoundingClientRect().width,
+      row: item.getBoundingClientRect().width,
+      words: [...lines.entries()]
+        .sort(([a], [b]) => a - b)
+        .map(([, count]) => count),
+    };
+  });
+}
+
 /** The offer in a conversation and on a Bot's page, as a browser sees them and on an iPhone. */
 const OFFERS = [
   { surface: "conversation", path: "/conversation-offer", shows: OFFER },
@@ -812,7 +855,7 @@ describe.skipIf(!asked)(
   () => {
     for (const engine of engines)
       for (const theme of THEMES)
-        for (const window of WINDOWS)
+        for (const window of OFFER_WINDOWS)
           for (const { surface, path, shows } of OFFERS)
             for (const iphone of [false, true]) {
               const state = iphone ? "iphone" : "offer";
@@ -858,6 +901,14 @@ describe.skipIf(!asked)(
                       rowBox.x + rowBox.width,
                     );
                   }
+                }
+                if (surface === "conversation") {
+                  // The sentence keeps the row's width, never squeezed beside the buttons into a
+                  // column of one word to a line.
+                  const drawn = await sentenceDrawn(row);
+                  expect(drawn.width).toBeGreaterThanOrEqual(drawn.row / 2);
+                  expect(drawn.words.length).toBeLessThanOrEqual(2);
+                  expect(drawn.words.every((count) => count > 1)).toBe(true);
                 }
                 await context.close();
               }, 60_000);
