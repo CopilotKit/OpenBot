@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { PAGE_API_GUIDE } from "../artifacts/page-api-guide";
 import { ARTIFACT_TOOLS } from "../artifacts/tools";
 import {
   artifactsGuidance,
@@ -15,6 +16,7 @@ const COMPUTER_RUN = [
   { name: "computer_run_command" },
   { name: "computer_send_file" },
 ];
+const COMPUTER_SEND_ONLY = [{ name: "computer_send_file" }];
 
 describe("artifacts first", () => {
   test("a run that holds the artifact tools is told to deliver substantial work as an artifact", () => {
@@ -47,6 +49,16 @@ describe("artifacts first", () => {
       "make a real file, such as a .pptx, .docx, .xlsx or .pdf, only when the person asks for a file",
     );
     expect(said).toContain("artifact_export");
+  });
+
+  test("a run that holds the artifact tools is told what a page can ask its viewer for, word for word", () => {
+    const said = artifactsGuidance(ARTIFACT_RUN).join(" ");
+    expect(said).toContain(PAGE_API_GUIDE);
+    expect(said).toContain("window.openbot.use(name)");
+    // A run that only sends files makes no pages, and is told none of it.
+    expect(artifactsGuidance(COMPUTER_SEND_ONLY).join(" ")).not.toContain(
+      "window.openbot",
+    );
   });
 
   test("a run with no computer is never told to build a file on one", () => {

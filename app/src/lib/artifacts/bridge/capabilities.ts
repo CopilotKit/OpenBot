@@ -11,7 +11,22 @@ export type CapabilityContext = {
   artifactId: string;
   version: number | null;
   signal: AbortSignal;
+  /** Send the page one piece of the answer before `run` returns the whole (a stream). */
+  chunk?: (value: unknown) => void;
 };
+
+/**
+ * A failure a capability names for the page: `code` reaches the page as the call's error code
+ * (protocol.ts, `CallErrorCode`), where any other error is `failed`.
+ */
+export class CapabilityError extends Error {
+  readonly code: string;
+  constructor(message: string, code: string) {
+    super(message);
+    this.name = "CapabilityError";
+    this.code = code;
+  }
+}
 
 /** One method: its arguments, checked before `run` sees them, and what it does. */
 export type CapabilityMethod<A = unknown, R = unknown> = {

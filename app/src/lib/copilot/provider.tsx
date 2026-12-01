@@ -13,6 +13,7 @@ import {
 } from "@/lib/organizations/current";
 import { generativeUiProviderOptions } from "./a2ui";
 import { ActiveBotProvider } from "./active-bot";
+import { ArtifactCommentTools } from "./artifact-comment-tools";
 import { ArtifactTools } from "./artifact-tools";
 import { BotOffers } from "./bot-offer";
 import { BotTools } from "./bot-tools";
@@ -106,6 +107,8 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
         <CheckInOfferTool />
         {/* A Bot making a picture: its card, from the call and its stored answer. Runs on the server. */}
         <GenerateImageTool />
+        {/* A Bot reading, answering and resolving comments on an artifact. Runs on the server. */}
+        <ArtifactCommentTools />
         {/* A coding harness Bot's own tools, which it runs itself: commands, diffs and its plan. */}
         <CodingTools />
         {/* Gallery tools are registered once; their handlers ask about the Bot that made the call (see botOfCall). */}

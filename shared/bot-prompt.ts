@@ -9,6 +9,7 @@
  * and then said it could not, never calling `computer_request_help` to have a person sign in.
  */
 import { notRun } from "./approval-outcomes";
+import { PAGE_API_GUIDE } from "./artifacts/page-api-guide";
 import { ARTIFACT_CREATE_TOOL } from "./artifacts/tools";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
 import { DELEGATE_TOOL, DELEGATING_GUIDANCE } from "./orchestration";
@@ -398,13 +399,18 @@ export function artifactsGuidance(
   if (!artifacts && !sends) return [];
   return promptSection(
     "artifacts",
-    asParagraphs([
-      ...(artifacts
-        ? [...ARTIFACT_LINES, "", ...fileLines(holds("computer_run_command"))]
-        : []),
-      ...(artifacts && sends ? [""] : []),
-      ...(sends ? SEND_FILE_LINES : []),
-    ]),
+    [
+      asParagraphs([
+        ...(artifacts
+          ? [...ARTIFACT_LINES, "", ...fileLines(holds("computer_run_command"))]
+          : []),
+        ...(artifacts && sends ? [""] : []),
+        ...(sends ? SEND_FILE_LINES : []),
+      ]),
+      // What a page can ask its viewer for (window.openbot), word for word as the page runtime
+      // answers it, so a Bot writing a page knows it whatever runs the Bot.
+      ...(artifacts ? [PAGE_API_GUIDE] : []),
+    ].join("\n\n"),
   );
 }
 
