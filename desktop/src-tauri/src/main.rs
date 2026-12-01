@@ -12934,7 +12934,8 @@ fn publish_connection_failure<R: tauri::Runtime>(
 /// up. Longer than the server takes to come back after its restart policy restarts it.
 const SERVER_GONE_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// How often the watcher asks a running OpenBot for a refused connection.
+/// How long the watcher waits before its first ask, and between looks while setup is shown for a
+/// refused connection (it asks nothing then). Its asks are paced by `desktop_connection::Watch`.
 const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
 
 /**
@@ -12961,6 +12962,8 @@ fn watch_connections<R: tauri::Runtime>(
         }) else {
             return;
         };
+        // Each ask held by the server until there is news (`long_poll`), so about two a minute.
+        let mut watch = desktop_connection::Watch::new(client, server_port, token);
         let mut notice_sent = false;
         let mut poll_failed = false;
         // Since when the server has not answered, and whether setup has been shown for it.
@@ -12968,7 +12971,8 @@ fn watch_connections<R: tauri::Runtime>(
         let mut setup_shown = false;
         // Whether the log has said, for this silence, that the server is up and left to finish.
         let mut busy_said = false;
-        // How long until the next ask: two seconds, or the wait a server over its limit gave.
+        // How long until the next ask: none after a held answer, longer after an empty one at
+        // once or a failure, and no shorter than a server over its limit said.
         let mut next_ask_after = WATCH_EVERY;
 
         loop {
@@ -12988,7 +12992,8 @@ fn watch_connections<R: tauri::Runtime>(
             if notice_sent {
                 continue;
             }
-            let polled = desktop_connection::poll(&client, server_port, &token);
+            let (polled, wait) = watch.ask();
+            next_ask_after = wait;
             // A 429 is the server answering, over its limit: not a silence.
             if !matches!(polled, Err(desktop_connection::PollFailure::Failed(_))) {
                 if busy_said {
@@ -13009,13 +13014,12 @@ fn watch_connections<R: tauri::Runtime>(
                     }
                 }
                 Ok(None) => {}
-                // Asked again only after the wait it gave, never at the usual two seconds.
+                // Asked again only after the wait it gave (`next_ask_after`, from the watch).
                 Err(desktop_connection::PollFailure::Busy(wait)) => {
                     log::info!(
                         "[watch] OpenBot is over its limit; asking again in {}s",
                         wait.as_secs()
                     );
-                    next_ask_after = wait.max(WATCH_EVERY);
                 }
                 Err(error) => {
                     if !poll_failed {
@@ -17160,7 +17164,8 @@ mod tests {
         let home = "http://127.0.0.1:3010/";
         window.navigate(home.parse().unwrap()).unwrap();
 
-        // The server answers "nothing refused" to the watcher's first few asks, then goes away.
+        // The server answers "nothing refused" to the watcher's first few asks, each held a while
+        // as a server that knows the long poll holds it (`long_poll`), then goes away.
         let answered = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let server = {
             let answered = answered.clone();
@@ -17175,7 +17180,8 @@ mod tests {
                             break;
                         }
                     }
-                    write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnull").unwrap();
+                    std::thread::sleep(std::time::Duration::from_millis(1_100));
+                    write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nOpenBot-Long-Poll: 25\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnull").unwrap();
                     answered.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 }
             })
@@ -27912,7 +27918,9 @@ fn serve(listener: TcpListener) {
 // What the server answers the desktop's folder access and connection watcher: only with the host
 // token it was started with (`server-host-token`), and each request recorded as one or the other.
 fn desktop_answer(request: &str) -> Option<(&'static str, String)> {
-    let path = request.split_whitespace().nth(1)?;
+    // Without the query: the desktop asks these two to hold the ask (`long_poll`), and this server,
+    // like one older than that, answers at once.
+    let path = request.split_whitespace().nth(1)?.split('?').next()?;
     // Which app asked for what, as the OpenBot-Client header named it.
     let named = request.lines().filter_map(|line| line.split_once(':')).find_map(|(name, value)| {
         name.eq_ignore_ascii_case("openbot-client").then(|| value.trim().to_owned())
