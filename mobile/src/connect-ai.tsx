@@ -15,7 +15,8 @@ import { TextField } from "heroui-native/text-field";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Linking, View } from "react-native";
 import { useCSSVariable } from "uniwind";
-import { Notice, Row, Rows, Section, Text } from "./components";
+import { ProviderLogo } from "./brand-logo";
+import { cn, Icon, Notice, Row, Rows, Section, Text } from "./components";
 import { IconCheck } from "./icons";
 import {
   connectionInput,
@@ -43,11 +44,22 @@ function connectedLine(state: AiState): string | null {
   return `${providerName(provider)} is connected.`;
 }
 
+/** The provider Bots use now, for its mark beside that line. */
+function connectedProvider(state: AiState): string | undefined {
+  if (state.personal?.uses === "personal")
+    return state.personal.connection.provider ?? undefined;
+  if (state.personal?.uses === "organization") return undefined;
+  return state.organization?.provider ?? undefined;
+}
+
 export function ConnectAi({
+  framed = false,
   onConnectedChange,
 }: {
   /** Told each time the answer comes in: whether Bots have an AI to run on now. */
   onConnectedChange?: (connected: boolean) => void;
+  /** Onboarding says what it is for in its own words above it: the personal sentence here is left out. */
+  framed?: boolean;
 }) {
   const { data, error, pending, refresh } = useLoad(readAiState);
   const [chosen, setChosen] = useState<PhoneProvider | null>(null);
@@ -132,23 +144,37 @@ export function ConnectAi({
 
   return (
     <View className="gap-6">
-      <Text>
-        {mode === "personal"
-          ? "Bots need an AI model to work. Connect one with an API key. It's personal to you and never shared with your organization."
-          : "Bots need an AI model to work. Connect one with an API key for everyone in your organization."}
-      </Text>
-      {line ? (
-        <Rows>
-          <Row
-            icon={IconCheck}
-            title={line}
-            description={
-              mode === "personal"
-                ? "Bots use it when they work for you."
-                : "Bots use it for everyone in your organization."
-            }
-          />
-        </Rows>
+      {framed && mode === "personal" ? null : (
+        <Text>
+          {mode === "personal"
+            ? "Bots need an AI model to work. Connect one with an API key. It's personal to you and never shared with your organization."
+            : "Bots need an AI model to work. Connect one with an API key for everyone in your organization."}
+        </Text>
+      )}
+      {line && !(framed && connectedProvider(data)) ? (
+        framed ? (
+          // Bots use the organization's AI: said once, over the list.
+          <Text tone="muted" className="text-center">
+            {line}
+          </Text>
+        ) : (
+          <Rows>
+            <Row
+              leading={
+                connectedProvider(data) ? (
+                  <ProviderLogo id={connectedProvider(data) ?? ""} />
+                ) : undefined
+              }
+              icon={IconCheck}
+              title={line}
+              description={
+                mode === "personal"
+                  ? "Bots use it when they work for you."
+                  : "Bots use it for everyone in your organization."
+              }
+            />
+          </Rows>
+        )
       ) : null}
       {chosen ? (
         <KeyFields
@@ -160,12 +186,36 @@ export function ConnectAi({
             setForm(next);
           }}
         />
+      ) : framed ? (
+        // One list: the AI Bots use now has a check, and the others can be added.
+        <Rows>
+          {PHONE_PROVIDERS.map((provider) => {
+            const using = connectedProvider(data) === provider.id;
+            return (
+              <Row
+                key={provider.id}
+                leading={<ProviderLogo id={provider.id} />}
+                title={provider.name}
+                accessibilityLabel={
+                  using ? `${provider.name}, connected` : provider.name
+                }
+                trailing={
+                  using ? (
+                    <Icon icon={IconCheck} size={20} color="accent-success" />
+                  ) : undefined
+                }
+                onPress={() => choose(provider)}
+              />
+            );
+          })}
+        </Rows>
       ) : (
         <Section title={connected ? "Connect another AI" : "Choose a provider"}>
-          <Rows iconless>
+          <Rows>
             {PHONE_PROVIDERS.map((provider) => (
               <Row
                 key={provider.id}
+                leading={<ProviderLogo id={provider.id} />}
                 title={provider.name}
                 description={provider.summary}
                 onPress={() => choose(provider)}
@@ -190,9 +240,14 @@ export function ConnectAi({
         </View>
       ) : connected ? null : (
         <View className="gap-3">
-          <Text variant="caption" tone="muted" className="text-sm leading-5">
-            To use a ChatGPT or Claude plan, or sign in with Google or xAI,
-            connect it in OpenBot on your computer. Then tap Check again.
+          <Text
+            variant="caption"
+            tone="muted"
+            className={cn("text-sm leading-5", framed && "text-center")}
+          >
+            {framed
+              ? "Using a ChatGPT or Claude plan? Connect it on your computer."
+              : "To use a ChatGPT or Claude plan, or sign in with Google or xAI, connect it in OpenBot on your computer. Then tap Check again."}
           </Text>
           {checkAgain}
         </View>
@@ -216,7 +271,10 @@ function KeyFields({
   const keyPage = provider.preset ? webLink(provider.preset.keyUrl) : null;
   return (
     <View className="gap-5">
-      <Text variant="heading">{provider.name}</Text>
+      <View className="flex-row items-center gap-3">
+        <ProviderLogo id={provider.id} size={26} />
+        <Text variant="heading">{provider.name}</Text>
+      </View>
       {provider.login === "endpoint" && !provider.preset ? (
         <TextField isRequired>
           <Label>Address</Label>

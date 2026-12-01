@@ -184,8 +184,8 @@ app's token of the same name. `mobile/global.css` takes the scheme under HeroUI 
 light and for dark, written by `bun run tokens:generate` with the mapping below (an entry
 `--surface=card` in its marker comment).
 
-No other file in `mobile/` has a color value in it, but one: `src/orb-palette.ts`, a Bot's orb
-colors. Those are a Bot's identity, the same on the phone as on
+No other file in `mobile/` has a color value in it, but two: `src/orb-palette.ts`, a Bot's orb
+colors, and `src/brand-logo.tsx`, an AI provider's own mark in its own colors. Those are a Bot's identity, the same on the phone as on
 the web app, and `mobile/tests/orb-palette.test.ts` holds them to `app/src/lib/orb-palette.ts`.
 
 | HeroUI Native token | Takes the scheme's |
