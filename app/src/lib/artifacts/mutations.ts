@@ -1,5 +1,6 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import {
+  deleteArtifact,
   duplicateArtifact,
   restoreArtifactVersion,
   updateArtifact,
@@ -64,6 +65,35 @@ export function duplicateArtifactMutationOptions(queryClient: QueryClient) {
       ),
     onSuccess: () => invalidateArtifacts(queryClient),
   });
+}
+
+/**
+ * Deletes an artifact for good: every version, its comments and what its page kept. Only its owner
+ * may (the record's `canDelete`). The lists are read again without it; the screen that deleted it
+ * leaves, then drops its reads with `forgetArtifact`.
+ */
+export function deleteArtifactMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (variables: { artifactId: string }): Promise<void> =>
+      deleteArtifact(
+        organizationId(),
+        variables.artifactId,
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: "Couldn't delete this artifact. Try again in a moment." },
+      ),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: artifactKeys.lists() }),
+  });
+}
+
+/** Drops a deleted artifact's own reads: nothing reads them again, since it is gone. */
+export function forgetArtifact(queryClient: QueryClient, artifactId: string) {
+  for (const key of [
+    artifactKeys.detail(artifactId),
+    artifactKeys.current(artifactId),
+    artifactKeys.versions(artifactId),
+  ])
+    queryClient.removeQueries({ queryKey: key });
 }
 
 /** Pins an artifact for the person, or unpins it. Pinned ones have a list of their own. */
