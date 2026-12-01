@@ -55,7 +55,7 @@ export default function NewConversation() {
       now.includes(id) ? now.filter((item) => item !== id) : [...now, id],
     );
   return (
-    <Screen fade={false}>
+    <Screen>
       <FlatList
         className="flex-1"
         data={listed}

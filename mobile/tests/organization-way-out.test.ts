@@ -110,10 +110,8 @@ test("an empty list says so in the middle of the screen", () => {
     expect(source(...list)).toContain("<ScreenList");
 });
 
-test("the fade under the header shows only over what has scrolled under it", () => {
+test("nothing is drawn where a page meets the header", () => {
   const screen = source("src", "components", "screen.tsx");
-  // A page says where it is scrolled to, and one that is at rest has no fade over its own first lines.
-  expect(screen).toContain("scrolledTo(event.nativeEvent.contentOffset.y)");
-  expect(screen).toContain("<TopFade under={under ?? false} />");
-  expect(screen).toContain("under === false ? 0 : 1");
+  expect(screen).not.toContain("TopFade");
+  expect(screen).not.toContain("LinearGradient");
 });
