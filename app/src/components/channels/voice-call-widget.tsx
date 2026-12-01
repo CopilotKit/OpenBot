@@ -207,8 +207,8 @@ export function VoiceCallWidget({
               </DropdownMenuContent>
             </DropdownMenu>
             <Button
-              aria-label="Return to chat"
-              title="Return to chat · keep call open"
+              aria-label="Return to conversation"
+              title="Return to conversation · keep call open"
               variant="secondary"
               size="icon"
               className="size-12 rounded-full"
