@@ -1408,6 +1408,14 @@ components:
             computers answer 503 to every call. Not isolatedBots: an OpenBot
             whose Bots share one computer has computers (true) and cannot give
             a Bot one of its own (isolatedBots false).
+        computerStepsByReference:
+          type: boolean
+          description: >-
+            Whether a computer step (runComputerStep) may be sent by
+            reference: its run, its call and the call's arguments, without
+            the conversation, which the server reads from what it kept of the
+            run. Absent or false, send the whole conversation, as an OpenBot
+            from before this answers any other body with VALIDATION_ERROR.
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
         api:
@@ -2693,6 +2701,7 @@ components:
         builtInBots: true
         isolatedBots: false
         botComputers: true
+        computerStepsByReference: true
         attachmentLimits:
           imageBytes: 104857600
           documentBytes: 104857600

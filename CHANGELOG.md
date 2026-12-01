@@ -76,6 +76,15 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   in WebKit: OpenBot Desktop on a Mac, and Safari. Now only the person (a wheel, keys, a touch, the
   scrollbar) stops it following.
 
+**Less sent over the network.**
+
+- **A step on a Bot's computer no longer uploads the whole conversation.** Where the server offers it
+  (`computerStepsByReference` on `deployment`), the web app and OpenBot Desktop send a step by its
+  run and its call, and the server reads the conversation from what it kept of the run. A step in a
+  long conversation sends a few hundred bytes instead of the whole history, each of the times it is
+  asked again while the computer starts. Against a server that doesn't offer it, or one that kept
+  nothing of the run, the whole conversation goes as before.
+
 ## 1.2.7
 
 **Before upgrading.**

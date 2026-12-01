@@ -15093,7 +15093,7 @@ paths:
         - Approvals
       operationId: runComputerStep
       summary: Take a step on a Bot's computer, asking first when it must
-      description: 'Run one computer action a Bot called from the person''s open conversation, through the same approval rules every other action goes through. The body names the Bot and carries the conversation with the unanswered call in it. The answer says what came of it: done, with what the computer answered; waiting, when the person must approve it first, and then the decision runs it once and carries the conversation on; held, when the computer is held for a person, with what to tell them; or taken, when the server already ran, or is running, this step (the same tool call in the same conversation), so it is not run a second time, with the first run''s result once it has one. Only computer tools may be called this way, and the call must match an unanswered one in the conversation. Only the person themselves may take a step.'
+      description: 'Run one computer action a Bot called from the person''s open conversation, through the same approval rules every other action goes through. The body names the Bot and carries the conversation with the unanswered call in it, or, where the deployment answer says computerStepsByReference, names only the run and the call: the server then reads the conversation from what it kept of that run as it ended, so a step in a long conversation sends a few hundred bytes, not the whole conversation, however often it is asked again. A step sent that way that the server kept nothing of (a run another server carried, or one that ended before it kept runs) is answered 409 with the code COMPUTER_STEP_CONVERSATION_NEEDED and nothing is done: send it again with the whole conversation. The answer says what came of it: done, with what the computer answered; waiting, when the person must approve it first, and then the decision runs it once and carries the conversation on; held, when the computer is held for a person, with what to tell them; or taken, when the server already ran, or is running, this step (the same tool call in the same conversation), so it is not run a second time, with the first run''s result once it has one. Only computer tools may be called this way, and the call must match an unanswered one in the conversation. Only the person themselves may take a step.'
       security:
         - webSession: []
         - appOAuth:
@@ -15131,6 +15131,17 @@ paths:
                               name: computer_click
                               arguments: '{"ref":"e12"}'
                     context: []
+              byReference:
+                summary: The same click, by reference
+                value:
+                  botId: research-assistant
+                  conversation:
+                    runId: run_41c7
+                    threadId: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+                    toolCallId: call_8c1f
+                    toolName: computer_click
+                    args:
+                      ref: e12
       responses:
         '200':
           description: What came of the step.
@@ -15163,7 +15174,7 @@ paths:
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
-          $ref: '#/components/responses/IdempotencyConflict'
+          $ref: '#/components/responses/ComputerStepConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -31499,6 +31510,9 @@ components:
         botComputers:
           type: boolean
           description: 'Whether this OpenBot has computers for Bots at all. False, a Bot has no computer, browser or sign-in to a website, and the computers answer 503 to every call. Not isolatedBots: an OpenBot whose Bots share one computer has computers (true) and cannot give a Bot one of its own (isolatedBots false).'
+        computerStepsByReference:
+          type: boolean
+          description: 'Whether a computer step (runComputerStep) may be sent by reference: its run, its call and the call''s arguments, without the conversation, which the server reads from what it kept of the run. Absent or false, send the whole conversation, as an OpenBot from before this answers any other body with VALIDATION_ERROR.'
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
         api:
@@ -41116,14 +41130,12 @@ components:
     ComputerStepConversation:
       type: object
       additionalProperties: false
-      description: 'The conversation a computer step was called in, as the client holds it: an AG-UI run input, with the call the step answers. The messages are AG-UI''s own, so each one is an open object here and is checked as AG-UI checks it.'
+      description: 'The conversation a computer step was called in, as the client holds it: an AG-UI run input, with the call the step answers. The messages are AG-UI''s own, so each one is an open object here and is checked as AG-UI checks it. Or, where the deployment answer says computerStepsByReference, by reference: the run, the call and its arguments, with no messages, state, context or forwardedProps. The server then reads the conversation from what it kept of the run as it ended (its messages, state, context and forwardedProps) and adds the answers sent. Sent with messages, it needs context too, as always.'
       required:
         - runId
         - threadId
         - toolCallId
         - toolName
-        - messages
-        - context
       properties:
         runId:
           type: string
@@ -41143,20 +41155,29 @@ components:
           description: The call's arguments, equal to the ones the call in the messages carries. Any JSON value.
         messages:
           type: array
+          description: The conversation's messages, as the client holds them. Left out, with state, context and forwardedProps, the step is sent by reference.
           items:
             type: object
             additionalProperties: true
             description: An AG-UI message.
         state:
-          description: The run's state. Any JSON value.
+          description: The run's state. Any JSON value. Not sent by reference.
         context:
           type: array
+          description: The run's context. Sent with messages, and only with them.
           items:
             type: object
             additionalProperties: true
             description: An AG-UI context entry.
         forwardedProps:
-          description: What the client forwards to the run. Any JSON value.
+          description: What the client forwards to the run. Any JSON value. Not sent by reference.
+        answers:
+          type: array
+          description: 'Only by reference: the answers the client gave, since the run ended, to the run''s other calls (the steps before this one in the same breath), as AG-UI tool messages in the order it gave them. Each one answers a call the run made. One the server already holds is left as the server holds it.'
+          items:
+            type: object
+            additionalProperties: true
+            description: An AG-UI tool message.
     ComputerStepRequest:
       type: object
       additionalProperties: false
@@ -54721,6 +54742,38 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    ComputerStepConflict:
+      description: 'The Idempotency-Key was used for a different request, or the step was sent by reference and the server kept nothing of its run (COMPUTER_STEP_CONVERSATION_NEEDED): nothing was done, and the step goes again with the whole conversation.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            conversationNeeded:
+              value:
+                type: https://open.bot/errors/computer-step-conversation-needed
+                title: Send this step with its conversation.
+                status: 409
+                detail: OpenBot kept nothing of the run this step belongs to. Send it again with the whole conversation.
+                code: COMPUTER_STEP_CONVERSATION_NEEDED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     InvalidApprovalRuleDrafts:
       description: The rules are malformed, or one does not match a real tool, kind of action or Bot. The problem's problems member lists each one as its rule (row, counted from 1), its field and a message. Nothing is saved.
       headers:
@@ -58745,6 +58798,7 @@ components:
         builtInBots: true
         isolatedBots: false
         botComputers: true
+        computerStepsByReference: true
         attachmentLimits:
           imageBytes: 104857600
           documentBytes: 104857600
