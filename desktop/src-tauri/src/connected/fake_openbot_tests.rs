@@ -190,6 +190,17 @@ struct State {
     drop_token_answers: usize,
     /// What `/api/copilotkit/info` answers whatever the token (`info_answers`).
     info_forced: Option<u16>,
+    /// How `/api/copilotkit/info` says a token it takes lacks a scope it now needs, if it does
+    /// (`info_wants_more_scope`).
+    info_scope: Option<ScopeRefusal>,
+}
+
+/// How OpenBot says a token it takes lacks a scope the address needs: 403 `insufficient_scope`,
+/// in RFC 6750's `WWW-Authenticate` header, or only in the JSON body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScopeRefusal {
+    Header,
+    Body,
 }
 
 pub struct FakeOpenBot {
@@ -379,6 +390,12 @@ impl FakeOpenBot {
     /// `None` brings it back to checking the token.
     pub fn info_answers(&self, status: Option<u16>) {
         self.state.lock().unwrap().info_forced = status;
+    }
+
+    /// From now on `/api/copilotkit/info` answers a token it takes with 403 `insufficient_scope`,
+    /// as an OpenBot that needs a scope this sign-in was never given. `None` brings it back.
+    pub fn info_wants_more_scope(&self, how: Option<ScopeRefusal>) {
+        self.state.lock().unwrap().info_scope = how;
     }
 
     /// How long a rotated refresh token, used again, gets the same answer back. Zero is an OpenBot
@@ -881,6 +898,12 @@ async fn answer(
                 serde_json::json!({ "error": "forced" }),
             )
         }
+        ("GET", "/api/copilotkit/info")
+            if authorized.is_some() && state.lock().unwrap().info_scope.is_some() =>
+        {
+            let how = state.lock().unwrap().info_scope;
+            insufficient_scope(how.unwrap_or(ScopeRefusal::Header))
+        }
         ("GET", "/api/copilotkit/info") => match (authorized, &shape) {
             (Some(_), Shape::InfoAnswers(status)) => json(
                 StatusCode::from_u16(*status).unwrap(),
@@ -1089,6 +1112,26 @@ fn token_answer(
         state.rotated.insert(used, (Instant::now(), given.clone()));
     }
     json(StatusCode::OK, given)
+}
+
+/// 403 `insufficient_scope`, said as `how` says it.
+pub(crate) fn insufficient_scope(how: ScopeRefusal) -> Response<Body> {
+    let mut answer = json(
+        StatusCode::FORBIDDEN,
+        serde_json::json!({
+            "error": "insufficient_scope",
+            "error_description": "the token lacks a scope this needs",
+        }),
+    );
+    if how == ScopeRefusal::Header {
+        answer.headers_mut().insert(
+            "www-authenticate",
+            "Bearer error=\"insufficient_scope\", scope=\"openbot openbot:admin\""
+                .parse()
+                .unwrap(),
+        );
+    }
+    answer
 }
 
 /// What the token endpoint answers when `token_endpoint_answers` has set it: the status, and a JSON

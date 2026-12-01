@@ -631,6 +631,14 @@ impl Session {
                 let detail = "GET /api/copilotkit/info answered 401 to a token it had just issued";
                 Err(self.refresher().end(detail))
             }
+            // The token is good and lacks a scope OpenBot now needs. A refresh keeps the scopes
+            // the sign-in was given, so only signing in again can get it.
+            403 if insufficient_scope(answered) => {
+                self.revoke();
+                let detail = "GET /api/copilotkit/info answered 403 insufficient_scope to a \
+                              token it had just issued";
+                Err(self.refresher().end(detail))
+            }
             429 => Err(Kind::Busy.problem(
                 &self.host,
                 "GET /api/copilotkit/info answered 429 to a new token",
@@ -1034,6 +1042,39 @@ fn revoke_token(endpoint: &str, token: &str, hint: &str) -> Result<(), String> {
         format!("it answered {status}")
     } else {
         format!("it answered {status} {code}")
+    })
+}
+
+/**
+Whether an answer says the token it was sent lacks a scope (RFC 6750 §3.1 `insufficient_scope`):
+in the `WWW-Authenticate` header, or as the `error` of a JSON body. The body is read only to look
+for that code, and none of it is kept.
+*/
+pub fn insufficient_scope(answered: reqwest::blocking::Response) -> bool {
+    let said_in_header = answered
+        .headers()
+        .get_all(reqwest::header::WWW_AUTHENTICATE)
+        .iter()
+        .any(|value| challenge_error(value.to_str().unwrap_or("")) == Some("insufficient_scope"));
+    said_in_header
+        || answered
+            .json::<serde_json::Value>()
+            .ok()
+            .and_then(|body| body.get("error")?.as_str().map(str::to_owned))
+            .is_some_and(|error| error == "insufficient_scope")
+}
+
+/// The `error` a Bearer challenge names (`Bearer error="invalid_token", ...`), when it names one.
+pub fn challenge_error(challenge: &str) -> Option<&str> {
+    let (scheme, params) = challenge.trim().split_once(char::is_whitespace)?;
+    if !scheme.eq_ignore_ascii_case("bearer") {
+        return None;
+    }
+    params.split(',').find_map(|param| {
+        let (name, value) = param.trim().split_once('=')?;
+        name.trim()
+            .eq_ignore_ascii_case("error")
+            .then(|| value.trim().trim_matches('"'))
     })
 }
 
@@ -2149,6 +2190,50 @@ mod tests {
         let problem = session.check_refused().expect_err("ended");
         assert_eq!(kind_of(&problem), Some(Kind::SessionEnded));
         assert_eq!(store.get(&openbot.address()).unwrap(), None);
+    }
+
+    /**
+    OpenBot takes the new token, and answers it 403 `insufficient_scope`: the sign-in can't do what
+    OpenBot now needs, and a refresh keeps the scopes it had. The check ends it, as a 401 does, so
+    the person signs in again and is asked for the scopes OpenBot lists now. Said in RFC 6750's
+    header or only in the JSON body, the same. Any other 403 keeps it.
+    */
+    #[test]
+    fn a_fresh_token_refused_for_its_scope_ends_the_sign_in_so_the_person_signs_in_again() {
+        use super::super::fake_openbot::ScopeRefusal;
+        for how in [ScopeRefusal::Header, ScopeRefusal::Body] {
+            let openbot = FakeOpenBot::start(Shape::Current);
+            let store = in_memory();
+            let session = openbot.sign_in(store.clone());
+            let address = openbot.address();
+
+            // A 403 that says nothing about the scope is not the sign-in's end.
+            openbot.info_answers(Some(403));
+            let problem = session.check_refused().expect_err("refused");
+            assert_ne!(kind_of(&problem), Some(Kind::SessionEnded), "{how:?}");
+            assert!(store.get(&address).unwrap().is_some(), "{how:?}");
+            openbot.info_answers(None);
+
+            openbot.info_wants_more_scope(Some(how));
+            let problem = session.check_refused().expect_err("ended");
+            eprintln!("{how:?}: {:?} {:?}", problem.kind, problem.detail);
+            assert_eq!(kind_of(&problem), Some(Kind::SessionEnded), "{how:?}");
+            assert_eq!(problem.said, Kind::SessionEnded.said(session.host()));
+            assert!(
+                problem
+                    .detail
+                    .as_deref()
+                    .unwrap_or("")
+                    .contains("insufficient_scope"),
+                "{how:?}: {:?}",
+                problem.detail
+            );
+            assert_eq!(store.get(&address).unwrap(), None, "{how:?}");
+            assert_eq!(
+                kind_of(&session.access().expect_err("still ended")),
+                Some(Kind::SessionEnded)
+            );
+        }
     }
 
     /// A refresh that never left this computer changed nothing at the OpenBot: nothing is sent
