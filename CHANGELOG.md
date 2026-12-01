@@ -56,6 +56,15 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   long list never meets a proxy's limit on an address. The web app uses the new operations, and
   falls back to the old ones on a server from before them.
 
+**The conversation list.**
+
+- **New conversation and Search are labeled rows, and the list has Pinned and Recents.** The top of
+  the Conversations panel has New conversation (⇧N), Search (⌘K) and Artifacts. Search opens the
+  command palette, which searches every conversation, so the search box in the panel is gone.
+  Pinned conversations sit under Pinned, the rest under Recents. While a Bot works, its
+  conversation says so on a muted line under the title, such as "Working" or "Waiting on Research
+  Bot". How long ago a conversation was used shows when you point at it.
+
 ## 1.2.7
 
 **Before upgrading.**

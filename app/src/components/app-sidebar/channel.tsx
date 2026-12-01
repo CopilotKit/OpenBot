@@ -42,6 +42,7 @@ export const Channel = memo(function Channel({
   canRename,
   unread,
   busy,
+  status,
   emphasis,
   view = "detailed",
   avatar = true,
@@ -60,6 +61,8 @@ export const Channel = memo(function Channel({
   canRename: boolean;
   unread: boolean;
   busy: boolean;
+  /** What its Bot is doing while it works, said under the row's text. See `ChannelItemContent`. */
+  status?: string;
   emphasis: MessageListEmphasis;
   /** One line or two: see `ChannelItemContent`. */
   view?: ConversationView;
@@ -108,7 +111,8 @@ export const Channel = memo(function Channel({
             data-slot={slot}
             type="button"
             className={cn(
-              "flex flex-row px-2.5 gap-2 items-center w-full hover:bg-foreground/5 rounded-lg [content-visibility:auto]",
+              // `group/row`: the row's age shows while the pointer or the keyboard is on it.
+              "group/row flex flex-row px-2.5 gap-2 items-center w-full hover:bg-foreground/5 rounded-lg [content-visibility:auto]",
               view === "compact"
                 ? "py-1.5 [contain-intrinsic-size:auto_2rem]"
                 : "py-2 [contain-intrinsic-size:auto_3.25rem]",
@@ -125,6 +129,7 @@ export const Channel = memo(function Channel({
               lastMessageAt={lastMessageAt}
               emphasis={emphasis}
               busy={busy}
+              status={status}
               unread={unread}
               pinned={pinned}
               revealing={revealed.typing}

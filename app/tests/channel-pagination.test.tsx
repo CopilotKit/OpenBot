@@ -20,9 +20,11 @@ import {
   fireEvent,
   render,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
+import { CommandMenu } from "@/components/navigation/command-menu";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { agentKeys } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
@@ -183,7 +185,10 @@ function channel(id: string): ChannelSummary {
   };
 }
 
-function renderSidebar() {
+function renderSidebar(
+  channels: ChannelSummary[] = [channel("Recent conversation")],
+  nextCursor: string | null = "older/page",
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -233,15 +238,15 @@ function renderSidebar() {
     tabs: [],
   });
   queryClient.setQueryData(channelKeys.list(), {
-    pages: [
-      { channels: [channel("Recent conversation")], nextCursor: "older/page" },
-    ],
+    pages: [{ channels, nextCursor }],
     pageParams: [""],
   });
   const routeTree = createRootRoute({
     component: () => (
       <SidebarProvider>
         <AppSidebar />
+        {/* What the panel's Search row opens. */}
+        <CommandMenu />
       </SidebarProvider>
     ),
   });
@@ -265,7 +270,10 @@ function activeObserver() {
 test("message emphasis updates mounted rows from the account preferences cache", async () => {
   const view = renderSidebar();
   const agent = await view.findByText("Recent conversation");
-  const thread = view.getByText("New conversation");
+  // The row's title, not the New conversation row at the top of the panel.
+  const row = agent.closest("a");
+  if (!row) throw new Error("The conversation's row is not a link");
+  const thread = within(row).getByText("New conversation");
   expect(thread.className).toContain("text-sm");
   act(() =>
     clients[0]?.setQueryData(userPreferencesQueryOptions("user").queryKey, {
@@ -344,180 +352,86 @@ test("a failed page preserves rows and waits for an explicit retry", async () =>
   expect(requests.at(-1)).toBe(`${CONVERSATIONS_PATH}?cursor=last-page`);
 });
 
-/** The request a sidebar search makes: the server's search, never the roster's pages. */
-function searchUrl(q: string, cursor?: string) {
-  const params = new URLSearchParams({ q, limit: "20" });
-  if (cursor) params.set("cursor", cursor);
-  return `${CONVERSATIONS_PATH}?${params}`;
-}
-
-function results(names: string[], nextCursor: string | null = null) {
-  return Response.json(conversationPage(names.map(channel), nextCursor));
-}
-
-function searchBox(view: ReturnType<typeof renderSidebar>) {
-  return view.getByRole("textbox", { name: "Search conversations" });
-}
-
-test("two characters search the whole history on the server and page its results, never the roster", async () => {
-  respond = async (url) =>
-    url.includes("cursor=")
-      ? results(["Older archived match"])
-      : results(["Archived conversation"], "search/next");
-  const view = renderSidebar();
-  const user = userEvent.setup({ document: view.container.ownerDocument });
-  await view.findByText("Recent conversation");
-  await user.type(searchBox(view), "Archived");
-
-  expect(await view.findByText("Archived conversation")).toBeTruthy();
-  expect(
-    view.getByText("Search conversation names and recent messages"),
-  ).toBeTruthy();
-  // The roster is not what is on screen, and nothing pages it looking for a match.
-  expect(view.queryByText("Recent conversation")).toBeNull();
-  expect(
-    view.queryByRole("button", { name: "Load older conversations" }),
-  ).toBeNull();
-  expect(ScrollObserver.active.size).toBe(0);
-  // One request for the pause in typing, not one per keystroke.
-  expect(requests).toEqual([searchUrl("Archived")]);
-
-  fireEvent.click(view.getByRole("button", { name: "Load more results" }));
-  expect(await view.findByText("Older archived match")).toBeTruthy();
-  expect(view.getByText("Archived conversation")).toBeTruthy();
-  expect(requests).toEqual([
-    searchUrl("Archived"),
-    searchUrl("Archived", "search/next"),
-  ]);
-  expect(view.queryByRole("button", { name: "Load more results" })).toBeNull();
-  expect(
-    requests.some(
-      (url) => !new URL(url, "http://openbot.invalid").searchParams.has("q"),
-    ),
-  ).toBe(false);
-  // And nothing at the addresses the list and its search used to have.
-  expect(requests.some((url) => url.startsWith("/api/channels"))).toBe(false);
+/*
+ * The top of the panel says what its rows do, as Claude's sidebar does: New conversation and
+ * Search are rows with words and their shortcuts, not an unlabeled icon and a box.
+ */
+test("New conversation is a row with its name and its shortcut", async () => {
+  const view = renderSidebar([channel("Recent conversation")], null);
+  const row = await view.findByRole("link", { name: "New conversation" });
+  expect(row.getAttribute("href")).toBe("/channel/new");
+  expect(row.getAttribute("aria-keyshortcuts")).toBe("Shift+N");
+  expect(row.textContent).toContain("N");
 });
 
-test("one character asks for another instead of searching", async () => {
-  const view = renderSidebar();
-  const user = userEvent.setup({ document: view.container.ownerDocument });
-  await view.findByText("Recent conversation");
-  await user.type(searchBox(view), " A ");
-
+test("Search opens the command palette, and the panel has no search box of its own", async () => {
+  const view = renderSidebar([channel("Recent conversation")], null);
+  const search = await view.findByRole("button", { name: /^Search/ });
+  expect(search.getAttribute("aria-keyshortcuts")).toBe("Meta+K Control+K");
+  expect(view.queryByRole("textbox")).toBeNull();
+  await userEvent.setup({ document }).click(search);
   expect(
-    await view.findByText("Type at least 2 characters to search history"),
+    await view.findByRole("dialog", { name: "Command palette" }),
   ).toBeTruthy();
-  await new Promise((resolve) => setTimeout(resolve, 400));
-  expect(requests).toEqual([]);
-  expect(view.queryByText("Searching…")).toBeNull();
-  expect(view.queryByText("No conversations match your search")).toBeNull();
 });
 
-test("a search on its way says so, and only an answer says nothing matched", async () => {
-  const pending = Promise.withResolvers<Response>();
-  respond = () => pending.promise;
-  const view = renderSidebar();
-  const user = userEvent.setup({ document: view.container.ownerDocument });
-  await view.findByText("Recent conversation");
-  await user.type(searchBox(view), "zz");
-
-  expect(await view.findByText("Searching…")).toBeTruthy();
-  await waitFor(() => expect(requests).toEqual([searchUrl("zz")]));
-  expect(view.getByText("Searching…")).toBeTruthy();
-  expect(view.queryByText("No conversations match your search")).toBeNull();
-
-  pending.resolve(results([]));
-  expect(
-    await view.findByText("No conversations match your search"),
-  ).toBeTruthy();
-  expect(view.queryByText("Searching…")).toBeNull();
-});
-
-test("a failed search says so with Retry, never as no matches", async () => {
-  respond = async () => problem(503, "Search is unavailable.");
-  const view = renderSidebar();
-  const user = userEvent.setup({ document: view.container.ownerDocument });
-  await view.findByText("Recent conversation");
-  await user.type(searchBox(view), "zz");
-
-  expect(await view.findByRole("alert")).toHaveProperty(
-    "textContent",
-    "Search is unavailable.",
+test("pinned conversations sit under Pinned, the rest under Recents", async () => {
+  const view = renderSidebar(
+    [
+      { ...channel("Pinned conversation"), pinned: true },
+      channel("Recent conversation"),
+    ],
+    null,
   );
-  expect(view.queryByText("No conversations match your search")).toBeNull();
-
-  respond = async () => results(["Recovered match"], "more");
-  fireEvent.click(view.getByRole("button", { name: "Retry" }));
-  expect(await view.findByText("Recovered match")).toBeTruthy();
-  expect(requests).toEqual([searchUrl("zz"), searchUrl("zz")]);
-
-  // A later page that fails keeps the results already found.
-  respond = async () => problem(503, "Search is unavailable.");
-  fireEvent.click(view.getByRole("button", { name: "Load more results" }));
-  expect(await view.findByRole("alert")).toHaveProperty(
-    "textContent",
-    "Couldn't load more results.",
-  );
-  expect(view.getByText("Recovered match")).toBeTruthy();
-  respond = async () => results(["Last match"]);
-  fireEvent.click(view.getByRole("button", { name: "Retry" }));
-  expect(await view.findByText("Last match")).toBeTruthy();
-  expect(requests.at(-1)).toBe(searchUrl("zz", "more"));
-});
-
-test("a slow answer to an earlier search is abandoned and never replaces the current one", async () => {
-  const slow = Promise.withResolvers<Response>();
-  respond = async (url) =>
-    url === searchUrl("ab") ? slow.promise : results(["Current match"]);
-  const view = renderSidebar();
-  const user = userEvent.setup({ document: view.container.ownerDocument });
   await view.findByText("Recent conversation");
-  await user.type(searchBox(view), "ab");
-  await waitFor(() => expect(requests).toEqual([searchUrl("ab")]));
-
-  await user.type(searchBox(view), "c");
-  expect(await view.findByText("Current match")).toBeTruthy();
-  expect(requests).toEqual([searchUrl("ab"), searchUrl("abc")]);
-  expect(signals[0]?.aborted).toBe(true);
-
-  slow.resolve(results(["Stale match"]));
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(view.queryByText("Stale match")).toBeNull();
-  expect(view.getByText("Current match")).toBeTruthy();
-});
-
-test("clearing the search puts back the loaded history where it was scrolled, paging as before", async () => {
-  respond = async () => results(["Archived conversation"]);
-  const view = renderSidebar();
-  const user = userEvent.setup({ document: view.container.ownerDocument });
-  await view.findByText("Recent conversation");
-  const root = view.container.querySelector(
-    '[data-sidebar="content"]',
-  ) as HTMLElement;
-  root.scrollTop = 120;
-
-  await user.type(searchBox(view), "Archived");
-  expect(await view.findByText("Archived conversation")).toBeTruthy();
-  root.scrollTop = 0;
-
-  await user.click(searchBox(view));
-  await user.keyboard("{Control>}a{/Control}{Backspace}");
-  expect(await view.findByText("Recent conversation")).toBeTruthy();
-  expect(view.queryByText("Archived conversation")).toBeNull();
-  expect(root.scrollTop).toBe(120);
-  expect(
-    view.queryByText("Search conversation names and recent messages"),
-  ).toBeNull();
-
-  // The roster's own paging is back, from the cursor it had.
-  await waitFor(() => expect(ScrollObserver.active.size).toBe(1));
-  respond = async () =>
-    Response.json(conversationPage([channel("Older conversation")], null));
-  act(() => activeObserver().intersect());
-  expect(await view.findByText("Older conversation")).toBeTruthy();
-  expect(requests).toEqual([
-    searchUrl("Archived"),
-    `${CONVERSATIONS_PATH}?cursor=older%2Fpage`,
+  const labels = [
+    ...view.container.querySelectorAll('[data-sidebar="group-label"]'),
+  ];
+  expect(labels.map((label) => label.textContent)).toEqual([
+    "Pinned",
+    "Recents",
   ]);
+  const [pinned, recents] = labels.map((label) => label.parentElement);
+  expect(pinned?.textContent).toContain("Pinned conversation");
+  expect(pinned?.textContent).not.toContain("Recent conversation");
+  expect(recents?.textContent).toContain("Recent conversation");
+  expect(recents?.textContent).not.toContain("Pinned conversation");
+});
+
+test("with nothing pinned there is no Pinned label, only Recents", async () => {
+  const view = renderSidebar([channel("Recent conversation")], null);
+  await view.findByText("Recent conversation");
+  const labels = [
+    ...view.container.querySelectorAll('[data-sidebar="group-label"]'),
+  ];
+  expect(labels.map((label) => label.textContent)).toEqual(["Recents"]);
+});
+
+test("a working conversation says what its Bot is doing on a line under its title", async () => {
+  const view = renderSidebar(
+    [
+      { ...channel("Busy conversation"), busy: true },
+      {
+        ...channel("Waiting conversation"),
+        work: [
+          {
+            kind: "handoff",
+            key: "hop",
+            botId: "research",
+            botName: "Research Bot",
+            since: "2026-09-15T00:00:00Z",
+          },
+        ],
+      },
+      channel("Idle conversation"),
+    ],
+    null,
+  );
+  const status = (name: string) =>
+    view.getByText(name).closest("a")?.querySelector('[data-slot="status"]')
+      ?.textContent ?? null;
+  await view.findByText("Idle conversation");
+  expect(status("Busy conversation")).toBe("Working");
+  expect(status("Waiting conversation")).toBe("Waiting on Research Bot");
+  expect(status("Idle conversation")).toBeNull();
 });

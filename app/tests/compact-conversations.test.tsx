@@ -123,10 +123,17 @@ test("under its Bot in the Bots panel, a compact row does not say the Bot again"
   expect(view.container.querySelector("[data-slot=bot-name]")).toBeNull();
 });
 
-test("while its Bot works, a compact row says Working where its time goes", () => {
+test("while its Bot works, a compact row says so on a muted line under its title", () => {
   const view = compactRow({ busy: true });
-  expect(view.getByText("Working")).toBeTruthy();
-  expect(view.queryByText("2m")).toBeNull();
+  const status = view.container.querySelector("[data-slot=status]");
+  expect(status?.textContent).toBe("Working");
+  expect(status?.className).toContain("text-muted-foreground");
+  // Under the title, in the same column, not at the right where the time goes.
+  expect(status?.previousElementSibling?.textContent).toBe(
+    "Trip budget for Lisbon",
+  );
+  const idle = compactRow({ busy: false });
+  expect(idle.container.querySelector("[data-slot=status]")).toBeNull();
 });
 
 test("a compact row keeps the unread dot and the pin", () => {

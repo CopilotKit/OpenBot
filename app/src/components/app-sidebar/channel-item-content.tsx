@@ -6,10 +6,16 @@ import type { MessageListEmphasis } from "@/lib/settings/message-list";
 /**
  * Shared by live conversations and the appearance preference previews.
  *
- * `view` picks the row's shape. Detailed (the default here) is two lines: the Bot's name, its time
- * and marks, then the title. Compact is one line, as Claude's sidebar lists chats: a small avatar
- * and the title, then the time, the unread dot and the pin at the right. It draws no Bot name, and
- * says it to a screen reader.
+ * `view` picks the row's shape. Detailed (the default here) is two lines: the Bot's name and its
+ * marks, then the title. Compact is one line, as Claude's sidebar lists chats: a small avatar and
+ * the title, then the unread dot and the pin at the right. It draws no Bot name, and says it to a
+ * screen reader.
+ *
+ * While its Bot works, a row gets one more line under its text: the Bot's live status, muted, as
+ * the Grok Bot app lists a Bot under its name. The status is `status`, or "Working" while `busy`.
+ *
+ * The time since the conversation was last used shows only while the pointer is on the row or the
+ * row has keyboard focus (`group/row` on the row's link). At rest a screen reader still reads it.
  */
 export function ChannelItemContent({
   participantIds,
@@ -19,6 +25,7 @@ export function ChannelItemContent({
   lastMessageAt,
   emphasis,
   busy = false,
+  status,
   unread = false,
   pinned = false,
   revealing = false,
@@ -32,6 +39,8 @@ export function ChannelItemContent({
   lastMessageAt?: string;
   emphasis: MessageListEmphasis;
   busy?: boolean;
+  /** What the Bot is doing, said under the row's text. "Working" while `busy` if not given. */
+  status?: string;
   unread?: boolean;
   pinned?: boolean;
   revealing?: boolean;
@@ -52,18 +61,31 @@ export function ChannelItemContent({
     />
   ) : null;
   /*
-   * While a Bot works on it, the row says so where its time goes, in the scheme's color for what is
-   * working: said as well as shown by the orb, and the time is news only once the work is done.
+   * The age is for the row a person is looking at, so it waits for the pointer or the keyboard. Out
+   * of sight it stays in the accessibility tree (`sr-only`), so a screen reader still says it.
    */
-  const time = busy ? (
-    <span className="shrink-0 whitespace-nowrap font-medium text-[12px] text-success leading-4">
-      Working
-    </span>
-  ) : (
-    <span className="shrink-0 whitespace-nowrap text-[12px] leading-4 text-muted-foreground/70">
+  const time = lastMessageAt ? (
+    <span
+      className="sr-only shrink-0 whitespace-nowrap text-[12px] leading-4 text-muted-foreground/70 group-hover/row:not-sr-only group-focus-visible/row:not-sr-only"
+      data-slot="last-used"
+    >
       {lastMessageAt}
     </span>
-  );
+  ) : null;
+  /*
+   * The Bot's live state, a muted line of its own under the text. The orb moves as well, so the
+   * line stays quiet: no color, no weight.
+   */
+  const statusText = status ?? (busy ? "Working" : undefined);
+  const statusLine = statusText ? (
+    <div
+      className="mt-px truncate text-[12px] leading-4 text-muted-foreground"
+      data-slot="status"
+      title={statusText}
+    >
+      {statusText}
+    </div>
+  ) : null;
   const caret = revealing ? (
     <span className="ml-0.5 inline-block h-3 w-px translate-y-px bg-foreground/70 align-middle" />
   ) : null;
@@ -87,13 +109,16 @@ export function ChannelItemContent({
         {avatar ? (
           <span className="sr-only" data-slot="bot-name">{`${name}, `}</span>
         ) : null}
-        <span
-          className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-normal"}`}
-          title={title}
-        >
-          {displayedTitle}
-          {caret}
-        </span>
+        <div className="min-w-0 flex-1">
+          <div
+            className={`truncate text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-normal"}`}
+            title={title}
+          >
+            {displayedTitle}
+            {caret}
+          </div>
+          {statusLine}
+        </div>
         {time}
         {unreadDot}
         {pin}
@@ -132,6 +157,7 @@ export function ChannelItemContent({
           {displayedTitle}
           {caret}
         </div>
+        {statusLine}
       </div>
     </div>
   );
