@@ -61,7 +61,7 @@ jobs:
         run: bun scripts/ci-changes.ts desktop
       # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
       - if: failure()
-        uses: ./.github/actions/stop-on-failure
+        uses: $/.github/actions/stop-on-failure
 
   # Fast formatting and lint checks. Rust regression tests run once per platform below.
   core:
@@ -102,7 +102,7 @@ jobs:
         working-directory: desktop/src-tauri
       # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
       - if: failure()
-        uses: ./.github/actions/stop-on-failure
+        uses: $/.github/actions/stop-on-failure
 
   # The Rust regression tests that need a real container engine, on the Linux runner's Docker (the
   # others have none). They run beside the app builds rather than after the Linux one, where they
@@ -185,7 +185,7 @@ jobs:
         working-directory: desktop/src-tauri
       # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
       - if: failure()
-        uses: ./.github/actions/stop-on-failure
+        uses: $/.github/actions/stop-on-failure
 
   # The three artifacts, built by the shared workflow. A pull request build is unchanged: unpinned, no CLI, kept 7 days.
   app:
