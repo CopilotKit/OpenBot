@@ -1054,6 +1054,170 @@ const DESKTOP_TELEMETRY: &str = include_str!("../telemetry.compose.yml");
 const DESKTOP_TELEMETRY_DISABLED_FILE: &str = ".openbot-desktop-telemetry-disabled.yml";
 const DESKTOP_TELEMETRY_DISABLED: &str = include_str!("../telemetry-disabled.compose.yml");
 
+/**
+The release's health-check timing for an engine that runs `start_interval`: checks at boot speed
+while a service starts, then once a minute (`docker-compose.healthchecks.yml`, beside the Compose
+file in this tree, so the app always carries the one for the release it lays out).
+
+`docker-compose.yml` keeps a check every 5 or 10 seconds, and each check starts a process in its
+container, most of them an interpreter: tens of thousands a day on a machine doing nothing. The
+slower timing cannot be the base because Compose refuses `start_interval` on Docker Engine older
+than 25 (API 1.44), and Podman takes it and ignores it, so there the first check would come a minute
+after the start and Start's `--wait` on the database would run out first. So it is laid over the
+file only for an engine that is known to run it ([`engine_runs_start_interval`]).
+*/
+const HEALTHCHECKS_FILE: &str = ".openbot-healthchecks.yml";
+const HEALTHCHECKS: &str = include_str!("../../../docker-compose.healthchecks.yml");
+
+/// The Docker Engine API that first runs a healthcheck's `start_interval` (Docker Engine 25).
+const START_INTERVAL_API: (u64, u64) = (1, 44);
+
+/// Whether `engine` runs a healthcheck's `start_interval`, so [`HEALTHCHECKS`] may be laid over
+/// the Compose file.
+///
+/// Docker that says its API is 1.44 or newer, and is not Podman answering Docker's API through the
+/// Docker CLI: Podman reports 1.44 from 6.1 on and still ignores the setting. Never Podman, never an
+/// engine that did not answer, never an answer that could not be read: the base timing works on
+/// every engine, and a wrong yes is a minute's wait on every start.
+///
+/// Asked once per engine binary and connection for the life of the app, because the answer decides
+/// the services' configuration and a changed configuration makes Compose recreate them. An engine
+/// that could not be asked is asked again next time.
+fn engine_runs_start_interval(engine: &Address) -> bool {
+    if engine.engine != crate::engine::Engine::Docker {
+        return false;
+    }
+    static KNOWN: std::sync::Mutex<Option<std::collections::HashMap<String, bool>>> =
+        std::sync::Mutex::new(None);
+    let (binary, arguments) = engine.parts();
+    let key = format!("{}\t{}", binary.display(), arguments.join("\t"));
+    if let Some(known) = KNOWN
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get_or_insert_with(Default::default)
+        .get(&key)
+    {
+        return *known;
+    }
+    let answer = crate::quiet::output_within(
+        engine.command().args([
+            "version",
+            "--format",
+            "{{.Server.APIVersion}}|{{range .Server.Components}}{{.Name}},{{end}}",
+        ]),
+        std::time::Duration::from_secs(10),
+    );
+    let Some(runs) = answer
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| runs_start_interval(&String::from_utf8_lossy(&output.stdout)))
+    else {
+        return false;
+    };
+    KNOWN
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get_or_insert_with(Default::default)
+        .insert(key, runs);
+    runs
+}
+
+/// What `docker version --format '{{.Server.APIVersion}}|{{range .Server.Components}}{{.Name}},{{end}}'`
+/// says about `start_interval`: `None` when it is not an answer to that template at all, which always
+/// carries the `|`, even from an engine that lists no components.
+fn runs_start_interval(said: &str) -> Option<bool> {
+    let line = said.lines().map(str::trim).find(|line| !line.is_empty())?;
+    let (api, components) = line.split_once('|')?;
+    let (major, minor) = api.trim().split_once('.')?;
+    let version = (major.parse::<u64>().ok()?, minor.parse::<u64>().ok()?);
+    Some(version >= START_INTERVAL_API && !components.to_ascii_lowercase().contains("podman"))
+}
+
+/// [`HEALTHCHECKS`] for this installation: only the services its own Compose files give a health
+/// check of their own, or nothing when they give none.
+///
+/// Compose refuses a project in which a file names a service that has no image, which fails every
+/// command given the overlay; an installation being updated still has the previous release's file
+/// while this app backs its database up. And timing laid over a service with no check of its own
+/// would switch on whatever check its image carries. So the overlay follows the files that are there.
+fn healthchecks_overlay(root: &Path, files: &[String]) -> Option<String> {
+    let checked: std::collections::HashSet<String> = files
+        .iter()
+        .filter_map(|file| std::fs::read_to_string(root.join(file)).ok())
+        .flat_map(|text| compose_services_with_healthcheck(&text))
+        .collect();
+    let at = if HEALTHCHECKS.starts_with("services:\n") {
+        0
+    } else {
+        HEALTHCHECKS.find("\nservices:\n")? + 1
+    };
+    let (header, services) = HEALTHCHECKS[at..]
+        .split_once('\n')
+        .map(|(_, rest)| (&HEALTHCHECKS[..at], rest))?;
+    let mut blocks: Vec<(&str, Vec<&str>)> = Vec::new();
+    for line in services.lines() {
+        let service = line
+            .strip_prefix("  ")
+            .filter(|rest| !rest.starts_with(' ') && !rest.starts_with('#'))
+            .and_then(|rest| rest.trim_end().strip_suffix(':'));
+        if let Some(name) = service {
+            blocks.push((name, vec![line]));
+        } else if let Some((_, lines)) = blocks.last_mut() {
+            lines.push(line);
+        }
+    }
+    let kept: Vec<&str> = blocks
+        .iter()
+        .filter(|(name, _)| checked.contains(*name))
+        .flat_map(|(_, lines)| lines.iter().copied())
+        .collect();
+    if kept.is_empty() {
+        return None;
+    }
+    Some(format!("{header}services:\n{}\n", kept.join("\n")))
+}
+
+/// The services a Compose file gives a `healthcheck:` that is not `disable: true`, read as text
+/// like [`compose_service_names`].
+fn compose_services_with_healthcheck(text: &str) -> Vec<String> {
+    let names = compose_service_names(text);
+    let mut checked = Vec::new();
+    let mut service: Option<&str> = None;
+    let mut in_check = false;
+    for line in text.lines() {
+        let Some(rest) = line.strip_prefix("  ") else {
+            if !line.trim().is_empty() {
+                service = None;
+            }
+            continue;
+        };
+        if !rest.starts_with(' ') {
+            let key = rest.split('#').next().unwrap_or(rest).trim_end();
+            service = key
+                .strip_suffix(':')
+                .map(|name| name.trim_matches(['"', '\'']))
+                .filter(|name| names.iter().any(|known| known == name));
+            in_check = false;
+            continue;
+        }
+        let Some(name) = service else {
+            continue;
+        };
+        if let Some(own) = rest
+            .strip_prefix("  ")
+            .filter(|own| !own.starts_with(' ') && !own.starts_with('#'))
+        {
+            in_check = own.split('#').next().unwrap_or(own).trim_end() == "healthcheck:";
+            if in_check {
+                checked.push(name.to_owned());
+            }
+        } else if in_check && rest.trim() == "disable: true" {
+            checked.retain(|known| known != name);
+        }
+    }
+    checked
+}
+
 fn desktop_telemetry_disabled(secrets: &Secrets) -> bool {
     ["COPILOTKIT_TELEMETRY_DISABLED", "DO_NOT_TRACK"]
         .iter()
@@ -1106,7 +1270,9 @@ fn compose_start_command(
     let macos_podman = os == "macos" && engine.engine == crate::engine::Engine::Podman;
     let harness_ports = harness_port_overlay(root, macos_podman)?;
     let desktop_telemetry = uses_desktop_telemetry(root, secrets);
-    if !macos_podman && harness_ports.is_none() && !desktop_telemetry {
+    // One `docker version` the first time per engine, cached after: see the function.
+    let healthchecks = engine_runs_start_interval(engine);
+    if !macos_podman && harness_ports.is_none() && !desktop_telemetry && !healthchecks {
         return Ok(command);
     }
 
@@ -1116,17 +1282,20 @@ fn compose_start_command(
     let environment = compose_command(engine, root, secrets)
         .args(["config", "--environment"])
         .output();
-    // Only the optional telemetry overrides need the probe here. An older Compose without it, or
-    // one that fails it, starts OpenBot as before: telemetry never blocks Start, opted out or not.
-    let optional_only = desktop_telemetry && !macos_podman && harness_ports.is_none();
+    // Only the optional overlays need the probe here: telemetry, and the health-check timing,
+    // without which the base file's own timing applies. An older Compose without the probe, or one
+    // that fails it, starts OpenBot as before: neither ever blocks Start, opted out or not.
+    let optional_only =
+        (desktop_telemetry || healthchecks) && !macos_podman && harness_ports.is_none();
     if optional_only
         && environment
             .as_ref()
             .map_or(true, |output| !output.status.success())
     {
         log::warn!(
-            "[telemetry] Compose settings unavailable; starting without the desktop telemetry \
-             overrides (opted out: {})",
+            "[compose up] Compose settings unavailable; starting without the optional overlays \
+             (desktop telemetry: {desktop_telemetry}, opted out: {}, health-check timing: \
+             {healthchecks})",
             desktop_telemetry_disabled(secrets)
         );
         return Ok(command);
@@ -1150,8 +1319,25 @@ fn compose_start_command(
         )
     })?;
     let files = compose_files(root, &environment)?;
+    let healthchecks = healthchecks
+        .then(|| healthchecks_overlay(root, &files))
+        .flatten();
     for (index, file) in files.iter().enumerate() {
         command.arg("-f").arg(file);
+        // Straight after the release's own file, so a person's override still has the last word on
+        // any service's health check. Optional: a file that cannot be written leaves the base timing.
+        if index == 0 {
+            if let Some(contents) = healthchecks.as_deref() {
+                if let Err(error) =
+                    append_compose_overlay(&mut command, root, HEALTHCHECKS_FILE, contents)
+                {
+                    log::warn!(
+                        "[compose up] health-check timing unavailable; starting without it: {}",
+                        error.detail.as_deref().unwrap_or(&error.said)
+                    );
+                }
+            }
+        }
         // Desktop defaults precede user overrides, so a server-level opt-out is preserved.
         if index == 0 && desktop_telemetry {
             if let Err(error) = append_compose_overlay(
@@ -1530,7 +1716,9 @@ pub fn start_alone(
     secrets: &Secrets,
 ) -> Result<(), Problem> {
     crate::logging::timed("compose up one service", || {
-        let output = compose_command(engine, root, secrets)
+        // The start command, with the overlays Start's own `up` uses, so the service is made with the
+        // configuration the next full Start compares it to and is not made again then.
+        let output = compose_start_command(engine, root, secrets, std::env::consts::OS)?
             .args(["--profile", alone.profile])
             .args(["up", "-d", "--no-deps", "--no-build", "--pull", "never"])
             .args(["--wait", "--wait-timeout", ALONE_PATIENCE])
@@ -8050,6 +8238,35 @@ fn main() {
         print!("{}", std::fs::read_to_string(file).unwrap());
         return;
     }
+    // An engine that says which Docker API it speaks and what runs it, as `OPENBOT_FAKE_API_VERSION`
+    // gives it (unset: a daemon that is not answering), and a Compose that answers its settings
+    // probe with nothing and refuses an `up` handed a file that is not there.
+    if scenario == "health-overlay" {
+        let actual = if args.first().map(String::as_str) == Some("--connection") { &args[2..] } else { &args[..] };
+        if actual.first().map(String::as_str) == Some("version") {
+            match std::env::var("OPENBOT_FAKE_API_VERSION") {
+                Ok(said) => println!("{said}"),
+                Err(_) => {
+                    eprintln!("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?");
+                    std::process::exit(1);
+                }
+            }
+            return;
+        }
+        if actual == ["compose", "config", "--environment"] {
+            return;
+        }
+        if actual.first().map(String::as_str) == Some("compose") && actual.iter().any(|arg| arg == "up") {
+            for pair in actual.windows(2).filter(|pair| pair[0] == "-f") {
+                if !std::path::Path::new(&pair[1]).is_file() {
+                    eprintln!("open {}: no such file or directory", pair[1]);
+                    std::process::exit(1);
+                }
+            }
+            return;
+        }
+        panic!("unexpected command: {actual:?}");
+    }
     if scenario == "macos-podman-start" {
         let actual = if args.first().map(String::as_str) == Some("--connection") { &args[2..] } else { &args[..] };
         if actual == ["compose", "config", "--environment"] {
@@ -10507,6 +10724,222 @@ fn main() {
         }
     }
 
+    /**
+    The release's health-check timing goes over the Compose file only on an engine that runs
+    `start_interval`: Docker that says API 1.44 or newer and is not Podman behind Docker's API. Docker
+    older than 25 would refuse the whole project, and Podman would wait a minute for the first check,
+    so neither gets it, nor an engine that did not say. A plan's engine started alone gets it too,
+    so the next full Start does not make it again for a changed configuration.
+    */
+    #[test]
+    fn health_check_timing_goes_over_the_file_only_where_the_engine_runs_start_interval() {
+        if crate::test_support::isolated_process(
+            "stack::tests::health_check_timing_goes_over_the_file_only_where_the_engine_runs_start_interval",
+        ) {
+            return;
+        }
+        for (said, laid) in [
+            (Some("1.44|Engine,containerd,runc,docker-init,"), true),
+            (Some("1.51|Engine,"), true),
+            (Some("1.43|Engine,containerd,"), false),
+            (Some("1.41|Engine,"), false),
+            (Some("1.44|Podman Engine,"), false),
+            (Some("not a version"), false),
+            (None, false),
+        ] {
+            let path = PathFixture::with_fake_engine("health-overlay");
+            match said {
+                Some(said) => std::env::set_var("OPENBOT_FAKE_API_VERSION", said),
+                None => std::env::remove_var("OPENBOT_FAKE_API_VERSION"),
+            }
+            let record = path.bin.join("record");
+            std::env::set_var("OPENBOT_TEST_ENGINE_RECORD", &record);
+            let root = temp_root("health-overlay");
+            std::fs::create_dir_all(&root).unwrap();
+            std::fs::write(
+                root.join("docker-compose.yml"),
+                include_str!("../../../docker-compose.yml"),
+            )
+            .unwrap();
+            std::fs::write(root.join(".env"), "OPENBOT_EDITION=team\n").unwrap();
+            let docker = Address::new(crate::engine::Engine::Docker, None);
+            let command = compose_start_command(&docker, &root, &Secrets::new(), "linux").unwrap();
+            let args: Vec<_> = command
+                .get_args()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect();
+            if laid {
+                assert_eq!(
+                    args,
+                    [
+                        "compose",
+                        "-f",
+                        "docker-compose.yml",
+                        "-f",
+                        HEALTHCHECKS_FILE
+                    ],
+                    "{said:?}"
+                );
+                assert_eq!(
+                    std::fs::read_to_string(root.join(HEALTHCHECKS_FILE)).unwrap(),
+                    healthchecks_overlay(&root, &["docker-compose.yml".to_owned()]).unwrap()
+                );
+            } else {
+                assert_eq!(args, ["compose"], "{said:?}");
+                assert!(!root.join(HEALTHCHECKS_FILE).exists(), "{said:?}");
+            }
+            // A plan's engine, started alone the moment somebody signs in to the plan.
+            start_alone(
+                &docker,
+                &root,
+                Alone {
+                    profile: "claude-plan",
+                    service: "agent-claude-plan",
+                },
+                &Secrets::new(),
+            )
+            .unwrap();
+            let asked = std::fs::read_to_string(&record).unwrap();
+            let up = asked
+                .lines()
+                .find(|line| line.contains(" up "))
+                .expect("the plan's engine was started");
+            assert_eq!(
+                up.contains(&format!("-f {HEALTHCHECKS_FILE}")),
+                laid,
+                "{said:?}: {up}"
+            );
+            // Asked once, then known: the answer decides the services' configuration.
+            if said.is_some_and(|said| said.contains('|')) {
+                assert_eq!(
+                    asked
+                        .lines()
+                        .filter(|line| line.contains("\tversion "))
+                        .count(),
+                    1,
+                    "{asked}"
+                );
+            }
+            std::env::remove_var("OPENBOT_TEST_ENGINE_RECORD");
+            std::env::remove_var("OPENBOT_FAKE_API_VERSION");
+            std::fs::remove_dir_all(root).unwrap();
+            drop(path);
+        }
+        // Podman is never asked: whatever API it reports, it does not run the setting.
+        let root = temp_root("health-overlay-podman");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join("docker-compose.yml"),
+            include_str!("../../../docker-compose.yml"),
+        )
+        .unwrap();
+        for os in ["linux", "windows"] {
+            let command = compose_start_command(
+                &Address::new(crate::engine::Engine::Podman, None),
+                &root,
+                &Secrets::new(),
+                os,
+            )
+            .unwrap();
+            assert_eq!(command.get_args().collect::<Vec<_>>(), ["compose"]);
+        }
+        assert!(!root.join(HEALTHCHECKS_FILE).exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The timing names exactly the services `docker-compose.yml` gives a health check: a service
+    /// renamed or added there cannot silently keep the five-second timing, and the overlay never
+    /// names one the file lacks, which Compose would refuse. Laid over an earlier release's file, it
+    /// keeps only that file's checked services.
+    #[test]
+    fn health_check_timing_names_the_services_the_compose_file_checks() {
+        let base = include_str!("../../../docker-compose.yml");
+        let mut checked = compose_services_with_healthcheck(base);
+        checked.sort();
+        let mut timed = compose_service_names(HEALTHCHECKS);
+        timed.sort();
+        assert_eq!(timed, checked);
+        // `worker` and `migrate` switch theirs off, and get no timing.
+        assert!(!checked
+            .iter()
+            .any(|name| name == "worker" || name == "migrate"));
+        for service in &timed {
+            let block: String = HEALTHCHECKS
+                .lines()
+                .skip_while(|line| line.trim_end() != format!("  {service}:"))
+                .skip(1)
+                .take_while(|line| line.starts_with("   ") || line.trim().is_empty())
+                .collect::<Vec<_>>()
+                .join("\n");
+            for setting in ["interval: 60s", "start_interval: 1s", "start_period:"] {
+                assert!(
+                    block.contains(setting),
+                    "{service} lacks {setting}: {block}"
+                );
+            }
+        }
+
+        let root = temp_root("health-overlay-older-file");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("docker-compose.yml"), RELEASED_COMPOSE_1_0_2).unwrap();
+        let overlay = healthchecks_overlay(&root, &["docker-compose.yml".to_owned()]).unwrap();
+        let mut older = compose_services_with_healthcheck(RELEASED_COMPOSE_1_0_2);
+        older.retain(|name| timed.contains(name));
+        older.sort();
+        let mut laid = compose_service_names(&overlay);
+        laid.sort();
+        assert_eq!(laid, older);
+        assert!(!laid.is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The overlay as real Compose reads it over this release's file: every timed service comes out
+    /// with a one-minute interval and a one-second start interval, and nothing else about its check
+    /// changes. `config` only, so no engine is needed.
+    #[test]
+    #[ignore = "requires Docker Compose; configuration only, no running engine needed"]
+    fn health_check_timing_renders_through_real_compose() {
+        let root = temp_root("health-overlay-compose");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join("docker-compose.yml"),
+            include_str!("../../../docker-compose.yml"),
+        )
+        .unwrap();
+        std::fs::write(
+            root.join(HEALTHCHECKS_FILE),
+            healthchecks_overlay(&root, &["docker-compose.yml".to_owned()]).unwrap(),
+        )
+        .unwrap();
+        let render = |files: &[&str]| -> serde_json::Value {
+            let mut command = std::process::Command::new("docker");
+            command.current_dir(&root).arg("compose");
+            for file in files {
+                command.args(["-f", file]);
+            }
+            let output = command
+                .args(["--profile", "*", "config", "--format", "json"])
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            serde_json::from_slice(&output.stdout).unwrap()
+        };
+        let base = render(&["docker-compose.yml"]);
+        let timed = render(&["docker-compose.yml", HEALTHCHECKS_FILE]);
+        for service in compose_service_names(HEALTHCHECKS) {
+            let before = &base["services"][&service]["healthcheck"];
+            let after = &timed["services"][&service]["healthcheck"];
+            assert_eq!(after["interval"], "1m0s", "{service}: {after}");
+            assert_eq!(after["start_interval"], "1s", "{service}: {after}");
+            assert_eq!(after["test"], before["test"], "{service}");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn compose_port_overlay_preserves_discovery_and_explicit_file_selection() {
         let root = temp_root("compose-file-selection");
@@ -11953,6 +12386,9 @@ fn main() {
                 "rm --force migrate-1",
                 "ps --all --quiet --filter label=com.docker.compose.project=openbot-desktop --filter label=com.docker.compose.service=worker",
                 "rm --force worker-1",
+                // Whether the engine runs the health checks' start interval. This fake's answer is
+                // not in the template's shape, so it is asked again next time and the timing is left.
+                "version --format {{.Server.APIVersion}}|{{range .Server.Components}}{{.Name}},{{end}}",
                 "compose up -d --no-build --pull never postgres agent-computer server object-storage",
             ],
             "{log}"
