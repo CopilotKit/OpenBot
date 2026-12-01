@@ -12,6 +12,23 @@ import DOMPurify, { type Config } from "dompurify";
 
 let purifier: ReturnType<typeof DOMPurify> | undefined;
 
+/**
+ * Set for the length of one sanitise on paper (the export's print page): a web address may be a
+ * link a reader follows, but nothing is loaded from one.
+ */
+let offline = false;
+
+export type SanitizeOptions = { offline?: boolean };
+
+function sanitizing<T>(options: SanitizeOptions | undefined, run: () => T): T {
+  offline = options?.offline ?? false;
+  try {
+    return run();
+  } finally {
+    offline = false;
+  }
+}
+
 /** A CSS `url()` that isn't a reference inside the same SVG, and `@import`. */
 const OUTSIDE_URL = /url\(\s*(['"]?)(?!#)[^)]*\1\s*\)/gi;
 const IMPORT = /@import[^;]*;?/gi;
@@ -27,7 +44,7 @@ function instance() {
         .replace(OUTSIDE_URL, "none");
     }
   });
-  purifier.addHook("uponSanitizeAttribute", (_node, data) => {
+  purifier.addHook("uponSanitizeAttribute", (node, data) => {
     const name = data.attrName;
     if (name === "style") {
       data.attrValue = data.attrValue
@@ -38,7 +55,10 @@ function instance() {
     if (name === "href" || name === "xlink:href" || name === "src") {
       const value = data.attrValue.trim();
       const local = value.startsWith("#");
-      const web = /^https:\/\//i.test(value);
+      // On paper a web address stays only as a link to follow; a picture from it is not loaded.
+      const web =
+        /^https:\/\//i.test(value) &&
+        (!offline || (name === "href" && node.nodeName.toLowerCase() === "a"));
       const raster = /^data:image\/(png|jpeg|gif|webp);base64,/i.test(value);
       if (!local && !web && !raster) data.keepAttr = false;
     }
@@ -91,21 +111,21 @@ const FORBID_TAGS = [
 ];
 
 /** Static HTML (and inline SVG) for an html block. No styles of its own. */
-export function sanitizeHtml(html: string): string {
+export function sanitizeHtml(html: string, options?: SanitizeOptions): string {
   const config: Config = {
     USE_PROFILES: { html: true, svg: true, svgFilters: true },
     FORBID_TAGS: [...FORBID_TAGS, "style"],
     FORBID_ATTR: ["style", "class", "id"],
     ...parsing(),
   };
-  return instance().sanitize(html, config) as string;
+  return sanitizing(options, () => instance().sanitize(html, config) as string);
 }
 
 /**
  * An SVG document, for a diagram. Keeps an SVG's own `<style>` (Mermaid draws with one) with any
  * address in it removed.
  */
-export function sanitizeSvg(svg: string): string {
+export function sanitizeSvg(svg: string, options?: SanitizeOptions): string {
   const config: Config = {
     USE_PROFILES: { svg: true, svgFilters: true },
     ADD_TAGS: ["style"],
@@ -113,7 +133,7 @@ export function sanitizeSvg(svg: string): string {
     FORBID_ATTR: ["style"],
     ...parsing(),
   };
-  return instance().sanitize(svg, config) as string;
+  return sanitizing(options, () => instance().sanitize(svg, config) as string);
 }
 
 /** Mermaid's output: its inline `style` attributes carry its colours, so they stay. */

@@ -78,7 +78,7 @@ test("a negative badge is the destructive token, one class for both themes", () 
   expect(badge?.className).not.toMatch(/red-|dark:/);
 });
 
-test("a person's theme sets the scheme's own properties, dark over light, and nothing else", () => {
+test("a person's theme sets the scheme's own properties, dark over light, and the text on them", () => {
   const theme = mergeThemes(
     { colors: { primary: "#0b5fff" }, radius: 0.25 },
     {
@@ -91,6 +91,9 @@ test("a person's theme sets the scheme's own properties, dark over light, and no
     "--primary": "#0b5fff",
     "--ring": "#0b5fff",
     "--sidebar-primary": "#0b5fff",
+    // White reads on that blue (5.2:1): OpenBot's own text on the brand colour, kept.
+    "--primary-foreground": "oklch(1 0 0)",
+    "--sidebar-primary-foreground": "oklch(1 0 0)",
     "--chart-1": "#111111",
     "--chart-2": "#222222",
     "--radius": "0.25rem",

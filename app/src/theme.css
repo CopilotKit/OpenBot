@@ -1,4 +1,11 @@
-@custom-variant dark (&:is(.dark *));
+/*
+ * Dark under the app's `.dark`, and inside anything marked `data-color-scheme="dark"`; never inside
+ * something marked `data-color-scheme="light"`. A themed artifact whose own surface is light (a
+ * cream deck) is drawn light in the dark app, its code and controls included, and the other way
+ * round (components/artifacts/kinds/theme.tsx). One line: the artifacts kit copies it as one.
+ */
+/* biome-ignore format: the artifacts kit reads this rule as one line */
+@custom-variant dark (&:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *));
 
 :root {
   color-scheme: light;

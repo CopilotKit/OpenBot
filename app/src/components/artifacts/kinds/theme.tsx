@@ -1,7 +1,4 @@
-import type {
-  ThemeColors,
-  ThemeOverride,
-} from "@openbot/shared/artifacts/kinds";
+import type { ThemeOverride } from "@openbot/shared/artifacts/kinds";
 import {
   type CSSProperties,
   createContext,
@@ -10,6 +7,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import { cn } from "@/lib/utils";
+import { useArtifactMedium } from "./medium";
+import { fillScheme, resolveThemeVariables } from "./theme-colors";
 
 /**
  * A person's restyling of an artifact, laid over OpenBot's tokens.
@@ -18,43 +17,22 @@ import { cn } from "@/lib/utils";
  * the artifact's root, so every primitive and gallery component inside it follows, exactly as a
  * skin or a customer's theme does for the whole app. Nothing set means nothing changes: an
  * artifact with no theme is drawn in OpenBot's design system as it is, in light and in dark.
+ *
+ * The colours are resolved by `theme-colors.ts`: the person's colours exactly, the theme's surfaces
+ * in both modes, and every text colour it leaves out derived readable on them.
+ *
+ * ONLY THE ARTIFACT. The scope wraps the artifact's own content (a slide, a dashboard, a document),
+ * never the viewer's controls around it: the deck's stepper, Notes and Present, the presenter's
+ * bar, the version bar and Share keep the app's own tokens.
  */
-
-const TOKENS: Record<Exclude<keyof ThemeColors, "chart">, string[]> = {
-  primary: ["--primary", "--ring", "--sidebar-primary"],
-  primaryForeground: ["--primary-foreground"],
-  background: ["--background"],
-  foreground: ["--foreground", "--popover-foreground"],
-  card: ["--card", "--popover"],
-  cardForeground: ["--card-foreground"],
-  muted: ["--muted", "--secondary"],
-  mutedForeground: ["--muted-foreground"],
-  accent: ["--accent"],
-  accentForeground: ["--accent-foreground"],
-  border: ["--border", "--input"],
-  success: ["--success"],
-  warning: ["--warning"],
-  destructive: ["--destructive"],
-};
 
 /** The custom properties an override sets, for light or for dark. */
 export function themeVariables(
   theme: ThemeOverride | undefined,
   dark: boolean,
 ): Record<string, string> {
-  const vars: Record<string, string> = {};
-  if (!theme) return vars;
-  const layers = [theme.colors, dark ? theme.dark : undefined];
-  for (const colors of layers) {
-    if (!colors) continue;
-    for (const [key, names] of Object.entries(TOKENS)) {
-      const value = colors[key as keyof typeof TOKENS];
-      if (value) for (const name of names) vars[name] = value;
-    }
-    colors.chart?.forEach((value, index) => {
-      vars[`--chart-${index + 1}`] = value;
-    });
-  }
+  if (!theme) return {};
+  const vars = resolveThemeVariables(theme, dark ? "dark" : "light");
   if (theme.radius !== undefined) vars["--radius"] = `${theme.radius}rem`;
   if (theme.headingFontFamily ?? theme.fontFamily) {
     vars["--artifact-heading-font"] = (theme.headingFontFamily ??
@@ -105,42 +83,63 @@ export const ArtifactAssetsContext = createContext<AssetResolver | undefined>(
   undefined,
 );
 
-/** An image source as the browser should load it, or nothing when it can't be shown. */
+/**
+ * An image source as the browser should load it, or nothing when it can't be shown. On paper
+ * nothing is fetched: a picture from the web is shown as its placeholder.
+ */
 export function useImageSource(src: string): string | undefined {
   const resolve = useContext(ArtifactAssetsContext);
+  const medium = useArtifactMedium();
   if (src.startsWith("asset:")) return resolve?.(src.slice("asset:".length));
-  if (
-    /^https:\/\//i.test(src) ||
-    /^data:image\/(png|jpeg|gif|webp);/i.test(src)
-  )
-    return src;
+  if (/^https:\/\//i.test(src)) return medium === "print" ? undefined : src;
+  if (/^data:image\/(png|jpeg|gif|webp);/i.test(src)) return src;
   return undefined;
 }
 
 /**
- * The root every typed artifact draws inside: the theme's properties, and the font when one is
- * named. Headings inside read `--artifact-heading-font` through `HEADING_FONT`.
+ * The root every typed artifact's content draws inside: the theme's properties, and the font when
+ * one is named. Headings inside read `--artifact-heading-font` through `HEADING_FONT`.
+ *
+ * When the theme's surface belongs to the other scheme (a cream deck in dark mode), the scope says
+ * so with `data-color-scheme`, so the app's `dark:` styles and the browser's own controls inside it
+ * follow the artifact's scheme, not the page's.
  */
 export function ArtifactThemeScope({
   theme,
   className,
+  surfaceClassName,
   children,
   style,
 }: {
   theme: ThemeOverride | undefined;
   className?: string;
+  /**
+   * Classes for when the theme brings a page of its own (a background, or the other scheme): a
+   * dashboard or a document then sits on its own ground, not the app's.
+   */
+  surfaceClassName?: string;
   children: ReactNode;
   style?: CSSProperties;
 }) {
   const dark = useDarkMode();
   const vars = themeVariables(theme, dark);
+  const mode = dark ? "dark" : "light";
+  const scheme = theme ? fillScheme(theme, mode) : mode;
+  const ownSurface = vars["--background"] !== undefined;
   return (
     <div
-      className={cn("text-foreground", className)}
+      className={cn(
+        "text-foreground",
+        ownSurface && surfaceClassName,
+        className,
+      )}
+      data-own-surface={ownSurface ? "" : undefined}
+      data-color-scheme={scheme !== mode ? scheme : undefined}
       data-slot="artifact-theme"
       data-themed={theme ? "" : undefined}
       style={{
         ...vars,
+        ...(scheme !== mode ? { colorScheme: scheme } : {}),
         ...(theme?.fontFamily ? { fontFamily: theme.fontFamily } : {}),
         ...style,
       }}

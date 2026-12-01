@@ -1,7 +1,8 @@
 import DOMPurify, { type Config } from "dompurify";
 
 /**
- * HTML and SVG a Bot wrote, made safe to put in the page and self-contained.
+ * A slide's html block, for its picture in a PowerPoint file (the `html-block` print job), made safe
+ * and self-contained. (On a slide drawn whole, the app's own renderer sanitises it.)
  *
  * DOMPurify (cure53, the sanitiser browsers' own Sanitizer API grew out of) removes scripts, event
  * handlers and `javascript:` addresses. On top of that, nothing in an export may load anything:
@@ -109,13 +110,6 @@ const HTML_CONFIG: Config = {
   ALLOW_DATA_ATTR: false,
 };
 
-const SVG_CONFIG: Config = {
-  USE_PROFILES: { svg: true, svgFilters: true },
-  FORBID_TAGS,
-  FORBID_ATTR,
-  ALLOW_DATA_ATTR: false,
-};
-
 /** Controls, frames and media go with what is inside them: a form's "Send" means nothing on paper. */
 const GONE_WITH_CONTENT =
   "form, button, select, textarea, iframe, object, embed, audio, video, script, noscript";
@@ -134,9 +128,4 @@ export function sanitizeHtml(html: string): string {
     styles + parsed.body.innerHTML,
     HTML_CONFIG,
   ) as unknown as string;
-}
-
-/** An SVG diagram, safe and self-contained. Empty when there is no `<svg>` in it. */
-export function sanitizeSvg(svg: string): string {
-  return ours().sanitize(svg, SVG_CONFIG) as unknown as string;
 }
