@@ -36,6 +36,7 @@ import {
   createContext,
   Fragment,
   memo,
+  type ReactNode,
   useCallback,
   useContext,
   useEffect,
@@ -1923,6 +1924,30 @@ const ToolCallBody = memo(function ToolCallBody({
 });
 
 /**
+ * The cards another Bot drew with its answer, set in under that Bot's face, where its words are.
+ *
+ * The answer's words are drawn beside the asked Bot's avatar (`answeredBy`), and the cards it drew
+ * come in the same message but are rows of their own. Drawn at the column's edge, a picture the
+ * asked Bot made sat under its words but outside its block, as if the asking Bot had made it (found
+ * by the end-to-end test). The indent is the avatar's width and the gap beside it, so the card's
+ * edge lines up with the words' edge. Any other row is drawn as it was, with nothing around it.
+ */
+function SpeakerIndent({
+  speaker,
+  children,
+}: {
+  speaker: string | undefined;
+  children: ReactNode;
+}) {
+  if (!speaker) return children;
+  return (
+    <div className="pl-8" data-answer-from={speaker}>
+      {children}
+    </div>
+  );
+}
+
+/**
  * A row of tool calls, drawn by ONE component whatever it holds, so a row is never rebuilt as its
  * calls change. A lone call is the line or card it always was; a run, or a browser step, is the
  * folded group. Both a `tools` group and a single `tool` item come through here, because a lone call
@@ -2945,16 +2970,28 @@ export function ChatTranscript({
 
   const rowContent = (item: TranscriptItem, index: number, expanded = false) =>
     item.kind === "tools" || item.kind === "tool" ? (
-      <ToolRow
-        active={busy && index === items.length - 1}
-        conversation={!taskThread}
-        expanded={expanded}
-        id={item.id}
-        inFlight={busy && index >= turnStart}
-        latest={index >= latestIndex}
-        spokeAfter={lastBotWords > index}
-        steps={item.kind === "tools" ? item.steps : [item]}
-      />
+      <SpeakerIndent
+        speaker={
+          item.kind === "tools"
+            ? item.steps.every(
+                (step) => step.speaker === item.steps[0]?.speaker,
+              )
+              ? item.steps[0]?.speaker
+              : undefined
+            : item.speaker
+        }
+      >
+        <ToolRow
+          active={busy && index === items.length - 1}
+          conversation={!taskThread}
+          expanded={expanded}
+          id={item.id}
+          inFlight={busy && index >= turnStart}
+          latest={index >= latestIndex}
+          spokeAfter={lastBotWords > index}
+          steps={item.kind === "tools" ? item.steps : [item]}
+        />
+      </SpeakerIndent>
     ) : item.kind === "activity" ? (
       <TranscriptActivity message={item.message} />
     ) : item.kind === "text" ? (

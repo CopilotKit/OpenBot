@@ -24,4 +24,12 @@ export const PICTURES = {
     height: 1024,
     sizeBytes: 2_104_557,
   },
+  /** A Bot's picture in a group: the group's reply carries the file, and no size. */
+  poster: {
+    id: "6a1f0c2e-3d4b-4e5f-8a9b-0c1d2e3f4a5b",
+    name: "retro-teal-offsite-poster.png",
+    width: 1024,
+    height: 1536,
+    sizeBytes: 1_677_721,
+  },
 } as const;
