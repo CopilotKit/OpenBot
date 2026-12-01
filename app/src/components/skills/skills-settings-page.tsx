@@ -1,3 +1,7 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { TEACH_A_BOT } from "@/components/browser/browser-nav-item";
 import {
   IconBook,
   IconChalkboardTeacher,
@@ -5,10 +9,6 @@ import {
   IconDots,
   IconPlus,
 } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
-import { TEACH_A_BOT } from "@/components/browser/browser-nav-item";
 import { DetailPanel } from "@/components/layout/detail-panel";
 import {
   PageRows,
@@ -224,7 +224,8 @@ export function SkillsSettingsPage({
     >
       <PageShell
         className="@container"
-        description="Skills are how your Bots do a task your way. Write one, teach a Bot by showing it, or review what OpenBot proposes."
+        description="Skills are how your Bots do a task your way."
+        learnMore="Write one, teach a Bot by showing it, or review what OpenBot proposes."
         title="Skills"
       >
         {error ? (

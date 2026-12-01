@@ -107,7 +107,7 @@ describe("the Vault", () => {
     await view.findByText("https://example.com");
     expect(
       view.getByText(
-        "Your saved website logins are kept here. Bots never see them, and you approve each use.",
+        "Bots never see your saved website logins, and you approve each use.",
       ),
     ).toBeTruthy();
     expect(view.queryByText(/logins and keys/)).toBeNull();
@@ -121,9 +121,7 @@ describe("the Vault", () => {
   test("in the personal edition says it keeps logins and keys", async () => {
     const view = draw("personal");
     expect(
-      await view.findByText(
-        "Your saved logins and keys are kept here. Bots never see them.",
-      ),
+      await view.findByText("Bots never see your saved logins and keys."),
     ).toBeTruthy();
   });
 

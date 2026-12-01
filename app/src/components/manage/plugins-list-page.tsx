@@ -1,3 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import * as React from "react";
 import {
   IconApps,
   IconBrandGoogleDrive,
@@ -7,9 +10,6 @@ import {
   IconPlug,
   IconPlus,
 } from "@/components/icons";
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import * as React from "react";
 import {
   PageEmpty,
   PageRows,
@@ -227,7 +227,10 @@ export function PluginsListPage({
                 Pick one from the list below.
               </PageEmpty>
             ) : (
-              <PageRows>
+              <PageRows
+                // Each app is told apart by its own mark, so the tiles stay.
+                icons
+              >
                 {plugins.data?.map((server, index) => {
                   const note = toolsListError(server.lastError, {
                     title: server.title,
@@ -301,7 +304,10 @@ export function PluginsListPage({
                 Every app in the catalogue is connected.
               </PageEmpty>
             ) : (
-              <PageRows>
+              <PageRows
+                // Each app is told apart by its own mark, so the tiles stay.
+                icons
+              >
                 {explore.map((entry: CatalogueItem, index) => {
                   return (
                     <React.Fragment key={entry.key}>

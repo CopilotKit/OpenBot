@@ -239,16 +239,22 @@ things are drawn, not how big they are.
    Nothing else has a shadow, and none is written by hand.
 6. **Sizes.** Heights, padding and spacing come from the primitives and `PageShell`. A screen
    writes no size by hand (`h-[43px]`); it uses the nearest Tailwind step, never a smaller one.
-7. **Rows.** One card of rows with hairline dividers (`PageRows`). The leading icon is a 16px
-   glyph in `muted-foreground` on a 32px tile with a hairline ring.
+7. **Rows and sections.** A list is flat rows split by hairline dividers (`PageRows`), with no
+   card around it. A row is as tall as its content: about 53px with a description, never under
+   48px. A row has no leading icon, unless the icon tells the rows apart: an app's mark, a file's
+   kind, an avatar. Such a list sets `icons`, and the icon is a 16px glyph in `muted-foreground` on
+   a 32px tile with a hairline ring. A section's title is a small grey label above its rows
+   (`PageSection`: `text-sm`, `font-medium`, `muted-foreground`). A page or a section says what it
+   is for in one short sentence. A longer explanation goes behind "Learn more" (`learnMore`).
 8. **The message box** is a flat card at rest. While someone types in it, it glows in `ring`. It
    is the only control that glows.
 9. **Icons.** Hugeicons' free set, at their usual sizes, imported from `components/icons` and never
    from the set itself. The line is the set's own 1.5, which every glyph carries. An icon that
    needs another line says why in a comment.
 10. **Widths** come from `PageShell`. A screen sets no `max-w-*` of its own without a comment.
-11. **Cards.** A card is `PageRows`, `PageCard` or `Card` (`components/ui/card.tsx`). No screen
-    draws a bordered `bg-card` box by hand.
+11. **Cards.** A card is `PageCard`, for a form, or `Card` (`components/ui/card.tsx`), for one
+    thing such as a Bot's tile. A list of rows is not a card: it is `PageRows`. No screen draws a
+    bordered `bg-card` box by hand.
 12. **One class, both themes.** No `dark:` override of a color: the token carries both values.
 13. **Home's orb.** Behind Home's message box, OpenBot's orb is spread out as a pale field with
     rings of dots (`components/home/home-field.tsx`), and typing lights it. It is the app's one

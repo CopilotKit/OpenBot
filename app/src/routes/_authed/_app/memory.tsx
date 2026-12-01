@@ -1,8 +1,8 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { PageShell } from "@/components/layout/page-shell";
 import { MemoryList, RememberFact } from "@/components/memory/memories";
-import { deploymentOffersMemory } from "@/lib/deployment/queries";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { deploymentOffersMemory } from "@/lib/deployment/queries";
 import { memoriesQueryOptions, memorySourcesQueryOptions } from "@/lib/memory";
 import { loadFirstScreen } from "@/lib/route-data";
 
@@ -32,7 +32,8 @@ function MemoryPage() {
   return (
     <PageShell
       className="@container"
-      description="Your Bots remember facts about you, like your role and how you like to work, and use them in every conversation. Facts you add, or ask a Bot to remember, reach all your Bots. A fact a Bot notices by itself stays with that Bot, and you can confirm or forget it here."
+      description="Your Bots remember facts about you and use them in every conversation."
+      learnMore="Facts you add, or ask a Bot to remember, reach all your Bots. A fact a Bot notices by itself stays with that Bot, and you can confirm or forget it here."
       title="Memory"
     >
       <MemoryList action={<RememberFact />} />

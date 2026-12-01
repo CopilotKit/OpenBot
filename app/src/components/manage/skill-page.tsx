@@ -1,12 +1,12 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 import {
   IconBolt,
   IconChevronRight,
   IconFileOff,
   IconTrash,
 } from "@/components/icons";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
 import {
   PageEmpty,
   PageRows,
@@ -137,7 +137,7 @@ export function SkillPage({ slug }: { slug: string }) {
         description={
           <>
             Bots with their switch on offer {skill.title} when someone types{" "}
-            <code>/</code>. It takes effect at once.
+            <code>/</code>.
           </>
         }
         title="Bots"

@@ -1,12 +1,12 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment } from "react";
 import {
   IconChecklist,
   IconEyeCheck,
   IconHandStop,
   IconTerminal2,
 } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Fragment } from "react";
 import {
   PageEmpty,
   PageRows,
@@ -38,6 +38,7 @@ import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 import {
   ALWAYS_ASKS,
+  ALWAYS_ASKS_SHORT,
   ASK_FIRST_DESCRIPTION,
   ASK_FIRST_TITLE,
   HANDED_TO_YOU,
@@ -105,12 +106,13 @@ export function ApprovalSettings() {
         </p>
       ) : null}
       <PageSection
-        description={
+        description={ALWAYS_ASKS_SHORT}
+        learnMore={
           /*
            * What asks whatever these settings say (server/src/approvals/policy.ts), in the same words
            * as onboarding's Welcome (ask-first-copy.ts). A Bot's own workspace is left out of what
            * always asks on purpose: deleting a file there is an ordinary change, as the last sentence
-           * says.
+           * says. The full rule stays one press away rather than standing over the switches.
            */
           <>
             {ALWAYS_ASKS} They also ask before every edit or command in a folder
@@ -214,9 +216,7 @@ export function ApprovalSettings() {
       <PageSection
         description={
           <>
-            The strictest matching rule wins. An "ask" rule beats an "allow"
-            rule.{personal ? " " : " Organization rules are locked. "}Rules for
-            one Bot are on{" "}
+            Rules for one Bot are on{" "}
             <Link className="underline underline-offset-4" to="/bots">
               that Bot's page
             </Link>
@@ -224,6 +224,12 @@ export function ApprovalSettings() {
             {rulesOff
               ? " An admin has turned off personal rules. Yours are kept but don't apply."
               : ""}
+          </>
+        }
+        learnMore={
+          <>
+            The strictest matching rule wins. An "ask" rule beats an "allow"
+            rule.{personal ? "" : " Organization rules are locked."}
           </>
         }
         title="Rules for every Bot"
@@ -271,7 +277,7 @@ export function ApprovalSettings() {
       </PageSection>
       {agents.data !== undefined && otherBots.length > 0 ? (
         <PageSection
-          description="These don't match a Bot you can open. They still apply to any Bot they match. Remove the ones you don't want."
+          description="These match no Bot you can open, but they still apply to any Bot they match."
           title="Rules for other Bots"
         >
           <PageRows>

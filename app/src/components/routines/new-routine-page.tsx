@@ -38,10 +38,12 @@ import {
   channelListQueryOptions,
 } from "@/lib/channels/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { failureSaid } from "@/lib/load-failure";
 import {
   proactiveAllowedQueryOptions,
   proactiveSettingsQueryOptions,
 } from "@/lib/proactive";
+import { draftValues } from "@/lib/routines/draft";
 import {
   browserTimeZone,
   DOES,
@@ -52,7 +54,6 @@ import {
   type RoutineFormValues,
   STARTS,
 } from "@/lib/routines/form";
-import { draftValues } from "@/lib/routines/draft";
 import { CHECK_IN_INTERVALS } from "@/lib/routines/merged";
 import {
   createFromPlanMutationOptions,
@@ -66,7 +67,6 @@ import {
 } from "@/lib/routines/rules";
 import { openingOf } from "@/lib/voice/cut";
 import { queryClient } from "@/query-client";
-import { failureSaid } from "@/lib/load-failure";
 
 /** The conversations a routine for this Bot may post in: live ones the Bot is in. */
 function conversationsWith(
@@ -291,11 +291,7 @@ export function NewRoutinePage({
       >
         {/* Sections rather than one card, as New skill is: who does it and what, when it starts,
             when it is done, and where it shows up. Each is one decision with room for its words. */}
-        <PageSection
-          className="mt-0"
-          description="Pick the Bot that does the work, and say what one run of it is."
-          title="What it does"
-        >
+        <PageSection className="mt-0" title="What it does">
           <PageCard className="mt-4">
             <FieldGroup>
               <form.Field name="agentId">
@@ -472,7 +468,7 @@ export function NewRoutinePage({
               description={
                 does === "tell"
                   ? "It looks this often, and tells you when something needs you."
-                  : "On a schedule, when something happens, or once, now."
+                  : undefined
               }
               title={does === "tell" ? "How often it looks" : "When it starts"}
             >

@@ -1,5 +1,5 @@
-import { IconPlus } from "@/components/icons";
 import { Link } from "@tanstack/react-router";
+import { IconPlus } from "@/components/icons";
 import { PageSection, PageShell } from "@/components/layout/page-shell";
 import { CredentialsList } from "@/components/manage/credentials-page";
 import { Button } from "@/components/ui/button";
@@ -21,8 +21,8 @@ export function VaultPage() {
     <PageShell
       description={
         personal
-          ? "Your saved logins and keys are kept here. Bots never see them."
-          : "Your saved website logins are kept here. Bots never see them, and you approve each use."
+          ? "Bots never see your saved logins and keys."
+          : "Bots never see your saved website logins, and you approve each use."
       }
       title="Vault"
     >
@@ -32,7 +32,7 @@ export function VaultPage() {
        */}
       {personal ? (
         <PageSection
-          description="Website logins you saved when signing a Bot in. You approve each use."
+          description="You approve each use of a login you saved while signing a Bot in."
           title="Logins"
         >
           <SavedLogins />
@@ -55,7 +55,7 @@ export function VaultPage() {
               Add key
             </Button>
           }
-          description="API keys and tokens your apps and models use. A saved key can't be viewed again."
+          description="Your apps and models use these keys, and a saved key can't be viewed again."
           title="Keys"
         >
           <CredentialsList />
