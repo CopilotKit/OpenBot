@@ -130,7 +130,7 @@ pub struct Session {
     host: String,
     token_endpoint: String,
     revocation_endpoint: Option<String>,
-    /// Where the browser goes at sign-out (`Metadata::end_session_endpoint`).
+    /// Where the browser goes at sign-out (`end_session_address`).
     end_session_endpoint: Option<String>,
     store: Store,
     live: Arc<Mutex<Live>>,
@@ -401,7 +401,7 @@ fn finish(
         host: host.clone(),
         token_endpoint: metadata.token_endpoint.clone(),
         revocation_endpoint: metadata.revocation_endpoint.clone(),
-        end_session_endpoint: metadata.end_session_endpoint.clone(),
+        end_session_endpoint: end_session_address(metadata),
         store,
         live: Arc::new(Mutex::new(Live::new(
             granted.access,
@@ -440,7 +440,7 @@ pub fn resume(address: &str, metadata: &Metadata, store: Store) -> Result<Sessio
         host,
         token_endpoint: metadata.token_endpoint.clone(),
         revocation_endpoint: metadata.revocation_endpoint.clone(),
-        end_session_endpoint: metadata.end_session_endpoint.clone(),
+        end_session_endpoint: end_session_address(metadata),
         store,
         // Already over, so the first use refreshes.
         live: Arc::new(Mutex::new(Live::new(
@@ -994,7 +994,7 @@ pub fn sign_out_saved(
     }
     let forgotten = store.forget(address);
     end_browser_session(
-        metadata.and_then(|metadata| metadata.end_session_endpoint.as_deref()),
+        metadata.and_then(end_session_address).as_deref(),
         &host_of(address),
         open,
     );
@@ -1011,6 +1011,58 @@ next sign-in on this computer would then come back as this person without asking
 in. An OpenBot that publishes no such address is left as it was. A browser that does not open is
 logged, and the sign-out has still happened.
 */
+/// The page a browser comes back to once its session at the OpenBot has ended: served by the
+/// OpenBot's backend itself, on the origin people's browsers sign in at.
+pub const SIGNED_OUT_PATH: &str = "/api/auth/signed-out";
+
+/**
+Where sign-out sends the person's browser: the `end_session_endpoint`, naming this app
+(`client_id`) and where to come back to (`post_logout_redirect_uri`, `SIGNED_OUT_PATH` on the
+authorization endpoint's origin, where the browser signed in). No `id_token_hint`: the app keeps
+no ID token. None when the OpenBot publishes no such address.
+*/
+pub fn end_session_address(metadata: &Metadata) -> Option<String> {
+    let mut address = reqwest::Url::parse(metadata.end_session_endpoint.as_deref()?).ok()?;
+    let back = reqwest::Url::parse(&metadata.authorization_endpoint)
+        .ok()
+        .map(|signed_in_at| {
+            format!(
+                "{}{SIGNED_OUT_PATH}",
+                signed_in_at.origin().ascii_serialization()
+            )
+        });
+    {
+        let mut query = address.query_pairs_mut();
+        query.append_pair("client_id", CLIENT_ID);
+        if let Some(back) = &back {
+            query.append_pair("post_logout_redirect_uri", back);
+        }
+    }
+    Some(address.into())
+}
+
+/**
+`open`, on a thread of its own: the call answers at once, whatever the browser does. Sign-out opens
+the browser with this, so it never waits on the page there (one that hangs, as a hosted sign-out
+can with no session to end) or on the system's opener.
+*/
+pub fn without_waiting(
+    open: impl FnOnce(&str) -> Result<(), String> + Send + 'static,
+) -> impl FnOnce(&str) -> Result<(), String> {
+    move |address: &str| {
+        let address = address.to_owned();
+        std::thread::Builder::new()
+            .name("end-browser-session".into())
+            .spawn(move || {
+                if let Err(error) = open(&address) {
+                    log::warn!("[connect] could not open the browser to end its session: {error}");
+                }
+            })
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+}
+
 fn end_browser_session(
     endpoint: Option<&str>,
     host: &str,
@@ -2394,12 +2446,57 @@ mod tests {
             .sign_out(browser_at(&openbot, &store, &sent))
             .unwrap();
 
+        let sent = sent.into_inner().unwrap();
+        assert_eq!(sent.len(), 1);
+        assert_eq!((sent[0].1, sent[0].2), (0, false));
+        let address = reqwest::Url::parse(&sent[0].0).unwrap();
+        assert!(sent[0].0.starts_with(&openbot.end_session_endpoint()));
+        let asked: std::collections::HashMap<_, _> = address.query_pairs().into_owned().collect();
+        assert_eq!(asked["client_id"], CLIENT_ID);
         assert_eq!(
-            sent.into_inner().unwrap(),
-            [(openbot.end_session_endpoint(), 0, false)]
+            asked["post_logout_redirect_uri"],
+            format!("{}{SIGNED_OUT_PATH}", openbot.address())
         );
+        assert!(!asked.contains_key("id_token_hint"));
         assert_eq!(openbot.revoke_ended(), [true, true]);
         assert!(session.access().is_err());
+    }
+
+    /**
+    The browser page at the end-session address may never finish (a hosted sign-out with no
+    session of its own to end hangs on "Signing out..."), and the system's opener may be slow.
+    Sign-out never waits on either: the tokens are revoked, the sign-in forgotten, and it returns,
+    whatever the opener does.
+
+    Before: the opener was called on sign-out's own thread, and a browser that did not answer held
+    the sign-out, and the setup window after it, until it did.
+    */
+    #[test]
+    fn sign_out_never_waits_on_the_browser_it_sends_to_end_its_session() {
+        let openbot = FakeOpenBot::start(Shape::EndSession);
+        let store = in_memory();
+        let session = Arc::new(openbot.sign_in(store.clone()));
+        let (opened, heard) = std::sync::mpsc::channel::<String>();
+        let (_never, hangs) = std::sync::mpsc::channel::<()>();
+        let hanging_browser = move |address: &str| {
+            opened.send(address.to_owned()).unwrap();
+            // A browser page that never finishes.
+            let _ = hangs.recv();
+            Ok(())
+        };
+        let (done, finished) = std::sync::mpsc::channel();
+        let signing_out = session.clone();
+        std::thread::spawn(move || {
+            let _ = done.send(signing_out.sign_out(without_waiting(hanging_browser)));
+        });
+        finished
+            .recv_timeout(Duration::from_secs(5))
+            .expect("sign-out waited on the browser")
+            .unwrap();
+        assert_eq!(openbot.live_tokens(), 0);
+        assert_eq!(store.get(&openbot.address()).unwrap(), None);
+        let sent = heard.recv_timeout(Duration::from_secs(5)).expect("opened");
+        assert!(sent.starts_with(&openbot.end_session_endpoint()), "{sent}");
     }
 
     /// The same for a saved sign-in with no session around it, as sign-out does before the window
@@ -2422,7 +2519,7 @@ mod tests {
 
         assert_eq!(
             sent.into_inner().unwrap(),
-            [(openbot.end_session_endpoint(), 0, false)]
+            [(end_session_address(&openbot.metadata()).unwrap(), 0, false)]
         );
         assert_eq!(openbot.revoke_ended(), [true]);
     }

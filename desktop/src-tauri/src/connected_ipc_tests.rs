@@ -1595,9 +1595,11 @@ mod connected_ipc {
         assert!(connect.contains("open_in_browser(authorize)"));
         assert_eq!(connect.matches(".sign_out(keep_browser)").count(), 2);
         let sign_out = body("sign_out_now");
-        assert!(sign_out.contains("live.session.sign_out(open_in_browser)"));
+        // Opened on a thread of its own: a sign-out never waits on the browser.
+        assert!(sign_out.contains(".sign_out(sign_in::without_waiting(open_in_browser))"));
         let saved = &sign_out[sign_out.find("sign_in::sign_out_saved(").unwrap()..];
-        assert!(saved[..saved.find(") {").unwrap()].contains("open_in_browser"));
+        assert!(saved[..saved.find(") {").unwrap()]
+            .contains("sign_in::without_waiting(open_in_browser)"));
         assert_eq!(source.matches("tauri_plugin_opener::open_url(").count(), 1);
         assert!(body("open_in_browser").contains("if cfg!(test) {"));
         for caller in [

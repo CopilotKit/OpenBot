@@ -905,7 +905,11 @@ pub fn sign_out_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     match live {
         Some(live) => {
             forget_origin(app, &live.relay.origin());
-            if let Err(problem) = live.session.sign_out(open_in_browser) {
+            // The browser is sent to end its own session, and never waited on.
+            if let Err(problem) = live
+                .session
+                .sign_out(sign_in::without_waiting(open_in_browser))
+            {
                 log::warn!(
                     "[connect] could not forget the sign-in: {}",
                     problem.detail.unwrap_or(problem.said)
@@ -919,7 +923,7 @@ pub fn sign_out_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
                     address,
                     metadata.as_ref(),
                     &store(app),
-                    open_in_browser,
+                    sign_in::without_waiting(open_in_browser),
                 ) {
                     log::warn!(
                         "[connect] could not forget the sign-in: {}",
