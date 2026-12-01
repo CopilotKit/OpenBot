@@ -11,7 +11,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, View } from "react-native";
 import { OnboardingFlow } from "./onboarding/flow";
 import { TermsStep } from "./onboarding/terms";
-import { nextSetupStep, type SetupFacts, type SetupStep } from "./setup";
+import {
+  needsOnboarding,
+  nextSetupStep,
+  type SetupFacts,
+  type SetupStep,
+} from "./setup";
 import { readSetupFacts } from "./setup-api";
 
 /** How long the first answer may hold the app before it opens anyway: a slow network decides nothing. */
@@ -80,15 +85,31 @@ export function SetupGate({ gate }: { gate: SetupGateState }) {
       <View className="absolute inset-0 bg-background" />
     );
   if (!gate.step) return null;
+  const facts = gate.facts;
+  const terms = facts.terms.kind === "answered" ? facts.terms.value : null;
+  // A new account agrees to the terms on Welcome: one screen, not two. Somebody already onboarded, or terms that
+  // can't be read, gets the terms on their own.
+  const onWelcome =
+    gate.step === "terms" &&
+    terms?.current &&
+    !terms.accepted &&
+    facts.person.kind === "answered" &&
+    needsOnboarding(facts.person.value)
+      ? terms.current
+      : null;
   return (
     <View className="absolute inset-0 bg-background" accessibilityViewIsModal>
-      {gate.step === "terms" ? (
-        <TermsStep terms={gate.facts.terms} check={gate.check} />
+      {gate.step === "terms" && !onWelcome ? (
+        <TermsStep terms={facts.terms} check={gate.check} />
       ) : (
-        // Decided once on arrival, from the answers then: a new step is a new flow.
+        // Decided once on arrival, from the answers then: a new step is a new flow. Agreeing to the terms on
+        // Welcome is not a new step, so the flow carries on through it.
         <OnboardingFlow
-          key={gate.step}
-          facts={gate.facts}
+          key={
+            onWelcome || gate.step === "onboarding" ? "onboarding" : gate.step
+          }
+          facts={facts}
+          terms={onWelcome}
           onDone={gate.check}
         />
       )}

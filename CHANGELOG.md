@@ -8,11 +8,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
-- **OpenBot Mobile: onboarding as in the web app, and Sign in asks who you are.** The first sign-in on
-  the phone takes the web app's steps (the terms, Welcome with its "Choose when Bots ask" switch,
-  Connect your AI and your name) on one simple page for each, with a dash for each step and "All set"
-  at the end. On iPhone, Sign in after Sign out now always asks who is signing in: the browser no
-  longer remembers the last person.
+- **OpenBot Mobile: a short onboarding, and Sign in asks who you are.** The first sign-in on the
+  phone takes the web app's steps in a few words each: Welcome, where a new account agrees to the
+  terms, Connect your AI, with each provider's own logo, and your name. On iPhone, Sign in after Sign
+  out now always asks who is signing in: the browser no longer remembers the last person.
 - **OpenBot Mobile shows a Bot's work as it happens.** A chat often showed nothing while a Bot
   worked, and then the whole reply at once. Now it says "Thinking…" from the moment you send, names
   each step while the Bot takes it, in the web app's words, and writes the reply as it comes. Three

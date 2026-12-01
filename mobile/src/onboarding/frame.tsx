@@ -1,16 +1,18 @@
 /**
  * The page every onboarding step is drawn on, the same for each so a new step is only its words and its content:
- * a dash for each step at the top with Back beside it from the second step on, then an optional picture, the
- * step's title and one line under it, what the step asks for, and its buttons fixed at the foot. A new step slides
- * in from the side it was reached from; with less motion it only fades.
+ * Back and a dash for each step at the top, the way out (Sign out) at the top's other end, the step centered in
+ * the space between, and one wide button at the foot that rides on the keyboard. A step taller than the screen
+ * starts at the top and scrolls. A new step slides in from the side it was reached from; with less motion it only
+ * fades.
  *
- * Drawn as each platform draws a first-run screen: the platform's own back glyph (iOS's chevron, Android's
- * arrow), the title centered, and one wide button the thumb reaches, with a quieter one under it when there is a
- * way out.
+ * Drawn as each platform draws a first-run screen: the platform's own back glyph (iOS's chevron, Android's arrow),
+ * Android's back gesture going back a step, Sign out as a text button in iOS's bar and in an overflow menu on
+ * Android, and a disabled button in the platform's quiet fill.
  */
+import MenuView from "@expo/ui/community/menu";
 import { Button } from "heroui-native/button";
-import type { ReactNode } from "react";
-import { Platform, Pressable, View } from "react-native";
+import { type ReactNode, useEffect } from "react";
+import { BackHandler, Platform, Pressable, View } from "react-native";
 import {
   KeyboardAwareScrollView,
   KeyboardStickyView,
@@ -20,12 +22,17 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { withUniwind } from "uniwind";
 import { Icon, Notice, Text } from "../components";
 import { cn } from "../components/cn";
-import { IconArrowLeft, IconCheck, IconChevronLeft } from "../icons";
+import {
+  IconArrowLeft,
+  IconCheck,
+  IconChevronLeft,
+  IconDotsVertical,
+} from "../icons";
 
 const AwareScrollView = withUniwind(KeyboardAwareScrollView);
 const StickyView = withUniwind(KeyboardStickyView);
 
-/** One dash a step, the one the person is on darker: how far through they are. None for a single step. */
+/** One dash a step, those done and the current one dark: how far through they are. None for a single step. */
 function StepDashes({ at, of }: { at: number; of: number }) {
   if (of < 2) return null;
   return (
@@ -33,7 +40,7 @@ function StepDashes({ at, of }: { at: number; of: number }) {
       accessible
       accessibilityRole="progressbar"
       accessibilityLabel={`Step ${at + 1} of ${of}`}
-      className="w-full max-w-[200px] flex-row gap-1.5"
+      className="w-full max-w-[160px] flex-row gap-1.5"
     >
       {Array.from({ length: of }, (_, index) => (
         <View
@@ -45,6 +52,40 @@ function StepDashes({ at, of }: { at: number; of: number }) {
           )}
         />
       ))}
+    </View>
+  );
+}
+
+/** The way out at the top's end: iOS's text button in the bar, Android's overflow menu. */
+function Exit({ exit }: { exit: FrameButton }) {
+  if (Platform.OS === "ios")
+    return (
+      <Pressable
+        accessibilityRole="button"
+        onPress={exit.disabled ? undefined : exit.onPress}
+        hitSlop={12}
+        className="absolute right-2 h-11 justify-center px-3 active:opacity-60"
+      >
+        <Text className="text-[17px]">{exit.label}</Text>
+      </Pressable>
+    );
+  return (
+    <View className="absolute right-2">
+      <MenuView
+        actions={[{ id: "exit", title: exit.label }]}
+        onPressAction={() => {
+          if (!exit.disabled) exit.onPress();
+        }}
+      >
+        <View
+          accessible
+          accessibilityRole="button"
+          accessibilityLabel="More options"
+          className="size-11 items-center justify-center rounded-full"
+        >
+          <Icon icon={IconDotsVertical} size={22} />
+        </View>
+      </MenuView>
     </View>
   );
 }
@@ -65,19 +106,19 @@ export type FrameProps = {
   at: number;
   of: number;
   onBack?: () => void;
+  /** The way out of onboarding that isn't a skip: Sign out. */
+  exit?: FrameButton;
   /** A picture over the title. */
   hero?: ReactNode;
   title: string;
   /** One line under the title: what the step is for. */
   body?: string;
   children?: ReactNode;
-  /** What went wrong, over the buttons. */
+  /** What went wrong, over the button. */
   notice?: string;
-  /** Fine print over the buttons, about what pressing them means: the terms. */
+  /** Fine print over the button, about what pressing it means: the terms. */
   footnote?: ReactNode;
   primary: FrameButton;
-  /** The quieter way out, under the main button. */
-  secondary?: FrameButton;
 };
 
 export function OnboardingFrame({
@@ -86,6 +127,7 @@ export function OnboardingFrame({
   at,
   of,
   onBack,
+  exit,
   hero,
   title,
   body,
@@ -93,10 +135,22 @@ export function OnboardingFrame({
   notice,
   footnote,
   primary,
-  secondary,
 }: FrameProps) {
   const insets = useSafeAreaInsets();
   const enter = (forward ? FadeInRight : FadeInLeft).duration(280);
+  // Android's back gesture goes back a step, as Back does, and leaves the app only from the first.
+  useEffect(() => {
+    if (!onBack) return;
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      () => {
+        onBack();
+        return true;
+      },
+    );
+    return () => subscription.remove();
+  }, [onBack]);
+  const disabled = Boolean(primary.disabled) && !primary.done;
   return (
     <View className="flex-1 bg-background">
       <View
@@ -118,10 +172,11 @@ export function OnboardingFrame({
           </Pressable>
         ) : null}
         <StepDashes at={at} of={of} />
+        {exit ? <Exit exit={exit} /> : null}
       </View>
       <AwareScrollView
         className="flex-1"
-        contentContainerClassName="flex-grow px-5 pt-6 pb-8"
+        contentContainerClassName="flex-grow justify-center px-5 py-6"
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
         bottomOffset={24}
@@ -146,7 +201,6 @@ export function OnboardingFrame({
           {children ? <View className="mt-8">{children}</View> : null}
         </Animated.View>
       </AwareScrollView>
-      {/* The buttons ride on the keyboard while a field is being typed in, so the step can always go on. */}
       <StickyView
         offset={{ opened: Math.max(insets.bottom, 16) - 12 }}
         className="bg-background px-5 pt-2"
@@ -157,28 +211,27 @@ export function OnboardingFrame({
           {footnote ? <View className="px-2 pb-2">{footnote}</View> : null}
           <Button
             size="lg"
-            className={cn("rounded-full", primary.done && "bg-success")}
-            isDisabled={primary.disabled && !primary.done}
+            className={cn(
+              "rounded-full",
+              primary.done && "bg-success",
+              // The platforms' own disabled look: a quiet fill and a quiet label, not the button faded.
+              disabled && "bg-foreground/10 disabled:opacity-100",
+            )}
+            isDisabled={disabled}
             onPress={primary.done ? undefined : primary.onPress}
           >
             {primary.done ? (
               <Icon icon={IconCheck} size={18} color="accent-background" />
             ) : null}
-            <Button.Label className={primary.done ? "text-background" : ""}>
+            <Button.Label
+              className={cn(
+                primary.done && "text-background",
+                disabled && "text-foreground/40",
+              )}
+            >
               {primary.label}
             </Button.Label>
           </Button>
-          {secondary ? (
-            <Button
-              size="lg"
-              variant="ghost"
-              className="rounded-full"
-              isDisabled={secondary.disabled}
-              onPress={secondary.onPress}
-            >
-              <Button.Label>{secondary.label}</Button.Label>
-            </Button>
-          ) : null}
         </View>
       </StickyView>
     </View>

@@ -1,17 +1,16 @@
 /**
- * The terms, before anything else (OpenBot Cloud): one sentence that names them, each name opening them in the
- * browser, and one button that agrees and goes on, as a phone's own first-run screens ask. Sign out is the way out.
- * The agreement is for the version shown, so terms that change while the screen is open are shown again, with the
- * server's sentence.
+ * The terms on their own, for somebody already onboarded (OpenBot Cloud): terms that changed, or that they never
+ * agreed to. A new account agrees to them on Welcome instead (./flow.tsx). One sentence names them, each name opening
+ * them in the browser, and one button agrees and goes on. The agreement is for the version shown, so terms that
+ * change while the screen is open are shown again, with the server's sentence.
  */
 import { useState } from "react";
-import { Linking } from "react-native";
 import { ApiError } from "../api";
 import type { ServiceTerms } from "../api/generated/model";
-import { BotOrb, Text } from "../components";
+import { BotOrb } from "../components";
 import type { Answer } from "../setup";
 import { agreeToTerms } from "../setup-api";
-import { webLink } from "../web-link";
+import { TermsLine } from "./flow";
 import { OnboardingFrame } from "./frame";
 import { useSignOut } from "./sign-out";
 
@@ -49,23 +48,14 @@ export function TermsStep({
     }
   }
 
-  const open = (address: string) => {
-    const link = webLink(address);
-    if (link) void Linking.openURL(link.href).catch(() => {});
-  };
-
   return (
     <OnboardingFrame
       stepKey="terms"
       at={0}
       of={1}
+      exit={{ label: out.label, onPress: out.signOut, disabled: out.busy }}
       hero={<BotOrb seed="openbot" name="OpenBot" size={96} />}
       title={changed ? "The terms have changed" : "Agree to the terms"}
-      body={
-        changed
-          ? "Read the new version to keep using OpenBot."
-          : "Read the terms for using OpenBot before you start."
-      }
       notice={
         error ||
         (terms.kind === "failed"
@@ -74,39 +64,12 @@ export function TermsStep({
             : "Couldn't load the terms. Try again to continue."
           : "")
       }
+      footnote={current ? <TermsLine terms={current} /> : undefined}
       primary={{
         label: current ? "Agree and continue" : "Try again",
         disabled: busy,
         onPress: () => void agree(),
       }}
-      secondary={{
-        label: out.label,
-        disabled: out.busy || busy,
-        onPress: out.signOut,
-      }}
-      footnote={
-        current ? (
-          <Text tone="muted" className="text-center text-sm leading-5">
-            {"By continuing, you agree to the "}
-            <Text
-              accessibilityRole="link"
-              className="text-foreground text-sm underline"
-              onPress={() => open(current.termsOfServiceUrl)}
-            >
-              Terms of Service
-            </Text>
-            {" and the "}
-            <Text
-              accessibilityRole="link"
-              className="text-foreground text-sm underline"
-              onPress={() => open(current.acceptableUseUrl)}
-            >
-              Acceptable Use Policy
-            </Text>
-            .
-          </Text>
-        ) : null
-      }
     />
   );
 }
