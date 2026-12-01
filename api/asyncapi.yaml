@@ -124,8 +124,9 @@ channels:
                 WebSocket, so it is sent here. Optional: a socket opened
                 without it is sent what every release reads. The tokens this
                 socket reads: conversation-work-turn, a conversation's work
-                can name the person's own turn (ConversationWork); and
-                data-changed, the socket is sent dataChanged.
+                can name the person's own turn (ConversationWork);
+                data-changed, the socket is sent dataChanged; and
+                artifact-activity, the socket is sent artifactActivity.
         bindingVersion: 0.1.0
     messages:
       conversationActivity:
@@ -134,6 +135,8 @@ channels:
         $ref: "#/components/messages/ConversationResync"
       dataChanged:
         $ref: "#/components/messages/DataChanged"
+      artifactActivity:
+        $ref: "#/components/messages/ArtifactActivity"
   artifactEvents:
     address: /api/v2/organizations/{organizationId}/artifacts/{artifactId}/events
     title: Artifact events
@@ -601,6 +604,7 @@ operations:
       - $ref: "#/channels/conversationEvents/messages/conversationActivity"
       - $ref: "#/channels/conversationEvents/messages/conversationResync"
       - $ref: "#/channels/conversationEvents/messages/dataChanged"
+      - $ref: "#/channels/conversationEvents/messages/artifactActivity"
   sendArtifactEvents:
     action: send
     title: Tell an artifact's open viewers that its access changed
@@ -992,6 +996,14 @@ components:
         it again.
       payload:
         $ref: "#/components/schemas/DataChanged"
+    ArtifactActivity:
+      name: artifactActivity
+      title: Artifact activity
+      summary: >-
+        Something changed on an artifact the person has open: its comments,
+        who else has it open, or a page's shared data.
+      payload:
+        $ref: "#/components/schemas/ArtifactActivity"
     ConversationResync:
       name: conversationResync
       title: Resync
@@ -1511,6 +1523,76 @@ components:
             - deleted
             - policy
             - signedOut
+    ArtifactActivity:
+      type: object
+      description: >-
+        Something changed on an artifact the person has open in OpenBot: a
+        hint to read it again over REST, except who has it open, which it
+        carries whole. Sent only to the people who have the artifact open
+        (joinArtifactPresence), in the organization it changed in, and only
+        on a socket opened with the capability artifact-activity. Nothing is
+        replayed: a viewer reads the threads, the viewers and any shared data
+        it shows again when the socket opens and on a resync.
+      required:
+        - artifactId
+        - organizationId
+        - artifactChanged
+      properties:
+        artifactId:
+          type: string
+          description: The artifact.
+        organizationId:
+          type: string
+          description: >-
+            The organization it changed in. A client ignores a message for an
+            organization other than the one it shows.
+        artifactChanged:
+          type: array
+          minItems: 1
+          description: >-
+            What changed. `comments`: a thread was started, answered,
+            resolved, reopened, sent to a Bot or deleted
+            (listArtifactCommentThreads, getArtifactCommentThread).
+            `presence`: somebody opened or closed it; viewers is the whole
+            list now. `pageData`: a page's shared document was written or
+            deleted (listArtifactPageDocuments, getArtifactPageDocument). A
+            client ignores a value it doesn't know.
+          items:
+            type: string
+            x-extensible-enum:
+              - comments
+              - presence
+              - pageData
+        threadId:
+          type: string
+          description: The thread, when comments changed in one.
+        documentKey:
+          type: string
+          description: The shared document's key, when pageData changed.
+        viewers:
+          type: array
+          description: Who has it open now, longest open first, when presence changed.
+          items:
+            type: object
+            required:
+              - personId
+              - name
+              - image
+              - since
+            properties:
+              personId:
+                type: string
+              name:
+                type:
+                  - string
+                  - "null"
+              image:
+                type:
+                  - string
+                  - "null"
+              since:
+                type: string
+                format: date-time
     ConversationResync:
       type: object
       required:

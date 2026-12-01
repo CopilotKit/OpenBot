@@ -358,15 +358,68 @@ test("how a run ended is read from the server, and only a run that finished coun
     "finished",
   );
   expect(twice).toHaveLength(2);
-  // Not found twice, as from a server that keeps no endings: it can't say.
-  server(async () => problem(404, "CONVERSATION_RUN_NOT_FOUND"));
-  expect(await askRunEnding("channel_1", "run-7", { retryMs: 5 })).toBe(
-    "unknown",
+  // Not found every time, as from a server that keeps no endings: it can't say.
+  const notFound = server(async () =>
+    problem(404, "CONVERSATION_RUN_NOT_FOUND"),
   );
-  server(async () => problem(502, "SERVER_ERROR"));
+  expect(
+    await askRunEnding("channel_1", "run-7", { retryMs: 5, laterMs: 5 }),
+  ).toBe("unknown");
+  expect(notFound).toHaveLength(4);
+  // A refusal that is about the asker, not the server, is not asked again.
+  const refused = server(async () => problem(403, "FORBIDDEN"));
   expect(await askRunEnding("channel_1", "run-7")).toBe("unknown");
+  expect(refused).toHaveLength(1);
+  server(async () => problem(502, "SERVER_ERROR"));
+  expect(
+    await askRunEnding("channel_1", "run-7", { retryMs: 5, laterMs: 5 }),
+  ).toBe("unknown");
   server(() => new Promise<Response>(() => {}));
-  expect(await askRunEnding("channel_1", "run-7", { answerMs: 40 })).toBe(
-    "unknown",
-  );
+  expect(
+    await askRunEnding("channel_1", "run-7", {
+      answerMs: 40,
+      retryMs: 5,
+      laterMs: 5,
+    }),
+  ).toBe("unknown");
+});
+
+/*
+ * FOUND ON OPENBOT CLOUD. While a Bot's subagents worked, the server took 10 to 30 seconds to
+ * answer anything, and wrote a run's ending late. The page asked how a run that had succeeded ended,
+ * was told nothing in time, and said the Bot had stopped.
+ */
+test("a server slow to answer, or slow to write a run's ending, is asked again until it says", async () => {
+  const ended = (outcome: string | null) =>
+    Response.json({
+      run: {
+        id: "run-7",
+        outcome,
+        endedAt: outcome ? "2026-11-30T00:16:38.000Z" : null,
+      },
+    });
+  const quick = { retryMs: 5, laterMs: 5 };
+
+  // No ending yet three times over, the last a while after the run ended, and then the ending.
+  const late = [ended(null), ended(null), ended(null), ended("succeeded")];
+  const written = server(async () => late.shift() ?? ended(null));
+  expect(await askRunEnding("channel_1", "run-7", quick)).toBe("finished");
+  expect(written).toHaveLength(4);
+
+  // An ask the server failed, and one it did not answer in time, are asked again.
+  let asked = 0;
+  server(async () => {
+    asked += 1;
+    if (asked === 1) return problem(503, "SERVER_ERROR");
+    if (asked === 2) return new Promise<Response>(() => {});
+    return ended("succeeded");
+  });
+  expect(
+    await askRunEnding("channel_1", "run-7", { ...quick, answerMs: 40 }),
+  ).toBe("finished");
+  expect(asked).toBe(3);
+
+  // A run still going, every time it is asked, says so, and is not said to have stopped.
+  server(async () => ended(null));
+  expect(await askRunEnding("channel_1", "run-7", quick)).toBe("going");
 });

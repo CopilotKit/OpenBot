@@ -1,3 +1,5 @@
+import type { OpenBotPage } from "@openbot/shared/artifacts/page-runtime";
+import { createOpenBotPage } from "@openbot/shared/artifacts/page-runtime";
 import {
   BRIDGE_PROTOCOL,
   BRIDGE_TAG,
@@ -10,8 +12,9 @@ import {
 
 /*
  * THE BRIDGE'S PAGE RUNTIME: the first script of every artifact page OpenBot serves, bundled on
- * its own into the artifacts kit's runtime.js. It imports nothing but the constants in wire.ts,
- * and runs as it loads.
+ * its own into the artifacts kit's runtime.js. It imports nothing but the constants in wire.ts and
+ * the page side of the person's capabilities (shared/artifacts/page-runtime.ts, plain TypeScript
+ * with no imports of its own), and runs as it loads.
  *
  * It waits for the one `connect` the host posts, takes it only from the window that framed this
  * page and only once, and from then on talks on the port that came with it: it says it is ready,
@@ -27,11 +30,36 @@ import {
 export type ThemeMode = "light" | "dark";
 export type PageTheme = { mode: ThemeMode; tokens: Record<string, string> };
 
+/** How a page follows a call that answers in pieces, and stops one. */
+export type CallOptions = {
+  /** Each piece of the answer as it arrives, before the call resolves with the whole. */
+  onChunk?: (chunk: unknown) => void;
+  /** Stop the call: it rejects with code `cancelled`, and the host stops working on it. */
+  signal?: AbortSignal;
+};
+
 /** What a page's own code can use, as `window.openbot`. */
 export type OpenBotPageApi = {
   readonly protocol: typeof BRIDGE_PROTOCOL;
   /** Ask OpenBot to run `capability`'s `method`. Rejects with an Error whose `code` says why. */
-  call(capability: string, method: string, args?: unknown): Promise<unknown>;
+  call(
+    capability: string,
+    method: string,
+    args?: unknown,
+    options?: CallOptions,
+  ): Promise<unknown>;
+  /** Hear what a capability says without being asked (`storage`, `shared-changed`). Returns what stops it. */
+  on(
+    capability: string,
+    event: string,
+    listener: (data: unknown) => void,
+  ): () => void;
+  /**
+   * A capability of the person viewing, asked for by name: `storage`, `model`, `apps` or `user`
+   * (shared/artifacts/page-api-guide.ts). Null when it isn't available or the person said no; the
+   * person is asked the first time.
+   */
+  use: OpenBotPage["use"];
   /** Open `url` in a new tab, as a link in the page would. Web addresses only. */
   openLink(url: string): void;
   /** OpenBot's theme as last applied. */
@@ -58,11 +86,13 @@ type Outgoing =
       capability: string;
       method: string;
       args: unknown;
-    };
+    }
+  | { v: 1; type: "cancel"; id: string };
 
 type Pending = {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
+  onChunk?: (chunk: unknown) => void;
 };
 
 const INSTALLED = "__openbotBridgeInstalled";
@@ -115,6 +145,69 @@ function leavingFor(anchor: HTMLAnchorElement): string | null {
   return url.href;
 }
 
+/**
+ * `use`, the capabilities of the person viewing (shared/artifacts/page-runtime.ts), spoken over the
+ * bridge's `call` and `on`: each of its messages becomes a call, its pieces chunks, its stop a
+ * cancel, and a capability's events reach it as they arrive.
+ */
+export function capabilityPage(
+  call: OpenBotPageApi["call"],
+  on: OpenBotPageApi["on"],
+): OpenBotPage {
+  const stops = new Map<string, AbortController>();
+  let hear: ((data: unknown) => void) | null = null;
+  const forward = (message: unknown) => hear?.(message);
+  const answer = (id: string, value: Promise<unknown>) =>
+    value.then(
+      (result) =>
+        forward({ type: "capability.result", id, ok: true, value: result }),
+      (error: Error & { code?: unknown }) =>
+        forward({
+          type: "capability.result",
+          id,
+          ok: false,
+          error: error.message,
+          code: typeof error.code === "string" ? error.code : "failed",
+        }),
+    );
+  on("storage", "shared-changed", (data) =>
+    forward({
+      type: "capability.event",
+      capability: "storage",
+      event: "shared-changed",
+      data,
+    }),
+  );
+  return createOpenBotPage({
+    postMessage(message) {
+      if (message.type === "capability.use") {
+        void answer(message.id, call(message.capability, "use", null));
+        return;
+      }
+      if (message.type === "capability.cancel") {
+        stops.get(message.id)?.abort();
+        return;
+      }
+      const controller = new AbortController();
+      stops.set(message.id, controller);
+      void answer(
+        message.id,
+        call(message.capability, message.method, message.args, {
+          signal: controller.signal,
+          onChunk: (chunk) =>
+            forward({ type: "capability.chunk", id: message.id, chunk }),
+        }).finally(() => stops.delete(message.id)),
+      );
+    },
+    listen(handler) {
+      hear = handler;
+      return () => {
+        if (hear === handler) hear = null;
+      };
+    },
+  });
+}
+
 export function install(): void {
   const scope = window as Window & { [INSTALLED]?: true };
   if (scope[INSTALLED]) return;
@@ -132,6 +225,8 @@ export function install(): void {
     tokens: {},
   };
   const listeners = new Set<(theme: PageTheme) => void>();
+  /** Who hears each capability's events, by `capability\nevent`. */
+  const eventListeners = new Map<string, Set<(data: unknown) => void>>();
   const allowed = new Set<string>(THEME_TOKENS);
 
   function send(message: Outgoing) {
@@ -222,6 +317,31 @@ export function install(): void {
     if (data.type === "theme") {
       const next = readTheme(data);
       if (next) applyTheme(next);
+      return;
+    }
+    if (data.type === "chunk" && typeof data.id === "string") {
+      const waiting = pending.get(data.id);
+      try {
+        waiting?.onChunk?.(data.chunk);
+      } catch (error) {
+        report(error);
+      }
+      return;
+    }
+    if (
+      data.type === "event" &&
+      typeof data.capability === "string" &&
+      typeof data.event === "string"
+    ) {
+      for (const listener of [
+        ...(eventListeners.get(`${data.capability}\n${data.event}`) ?? []),
+      ]) {
+        try {
+          listener(data.data);
+        } catch (error) {
+          report(error);
+        }
+      }
       return;
     }
     if (data.type === "result" && typeof data.id === "string") {
@@ -355,42 +475,90 @@ export function install(): void {
     return null;
   };
 
+  function call(
+    capability: string,
+    method: string,
+    args?: unknown,
+    options?: CallOptions,
+  ): Promise<unknown> {
+    if (
+      typeof capability !== "string" ||
+      typeof method !== "string" ||
+      capability.length === 0 ||
+      method.length === 0 ||
+      capability.length > LIMITS.name ||
+      method.length > LIMITS.name
+    )
+      return Promise.reject(
+        Object.assign(new Error("Name a capability and a method."), {
+          code: "invalid",
+        }),
+      );
+    if (pending.size >= LIMITS.pendingCalls)
+      return Promise.reject(
+        Object.assign(new Error("Too many calls at once."), {
+          code: "failed",
+        }),
+      );
+    if (options?.signal?.aborted)
+      return Promise.reject(
+        Object.assign(new Error("Stopped."), { code: "cancelled" }),
+      );
+    nextId += 1;
+    const id = `c${nextId}`;
+    return new Promise<unknown>((resolve, reject) => {
+      const signal = options?.signal;
+      const stop = () => {
+        if (!pending.has(id)) return;
+        pending.delete(id);
+        // The host stops working on it and sends no result.
+        send({ v: MESSAGE_VERSION, type: "cancel", id });
+        reject(Object.assign(new Error("Stopped."), { code: "cancelled" }));
+      };
+      signal?.addEventListener("abort", stop, { once: true });
+      const done =
+        <T>(settle: (value: T) => void) =>
+        (value: T) => {
+          signal?.removeEventListener("abort", stop);
+          settle(value);
+        };
+      pending.set(id, {
+        resolve: done(resolve),
+        reject: done(reject),
+        ...(options?.onChunk ? { onChunk: options.onChunk } : {}),
+      });
+      send({
+        v: MESSAGE_VERSION,
+        type: "call",
+        id,
+        capability,
+        method,
+        args: args === undefined ? null : args,
+      });
+    });
+  }
+
+  function on(
+    capability: string,
+    event: string,
+    listener: (data: unknown) => void,
+  ): () => void {
+    const key = `${capability}\n${event}`;
+    const set = eventListeners.get(key) ?? new Set();
+    set.add(listener);
+    eventListeners.set(key, set);
+    return () => {
+      set.delete(listener);
+    };
+  }
+
+  const page = capabilityPage(call, on);
+
   const api: OpenBotPageApi = Object.freeze({
     protocol: BRIDGE_PROTOCOL,
-    call(capability: string, method: string, args?: unknown) {
-      if (
-        typeof capability !== "string" ||
-        typeof method !== "string" ||
-        capability.length === 0 ||
-        method.length === 0 ||
-        capability.length > LIMITS.name ||
-        method.length > LIMITS.name
-      )
-        return Promise.reject(
-          Object.assign(new Error("Name a capability and a method."), {
-            code: "invalid",
-          }),
-        );
-      if (pending.size >= LIMITS.pendingCalls)
-        return Promise.reject(
-          Object.assign(new Error("Too many calls at once."), {
-            code: "failed",
-          }),
-        );
-      nextId += 1;
-      const id = `c${nextId}`;
-      return new Promise<unknown>((resolve, reject) => {
-        pending.set(id, { resolve, reject });
-        send({
-          v: MESSAGE_VERSION,
-          type: "call",
-          id,
-          capability,
-          method,
-          args: args === undefined ? null : args,
-        });
-      });
-    },
+    call,
+    on,
+    use: page.use,
     openLink,
     get theme() {
       return { mode: theme.mode, tokens: { ...theme.tokens } };

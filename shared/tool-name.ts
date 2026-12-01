@@ -1,4 +1,9 @@
 import {
+  ARTIFACT_COMMENT_REPLY_TOOL,
+  ARTIFACT_COMMENT_RESOLVE_TOOL,
+  ARTIFACT_COMMENTS_READ_TOOL,
+} from "./artifacts/comment-tools";
+import {
   ARTIFACT_CREATE_TOOL,
   ARTIFACT_EDIT_TOOL,
   ARTIFACT_EXPORT_TOOL,
@@ -23,6 +28,7 @@ import {
   REACT_TOOL,
   STOP_TOOL,
 } from "./orchestration";
+import { READ_RESULT_PART } from "./read-result-part";
 import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
 import { SUBAGENT_TOOL } from "./subagent";
@@ -712,6 +718,11 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Reread an earlier result",
     answersTheModel: true,
   },
+  // The next part of an app's long answer: the app's own text, so its step opens like the app's.
+  [READ_RESULT_PART]: {
+    running: "Reading the next part of an answer",
+    done: "Read the next part of an answer",
+  },
   // Claude Code's own search over the tools a Claude Agent SDK Bot holds, the same step as the one
   // above (`TOOL_SEARCH` in agent-claude-sdk/src/adapter.py).
   ToolSearch: {
@@ -798,6 +809,23 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Shared an artifact",
     attempted: "Share an artifact",
     failed: "Didn't share the artifact",
+  },
+  // The comments people leave on an artifact.
+  [ARTIFACT_COMMENTS_READ_TOOL]: {
+    running: "Reading comments",
+    done: "Read comments",
+  },
+  [ARTIFACT_COMMENT_REPLY_TOOL]: {
+    running: "Replying to a comment",
+    done: "Replied to a comment",
+    attempted: "Reply to a comment",
+    failed: "Didn't reply to the comment",
+  },
+  [ARTIFACT_COMMENT_RESOLVE_TOOL]: {
+    running: "Resolving a comment",
+    done: "Resolved a comment",
+    attempted: "Resolve a comment",
+    failed: "Didn't resolve the comment",
   },
 
   // Skills: the ones it learned, and the ones a person writes with it.

@@ -1,6 +1,7 @@
 import { useRenderTool } from "@copilotkit/react-core/v2";
 import {
   GENERATE_IMAGE_TOOL,
+  IMAGE_ASPECTS,
   type ImageAspect,
   parseGenerateImageResult,
 } from "@openbot/shared/generate-image";
@@ -64,13 +65,35 @@ export function GenerateImageTool() {
   useRenderTool({
     name: GENERATE_IMAGE_TOOL,
     parameters,
-    render: ({ parameters: given, result }) => (
-      <GenerateImageCall
-        aspect={given?.aspect}
-        prompt={given?.prompt}
-        result={result}
-      />
-    ),
+    render: ({ parameters: given, result }) => {
+      const { prompt, aspect } = argumentsSoFar(given);
+      return (
+        <GenerateImageCall aspect={aspect} prompt={prompt} result={result} />
+      );
+    },
   });
   return null;
+}
+
+/**
+ * What a call's arguments say so far, taking only what is already whole and of the right kind.
+ *
+ * WHILE THEY STREAM THEY ARE ANYTHING. The SDK hands the card whatever has arrived, unchecked: no
+ * object yet, a string or a list before the object starts, `"aspect":"squ"` halfway through a word.
+ * Read as they came, a half-written aspect named no shape and the card threw on every chunk until
+ * the word was whole (found by the end-to-end test). So a prompt is only text, and an aspect only
+ * one of the three it can be; anything else is not known yet, and the card is square until it is.
+ */
+export function argumentsSoFar(given: unknown): {
+  prompt?: string;
+  aspect?: ImageAspect;
+} {
+  if (!given || typeof given !== "object" || Array.isArray(given)) return {};
+  const { prompt, aspect } = given as Record<string, unknown>;
+  return {
+    ...(typeof prompt === "string" ? { prompt } : {}),
+    ...(IMAGE_ASPECTS.includes(aspect as ImageAspect)
+      ? { aspect: aspect as ImageAspect }
+      : {}),
+  };
 }

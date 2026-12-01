@@ -1,3 +1,17 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type CommentSelection,
+  CommentsPanel,
+} from "@/components/artifacts/comments/comments-panel";
+import {
+  showAnchorWhenDrawn,
+  textSelectionIn,
+} from "@/components/artifacts/comments/selection";
+import { PagePermissions } from "@/components/artifacts/page-consent/page-permissions";
+import { ArtifactPresence } from "@/components/artifacts/presence/presence-avatars";
+import { ShareDialog } from "@/components/artifacts/share/share-dialog";
 import {
   IconArrowsMaximize,
   IconCopy,
@@ -5,16 +19,22 @@ import {
   IconFiles,
   IconLock,
   IconMessage,
+  IconMessagePlus,
   IconPin,
   IconPinnedOff,
   IconShare,
+  IconShieldCheck,
 } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { ShareDialog } from "@/components/artifacts/share/share-dialog";
 import { copyText } from "@/components/settings/linked-accounts";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -50,7 +70,7 @@ import { ChangesView } from "./changes-view";
 import { DownloadMenu } from "./download-menu";
 import { VersionBar } from "./version-bar";
 
-type Tab = "preview" | "source" | "changes";
+type Tab = "preview" | "source" | "changes" | "comments";
 
 export type ArtifactViewerProps = {
   artifactId: string;
@@ -83,10 +103,15 @@ export type ArtifactViewerProps = {
 export const NOT_THERE =
   "This artifact isn't there, or it hasn't been shared with you.";
 
+/**
+ * What the viewer says when it can't read an artifact. Not there, not theirs, and (for somebody not
+ * signed in on the artifacts host) not signed in are one answer: the artifact isn't there, or it
+ * hasn't been shared with them. Only a failure to reach the server says something else.
+ */
 export function viewerFailure(error: unknown): string {
   if (
     error instanceof ClientError &&
-    (error.status === 404 || error.status === 403)
+    (error.status === 404 || error.status === 403 || error.status === 401)
   )
     return NOT_THERE;
   return loadFailure(error, "Couldn't load this artifact.") as string;
@@ -158,6 +183,12 @@ function Opened({
   const [against, setAgainst] = useState<number | undefined>(undefined);
   const [sharing, setSharing] = useState(false);
   const [said, setSaid] = useState("");
+  // What the person picked in the artifact to comment on, and Page permissions open.
+  const [selection, setSelection] = useState<CommentSelection | null>(null);
+  const [permissionsOpen, setPermissionsOpen] = useState(false);
+  const previewRef = useRef<HTMLDivElement>(null);
+  // Comments, presence and a page's capabilities are for people in the organization alone.
+  const together = !outside;
 
   // The version list follows the record: a newer version named means the list is read again.
   const listed = versions.data?.[0]?.number;
@@ -165,6 +196,17 @@ function Opened({
   useEffect(() => {
     if (listed !== undefined && listed < latest) void refetchVersions();
   }, [listed, latest, refetchVersions]);
+
+  // Words picked in the artifact the viewer draws (a page's are its sandbox's): the next comment's quote.
+  useEffect(() => {
+    if (!together) return;
+    const pick = () => {
+      const picked = textSelectionIn(previewRef.current);
+      if (picked) setSelection(picked);
+    };
+    document.addEventListener("selectionchange", pick);
+    return () => document.removeEventListener("selectionchange", pick);
+  }, [together]);
 
   // A new version landing is said, for a screen reader too.
   const seen = useRef(latest);
@@ -256,6 +298,9 @@ function Opened({
         />
       )}
       <div className="ml-auto flex items-center gap-1">
+        {together ? (
+          <ArtifactPresence artifactId={artifact.id} className="mr-1" />
+        ) : null}
         {artifact.canShare && !outside ? (
           <Button onClick={() => setSharing(true)} size="sm" variant="outline">
             <IconShare data-icon="inline-start" />
@@ -325,6 +370,12 @@ function Opened({
                   {artifact.pinned ? <IconPinnedOff /> : <IconPin />}
                   {artifact.pinned ? "Unpin" : "Pin"}
                 </DropdownMenuItem>
+                {artifact.kind === "page" ? (
+                  <DropdownMenuItem onClick={() => setPermissionsOpen(true)}>
+                    <IconShieldCheck />
+                    Page permissions
+                  </DropdownMenuItem>
+                ) : null}
                 {artifact.source && inApp ? (
                   <>
                     <DropdownMenuSeparator />
@@ -354,6 +405,7 @@ function Opened({
   const preview = content.data ? (
     <ArtifactPreview
       artifactId={artifact.id}
+      collaborate={together}
       content={content.data.content}
       contentUrl={content.data.contentUrl}
       conversationId={artifact.source?.conversationId ?? null}
@@ -370,6 +422,22 @@ function Opened({
     "min-h-0 flex-1",
     artifact.kind === "page" ? "flex flex-col" : "overflow-y-auto p-4",
   );
+
+  // Full screen has room for the comments beside the artifact; the panel keeps them in a tab.
+  const wide = place === "page";
+  const comments = together ? (
+    <CommentsPanel
+      artifactId={artifact.id}
+      currentVersion={shown}
+      madeByBot={artifact.source !== null}
+      onClearSelection={() => setSelection(null)}
+      onSelectAnchor={(anchor) => {
+        setTab("preview");
+        showAnchorWhenDrawn(() => previewRef.current, anchor);
+      }}
+      selection={selection}
+    />
+  ) : null;
 
   return (
     <div
@@ -400,40 +468,95 @@ function Opened({
           <div className={previewClass}>{preview}</div>
         </VersionBody>
       ) : (
-        <Tabs
-          className="min-h-0 flex-1 gap-0"
-          onValueChange={(value) => setTab(value as Tab)}
-          value={tab}
+        <div
+          className={cn("flex min-h-0 flex-1 flex-col", wide && "lg:flex-row")}
         >
-          <div className="px-3 pt-2">
-            <TabsList>
-              <TabsTrigger value="preview">Preview</TabsTrigger>
-              <TabsTrigger value="source">
-                {sourceTabName(artifact.kind)}
-              </TabsTrigger>
-              <TabsTrigger value="changes">Changes</TabsTrigger>
-            </TabsList>
-          </div>
-          <VersionBody content={content}>
-            <TabsContent className={previewClass} value="preview">
-              {preview}
-            </TabsContent>
-            <TabsContent className="min-h-0 overflow-y-auto" value="source">
-              <SourceView files={files} />
-            </TabsContent>
-            <TabsContent className="min-h-0 overflow-y-auto" value="changes">
-              <ChangesView
-                against={comparedWith}
-                artifactId={artifact.id}
-                files={files}
-                kind={artifact.kind}
-                onAgainstChange={setAgainst}
-                version={shown}
-              />
-            </TabsContent>
-          </VersionBody>
-        </Tabs>
+          <Tabs
+            className="min-h-0 flex-1 gap-0"
+            onValueChange={(value) => setTab(value as Tab)}
+            value={tab}
+          >
+            <div className="flex flex-wrap items-center gap-2 px-3 pt-2">
+              <TabsList>
+                <TabsTrigger value="preview">Preview</TabsTrigger>
+                <TabsTrigger value="source">
+                  {sourceTabName(artifact.kind)}
+                </TabsTrigger>
+                <TabsTrigger value="changes">Changes</TabsTrigger>
+                <TabsTrigger
+                  className={wide ? "lg:hidden" : undefined}
+                  value="comments"
+                >
+                  Comments
+                </TabsTrigger>
+              </TabsList>
+              {selection && tab !== "comments" ? (
+                <Button
+                  className={wide ? "lg:hidden" : undefined}
+                  onClick={() => setTab("comments")}
+                  size="sm"
+                  variant="outline"
+                >
+                  <IconMessagePlus data-icon="inline-start" />
+                  Comment on this
+                </Button>
+              ) : null}
+            </div>
+            <VersionBody content={content}>
+              <TabsContent className={previewClass} value="preview">
+                {/* Where words picked in a document, deck or dashboard become a comment's quote. */}
+                <div className="contents" ref={previewRef}>
+                  {preview}
+                </div>
+              </TabsContent>
+              <TabsContent
+                className="min-h-0 overflow-y-auto p-3"
+                value="comments"
+              >
+                {comments}
+              </TabsContent>
+              <TabsContent className="min-h-0 overflow-y-auto" value="source">
+                <SourceView files={files} />
+              </TabsContent>
+              <TabsContent className="min-h-0 overflow-y-auto" value="changes">
+                <ChangesView
+                  against={comparedWith}
+                  artifactId={artifact.id}
+                  files={files}
+                  kind={artifact.kind}
+                  onAgainstChange={setAgainst}
+                  version={shown}
+                />
+              </TabsContent>
+            </VersionBody>
+          </Tabs>
+          {wide ? (
+            // Full screen and wide, the comments sit beside the artifact rather than behind a tab.
+            <aside
+              aria-label="Comments beside the artifact"
+              className="hidden min-h-0 w-96 shrink-0 overflow-y-auto border-border border-l p-3 lg:block"
+            >
+              {comments}
+            </aside>
+          ) : null}
+        </div>
       )}
+      {together && artifact.kind === "page" ? (
+        <Dialog onOpenChange={setPermissionsOpen} open={permissionsOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Page permissions</DialogTitle>
+              <DialogDescription>
+                What this page may use for you. Ask again to have it ask you the
+                next time.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogBody className="mt-4 overflow-y-auto">
+              <PagePermissions artifactId={artifact.id} />
+            </DialogBody>
+          </DialogContent>
+        </Dialog>
+      ) : null}
       {artifact.canShare && !outside ? (
         <ShareDialog
           artifactId={artifact.id}

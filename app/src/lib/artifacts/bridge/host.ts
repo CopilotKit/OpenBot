@@ -1,6 +1,7 @@
 import {
-  type CapabilityRegistry,
   capabilities as appCapabilities,
+  CapabilityError,
+  type CapabilityRegistry,
   methodOf,
 } from "./capabilities";
 import {
@@ -56,6 +57,8 @@ export type BridgeHost = {
   destroy(): void;
   /** Send the theme again now. */
   pushTheme(): void;
+  /** Tell the page something a capability heard (protocol.ts, `event`), whoever listens there. */
+  emit(capability: string, event: string, data: unknown): void;
   /** How many messages from the page were dropped as not the protocol's. */
   dropped(): number;
 };
@@ -169,6 +172,14 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
         artifactId,
         version,
         signal: controller.signal,
+        chunk: (piece) => {
+          if (controller.signal.aborted) return;
+          try {
+            post({ v: MESSAGE_VERSION, type: "chunk", id, chunk: piece });
+          } catch {
+            // A piece the browser can't copy is dropped; the call's result still goes.
+          }
+        },
       });
       if (controller.signal.aborted) return;
       try {
@@ -177,7 +188,12 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
         fail(id, "failed", "The answer couldn't be sent to the page.");
       }
     } catch (error) {
-      if (!controller.signal.aborted) fail(id, "failed", describe(error));
+      if (!controller.signal.aborted)
+        fail(
+          id,
+          error instanceof CapabilityError ? error.code : "failed",
+          describe(error),
+        );
     } finally {
       running.delete(id);
     }
@@ -210,6 +226,10 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
         return;
       case "call":
         void call(message);
+        return;
+      case "cancel":
+        // The page stopped waiting: the call ends, and no result is sent for it.
+        running.get(message.id)?.abort();
         return;
     }
   }
@@ -260,5 +280,13 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
     port = null;
   }
 
-  return { destroy, pushTheme, dropped: () => dropped };
+  function emit(capability: string, event: string, data: unknown) {
+    try {
+      post({ v: MESSAGE_VERSION, type: "event", capability, event, data });
+    } catch {
+      // An event the browser can't copy is a hint missed; the page reads again on its own.
+    }
+  }
+
+  return { destroy, pushTheme, emit, dropped: () => dropped };
 }

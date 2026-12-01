@@ -52,10 +52,18 @@ paths:
         ready at once after that. One that failed, or that an earlier
         OpenBot made, is made again. Anybody who can open the artifact can
         export it. The file is kept with the artifact and removed with it.
+
+
+        Somebody outside the organization who may read the artifact on the
+        artifacts address (getArtifact) can make a file of its current
+        version there, and of no other version. Their Idempotency-Key is
+        checked but not kept: asking again answers the same export.
       security:
         - webSession: []
         - appOAuth: [artifacts:read]
         - apiKey: []
+        - artifactInvite: []
+        - {}
       parameters:
         - $ref: './common.yaml#/components/parameters/IdempotencyKey'
       requestBody:
@@ -124,11 +132,15 @@ paths:
         Return where an export stands: preparing, ready (with the file's
         name, type, size and SHA-256) or failed (with a sentence saying why;
         createArtifactExport makes it again). Anybody who can open the
-        artifact can read its exports; anybody else is answered 404.
+        artifact can read its exports; anybody else is answered 404. Somebody
+        outside the organization reads the exports of its current version,
+        on the artifacts address.
       security:
         - webSession: []
         - appOAuth: [artifacts:read]
         - apiKey: []
+        - artifactInvite: []
+        - {}
       responses:
         '200':
           description: The export.
@@ -180,12 +192,15 @@ paths:
         SHA-256. A Range header of one byte range (bytes=N- or bytes=N-M)
         answers 206 with that range, so a dropped download of a large file
         resumes where it stopped. Anybody who can open the artifact can
-        download it.
+        download it, somebody outside the organization the file of its
+        current version, on the artifacts address.
       x-openbot-singleton: true
       security:
         - webSession: []
         - appOAuth: [artifacts:read]
         - apiKey: []
+        - artifactInvite: []
+        - {}
       parameters:
         - name: Range
           in: header

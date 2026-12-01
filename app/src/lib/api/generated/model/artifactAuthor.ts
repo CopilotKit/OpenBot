@@ -10,12 +10,12 @@ import type { ArtifactPerson } from "./artifactPerson";
 export interface ArtifactAuthor {
   kind: ArtifactAuthorKind;
   /**
-   * The person's id, or the Bot's. Null when their account is gone.
+   * The person's id, or the Bot's. Null when their account is gone, and to somebody outside the organization.
    * @nullable
    */
   id: string | null;
   /**
-   * The person's or the Bot's name, as it was when the version was made.
+   * The person's or the Bot's name, as it was when the version was made. Null to somebody outside the organization.
    * @nullable
    */
   name: string | null;

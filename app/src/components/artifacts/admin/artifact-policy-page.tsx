@@ -1,3 +1,7 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useId, useState } from "react";
+import { ArtifactCollaborationSection } from "@/components/admin/controls/artifact-collaboration-section";
+import { TeamPage } from "@/components/edition/for-a-team";
 import {
   IconApps,
   IconChevronRight,
@@ -5,9 +9,6 @@ import {
   IconMailShare,
   IconWorld,
 } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useId, useState } from "react";
-import { TeamPage } from "@/components/edition/for-a-team";
 import {
   PageRows,
   PageSection,
@@ -201,6 +202,7 @@ function PolicySections({ policy }: { policy: ArtifactPolicy }) {
           </Item>
         </PageRows>
       </PageSection>
+      <ArtifactCollaborationSection />
       <PageSection title="Version history">
         <PageRows>
           <Item

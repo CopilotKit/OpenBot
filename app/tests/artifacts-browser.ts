@@ -233,7 +233,13 @@ async function answer(
   // A little later than at once, as a server is: the screens wait for what they read.
   await new Promise((done) => setTimeout(done, 15));
   try {
+    const refusedBefore = server.outsideRefusals.length;
     const artifacts = server.answer(method, url, headers, body);
+    // Something the real server refuses somebody outside: a screen that asks it is broken there.
+    if (server.outsideRefusals.length > refusedBefore)
+      window.unanswered.push(
+        `REFUSED ${method} ${url.pathname}: the real server answers 401 to somebody outside`,
+      );
     if (artifacts) {
       if (artifacts.text !== undefined)
         return new Response(artifacts.text, {

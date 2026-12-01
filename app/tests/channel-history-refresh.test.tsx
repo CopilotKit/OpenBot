@@ -70,6 +70,8 @@ const oneHole =
 let originalFetch: typeof fetch;
 let history: (threadId: string) => Promise<Response>;
 let historyReads: string[];
+/** The address of each history read, for what it asked after. */
+let historyAsked: URL[] = [];
 let gatewaySnapshot: readonly Message[] = [];
 let runRequests: { path: string; input: RunAgentInput }[] = [];
 let activityRequests: ActivityRequest[] = [];
@@ -171,6 +173,7 @@ beforeAll(() => {
         const threadId = match[1];
         if (!threadId) throw new Error("Missing fixture thread id");
         historyReads.push(threadId);
+        historyAsked.push(url);
         return history(threadId);
       }
       throw new Error(`Unexpected fixture request: ${url.pathname}`);
@@ -236,6 +239,7 @@ function mounting(
   generativeUi = false,
 ) {
   historyReads = [];
+  historyAsked = [];
   gatewaySnapshot = snapshot;
   runRequests = [];
   activityRequests = [];
@@ -1532,6 +1536,29 @@ test("a conversation never opened shows nothing of its history before the histor
   expect(opened.closest(".history-arrive")).not.toBeNull();
 });
 
+/**
+ * A conversation opened again reads only what is new: it asks after the message before its newest
+ * turn, and shows what it kept up to there with what the server sent after it.
+ */
+test("a conversation opened again asks only for what is new, and shows it after what it kept", async () => {
+  const first = mounting(async () => stored([initial, local]));
+  await first.findByText("Local message stays");
+  first.unmount();
+
+  const view = mounting(async () =>
+    NativeResponse.json({
+      messages: [local, fresh],
+      after: { messageId: initial.id, found: true },
+    }),
+  );
+
+  expect(await view.findByText("Fresh stored reply")).toBeTruthy();
+  expect(historyAsked[0]?.searchParams.get("after")).toBe(initial.id);
+  // What was kept up to the anchor is still there, once.
+  expect(view.getAllByText("Stored opening")).toHaveLength(1);
+  expect(view.getAllByText("Local message stays")).toHaveLength(1);
+});
+
 /*
  * THE CONVERSATION OPEN AT SIGN-OUT IS NOT KEPT EITHER. Signing out lets every kept conversation go
  * (`signOutMutationOptions`), and only then goes to the sign-in screen, which is what closes the
@@ -1558,4 +1585,31 @@ test("a conversation open while everything kept is let go is not kept as it clos
 
   await act(async () => answer(stored([initial])));
   expect(await view.findByText("Stored opening")).toBeTruthy();
+});
+
+/*
+ * THE NOTICE OF AN UNREADABLE MESSAGE STAYS ON REOPEN. A read after the anchor counts only what
+ * follows it, and the kept copy holds only the readable messages, so a message before the anchor that
+ * could not be read went uncounted and the notice under the history went with it. A conversation
+ * kept with any unreadable message reads its whole history again, which counts them.
+ */
+test("a conversation with an unreadable message still says so when it is opened again", async () => {
+  forgetTranscripts();
+  const whole = async () => stored([initial, broken, local]);
+  const first = mounting(whole);
+  await first.findByText(oneHole);
+  first.unmount();
+
+  const view = mounting(async () =>
+    historyAsked.at(-1)?.searchParams.has("after")
+      ? NativeResponse.json({
+          messages: [local, fresh],
+          after: { messageId: initial.id, found: true },
+        })
+      : stored([initial, broken, local, fresh]),
+  );
+
+  expect(await view.findByText("Fresh stored reply")).toBeTruthy();
+  expect(await view.findByText(oneHole)).toBeTruthy();
+  expect(historyAsked[0]?.searchParams.has("after")).toBe(false);
 });
