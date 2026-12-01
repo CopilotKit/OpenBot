@@ -98,7 +98,9 @@ channels:
       removal. And, on a socket opened with the capability data-changed, what
       else changed that the person sees, as a hint to read it again
       (dataChanged): their approvals, what needs them, the Bots, a Bot's
-      Activity, the routines, and a Bot's computer. One socket per signed-in
+      Activity, the routines, a Bot's computer, the artifacts shared with
+      them, the components, what a Bot holds, how Bots reach them, and their
+      memory. One socket per signed-in
       person and tab. The server only ever sends; anything a client sends is
       ignored. Nothing is replayed: on opening the socket, and again on a
       resync message, a client reads its conversations afresh over REST, and
@@ -1454,7 +1456,23 @@ components:
             it. `artifacts`: an artifact was shared with the person or
             unshared, directly or through a team, or one they can see
             changed who it is open to (the artifacts shared with them, and an
-            artifact's sharing, getArtifactSharing).
+            artifact's sharing, getArtifactSharing). `components`: a
+            component the person's Bots draw was added, changed, published or
+            unpublished, held back from a Bot or given back, or given data to
+            read (listComponents, listBotComponents); named with the Bot when
+            only one Bot's components changed. `grants`: what a Bot holds
+            changed, an app's actions or a skill given to it or taken away
+            (listBotGrants), or a request for an app or for a Bot's use of a
+            shared account was made or decided (listAppAccessRequests,
+            listSharedUseRequests, getBotSharedUse). `deliveries`: how the
+            person's Bots reach them outside OpenBot changed, a Slack, Teams
+            or phone destination linked or removed, a phone registered for
+            push notifications or removed, or something sent to them
+            (listDestinations, listDevices, listDeliveries). `memory`: what
+            the person's Bots remember about them changed, a fact formed,
+            changed or forgotten, or a memory source added, read or changed
+            (listMemories, listMemorySources). Which of these a server sends
+            is in its deployment answer (dataChanged in getDeployment).
           items:
             type: string
             x-extensible-enum:
@@ -1465,6 +1483,10 @@ components:
               - routines
               - computers
               - artifacts
+              - components
+              - grants
+              - deliveries
+              - memory
         organizationId:
           type: string
           description: >-
