@@ -245,6 +245,11 @@ type ChatTranscriptProps = {
    */
   readOnly?: boolean;
   /**
+   * The rows are what this conversation showed the last time it was open (`kept-transcripts.ts`).
+   * Already the conversation on screen, so they do not slide in as a conversation opened afresh does.
+   */
+  kept?: boolean;
+  /**
    * Why the last turn ended without an answer, if it did.
    *
    * A sentence rather than a flag, because the reasons are not interchangeable: a Bot that refused,
@@ -2437,6 +2442,7 @@ export function ChatTranscript({
   queued = EMPTY_QUEUE,
   restoring = false,
   readOnly = false,
+  kept = false,
   stopped,
   refusals = NO_REFUSALS,
   stoppedNotice,
@@ -2650,7 +2656,9 @@ export function ChatTranscript({
   if (restoring) {
     openingRef.current = null;
   } else if (openingRef.current === null) {
-    openingRef.current = openingStagger(items.map((item) => item.id));
+    openingRef.current = kept
+      ? new Map()
+      : openingStagger(items.map((item) => item.id));
   }
   const opening = openingRef.current;
   const openingProps = (id: string) => {

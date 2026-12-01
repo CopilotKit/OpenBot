@@ -13,6 +13,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   refused for too many requests; it now says it is saved at once and refreshes quietly after. A
   conversation whose history read was refused said "Couldn't load earlier messages" and never read
   it again; it now waits the time the server gives and reads it, keeping what it already shows.
+- **Going back to a conversation shows it at once.** Each click between conversations drew an
+  empty transcript, then every message sliding in again, while the conversation joined its thread
+  and read its history. The app now keeps what the conversations opened most recently showed (up
+  to 20, up to about 50 MB each and 100 MB in all), in memory only, and draws that while the
+  history is read behind it; what is new since comes in when it arrives. A conversation opened for
+  the first time since the page loaded, or left while its Bot was still working, loads as before.
+  Nothing kept is stored on the computer, and signing out or switching organization lets it go.
 - **OpenBot Desktop counts a connection from its first screen, and the engine setup measured.**
   While you share usage data, signing in to OpenBot Cloud or connecting to your company's OpenBot
   from the first screen says it started, then completed, failed or was cancelled, with how long it

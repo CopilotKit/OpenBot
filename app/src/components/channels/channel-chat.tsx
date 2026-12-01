@@ -42,6 +42,7 @@ import {
 } from "@/components/channels/stopped-connection-notice";
 import {
   seedMessage,
+  shownTranscript,
   takeFirstMessage,
   transcriptMessages,
 } from "@/components/channels/transcript-messages";
@@ -84,7 +85,11 @@ import {
 } from "@/lib/channels/turns-finished-away";
 import { publishedPlaygroundQueryOptions } from "@/lib/components/queries";
 import { useConversationActivity } from "@/lib/computers/activity";
-import { channelAgentId, useActiveBot } from "@/lib/copilot/active-bot";
+import {
+  channelAgentId,
+  useActiveBot,
+  useActiveBotIs,
+} from "@/lib/copilot/active-bot";
 import {
   observeApprovalAgent,
   whileObserved,
@@ -104,6 +109,11 @@ import {
 } from "@/lib/copilot/carried-turn";
 import { ConversationProvider } from "@/lib/copilot/conversation";
 import { afterMs, joinWithin } from "@/lib/copilot/join-thread";
+import {
+  keepTranscript,
+  keptTranscript,
+  transcriptEra,
+} from "@/lib/copilot/kept-transcripts";
 import {
   askRunEnding,
   askRunGoing,
@@ -753,6 +763,15 @@ export function ChannelChat({
    */
   const fresh = first !== null;
   const firstOfFresh = useRef(fresh);
+
+  /**
+   * What this conversation showed the last time it was open, drawn while its history is read again
+   * (`lib/copilot/kept-transcripts.ts`). Taken once per mount. None for a conversation just started
+   * from the compose screen: it has no history, and its first message is already drawn.
+   */
+  const [kept] = useState(() =>
+    seed === null ? keptTranscript(channel.threadId) : null,
+  );
 
   /** Cleared by the send-on-mount effect without restarting it. */
   const seedRef = useRef(first);
@@ -1535,6 +1554,8 @@ export function ChannelChat({
 
   // Tool calls from this conversation act on this coworker's own computer.
   useActiveBot(runtimeAgentId);
+  // The calls in what was kept are drawn for this Bot only once it is the one declared (`useActiveBotIs`).
+  const declared = useActiveBotIs(runtimeAgentId);
   // And what they did there is what the Activity pane beside its screen lists, whichever way they ran.
   useConversationActivity(runtimeAgentId, agent.messages);
 
@@ -1573,6 +1594,36 @@ export function ChannelChat({
     voicePending: voiceArchive.pending,
     voiceWaitedOut,
   });
+
+  /*
+   * Kept on leaving, for the next time it is opened: what the agent holds once its history is in.
+   * Not when the history never came in (still loading, unavailable, or only the stored copy drawn over
+   * a replay still going): what the agent holds then is part of the conversation, and the picture
+   * kept before is the better one.
+   */
+  const historyInRef = useRef(false);
+  historyInRef.current =
+    !historyLoading && earlyHistory === null && historyAvailability === "ready";
+  /*
+   * NOT WHILE ITS BOT IS WORKING. What is on screen of a turn still going is part way, and drawn
+   * again from memory nothing would be running on that screen yet: a command still running on the
+   * computer read "Run a command, interrupted" until the join caught up with the turn. Such a
+   * conversation loads as one never kept, and what was kept before it is let go.
+   */
+  const workingRef = useRef(false);
+  useEffect(() => {
+    const threadId = channel.threadId;
+    // Into the store it opened in: signing out empties it before this conversation closes.
+    const openedIn = transcriptEra();
+    return () => {
+      if (!historyInRef.current) return;
+      keepTranscript(
+        threadId,
+        workingRef.current ? [] : agentRef.current.messages,
+        openedIn,
+      );
+    };
+  }, [channel.threadId]);
   // While the connection line shows, it says why the history is missing; this does not repeat it.
   const historyNotice = connection.lost
     ? null
@@ -2755,10 +2806,30 @@ export function ChannelChat({
    * running, so what is typed meanwhile is queued, and a turn waits for the join gate.
    */
   const earlyShown = earlyHistory !== null;
-  // Every render, as the transcript's messages always were: the agent's list changes in place.
+  /*
+   * Every render, as the transcript's messages always were: the agent's list changes in place. The
+   * stored history while the join replays it, which empties the agent (see `earlyHistory`), and
+   * before even that read is in, what was kept from the last time this conversation was open.
+   */
+  const shown = shownTranscript({
+    live: earlyShown ? earlyHistory : agent.messages,
+    kept: declared ? kept : null,
+    loading: historyLoading,
+  });
+  /**
+   * A copy is on screen, not the agent's messages: the stored history the join is replaying, or what
+   * was kept from last time. Either is drawn as described above, with nothing in it that adds a turn.
+   */
+  const copyShown = earlyShown || shown.fromKept;
+  // A turn going, as `pending` below counts one: what is on screen is not kept on leaving.
+  workingRef.current =
+    agent.isRunning ||
+    turnsInFlight > 0 ||
+    turnsAway > 0 ||
+    carryingOn ||
+    carriedByServer;
   const refused = withRefusedTurns(
-    // The stored history while the join replays it, which empties the agent: see `earlyHistory`.
-    transcriptMessages(earlyShown ? earlyHistory : agent.messages, seed),
+    transcriptMessages(shown.messages, seed),
     storedRefusals ?? [],
   );
   for (const [messageId, sentence] of refusals)
@@ -2771,7 +2842,7 @@ export function ChannelChat({
       agentId={localAgentId}
       threadId={channel.threadId}
     >
-      <ConversationProvider ask={earlyShown ? null : askFromComponent}>
+      <ConversationProvider ask={copyShown ? null : askFromComponent}>
         <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
           <VoiceCallWidget
             call={call}
@@ -2870,7 +2941,7 @@ export function ChannelChat({
                 <QuestionNotice
                   avatarSeed={botSeed}
                   botName={botName}
-                  disabled={earlyShown}
+                  disabled={copyShown}
                   onAnswered={answerTo}
                   question={question}
                 />
@@ -2889,7 +2960,7 @@ export function ChannelChat({
                 <HandoffResumeNotice
                   botId={runtimeAgentId}
                   agent={agent}
-                  ready={isReady && !restoring && !earlyShown && channel.active}
+                  ready={isReady && !restoring && !copyShown && channel.active}
                   run={async () => {
                     setRunsInFlight((count) => count + 1);
                     try {
@@ -2994,7 +3065,9 @@ export function ChannelChat({
              * above.
              */
             queueWhileBusy
-            restoring={historyLoading}
+            // Not while what was kept from last time is up: that is a transcript, drawn as one.
+            restoring={historyLoading && !shown.fromKept}
+            kept={shown.fromKept}
             /*
              * Read-only, because one place that stops every renderer from acting on the stored copy
              * is safer than guarding each one: an A2UI surface's button sends its press straight to
@@ -3002,7 +3075,7 @@ export function ChannelChat({
              * has not confirmed. Only the stored copy's rows: what is queued meanwhile can still be
              * taken back. This lasts at most until the join ends or a live turn takes the screen.
              */
-            readOnly={earlyShown}
+            readOnly={copyShown}
             /*
              * The run, not the turn. Stop reaches a run through the core's abort controller, and that
              * controller does not exist until `say` has finished waiting for the runtime agent — so
