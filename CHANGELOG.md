@@ -8,6 +8,89 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.2.7
+
+**Before upgrading.**
+
+- **No migrations.** The database stays at `0206_artifacts_collab`, where 1.2.5 left it, so 1.2.5
+  and 1.2.6 upgrade to 1.2.7 with their servers rolling one by one, with no downtime. Upgrading from
+  1.2.4 or older runs 1.2.5's migrations as well: read 1.2.5's Before upgrading first.
+- **No downtime, and nothing new is required.** No setting is added or changed.
+
+**Signing in.**
+
+- **OpenBot Desktop signs in to OpenBot Cloud again.** Since 1.2.5, choosing "Continue with OpenBot
+  by CopilotKit" in OpenBot Desktop stopped at once with `[query.returnTo] Too big: expected string
+  to have <=2048 characters`. Desktop asks for every permission the server offers, and the artifact
+  permissions 1.2.5 added took the address it returns to past that limit. A return address that long
+  now stays on the server for up to an hour while the person signs in, and is used once, so the
+  sign-in goes through with any number of permissions. It is checked as a return before it is kept
+  and again when the person comes back, as before. Desktop needs no update. The web app and the phone
+  app were never affected.
+- **A refused hosted sign-in is logged.** It writes `hosted-sign-in-refused`, with the step and the
+  reason but never the value sent, and counts on `/metrics` as `openbot.hosted_sign_in.refusals`.
+
+## 1.2.6
+
+**Before upgrading.**
+
+- **No migrations.** The database stays at `0206_artifacts_collab`, where 1.2.5 left it, so 1.2.5
+  upgrades to 1.2.6 with its servers rolling one by one, with no downtime. Upgrading from 1.2.4 or
+  older runs 1.2.5's migrations as well: read 1.2.5's Before upgrading first.
+- **No downtime, and nothing new is required.** No setting is added or changed.
+
+**Artifacts.**
+
+- **Artifacts open in apps signed in before 1.2.5.** 1.2.5 gave artifacts permissions of their own,
+  and an app's sign-in keeps the permissions it was first given through every refresh. So OpenBot
+  Desktop, the phone app and the CLI, signed in before 1.2.5, were refused every artifact, and the
+  card in the conversation and the Artifacts page said each new one "was deleted, or it isn't shared
+  with you any more". The server now lets such a sign-in open artifacts as it could open the Bots, a
+  read for a read and a change for a change, as it does for the other things that got permissions
+  of their own later, so they open with no new sign-in and no app update. A browser was never
+  affected.
+- **A refused sign-in no longer looks like a deleted artifact.** Only "not found" means an artifact
+  is gone or isn't the person's now. When a sign-in may not see artifacts, the card, the viewer and
+  the Artifacts page say "This sign-in can't see your artifacts. Sign in again." instead.
+
+**Your account.**
+
+- **Deleting your account on OpenBot Cloud finishes.** Since 1.2.4 deleted an account at once, a
+  deletion could stop part-way and answer that it couldn't finish (503) when the person's own
+  organization was the one made for them when they signed up for OpenBot Cloud, which OpenBot may
+  not close. Each try, and each pass of the server's backstop, stopped at the same step. That
+  organization now stays with its owner, OpenBot's side of it is deleted with the account, and the
+  deletion finishes. A deletion already stopped this way finishes on the person's next try, or on
+  the backstop's next pass without them. A failure that may pass, such as the sign-in service out of
+  reach, still stops the deletion to be finished later.
+- **Deleting your account while you're the only admin of a shared organization tells you first,
+  and deletes nothing.** On OpenBot Cloud an organization with other members can't lose its only
+  admin, and that was found out only at the last step, after most of the account was already
+  deleted, with a 503 on every try. When the person is the only admin of an organization that has
+  other members, including members who have never opened OpenBot, Settings now lists it before
+  they press anything ("You're its only admin: make someone else an admin."), and asking anyway is
+  refused at once ("You're the only admin of <organization>. Make someone else an admin, then try
+  again.") with nothing deleted. Once someone else is an admin there, the deletion goes ahead and
+  they keep the organization.
+
+**Conversations.**
+
+- **A long conversation opens at its newest message.** Opened again, it could show its history
+  partway up, with the scroll-to-end button showing, when its newest turn arrived a moment after
+  the rest: a read of its history a moment behind, or a turn asked from another device while it was
+  closed. That turn was taken for one just sent and lifted to the top of the view, its answer below
+  the fold. Only a message sent in the open conversation is lifted now, so a turn sent from another
+  device while the conversation is open here is followed to the end instead.
+- **A Bot's wait for a person stops when it can never be carried on.** When a Bot handed its
+  browser to a person and the conversation was then deleted, or the person left it, every server
+  asked about that wait on every pass, for ever, and logged `person-wait-not-carried-on` each time
+  (about 36 times a minute on OpenBot Cloud for three such waits). Such a wait is now given up,
+  with the reason kept, and cleared after a week. A wait that may still be carried on, such as one
+  whose conversation another server is busy with, waits 30 seconds before it is tried again,
+  doubling to 15 minutes, and is given up after about a day. The person sees the same as before:
+  once the conversation is free, the turn is carried on with the call answered as it would have
+  been.
+
 ## 1.2.5
 
 **Before upgrading.**
@@ -103,14 +186,6 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 - **The web app turns on Trusted Types** (`require-trusted-types-for 'script'`), so the browser
   refuses to put script into the page except through OpenBot's own policies.
-
-**Conversations.**
-
-- **A long conversation opens at its newest message.** Opened again, it could show its history
-  partway up, with the scroll-to-end button showing, when its newest turn arrived a moment after
-  the rest: a read of its history a moment behind, or a turn asked from another device while it was
-  closed. That turn was taken for one just sent and lifted to the top of the view, its answer below
-  the fold. Only a message sent in the open conversation is lifted now.
 
 ## 1.2.4
 
