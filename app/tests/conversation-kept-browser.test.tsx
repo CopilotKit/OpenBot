@@ -118,8 +118,6 @@ function storedMessages(threadId: string): unknown[] {
     },
   ];
 }
-/** How many history reads each thread has had in the current test. */
-const reads = new Map<string, number>();
 /**
  * Each history read in the current test, in the order asked: the message it asked after, and how
  * many it was sent.
@@ -127,6 +125,60 @@ const reads = new Map<string, number>();
 const asks: { threadId: string; after: string | null; sent: number }[] = [];
 /** The plan thread's history reads, in the order asked. */
 const planAsks = () => asks.filter((ask) => ask.threadId === PLAN_THREAD);
+/** Told each time a history read is asked. */
+const onAsk = new Set<() => void>();
+
+/**
+ * The first read of a thread, from its `from`th on, that `matches`, once the server is asked it.
+ *
+ * WAITED FOR, NOT SAMPLED. A conversation opened again draws what was kept the moment it mounts,
+ * and asks for its history after, so at the instant the kept words are on screen the read may not
+ * have reached the server yet. Counting reads then failed under load (2 where 3 was meant).
+ */
+function askedFor(
+  threadId: string,
+  from: number,
+  matches: (ask: (typeof asks)[number]) => boolean,
+): Promise<(typeof asks)[number]> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      onAsk.delete(look);
+      reject(new Error(`no read of ${threadId} asked as expected`));
+    }, 15_000);
+    function look() {
+      const found = asks
+        .filter((ask) => ask.threadId === threadId)
+        .slice(from)
+        .find(matches);
+      if (!found) return;
+      clearTimeout(timer);
+      onAsk.delete(look);
+      resolve(found);
+    }
+    onAsk.add(look);
+    look();
+  });
+}
+
+/**
+ * The threads whose history reads don't answer until the test lets them, past {@link READ_MS}:
+ * what is on screen before the read answers is then checked with the read still out, however
+ * slowly the browser goes.
+ */
+const held = new Map<string, Promise<void>>();
+function hold(threadId: string): () => void {
+  let release = () => {};
+  held.set(
+    threadId,
+    new Promise<void>((resolve) => {
+      release = resolve;
+    }),
+  );
+  return () => {
+    held.delete(threadId);
+    release();
+  };
+}
 
 /**
  * A thread's stored messages as Intelligence answers a read of them (`GET /api/threads/:id/messages`):
@@ -438,15 +490,15 @@ async function reply(request: Request, url: URL): Promise<Response> {
     const thread = path.match(/\/threads\/([^/]+)\/messages$/);
     if (thread) {
       const threadId = decodeURIComponent(thread[1] ?? "");
-      reads.set(threadId, (reads.get(threadId) ?? 0) + 1);
       const body = threadBody(threadId, url.searchParams.get("after"));
       asks.push({
         threadId,
         after: url.searchParams.get("after"),
         sent: body.messages.length,
       });
-      // Held back, as a hosted read of a long thread is.
-      await sleep(READ_MS);
+      for (const look of onAsk) look();
+      // Held back, as a hosted read of a long thread is, and while the test holds it.
+      await Promise.all([sleep(READ_MS), held.get(threadId)]);
       return Response.json(body);
     }
     const said = answer(path, request.method);
@@ -587,7 +639,6 @@ describe.skipIf(!asked)("going back to a conversation", () => {
       test(`draws it at once, then what the server holds now, and keeps nothing past a sign-out, in ${engine}, ${theme}`, async () => {
         added.plan = false;
         added.notes = false;
-        reads.clear();
         asks.length = 0;
         const name = `${engine}-${theme}`;
         const page = await open(engine, theme, "plan-conversation");
@@ -605,14 +656,35 @@ describe.skipIf(!asked)("going back to a conversation", () => {
 
           // While the person is away, a message is added to the plan on another device.
           added.plan = true;
-          const planReads = reads.get(PLAN_THREAD) ?? 0;
+          const planReads = planAsks().length;
+          // Only what follows the turn before the newest is asked for and sent: the newest turn
+          // and the message added since. Nothing was kept on the first open, so this is the read
+          // of going back, whenever the first open's reads land.
+          const reread = {
+            threadId: PLAN_THREAD,
+            after: "plan-earlier-answer",
+            sent: 3,
+          };
 
           // Back: on screen at once, before its history read has answered.
-          await switchTo(page, "Launch plan");
-          await page.getByText(PLAN_ANSWER).waitFor({ timeout: AT_ONCE_MS });
-          await shoot(page, "plan-back-kept", name);
-          expect(await words(page)).not.toContain(PLAN_ADDED);
-          expect(reads.get(PLAN_THREAD)).toBe(planReads + 1);
+          const letPlanAnswer = hold(PLAN_THREAD);
+          try {
+            await switchTo(page, "Launch plan");
+            await page.getByText(PLAN_ANSWER).waitFor({ timeout: AT_ONCE_MS });
+            expect(await words(page)).not.toContain(PLAN_ADDED);
+            expect(
+              await askedFor(
+                PLAN_THREAD,
+                planReads,
+                (ask) => ask.after !== null,
+              ),
+            ).toEqual(reread);
+            // The read is still out: what is on screen is what was kept.
+            expect(await words(page)).not.toContain(PLAN_ADDED);
+            await shoot(page, "plan-back-kept", name);
+          } finally {
+            letPlanAnswer();
+          }
 
           // Then the read answers, and what was added on the other device comes in.
           await page
@@ -622,30 +694,35 @@ describe.skipIf(!asked)("going back to a conversation", () => {
           const fresh = await words(page);
           expect(fresh.split(PLAN_ANSWER).length - 1).toBe(1);
           expect(fresh.split(PLAN_QUESTION).length - 1).toBe(1);
-          // Only what follows the turn before the newest was asked for and sent: the newest turn
-          // and the message added since. The turn before it is still on screen, once.
-          expect(planAsks()[planReads]).toEqual({
-            threadId: PLAN_THREAD,
-            after: "plan-earlier-answer",
-            sent: 3,
-          });
+          // That one read, and no other asking after a message. The turn before the newest is
+          // still on screen, once.
+          expect(
+            planAsks()
+              .slice(planReads)
+              .filter((ask) => ask.after !== null),
+          ).toEqual([reread]);
           expect(fresh.split(PLAN_EARLIER_QUESTION).length - 1).toBe(1);
           expect(fresh.split(PLAN_EARLIER_ANSWER).length - 1).toBe(1);
           expect(fresh.split(PLAN_ADDED).length - 1).toBe(1);
 
           // The connected Bot's conversation the same way.
           added.notes = true;
-          await switchTo(page, "Meeting notes");
-          await page.getByText(NOTES_ANSWER).waitFor({ timeout: AT_ONCE_MS });
-          await shoot(page, "notes-back-kept", name);
-          expect(await words(page)).not.toContain(NOTES_ADDED);
+          const letNotesAnswer = hold(NOTES_THREAD);
+          try {
+            await switchTo(page, "Meeting notes");
+            await page.getByText(NOTES_ANSWER).waitFor({ timeout: AT_ONCE_MS });
+            expect(await words(page)).not.toContain(NOTES_ADDED);
+            await shoot(page, "notes-back-kept", name);
+          } finally {
+            letNotesAnswer();
+          }
           await page
             .getByText(NOTES_ADDED)
             .waitFor({ timeout: READ_MS + 5_000 });
           await shoot(page, "notes-back-fresh", name);
 
           // Signed out with the notes open, from the account menu.
-          const planReadsBeforeSignOut = reads.get(PLAN_THREAD) ?? 0;
+          const planReadsBeforeSignOut = planAsks().length;
           await page
             .getByRole("button", { name: /Dana Reyes/ })
             .first()
@@ -695,7 +772,7 @@ describe.skipIf(!asked)("going back to a conversation", () => {
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)
       test(`a Bot still running a command on another device reads as running, never interrupted, in ${engine}, ${theme}`, async () => {
-        reads.clear();
+        asks.length = 0;
         const name = `${engine}-${theme}`;
         const page = await open(engine, theme, "work-conversation");
         try {
