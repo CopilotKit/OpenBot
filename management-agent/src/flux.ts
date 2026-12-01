@@ -10,16 +10,14 @@
  * `helm install --wait` and `helm upgrade --wait` of the agent chart (the pause among them, whose
  * hook then never ran). So the chart hands the agent their settings and the agent applies them.
  *
- * On every heartbeat the agent creates a missing object (suspended on a placeholder digest until the
- * management service names a version, unless the chart gave a first pin) and brings an existing one
- * to the chart's settings. It never changes an existing object's `spec.ref.digest` or
- * `spec.suspend` there: those move only by a pin, a pause or a person.
+ * The agent creates a missing object (suspended on a placeholder digest until the management service
+ * names a version, unless the chart gave a first pin) and brings an existing one to the chart's
+ * settings: at start, and afterwards whenever the objects a heartbeat reads anyway have drifted from
+ * them. An object already at its settings is not written. It never changes an existing object's
+ * `spec.ref.digest` or `spec.suspend` there: those move only by a pin, a pause or a person.
  */
 import type { AgentConfig } from "./config";
-import type { Kube } from "./kube";
-
-const OCI_REPOSITORY = "ocirepositories.source.toolkit.fluxcd.io";
-const HELM_RELEASE = "helmreleases.helm.toolkit.fluxcd.io";
+import { HELM_RELEASE, type Kube, OCI_REPOSITORY } from "./kube";
 
 export const PLACEHOLDER_DIGEST = `sha256:${"0".repeat(64)}`;
 
@@ -178,6 +176,53 @@ function withoutNulls(value: Record<string, unknown>) {
   );
 }
 
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function same(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) || Array.isArray(b))
+    return (
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((item, index) => same(item, b[index]))
+    );
+  if (isObject(a) && isObject(b)) {
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    return [...keys].every((key) => same(a[key], b[key]));
+  }
+  return a === b;
+}
+
+/**
+ * Whether a JSON merge patch (RFC 7386) would change `target`: a null that removes a field that is
+ * there, an object that differs below, or any other value that differs. Arrays are replaced whole.
+ */
+export function mergePatchChanges(target: unknown, patch: unknown): boolean {
+  if (!isObject(patch)) return !same(target, patch);
+  // An absent field is patched as an empty object, which the API server does not keep: only a
+  // value set below it changes anything. A field of another kind is replaced.
+  if (target !== undefined && !isObject(target)) return true;
+  const object = (target ?? {}) as Record<string, unknown>;
+  return Object.entries(patch).some(([key, value]) =>
+    value === null
+      ? object[key] !== undefined
+      : mergePatchChanges(object[key], value),
+  );
+}
+
+/** The product's two Flux objects as one heartbeat read them; null for one that is not there. */
+export interface FluxView {
+  helmRelease: HelmRelease | null;
+  ociRepository: OCIRepository | null;
+}
+
+/** The digest a source is pinned to, unless it is the placeholder. */
+export function pinnedOf(repository: OCIRepository | null) {
+  const digest = repository?.spec.ref?.digest;
+  return digest && digest !== PLACEHOLDER_DIGEST ? digest : null;
+}
+
 /**
  * The product's two Flux objects as the agent keeps them: for each, its settings (what an existing
  * object is brought to) and the whole object a missing one is created as. A new pair starts on the
@@ -190,16 +235,14 @@ export function productObjects(config: AgentConfig) {
   const objects = [
     {
       resource: OCI_REPOSITORY,
-      apiVersion: "source.toolkit.fluxcd.io/v1",
-      kind: "OCIRepository",
+      view: "ociRepository" as const,
       name: product.ociRepository,
       settings: sourceSettings(config) as Record<string, unknown>,
       first: { ref: { digest: pin ?? PLACEHOLDER_DIGEST }, suspend: !pin },
     },
     {
       resource: HELM_RELEASE,
-      apiVersion: "helm.toolkit.fluxcd.io/v2",
-      kind: "HelmRelease",
+      view: "helmRelease" as const,
       name: product.helmRelease,
       settings: releaseSettings(config) as Record<string, unknown>,
       first: { suspend: !pin },
@@ -207,11 +250,14 @@ export function productObjects(config: AgentConfig) {
   ];
   return objects.map((object) => ({
     resource: object.resource,
+    view: object.view,
     name: object.name,
     settings: object.settings,
+    /** What an existing object is brought to: a JSON merge patch. */
+    patch: { metadata: OWNED_METADATA, spec: object.settings },
     manifest: {
-      apiVersion: object.apiVersion,
-      kind: object.kind,
+      apiVersion: object.resource.apiVersion,
+      kind: object.resource.kind,
       metadata: {
         name: object.name,
         namespace: agentNamespace,
@@ -249,9 +295,16 @@ export class Flux {
   }
 
   async pinnedDigest() {
-    const repository = await this.ociRepository();
-    const digest = repository?.spec.ref?.digest;
-    return digest && digest !== PLACEHOLDER_DIGEST ? digest : null;
+    return pinnedOf(await this.ociRepository());
+  }
+
+  /** Both objects, read once for a heartbeat to share. */
+  async view(): Promise<FluxView> {
+    const [helmRelease, ociRepository] = await Promise.all([
+      this.helmRelease(),
+      this.ociRepository(),
+    ]);
+    return { helmRelease, ociRepository };
   }
 
   /** The OCIRepository the agent has Flux check a chart's signature with, beside the product's. */
@@ -288,25 +341,20 @@ export class Flux {
         spec,
       });
     else
-      await this.kube.create(
-        JSON.stringify({
-          apiVersion: "source.toolkit.fluxcd.io/v1",
-          kind: "OCIRepository",
-          metadata: {
-            name,
-            namespace: this.namespace,
-            labels: OWNED_METADATA.labels,
-          },
-          spec: withoutNulls(spec),
-        }),
-      );
+      await this.kube.create({
+        apiVersion: OCI_REPOSITORY.apiVersion,
+        kind: OCI_REPOSITORY.kind,
+        metadata: {
+          name,
+          namespace: this.namespace,
+          labels: OWNED_METADATA.labels,
+        },
+        spec: withoutNulls(spec),
+      } as never);
     const token = new Date().toISOString();
-    await this.kube.annotate(
-      this.namespace,
-      OCI_REPOSITORY,
-      name,
-      `reconcile.fluxcd.io/requestedAt=${token}`,
-    );
+    await this.kube.annotate(this.namespace, OCI_REPOSITORY, name, {
+      "reconcile.fluxcd.io/requestedAt": token,
+    });
     try {
       const deadline = Date.now() + timeoutSeconds * 1000;
       let last = "not checked yet";
@@ -356,27 +404,36 @@ export class Flux {
 
   /**
    * Creates whichever of the two objects is missing and brings an existing one to the chart's
-   * settings, leaving its digest and suspension as they are. Returns the kinds it created.
+   * settings, leaving its digest and suspension as they are. An object already at its settings is
+   * left alone: nothing is written. Given `view` (the objects a heartbeat has just read), it reads
+   * nothing more. Returns the kinds it created and the ones it brought back to their settings.
    */
-  async ensure() {
+  async ensure(view?: FluxView) {
     const created: string[] = [];
+    const updated: string[] = [];
     for (const object of productObjects(this.config)) {
-      const live = await this.kube.get<{ spec?: unknown }>(
-        this.namespace,
-        object.resource,
-        object.name,
-      );
+      const live = view
+        ? view[object.view]
+        : await this.kube.get<object>(
+            this.namespace,
+            object.resource,
+            object.name,
+          );
       if (live) {
-        await this.kube.patch(this.namespace, object.resource, object.name, {
-          metadata: OWNED_METADATA,
-          spec: object.settings,
-        });
+        if (!mergePatchChanges(live, object.patch)) continue;
+        await this.kube.patch(
+          this.namespace,
+          object.resource,
+          object.name,
+          object.patch,
+        );
+        updated.push(object.manifest.kind);
         continue;
       }
-      await this.kube.create(JSON.stringify(object.manifest));
+      await this.kube.create(object.manifest as never);
       created.push(object.manifest.kind);
     }
-    return created;
+    return { created, updated };
   }
 
   setHelmReleaseSuspended(suspend: boolean) {
@@ -440,15 +497,17 @@ export class Flux {
       this.namespace,
       OCI_REPOSITORY,
       this.config.product.ociRepository,
-      `reconcile.fluxcd.io/requestedAt=${token}`,
+      { "reconcile.fluxcd.io/requestedAt": token },
     );
     // Both in one change, so helm-controller never sees the request without the reset.
     await this.kube.annotate(
       this.namespace,
       HELM_RELEASE,
       this.config.product.helmRelease,
-      `reconcile.fluxcd.io/requestedAt=${token}`,
-      ...(failedOnThisDigest ? [`reconcile.fluxcd.io/resetAt=${token}`] : []),
+      {
+        "reconcile.fluxcd.io/requestedAt": token,
+        ...(failedOnThisDigest ? { "reconcile.fluxcd.io/resetAt": token } : {}),
+      },
     );
     return token;
   }
