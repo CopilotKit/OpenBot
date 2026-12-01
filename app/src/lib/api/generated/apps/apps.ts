@@ -53,6 +53,7 @@ import type {
   SetAppAccountModeHeaders,
   SetAppOAuthClientHeaders,
   ShortenedToolNames,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UpdateAppHeaders,
@@ -136,6 +137,7 @@ export const getListAppsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -175,6 +177,7 @@ export type ListAppsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -185,6 +188,7 @@ export function useListApps<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -215,6 +219,7 @@ export function useListApps<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -245,6 +250,7 @@ export function useListApps<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -271,6 +277,7 @@ export function useListApps<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -352,6 +359,7 @@ export const getCreateAppMutationOptions = <
     | AppAddForbiddenResponse
     | OrganizationNotFoundResponse
     | AppAddConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -402,6 +410,7 @@ export type CreateAppMutationError =
   | AppAddForbiddenResponse
   | OrganizationNotFoundResponse
   | AppAddConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | AppDirectoryUnavailableResponse
@@ -422,6 +431,7 @@ export const useCreateApp = <
     | AppAddForbiddenResponse
     | OrganizationNotFoundResponse
     | AppAddConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -476,6 +486,7 @@ export const getGetAppQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | AppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -517,6 +528,7 @@ export type GetAppQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | AppNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -527,6 +539,7 @@ export function useGetApp<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | AppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -557,6 +570,7 @@ export function useGetApp<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | AppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -587,6 +601,7 @@ export function useGetApp<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | AppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -613,6 +628,7 @@ export function useGetApp<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | AppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -695,6 +711,7 @@ export const getReplaceAppMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | AppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -743,6 +760,7 @@ export type ReplaceAppMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | AppConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplaceAppMutationVariables = {
@@ -762,6 +780,7 @@ export const useReplaceApp = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | AppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -841,6 +860,7 @@ export const getUpdateAppMutationOptions = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -889,6 +909,7 @@ export type UpdateAppMutationError =
   | AdminOnlyResponse
   | AppNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateAppMutationVariables = {
@@ -908,6 +929,7 @@ export const useUpdateApp = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -981,6 +1003,7 @@ export const getDeleteAppMutationOptions = <
     | AppRemovalForbiddenResponse
     | AppNotFoundResponse
     | AppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -1031,6 +1054,7 @@ export type DeleteAppMutationError =
   | AppRemovalForbiddenResponse
   | AppNotFoundResponse
   | AppConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | AppDirectoryUnavailableResponse
@@ -1051,6 +1075,7 @@ export const useDeleteApp = <
     | AppRemovalForbiddenResponse
     | AppNotFoundResponse
     | AppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -1126,6 +1151,7 @@ export const getRefreshAppMutationOptions = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | AppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1174,6 +1200,7 @@ export type RefreshAppMutationError =
   | AdminOnlyResponse
   | AppNotFoundResponse
   | AppConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RefreshAppMutationVariables = {
@@ -1192,6 +1219,7 @@ export const useRefreshApp = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | AppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1278,6 +1306,7 @@ export const getSetAppAccountModeMutationOptions = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppAccountModeUnavailableResponse
@@ -1334,6 +1363,7 @@ export type SetAppAccountModeMutationError =
   | AdminOnlyResponse
   | AppNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | AppAccountModeUnavailableResponse
@@ -1355,6 +1385,7 @@ export const useSetAppAccountMode = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppAccountModeUnavailableResponse
@@ -1440,6 +1471,7 @@ export const getSetAppOAuthClientMutationOptions = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | AppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1494,6 +1526,7 @@ export type SetAppOAuthClientMutationError =
   | AdminOnlyResponse
   | AppNotFoundResponse
   | AppConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type SetAppOAuthClientMutationVariables = {
@@ -1513,6 +1546,7 @@ export const useSetAppOAuthClient = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | AppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1590,6 +1624,7 @@ export const getListAppDirectoryQueryOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | AppStateConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -1640,6 +1675,7 @@ export type ListAppDirectoryQueryError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | AppStateConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | AppDirectoryUnavailableResponse
@@ -1653,6 +1689,7 @@ export function useListAppDirectory<
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | AppStateConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -1690,6 +1727,7 @@ export function useListAppDirectory<
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | AppStateConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -1727,6 +1765,7 @@ export function useListAppDirectory<
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | AppStateConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -1760,6 +1799,7 @@ export function useListAppDirectory<
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | AppStateConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -1823,6 +1863,7 @@ export const getGetAppSetupQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1862,6 +1903,7 @@ export type GetAppSetupQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1871,6 +1913,7 @@ export function useGetAppSetup<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1899,6 +1942,7 @@ export function useGetAppSetup<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1927,6 +1971,7 @@ export function useGetAppSetup<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1951,6 +1996,7 @@ export function useGetAppSetup<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2008,6 +2054,7 @@ export const getGetShortenedToolNamesQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2052,6 +2099,7 @@ export type GetShortenedToolNamesQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2061,6 +2109,7 @@ export function useGetShortenedToolNames<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2093,6 +2142,7 @@ export function useGetShortenedToolNames<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2125,6 +2175,7 @@ export function useGetShortenedToolNames<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2153,6 +2204,7 @@ export function useGetShortenedToolNames<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(

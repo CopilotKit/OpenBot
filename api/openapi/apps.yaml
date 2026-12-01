@@ -51,6 +51,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -150,6 +152,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/AppAddConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -196,6 +200,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/AppNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -267,6 +273,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/AppConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -332,6 +340,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -372,6 +382,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/AppConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -427,6 +439,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/AppConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -506,6 +520,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -562,6 +578,8 @@ paths:
           $ref: '#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/AppConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -638,6 +656,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/AppStateConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -686,6 +706,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -728,6 +750,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:

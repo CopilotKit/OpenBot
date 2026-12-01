@@ -8,12 +8,12 @@ import {
 } from "@tanstack/react-router";
 import type { ComponentType } from "react";
 import { createRoot } from "react-dom/client";
-import { PendingDeletionGate } from "@/components/auth/pending-deletion-page";
+import { BeingDeletedGate } from "@/components/auth/being-deleted-page";
 import { GroupChat } from "@/components/channels/group-chat";
 import { OrganizationSettingsPage } from "@/components/organizations/organization-settings-page";
 import { PeopleTypeahead } from "@/components/teams/people-typeahead";
 import { ThemeProvider } from "@/components/theme-provider";
-import { showPendingDeletion } from "@/lib/account-deletion/pending";
+import { showBeingDeleted } from "@/lib/account-deletion/being-deleted";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { organizationKeys } from "@/lib/organizations/queries";
@@ -32,7 +32,9 @@ import { answerGroupRead, type GroupFixture } from "./conversations-api";
  *    has to leave;
  *  - `clear` (anything else): nothing stands in the way, and the test opens the dialog;
  *  - `reauthenticate`: as clear, and the server asks her to sign in again when she confirms;
- *  - `pending`: her account is scheduled to be deleted, and the app is only the pending page.
+ *  - `incomplete`: as clear, and the deletion stops partway when she confirms (503);
+ *  - `deleting`: a deletion of her account stopped partway, and the app is only the page that
+ *    says it is being deleted.
  *
  * The server's answers come from a fetch here, as the API gives them, so nothing is asked of a
  * server.
@@ -81,7 +83,7 @@ const BLOCKERS = [
   },
 ];
 
-/** The organization's members: Priya's account is scheduled to be deleted. */
+/** The organization's members: Priya's account is still being deleted. */
 const MEMBERS = [
   ["dana", "Dana Whitfield", "owner", false],
   ["priya", "Priya Raman", "member", true],
@@ -98,8 +100,7 @@ const MEMBERS = [
   deactivated,
 }));
 
-if (state === "pending")
-  showPendingDeletion({ deleteAfter: "2026-12-09T10:00:00.000Z" });
+if (state === "deleting") showBeingDeleted();
 
 /**
  * A conversation with a Bot that Dana shares with Sam, where Priya said something before she
@@ -206,14 +207,35 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     return Response.json({ invitations: [], nextCursor: null });
   if (path === "/api/v2/people/me/account-deletion" && method === "GET")
     return Response.json(
-      state === "pending"
-        ? {
-            status: "scheduled",
-            requestedAt: "2026-11-25T10:00:00.000Z",
-            deleteAfter: "2026-12-09T10:00:00.000Z",
-            blockers: [],
-          }
+      state === "deleting"
+        ? { status: "deleting", blockers: [] }
         : { status: "none", blockers: state === "blockers" ? BLOCKERS : [] },
+    );
+  if (
+    path === "/api/v2/people/me/account-deletion" &&
+    method === "POST" &&
+    state === "incomplete"
+  )
+    return Response.json(
+      {
+        type: "https://open.bot/errors/account-deletion-incomplete",
+        title: "Your account isn't fully deleted yet.",
+        status: 503,
+        detail:
+          "Your account is partly deleted. Try again to finish deleting it.",
+        code: "ACCOUNT_DELETION_INCOMPLETE",
+        category: "internal",
+        retryable: true,
+        requestId: "req_example",
+        traceId: "trace_example",
+      },
+      {
+        status: 503,
+        headers: {
+          "content-type": "application/problem+json",
+          "retry-after": "1",
+        },
+      },
     );
   if (path === "/api/v2/people/me/account-deletion" && method === "POST")
     return Response.json(
@@ -268,11 +290,11 @@ const rootRoute = createRootRoute({
   component: () => (
     <div className="bg-background text-foreground">
       <ThemeProvider>
-        <PendingDeletionGate>
+        <BeingDeletedGate>
           <div className="flex h-svh flex-col">
             <Page />
           </div>
-        </PendingDeletionGate>
+        </BeingDeletedGate>
       </ThemeProvider>
     </div>
   ),

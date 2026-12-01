@@ -18,7 +18,7 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentType, ReactNode } from "react";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
-import { SetupSections } from "@/components/bot-profile/setup";
+import { BotSetupFieldPage } from "@/components/bot-profile/setup-fields";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { computerKeys } from "@/lib/computers/queries";
 import { Route as NewRuleRoute } from "@/routes/_authed/admin/boundaries_.new";
@@ -148,11 +148,12 @@ async function settle() {
 }
 
 test("a coworker's name is not saved by the Enter that confirms a composed character", async () => {
-  const view = draw(<SetupSections agent={PROFILE} />, (client) =>
-    client.setQueryData(agentKeys.detail(PROFILE.id), PROFILE),
+  // The Name row's own screen under the Bot's Setup.
+  const view = draw(
+    <BotSetupFieldPage agentId={PROFILE.id} slug="name" />,
+    (client) => client.setQueryData(agentKeys.detail(PROFILE.id), PROFILE),
   );
 
-  fireEvent.click(await view.findByRole("button", { name: /^Name/ }));
   const field = await view.findByDisplayValue(PROFILE.name);
   await type(field, "経費");
 

@@ -1,4 +1,5 @@
 import type { ActivityMessage, Message, ToolCall } from "@ag-ui/core";
+import { answeredBy } from "@openbot/shared/handoff-markers";
 import {
   DELEGATE_TOOL,
   LINK_TOOL,
@@ -21,6 +22,11 @@ export type VisibleChatItem =
       toolCall: ToolCall;
       /** The result, once there is one. Absent means the call is still in flight. */
       result?: string;
+      /**
+       * The Bot whose answer this call came with, when another Bot was asked (`answeredBy`): its
+       * cards are drawn inside that Bot's block, under its words.
+       */
+      speaker?: string;
     }
   /**
    * Something a Bot is drawing rather than saying.
@@ -407,6 +413,8 @@ export function toVisibleChatItems(
 
     if (message.role === "assistant") {
       const items: VisibleChatItem[] = [];
+      // Another Bot's answer: the cards it drew come with it (`answerMessageId`).
+      const speaker = answeredBy(message.id);
       /*
        * `typeof`, NOT TRUTHINESS, and for the same reason the user branch below checks its own
        * content: a live turn is whatever the run produced, not whatever the type says. `[]` and
@@ -468,6 +476,7 @@ export function toVisibleChatItems(
           ...(results.has(toolCall.id)
             ? { result: results.get(toolCall.id) }
             : {}),
+          ...(speaker ? { speaker } : {}),
         });
       }
       return items;

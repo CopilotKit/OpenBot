@@ -42,6 +42,7 @@ import type {
   ReplaceBotDelegationRequest,
   RevokeBotAgentCallbackTokenHeaders,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UpdateBotAgentHeaders,
@@ -125,6 +126,7 @@ export const getListBotAgentsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -166,6 +168,7 @@ export type ListBotAgentsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -176,6 +179,7 @@ export function useListBotAgents<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -206,6 +210,7 @@ export function useListBotAgents<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -236,6 +241,7 @@ export function useListBotAgents<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -262,6 +268,7 @@ export function useListBotAgents<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -347,6 +354,7 @@ export const getCreateBotAgentMutationOptions = <
     | BotAgentForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -395,6 +403,7 @@ export type CreateBotAgentMutationError =
   | BotAgentForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateBotAgentMutationVariables = {
@@ -413,6 +422,7 @@ export const useCreateBotAgent = <
     | BotAgentForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -476,6 +486,7 @@ export const getGetBotAgentQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotAgentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -522,6 +533,7 @@ export type GetBotAgentQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | BotAgentNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -532,6 +544,7 @@ export function useGetBotAgent<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotAgentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -562,6 +575,7 @@ export function useGetBotAgent<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotAgentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -592,6 +606,7 @@ export function useGetBotAgent<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotAgentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -618,6 +633,7 @@ export function useGetBotAgent<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotAgentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -710,6 +726,7 @@ export const getUpdateBotAgentMutationOptions = <
     | BotAgentForbiddenResponse
     | BotAgentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -764,6 +781,7 @@ export type UpdateBotAgentMutationError =
   | BotAgentForbiddenResponse
   | BotAgentNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateBotAgentMutationVariables = {
@@ -783,6 +801,7 @@ export const useUpdateBotAgent = <
     | BotAgentForbiddenResponse
     | BotAgentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -859,6 +878,7 @@ export const getDeleteBotAgentMutationOptions = <
     | BotAgentForbiddenResponse
     | BotAgentNotFoundResponse
     | BotAgentInUseResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -907,6 +927,7 @@ export type DeleteBotAgentMutationError =
   | BotAgentForbiddenResponse
   | BotAgentNotFoundResponse
   | BotAgentInUseResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteBotAgentMutationVariables = {
@@ -925,6 +946,7 @@ export const useDeleteBotAgent = <
     | BotAgentForbiddenResponse
     | BotAgentNotFoundResponse
     | BotAgentInUseResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1005,6 +1027,7 @@ export const getIssueBotAgentCallbackTokenMutationOptions = <
     | BotAgentForbiddenResponse
     | BotAgentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1058,6 +1081,7 @@ export type IssueBotAgentCallbackTokenMutationError =
   | BotAgentForbiddenResponse
   | BotAgentNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type IssueBotAgentCallbackTokenMutationVariables = {
@@ -1076,6 +1100,7 @@ export const useIssueBotAgentCallbackToken = <
     | BotAgentForbiddenResponse
     | BotAgentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1159,6 +1184,7 @@ export const getRevokeBotAgentCallbackTokenMutationOptions = <
     | BotAgentForbiddenResponse
     | BotAgentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1212,6 +1238,7 @@ export type RevokeBotAgentCallbackTokenMutationError =
   | BotAgentForbiddenResponse
   | BotAgentNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RevokeBotAgentCallbackTokenMutationVariables = {
@@ -1230,6 +1257,7 @@ export const useRevokeBotAgentCallbackToken = <
     | BotAgentForbiddenResponse
     | BotAgentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1296,6 +1324,7 @@ export const getGetBotDelegationQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1347,6 +1376,7 @@ export type GetBotDelegationQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | BotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1357,6 +1387,7 @@ export function useGetBotDelegation<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1391,6 +1422,7 @@ export function useGetBotDelegation<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1425,6 +1457,7 @@ export function useGetBotDelegation<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1455,6 +1488,7 @@ export function useGetBotDelegation<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1552,6 +1586,7 @@ export const getReplaceBotDelegationMutationOptions = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1606,6 +1641,7 @@ export type ReplaceBotDelegationMutationError =
   | BotForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplaceBotDelegationMutationVariables = {
@@ -1625,6 +1661,7 @@ export const useReplaceBotDelegation = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

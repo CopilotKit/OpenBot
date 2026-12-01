@@ -174,7 +174,28 @@ type Trail = {
   list?: (typeof bot)[];
   /** Whether the conversation list fails instead of answering with none. */
   conversationsFail?: boolean;
+  /** Whether the Bot holds skills, for the `/` menu; it holds none by default. */
+  skills?: boolean;
 };
+
+/** The skills the Bot holds when a test gives it some, as its grants list answers them. */
+const SKILLS = [
+  {
+    slug: "standup-notes",
+    title: "Standup notes",
+    summary: "Turn yesterday's work into a short standup update.",
+  },
+  {
+    slug: "research-the-web",
+    title: "Research the public web",
+    summary: "Search current public sources and write a cited brief.",
+  },
+  {
+    slug: "find-a-document",
+    title: "Find a document",
+    summary: "Search the connected document sources for a file.",
+  },
+];
 
 /** What one frame of the page showed. */
 type Frame = {
@@ -238,6 +259,24 @@ async function answer(route: Route, trail: Trail) {
         : { json: { conversations: [], nextCursor: null } },
     );
     trail.conversations = true;
+    return;
+  }
+  if (
+    trail.skills &&
+    route.request().method() === "GET" &&
+    path === `${BOTS}/${bot.id}/grants`
+  ) {
+    await route.fulfill({
+      json: {
+        grants: SKILLS.map((skill) => ({
+          id: `grant-${skill.slug}`,
+          kind: "skill",
+          ref: skill.slug,
+          skill,
+        })),
+        nextCursor: null,
+      },
+    });
     return;
   }
   await route.fulfill({
@@ -346,12 +385,14 @@ async function open(
     width?: number;
     height?: number;
     reducedMotion?: "reduce" | "no-preference";
+    deviceScaleFactor?: number;
   } = {},
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage({
     viewport: { width: look.width ?? 1280, height: look.height ?? 800 },
+    deviceScaleFactor: look.deviceScaleFactor ?? 1,
     colorScheme: theme,
     reducedMotion: look.reducedMotion ?? "reduce",
   });
@@ -362,13 +403,13 @@ async function open(
     await page.addInitScript(() =>
       window.sessionStorage.setItem("openbot.home-intro-played", "1"),
     );
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   const css = await stylesheet(wordsOf(script));
   await page.route(`${ORIGIN}/**`, (route) => {
     const where = new URL(route.request().url()).pathname;
     if (where === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, where.split("/").pop() ?? "");
+    const font = join(figtree, where.split("/").pop() ?? "");
     if (where.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (where.startsWith("/api/")) return answer(route, trail);
@@ -657,4 +698,239 @@ describe.skipIf(!asked)("Home while it loads", () => {
       }
     }, 60_000);
   }
+});
+
+/**
+ * Home's `/` menu opens on the message box.
+ *
+ * FOUND ON THE APP: on the first Home of a visit, typing `/` opened the skills menu at the bottom
+ * right of the page, partly off the screen, where a conversation's composer opens it on the box.
+ * The menu is `position: fixed` at the caret's place in the window (prompt-area). The box's rise
+ * on a first visit animates `transform` and `filter`, and while an animation of either applies to
+ * an element, the browser measures fixed elements inside it from that element instead of from the
+ * window: the menu landed as far from the caret as the box is from the window's corner. Held at
+ * its last frame for as long as the page was open, the rise never stopped applying.
+ *
+ * Typed once the rise is over, on a first visit with motion allowed (with less motion, or on a later
+ * visit, there is no rise), in a normal window and in OpenBot Desktop's smallest (1340x560), light
+ * and then dark in the same page. The menu must be wholly inside the window, drawn on top, start at
+ * the box's left edge and touch the box. One page per window and engine: a first-visit Home draws
+ * its WebGL field and rise, and CI's Linux WebKit crashes its renderer more often the more of those
+ * run at once (renderer-crash.ts). With OPENBOT_APP_SHOTS=<dir> each is saved as
+ * home-slash-menu-<engine>-<w>x<h>-<theme>.png.
+ */
+describe.skipIf(!asked)("Home's / menu", () => {
+  const WINDOWS = [
+    { width: 1280, height: 800 },
+    { width: 1340, height: 560 },
+  ] as const;
+  for (const engine of engines)
+    for (const { width, height } of WINDOWS) {
+      const where = `${width}x${height}, in ${engine}, light and dark`;
+      test(`opens on the message box, inside the window, at ${where}`, async () => {
+        const { page } = await loaded(
+          engine,
+          "light",
+          "personal",
+          "first",
+          { bots: false, conversations: false, skills: true },
+          { width, height, reducedMotion: "no-preference" },
+        );
+        try {
+          // Until the rise has played out.
+          await page.evaluate(() =>
+            Promise.all(
+              document
+                .getAnimations()
+                .filter(
+                  (animation) =>
+                    (animation as CSSAnimation).animationName === "home-rise",
+                )
+                .map((animation) => animation.finished),
+            ),
+          );
+          const editor = page.locator(
+            '[data-slot="composer"] [contenteditable="true"]',
+          );
+          for (const theme of THEMES) {
+            await page.emulateMedia({ colorScheme: theme });
+            await page.waitForFunction(
+              (dark) =>
+                document.documentElement.classList.contains("dark") === dark,
+              theme === "dark",
+            );
+            await editor.click();
+            await page.keyboard.type("/");
+            const menu = page.getByRole("listbox", {
+              name: "/ suggestions",
+            });
+            await menu.getByText("Standup notes").waitFor();
+            // Until the menu's own fade and zoom in are over, so it is measured and seen whole.
+            await menu.evaluate((element) =>
+              Promise.all(
+                element
+                  .getAnimations({ subtree: true })
+                  .map((animation) => animation.finished),
+              ),
+            );
+            if (shots) {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(
+                  shots,
+                  `home-slash-menu-${engine}-${width}x${height}-${theme}.png`,
+                ),
+              });
+            }
+            const at = await page.evaluate(() => {
+              const rect = (selector: string) => {
+                const element = document.querySelector(selector);
+                if (!element) throw new Error(`no ${selector}`);
+                const { left, top, right, bottom } =
+                  element.getBoundingClientRect();
+                return { left, top, right, bottom };
+              };
+              const listbox = document.querySelector('[role="listbox"]');
+              const option = listbox
+                ?.querySelector('[role="option"]')
+                ?.getBoundingClientRect();
+              const hit = option
+                ? document.elementFromPoint(
+                    option.left + option.width / 2,
+                    option.top + option.height / 2,
+                  )
+                : null;
+              return {
+                menu: rect('[role="listbox"]'),
+                box: rect('[data-slot="composer"]'),
+                window: { width: innerWidth, height: innerHeight },
+                // Drawn over everything under it: its first option is what is at its own centre.
+                onTop: Boolean(hit && listbox?.contains(hit)),
+                opacity: listbox
+                  ? Number(getComputedStyle(listbox).opacity)
+                  : 0,
+              };
+            });
+            const { menu: drawn, box } = at;
+            expect(at.onTop).toBe(true);
+            expect(at.opacity).toBe(1);
+            // Wholly inside the window.
+            expect(drawn.left).toBeGreaterThanOrEqual(0);
+            expect(drawn.top).toBeGreaterThanOrEqual(0);
+            expect(drawn.right).toBeLessThanOrEqual(at.window.width);
+            expect(drawn.bottom).toBeLessThanOrEqual(at.window.height);
+            // At the box's left edge, where the `/` is: inside the box's padding and the caret.
+            expect(drawn.left).toBeGreaterThanOrEqual(box.left);
+            expect(drawn.left).toBeLessThanOrEqual(box.left + 32);
+            // Touching the box: no gap between the two, above it or below it.
+            expect(
+              Math.max(box.top - drawn.bottom, drawn.top - box.bottom, 0),
+            ).toBeLessThanOrEqual(8);
+            // Closed and the `/` taken back out, for the other theme.
+            await page.keyboard.press("Escape");
+            await menu.waitFor({ state: "detached" });
+            await page.keyboard.press("Backspace");
+          }
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+    }
+});
+
+/**
+ * How far two screenshots of the same strip differ, as the mean of each pixel's color change on a
+ * 0-255 scale. Decoded by the page itself, which has the image decoder the test runner lacks.
+ */
+function meanDifference(page: Page, a: Buffer, b: Buffer): Promise<number> {
+  return page.evaluate(
+    async ([one, two]) => {
+      const pixels = async (src: string) => {
+        const image = new Image();
+        image.src = src;
+        await image.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("no 2d context");
+        context.drawImage(image, 0, 0);
+        return context.getImageData(0, 0, canvas.width, canvas.height).data;
+      };
+      const [p, q] = await Promise.all([pixels(one), pixels(two)]);
+      let sum = 0;
+      for (let at = 0; at < p.length; at += 4)
+        for (let channel = 0; channel < 3; channel += 1)
+          sum += Math.abs((p[at + channel] ?? 0) - (q[at + channel] ?? 0));
+      return sum / ((p.length / 4) * 3);
+    },
+    [
+      `data:image/png;base64,${a.toString("base64")}`,
+      `data:image/png;base64,${b.toString("base64")}`,
+    ] as const,
+  );
+}
+
+/**
+ * The glow and dot rings behind Home's box reach the top of the window at every zoom.
+ *
+ * Home's field once stopped 80px below the top with a hard edge (#2498 let it run to the top). A
+ * zoom fix then sized and faded the field to fit the room around the box, which in OpenBot
+ * Desktop's smallest window (1340x560 points) shrank it at 100% and drew nothing at all at 200%.
+ * A window zoomed in is a viewport of fewer CSS pixels, each drawn with more device pixels, as
+ * page zoom does. The strip along the window's top, between the sidebar toggle and the business
+ * link, is shot with the field and without it: the field must show there.
+ */
+describe.skipIf(!asked)("Home's field at zoom", () => {
+  const WINDOW = { width: 1340, height: 560 };
+  for (const engine of engines)
+    for (const theme of THEMES)
+      for (const zoom of [1.5, 2]) {
+        test(`reaches the window's top at ${zoom * 100}%, in ${engine}, ${theme}`, async () => {
+          const width = Math.round(WINDOW.width / zoom);
+          const { page } = await loaded(
+            engine,
+            theme,
+            "personal",
+            "later",
+            undefined,
+            {
+              width,
+              height: Math.round(WINDOW.height / zoom),
+              deviceScaleFactor: zoom,
+            },
+          );
+          try {
+            await page
+              .locator('[data-slot="home-field"] canvas:not([hidden])')
+              .waitFor();
+            // The field draws on the next frame after the page settles.
+            await page.evaluate(
+              () =>
+                new Promise((done) =>
+                  requestAnimationFrame(() => requestAnimationFrame(done)),
+                ),
+            );
+            const clip = {
+              x: width * 0.3,
+              y: 0,
+              width: width * 0.4,
+              height: 12,
+            };
+            const withField = await page.screenshot({ clip });
+            await page.evaluate(() => {
+              const field = document.querySelector<HTMLElement>(
+                '[data-slot="home-field"]',
+              );
+              if (field) field.style.visibility = "hidden";
+            });
+            const without = await page.screenshot({ clip });
+            expect(
+              await meanDifference(page, withField, without),
+            ).toBeGreaterThan(1);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+      }
 });

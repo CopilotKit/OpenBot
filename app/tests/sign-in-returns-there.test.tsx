@@ -1,0 +1,654 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { Browser, BrowserType, Page } from "playwright-core";
+import { compile } from "tailwindcss";
+import { parse } from "yaml";
+import { ListApiKeysResponse } from "@/lib/api/generated/api-keys/api-keys.zod";
+import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
+import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
+import { GetServiceTermsResponse } from "@/lib/api/generated/people/people.zod";
+import { resumeUrlFor, signInReturnPath } from "@/lib/auth/resume";
+import { personBody } from "./accounts-api";
+import { still } from "./page-still";
+import { test } from "./renderer-crash";
+
+/**
+ * Signing in brings a person back to the page they opened, not to home.
+ *
+ * Reported from OpenBot Desktop connected to OpenBot Cloud: Settings, API keys says keys are
+ * managed in the browser and offers Open in browser. A browser that isn't signed in opened
+ * `/settings/api-keys`, went through sign-in, and landed on home. The signed-in gate sent it to
+ * `/sign` with nothing of where it was going, so every way in came back to the origin.
+ *
+ * In a real browser, Chromium and WebKit, through the app's own gate (`_authed`), its own sign-in
+ * screen (`/sign`) and its own API keys page, and the whole round trip each sign-in makes over
+ * real HTTP, with real redirects and a real session cookie:
+ *
+ * - OpenBot Cloud: the app's link to `/api/auth/hosted/sign-in?returnTo=`, the server on to Ops'
+ *   handoff page (another origin, where the person signs in), Ops back to the server's callback with
+ *   a one-time code, and the callback on to the return address Ops handed back at the exchange,
+ *   only when it is on the app's own origin (openbot-backend hosted-sign-in.ts `returnAddress`).
+ * - Every other OpenBot: Better Auth's social sign-in (`POST /api/auth/sign-in/social` with
+ *   `callbackURL`), the provider's page (another origin), and Better Auth's callback on to
+ *   `callbackURL`, only on a trusted origin, as Better Auth checks it.
+ *
+ * A return address that is not a path on this app (another site, `//host`) is refused, and the
+ * person lands on home, as anybody does who opened home or no page in particular.
+ *
+ *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/sign-in-returns-there.test.tsx
+ *
+ * With OPENBOT_APP_SHOTS=<dir> the page each sign-in lands on is saved as
+ * sign-in-lands-<way>-<case>-<engine>.png.
+ */
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const shots = process.env.OPENBOT_APP_SHOTS;
+const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
+  .split(",")
+  .map((engine) => engine.trim())
+  .filter((engine) => engine === "chromium" || engine === "webkit") as (
+  | "chromium"
+  | "webkit"
+)[];
+
+const APP = join(import.meta.dir, "..");
+const ORGANIZATION = "/api/v2/organizations/default";
+const ME = `${ORGANIZATION}/people/me`;
+const SESSION_COOKIE = "openbot.session_token";
+
+type Example = { value: Record<string, unknown> };
+const spec = parse(
+  readFileSync(join(APP, "..", "api", "openapi.yaml"), "utf8"),
+) as { components: { examples: Record<string, Example> } };
+const NO_TERMS = spec.components.examples.ServiceTermsNoneExample?.value;
+if (!NO_TERMS) throw new Error("the spec has no ServiceTermsNoneExample");
+
+type Way = "hosted" | "better-auth";
+
+const redirect = (location: string, headers: Record<string, string> = {}) =>
+  new Response(null, { status: 302, headers: { location, ...headers } });
+
+const page = (body: string) =>
+  new Response(`<!doctype html><html lang="en"><body>${body}</body></html>`, {
+    headers: { "content-type": "text/html; charset=utf-8" },
+  });
+
+const escapeAttribute = (text: string) =>
+  text.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+
+/**
+ * One OpenBot's server, the hosted sign-in's Ops, and a social sign-in's provider: three servers
+ * on 127.0.0.1, so three origins, answering signing in as the real ones do.
+ */
+class FakeServers {
+  /** Every return address the app asked a sign-in for, as the server received it. */
+  asked: string[] = [];
+  /** Ops' handoffs, by code: the return address each was issued with, handed back at the exchange. */
+  private handoffs = new Map<string, string | null>();
+  /** Better Auth's states, by state: the `callbackURL` each sign-in started with. */
+  private states = new Map<string, string>();
+  private sessions = new Set<string>();
+  private servers: ReturnType<typeof Bun.serve>[] = [];
+  origin = "";
+  ops = "";
+  provider = "";
+
+  constructor(
+    readonly way: Way,
+    private readonly script: string,
+  ) {}
+
+  start() {
+    const serve = (
+      fetch: (request: Request) => Response | Promise<Response>,
+    ) => {
+      const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch });
+      this.servers.push(server);
+      return `http://127.0.0.1:${server.port}`;
+    };
+    this.origin = serve((request) => this.openbot(request));
+    this.ops = serve((request) => this.opsPage(request));
+    this.provider = serve((request) => this.providerPage(request));
+    return this;
+  }
+
+  stop() {
+    for (const server of this.servers) server.stop(true);
+  }
+
+  /** A session this server opened, as its cookie, for a browser that is signed in already. */
+  session(): { name: string; value: string; url: string } {
+    const value = `session-${this.sessions.size + 1}`;
+    this.sessions.add(value);
+    return { name: SESSION_COOKIE, value, url: this.origin };
+  }
+
+  private signedIn(request: Request): boolean {
+    const cookies = request.headers.get("cookie") ?? "";
+    return cookies
+      .split(";")
+      .map((cookie) => cookie.trim().split("="))
+      .some(
+        ([name, value]) =>
+          name === SESSION_COOKIE && this.sessions.has(value ?? ""),
+      );
+  }
+
+  /** Opens a session and answers with the redirect that carries its cookie. */
+  private signIn(location: string) {
+    const { value } = this.session();
+    return redirect(location, {
+      "set-cookie": `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax`,
+    });
+  }
+
+  /**
+   * The return address the server sends a person to once they are signed in: an address on the
+   * app's own origin, else the app itself. openbot-backend server/src/organizations/hosted-sign-in.ts
+   * `returnAddress`, and Better Auth's trusted-origin check on `callbackURL`, both come to this for
+   * an app served at one origin.
+   */
+  private returnAddress(wanted: string | null | undefined): string {
+    if (!wanted) return this.origin;
+    return this.onThisOrigin(wanted)
+      ? new URL(wanted, this.origin).href
+      : this.origin;
+  }
+
+  private onThisOrigin(address: string): boolean {
+    try {
+      return new URL(address, this.origin).origin === this.origin;
+    } catch {
+      return false;
+    }
+  }
+
+  private async openbot(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    if (path === "/screens.js")
+      return new Response(this.script, {
+        headers: { "content-type": "text/javascript" },
+      });
+    if (path.startsWith("/files/")) {
+      const font = join(
+        packageDir("@fontsource-variable/inter"),
+        "files",
+        path.split("/").pop() ?? "",
+      );
+      return existsSync(font)
+        ? new Response(Bun.file(font))
+        : new Response(null, { status: 404 });
+    }
+    if (!path.startsWith("/api/"))
+      return new Response(
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
+        { headers: { "content-type": "text/html; charset=utf-8" } },
+      );
+    return this.api(request, url);
+  }
+
+  private async api(request: Request, url: URL): Promise<Response> {
+    const path = url.pathname;
+    const method = request.method;
+
+    // OpenBot Cloud: on to Ops' handoff start, with this server's callback and the return address.
+    if (path === "/api/auth/hosted/sign-in" && this.way === "hosted") {
+      const returnTo = url.searchParams.get("returnTo");
+      this.asked.push(returnTo ?? "");
+      const start = new URL(`${this.ops}/intelligence/handoff`);
+      start.searchParams.set("destinationApp", "openbot");
+      start.searchParams.set(
+        "targetUrl",
+        `${this.origin}/api/auth/hosted/callback`,
+      );
+      start.searchParams.set("returnToUrl", this.returnAddress(returnTo));
+      return redirect(start.href);
+    }
+    // Back from Ops: the code is redeemed, the session opened, and on to the return address Ops kept.
+    if (path === "/api/auth/hosted/callback" && this.way === "hosted") {
+      const code = url.searchParams.get("handoffCode") ?? "";
+      if (!this.handoffs.has(code))
+        return redirect(`${this.origin}/api/auth/error`);
+      const returnToUrl = this.handoffs.get(code);
+      this.handoffs.delete(code);
+      return this.signIn(this.returnAddress(returnToUrl));
+    }
+    // Better Auth's social sign-in: the provider's page, remembering where to come back to.
+    if (
+      path === "/api/auth/sign-in/social" &&
+      method === "POST" &&
+      this.way === "better-auth"
+    ) {
+      const { callbackURL } = (await request.json()) as {
+        callbackURL?: string;
+      };
+      this.asked.push(callbackURL ?? "");
+      // Better Auth refuses a callbackURL on an origin it does not trust.
+      if (callbackURL && !this.onThisOrigin(callbackURL))
+        return Response.json(
+          { message: "Invalid callbackURL" },
+          { status: 403 },
+        );
+      const state = `state-${this.states.size + 1}`;
+      this.states.set(state, callbackURL ?? "/");
+      return Response.json({
+        url: `${this.provider}/o/oauth2/auth?state=${state}`,
+        redirect: true,
+      });
+    }
+    // Back from the provider: the session opened, and on to the callbackURL the sign-in started with.
+    if (path === "/api/auth/callback/google" && this.way === "better-auth") {
+      const state = url.searchParams.get("state") ?? "";
+      const callbackURL = this.states.get(state);
+      if (callbackURL === undefined)
+        return redirect(`${this.origin}/api/auth/error`);
+      this.states.delete(state);
+      return this.signIn(this.returnAddress(callbackURL));
+    }
+
+    if (path === `${ORGANIZATION}/deployment`)
+      return Response.json(
+        GetDeploymentResponse.parse({
+          ...getGetDeploymentResponseMock(),
+          authProviders: this.way === "hosted" ? [] : ["google"],
+          ssoConfigured: false,
+          ssoRequired: false,
+          hostedSignIn: this.way === "hosted",
+        }),
+      );
+    if (!this.signedIn(request))
+      return Response.json(
+        {
+          type: "https://open.bot/errors/auth-unauthenticated",
+          title: "Authentication is required.",
+          status: 401,
+          detail: "Authentication required.",
+          code: "AUTH_UNAUTHENTICATED",
+          category: "auth",
+          retryable: false,
+          requestId: "req_test",
+          traceId: "trace_test",
+        },
+        {
+          status: 401,
+          headers: { "content-type": "application/problem+json" },
+        },
+      );
+    if (path === ME && method === "GET")
+      return Response.json({
+        person: personBody({
+          id: "travis",
+          name: "Travis Reed",
+          email: "travis@example.com",
+          role: "member",
+          onboarding: { step: 1, completedAt: "2026-11-01T09:00:00.000Z" },
+        }),
+        openbotVersion: "v1.2.3",
+      });
+    if (path === `${ME}/terms`)
+      return Response.json(GetServiceTermsResponse.parse(NO_TERMS));
+    if (path === `${ME}/api-keys` && method === "GET")
+      return Response.json(
+        ListApiKeysResponse.parse({ apiKeys: [], nextCursor: null }),
+      );
+    if (path === `${ME}/approval-preferences`)
+      return Response.json({
+        enabled: false,
+        autoReview: false,
+        hostCommands: "ask",
+        effectiveHostCommands: "ask",
+      });
+    if (path === `${ME}/preferences`)
+      return Response.json({
+        messageListEmphasis: "thread",
+        selfHostBannerDismissed: false,
+        narration: null,
+        skin: "openbot",
+        proactive: "on",
+      });
+    return Response.json(
+      { detail: "Not found." },
+      {
+        status: 404,
+        headers: { "content-type": "application/problem+json" },
+      },
+    );
+  }
+
+  /**
+   * Ops' handoff start: the person signs in to CopilotKit here, and Ops issues a one-time code,
+   * keeping the return address, and sends the browser to the target with it.
+   */
+  private opsPage(request: Request): Response {
+    const url = new URL(request.url);
+    if (url.pathname === "/intelligence/handoff/continue") {
+      const target = url.searchParams.get("targetUrl") ?? "";
+      const code = `code-${this.handoffs.size + 1}`;
+      this.handoffs.set(code, url.searchParams.get("returnToUrl"));
+      const back = new URL(target);
+      back.searchParams.set("handoffCode", code);
+      return redirect(back.href);
+    }
+    const next = new URL(`${this.ops}/intelligence/handoff/continue`);
+    for (const [key, value] of url.searchParams)
+      next.searchParams.set(key, value);
+    return page(
+      `<h1>Sign in to CopilotKit</h1><a href="${escapeAttribute(next.href)}">Continue as travis@example.com</a>`,
+    );
+  }
+
+  /** The provider's page: the person picks their account, and it sends the browser to Better Auth's callback. */
+  private providerPage(request: Request): Response {
+    const url = new URL(request.url);
+    const back = new URL(`${this.origin}/api/auth/callback/google`);
+    back.searchParams.set("state", url.searchParams.get("state") ?? "");
+    back.searchParams.set("code", "provider-code");
+    return page(
+      `<h1>Choose an account</h1><a href="${escapeAttribute(back.href)}">Continue as travis@example.com</a>`,
+    );
+  }
+}
+
+/** The vendored marks as data URIs, as Vite's `import.meta.glob` hands them to `@/lib/marks`. */
+function marksModule(): string {
+  const dir = join(APP, "..", "shared", "marks");
+  const marks = Object.fromEntries(
+    readdirSync(dir)
+      .filter((file) => file.endsWith(".svg"))
+      .map((file) => [
+        file.replace(".svg", ""),
+        `data:image/svg+xml;base64,${readFileSync(join(dir, file)).toString("base64")}`,
+      ]),
+  );
+  return `const marks = ${JSON.stringify(marks)}; export const markFor = (id) => (id && marks[id]) || null;`;
+}
+
+async function bundle(): Promise<string> {
+  const built = await Bun.build({
+    entrypoints: [join(import.meta.dir, "sign-in-returns-there.fixture.tsx")],
+    target: "browser",
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    // The gate's module brings the app behind it, whose chat loads a map library only when a Bot
+    // draws a map. Nothing here does.
+    external: ["maplibre-gl"],
+    plugins: [
+      {
+        name: "marks",
+        setup(build) {
+          build.onResolve({ filter: /^@\/lib\/marks$/ }, () => ({
+            path: "marks",
+            namespace: "marks",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "marks" }, () => ({
+            contents: marksModule(),
+            loader: "js",
+          }));
+        },
+      },
+    ],
+  });
+  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  const script = built.outputs.find((output) => output.kind === "entry-point");
+  if (!script) throw new Error("bundle has no entry point");
+  return script.text();
+}
+
+/** The directory of an installed package, from the app or the repository root. */
+function packageDir(name: string): string {
+  const dir = [
+    join(APP, "node_modules", name),
+    join(APP, "..", "node_modules", name),
+  ].find(existsSync);
+  if (!dir) throw new Error(`no package ${name}`);
+  return dir;
+}
+
+/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
+function packageStylesheet(id: string): string {
+  const parts = id.split("/");
+  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+  const dir = packageDir(name);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const subpath = `.${id.slice(name.length)}`;
+  const entry = pkg.exports?.[subpath];
+  const file =
+    typeof entry === "string"
+      ? entry
+      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
+  return join(dir, file);
+}
+
+/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
+async function stylesheet(classes: string[]): Promise<string> {
+  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
+  const entry = join(APP, "src", "styles.css");
+  const compiler = await compile(readFileSync(entry, "utf8"), {
+    base: dirname(entry),
+    loadStylesheet: async (id, base) => {
+      const path =
+        id === "tailwindcss"
+          ? join(tailwind, "index.css")
+          : id.startsWith(".")
+            ? join(base, id)
+            : packageStylesheet(id);
+      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
+    },
+  });
+  return compiler.build(classes);
+}
+
+const browsers = new Map<string, Browser>();
+let script: string;
+
+beforeAll(async () => {
+  if (!asked) return;
+  script = await bundle();
+  const playwright = await import("playwright-core");
+  for (const engine of engines) {
+    const type: BrowserType = playwright[engine];
+    browsers.set(
+      engine,
+      // The CI job installs full Chromium without the headless shell.
+      await type.launch(engine === "chromium" ? { channel: "chromium" } : {}),
+    );
+  }
+}, 120_000);
+
+afterAll(async () => {
+  for (const browser of browsers.values()) await browser.close();
+});
+
+/**
+ * A browser opening `path` on this OpenBot, signed out unless `signedIn`, and the servers behind
+ * it. `run` gets both; the page and the servers are closed after it.
+ */
+async function withBrowser(
+  way: Way,
+  engine: string,
+  path: string,
+  run: (page: Page, servers: FakeServers) => Promise<void>,
+  signedIn = false,
+) {
+  const browser = browsers.get(engine);
+  if (!browser) throw new Error(`no ${engine}`);
+  const servers = new FakeServers(way, script).start();
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    colorScheme: "light",
+    reducedMotion: "reduce",
+  });
+  if (signedIn) await context.addCookies([servers.session()]);
+  const page = await context.newPage();
+  page.on("pageerror", (error) => console.error(error));
+  try {
+    await page.goto(`${servers.origin}${path}`);
+    await run(page, servers);
+  } finally {
+    await context.close();
+    servers.stop();
+  }
+}
+
+/** Sign in on the sign-in screen, the way this OpenBot offers, as the person would. */
+async function signIn(page: Page, way: Way) {
+  if (way === "hosted") {
+    await page
+      .getByRole("heading", { level: 1, name: "Sign in to OpenBot Cloud" })
+      .waitFor();
+    await page
+      .getByRole("link", { name: "Sign in or create an account" })
+      .click();
+    await page
+      .getByRole("heading", { name: "Sign in to CopilotKit" })
+      .waitFor();
+  } else {
+    await page.getByRole("button", { name: "Continue with Google" }).click();
+    await page.getByRole("heading", { name: "Choose an account" }).waitFor();
+  }
+  await page
+    .getByRole("link", { name: "Continue as travis@example.com" })
+    .click();
+}
+
+/** The page they landed on, styled as the app draws it, saved when shots are asked for. */
+async function shoot(page: Page, name: string) {
+  if (!shots) return;
+  const classes = await page.evaluate(() =>
+    [...document.querySelectorAll("[class]")].flatMap((element) => [
+      ...element.classList,
+    ]),
+  );
+  await page.addStyleTag({
+    content: await stylesheet([...new Set(classes)]),
+  });
+  await page.evaluate(() => document.fonts.ready);
+  await still(page);
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot({ path: join(shots, `${name}.png`) });
+}
+
+/** Where the browser is now, without the origin. */
+const landed = (page: Page) => {
+  const url = new URL(page.url());
+  return `${url.pathname}${url.search}`;
+};
+const apiKeysPage = (page: Page) =>
+  page.getByRole("heading", { level: 1, name: "API keys" }).waitFor();
+const home = (page: Page) => page.locator("[data-app-home]").waitFor();
+
+describe("the page sign-in brings somebody back to", () => {
+  test("a path on this app, its query and fragment included", () => {
+    expect(signInReturnPath("/settings/api-keys")).toBe("/settings/api-keys");
+    expect(signInReturnPath("/settings/api-keys?from=desktop#keys")).toBe(
+      "/settings/api-keys?from=desktop#keys",
+    );
+    expect(signInReturnPath("/channel/c_1?message=m%202")).toBe(
+      "/channel/c_1?message=m%202",
+    );
+  });
+
+  test("nothing that leaves the app, and not home or sign-in itself", () => {
+    for (const outside of [
+      "https://evil.test/steal",
+      "http://openbot.test/settings",
+      "//evil.test/steal",
+      "/\\evil.test",
+      "/\t/evil.test",
+      "/\n/evil.test",
+      "javascript:alert(1)",
+      "settings/api-keys",
+      "",
+      "/",
+      "/sign",
+      "/sign?next=%2Fsettings",
+      `/${"a".repeat(2001)}`,
+      undefined,
+      42,
+    ])
+      expect(signInReturnPath(outside)).toBeUndefined();
+  });
+
+  test("an app's flow first, then the page, then the origin", () => {
+    const origin = "https://my.open.bot";
+    expect(resumeUrlFor(origin, "f 1", "/settings/api-keys")).toBe(
+      `${origin}/api/plugins/arcade/verify?flow_id=f%201`,
+    );
+    expect(resumeUrlFor(origin, undefined, "/settings/api-keys?from=x")).toBe(
+      `${origin}/settings/api-keys?from=x`,
+    );
+    expect(resumeUrlFor(origin, undefined, "//evil.test/steal")).toBe(origin);
+    expect(resumeUrlFor(origin, undefined, undefined)).toBe(origin);
+  });
+});
+
+describe.skipIf(!asked)("Signing in lands on the page that was opened", () => {
+  for (const way of ["hosted", "better-auth"] as const)
+    for (const engine of engines) {
+      test(`${way}: /settings/api-keys opened signed out, signed in, on /settings/api-keys with its query, in ${engine}`, async () => {
+        await withBrowser(
+          way,
+          engine,
+          "/settings/api-keys?from=desktop",
+          async (page, servers) => {
+            await signIn(page, way);
+            // Wherever sign-in lands, the API keys page or home, it is seen before it is judged.
+            await Promise.race([apiKeysPage(page), home(page)]);
+            await shoot(page, `sign-in-lands-${way}-api-keys-${engine}`);
+            expect(landed(page)).toBe("/settings/api-keys?from=desktop");
+            await apiKeysPage(page);
+            // The way in was asked to come back to that page, on this app.
+            expect(servers.asked).toEqual([
+              `${servers.origin}/settings/api-keys?from=desktop`,
+            ]);
+          },
+        );
+      }, 90_000);
+
+      test(`${way}: home opened signed out lands on home, as before, in ${engine}`, async () => {
+        await withBrowser(way, engine, "/", async (page, servers) => {
+          await page.waitForURL(`${servers.origin}/sign`);
+          await signIn(page, way);
+          await home(page);
+          expect(landed(page)).toBe("/");
+          expect(servers.asked).toEqual([servers.origin]);
+        });
+      }, 90_000);
+
+      for (const [name, outside] of [
+        ["another site", "https://evil.test/steal"],
+        ["another host's //address", "//evil.test/steal"],
+      ])
+        test(`${way}: ${name} as the return path is refused and lands on home, in ${engine}`, async () => {
+          await withBrowser(
+            way,
+            engine,
+            `/sign?next=${encodeURIComponent(outside)}`,
+            async (page, servers) => {
+              await signIn(page, way);
+              await home(page);
+              expect(landed(page)).toBe("/");
+              // Never asked to go anywhere but this app's own home.
+              expect(servers.asked).toEqual([servers.origin]);
+              if (outside.startsWith("https"))
+                await shoot(page, `sign-in-lands-${way}-outside-${engine}`);
+            },
+          );
+        }, 90_000);
+    }
+
+  for (const engine of engines)
+    test(`somebody already signed in who opens a sign-in link goes straight on to the page, in ${engine}`, async () => {
+      await withBrowser(
+        "hosted",
+        engine,
+        `/sign?next=${encodeURIComponent("/settings/api-keys?from=desktop")}`,
+        async (page, servers) => {
+          await apiKeysPage(page);
+          expect(landed(page)).toBe("/settings/api-keys?from=desktop");
+          expect(servers.asked).toEqual([]);
+        },
+        true,
+      );
+    }, 90_000);
+});

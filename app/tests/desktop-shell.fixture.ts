@@ -1,3 +1,4 @@
+import type { OnePasswordFilled } from "@/lib/desktop/onepassword";
 import type { ShellIpc } from "@/lib/desktop/shell";
 import type { DesktopSpeechEvent } from "@/lib/desktop/speech";
 
@@ -7,6 +8,7 @@ import type { DesktopSpeechEvent } from "@/lib/desktop/speech";
  * `transformCallback` and passed as `__CHANNEL__:<id>`; the desktop calls it with `{ message, index }` per event and
  * `{ end: true, index }` once it lets the channel go (tauri/src/ipc/channel.rs, Tauri 2.12). The events are the shapes
  * `speech::Event` serialises to, pinned on the Rust side (`events_are_shaped_as_the_page_reads_them`).
+ * Its 1Password commands answer as `onepassword` and `fill` say.
  */
 
 export type ShellCall = { command: string; args?: Record<string, unknown> };
@@ -24,6 +26,22 @@ export type DesktopShellOptions = {
    * so a test can plug a microphone in.
    */
   fails?: string;
+  /**
+   * What `onepassword_available` answers, or a function that answers each call (a rejection from it is a refusal
+   * by the shell, such as a permission the window lacks). Absent or null: rejects as Tauri does a command the
+   * desktop doesn't have, with its sentence as a string, which is what a desktop app from before 1Password fills
+   * answers.
+   */
+  onepassword?: { available?: boolean } | null | (() => Promise<unknown>);
+  /**
+   * How `onepassword_fill` answers, given the page's arguments. Absent: rejects as Tauri does a command the desktop
+   * doesn't have. Tauri reads the arguments before the command runs, so a call without a string `signInRequestId`
+   * is refused before `fill` is asked. Reject with a string to answer as the desktop does when it refuses: Tauri
+   * hands the page the command's error as is, a string and never an Error.
+   */
+  fill?: (
+    args: Record<string, unknown> | undefined,
+  ) => Promise<OnePasswordFilled>;
   /** Deliver each pair of channel messages the wrong way round, as two evaluations may land. */
   reorder?: boolean;
 };
@@ -99,6 +117,18 @@ export function installDesktopShell(options: DesktopShellOptions = {}) {
         case "speech_abort":
           deliver(Number(args?.session), [], true);
           return null;
+        case "onepassword_available": {
+          const answer = options.onepassword;
+          if (typeof answer === "function") return answer();
+          return answer ?? Promise.reject(notFound(name));
+        }
+        case "onepassword_fill":
+          if (!options.fill) return Promise.reject(notFound(name));
+          if (typeof args?.signInRequestId !== "string")
+            return Promise.reject(
+              `invalid args \`signInRequestId\` for command \`${name}\`: command ${name} missing required key signInRequestId`,
+            );
+          return options.fill(args);
         default:
           return null;
       }
@@ -106,6 +136,11 @@ export function installDesktopShell(options: DesktopShellOptions = {}) {
   };
   (window as Internals).__TAURI_INTERNALS__ = shell;
   return { shell, calls };
+}
+
+/** Tauri's refusal of a command the desktop app doesn't have (tauri/src/ipc/authority.rs, Tauri 2.12). */
+export function notFound(command: string) {
+  return `openbot-desktop.${command} not allowed. Command not found`;
 }
 
 export function removeDesktopShell() {

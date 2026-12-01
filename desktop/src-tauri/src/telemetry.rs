@@ -484,6 +484,18 @@ impl Telemetry {
                     .lock()
                     .map_err(|_| TelemetryError::Poisoned)? = None;
             }
+            // A connection to an OpenBot that runs elsewhere ends setup on this computer: a quit
+            // afterwards is not `setup_abandoned`. Not `activated`, since nothing started here.
+            EventData::OpenbotConnect {
+                outcome: ConnectOutcome::Completed,
+                ..
+            } => {
+                state.last_step = None;
+                *self
+                    .session_last_step_viewed
+                    .lock()
+                    .map_err(|_| TelemetryError::Poisoned)? = None;
+            }
             _ => {
                 *self
                     .session_last_step_viewed
@@ -1212,8 +1224,8 @@ pub enum EventData {
         to_version: AppVersion,
     },
     /// OpenBot for Business, with its booking calendar, came on screen because the person picked
-    /// it (`BusinessBooker`): on the first screen or in Move to Cloud. Said once for each each time
-    /// the setup window's page loads.
+    /// it (`BusinessBooker`): on the first screen or in Move to Cloud. Said once for each place each
+    /// time the setup window's page loads.
     BusinessOpened {
         place: BusinessPlace,
     },
@@ -1222,6 +1234,44 @@ pub enum EventData {
     BusinessBooked {
         place: BusinessPlace,
     },
+    /// The first screen's connection to an OpenBot that runs elsewhere (`useConnectToOpenBot`), on
+    /// a first setup or when a later launch shows that screen again (a sign-in that ended, or a
+    /// choice made again from Settings): `started` when the person presses Sign in or Connect, then `completed`, `failed` or
+    /// `cancelled` with how long it took. Never the address or what went wrong.
+    OpenbotConnect {
+        screen: ConnectScreen,
+        outcome: ConnectOutcome,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration_ms: Option<u64>,
+    },
+    /// What the Account step's check measured of the engine local setup runs on, against what
+    /// setup needs (`desktop_telemetry::engine_measured`): once a launch, and again only when its
+    /// CPUs or memory change. Numbers and booleans only, never the engine's name or a drive.
+    EngineMeasured {
+        resources: Resources,
+    },
+}
+
+/// Which of the first screen's ways to an OpenBot that runs elsewhere a connection was made on.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectScreen {
+    /// OpenBot Cloud's sign-in.
+    Cloud,
+    /// A company's OpenBot, by its address: the `connect_openbot` step.
+    ConnectOpenbot,
+}
+
+/// How a connection from the first screen went.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectOutcome {
+    Started,
+    /// Signed in: that OpenBot is shown in this window.
+    Completed,
+    Failed,
+    /// The person pressed Cancel while the browser was waited on.
+    Cancelled,
 }
 
 /// Where the setup window drew OpenBot for Business's booker, by the name its calendar is tagged
@@ -1259,6 +1309,8 @@ impl EventData {
             Self::UpdateRestored { .. } => "oss.desktop.update_restored",
             Self::BusinessOpened { .. } => "oss.desktop.business_opened",
             Self::BusinessBooked { .. } => "oss.desktop.business_booked",
+            Self::OpenbotConnect { .. } => "oss.desktop.openbot_connect",
+            Self::EngineMeasured { .. } => "oss.desktop.engine_measured",
         }
     }
 }
@@ -1839,6 +1891,13 @@ pub fn schema_json() -> serde_json::Value {
         "ask",
         "connect_openbot",
     ];
+    // `Resources`, the same in `setup_failed` and `engine_measured`.
+    let resources = serde_json::json!({
+        "cpu_short": "bool", "memory_short": "bool", "disk_short": "bool", "disk_nearly_full": "bool",
+        "cpu_needed_millis": "u64", "cpu_available_millis": "option_u64",
+        "memory_needed_mib": "u64", "memory_available_mib": "option_u64",
+        "disk_needed_mib": "u64", "disk_available_mib": "option_u64"
+    });
     serde_json::json!({
         "schema_version": STATE_SCHEMA_VERSION,
         "event_name_prefix": "oss.desktop.",
@@ -1871,12 +1930,7 @@ pub fn schema_json() -> serde_json::Value {
                 "failing_step": FAILING_STEPS,
                 "cli_reason": CLI_REASONS,
                 "cli_failure": CLI_FAILURES,
-                "resources": {
-                    "cpu_short": "bool", "memory_short": "bool", "disk_short": "bool", "disk_nearly_full": "bool",
-                    "cpu_needed_millis": "u64", "cpu_available_millis": "option_u64",
-                    "memory_needed_mib": "u64", "memory_available_mib": "option_u64",
-                    "disk_needed_mib": "u64", "disk_available_mib": "option_u64"
-                }
+                "resources": resources.clone()
             },
             "activated": {},
             "setup_abandoned": { "step": steps },
@@ -1917,7 +1971,13 @@ pub fn schema_json() -> serde_json::Value {
                 "to_version": { "pattern": APP_VERSION_PATTERN }
             },
             "business_opened": { "place": ["welcome", "move_to_cloud"] },
-            "business_booked": { "place": ["welcome", "move_to_cloud"] }
+            "business_booked": { "place": ["welcome", "move_to_cloud"] },
+            "openbot_connect": {
+                "screen": ["cloud", "connect_openbot"],
+                "outcome": ["started", "completed", "failed", "cancelled"],
+                "duration_ms": "option_u64"
+            },
+            "engine_measured": { "resources": resources }
         },
         // Sent beside the context on every event: the install id the event is sent under, which
         // the server's events carry as their own `deployment_id`.
@@ -2318,6 +2378,161 @@ mod tests {
             schema_json()["events"]["business_booked"],
             serde_json::json!({ "place": ["welcome", "move_to_cloud"] })
         );
+    }
+
+    /// The first screen's connection to an OpenBot elsewhere: a closed screen, a closed outcome and
+    /// how long it took, so no address, host or sentence about what went wrong can ride along.
+    #[test]
+    fn openbot_connect_carries_only_its_screen_outcome_and_time() {
+        for screen in ["cloud", "connect_openbot"] {
+            for outcome in ["started", "completed", "failed", "cancelled"] {
+                let sent = serde_json::json!({
+                    "kind": "openbot_connect",
+                    "screen": screen,
+                    "outcome": outcome
+                });
+                let event = serde_json::from_value::<EventData>(sent.clone())
+                    .expect("a connection event is refused");
+                assert_eq!(event.event_name(), "oss.desktop.openbot_connect");
+                assert_eq!(serde_json::to_value(&event).unwrap(), sent);
+            }
+        }
+        let timed = serde_json::json!({
+            "kind": "openbot_connect",
+            "screen": "cloud",
+            "outcome": "completed",
+            "duration_ms": 18_400
+        });
+        assert_eq!(
+            serde_json::to_value(serde_json::from_value::<EventData>(timed.clone()).unwrap())
+                .unwrap(),
+            timed
+        );
+        for refused in [
+            serde_json::json!({ "kind": "openbot_connect", "screen": "account_menu", "outcome": "started" }),
+            serde_json::json!({ "kind": "openbot_connect", "screen": "cloud", "outcome": "connected" }),
+            serde_json::json!({ "kind": "openbot_connect", "screen": "cloud" }),
+            serde_json::json!({
+                "kind": "openbot_connect",
+                "screen": "connect_openbot",
+                "outcome": "failed",
+                "address": "https://openbot.example.com"
+            }),
+            serde_json::json!({
+                "kind": "openbot_connect",
+                "screen": "cloud",
+                "outcome": "completed",
+                "email": "someone@example.invalid"
+            }),
+            serde_json::json!({
+                "kind": "openbot_connect",
+                "screen": "cloud",
+                "outcome": "completed",
+                "connected_at": "2026-11-30T22:00:00Z"
+            }),
+            serde_json::json!({
+                "kind": "openbot_connect",
+                "screen": "cloud",
+                "outcome": "failed",
+                "duration_ms": "18 seconds"
+            }),
+        ] {
+            assert!(serde_json::from_value::<EventData>(refused).is_err());
+        }
+        assert_eq!(
+            schema_json()["events"]["openbot_connect"],
+            serde_json::json!({
+                "screen": ["cloud", "connect_openbot"],
+                "outcome": ["started", "completed", "failed", "cancelled"],
+                "duration_ms": "option_u64"
+            })
+        );
+    }
+
+    /// The engine as measured, against what setup needs: the closed `Resources` and nothing else,
+    /// so no engine name, drive, path or hostname can ride along.
+    #[test]
+    fn engine_measured_carries_only_resources() {
+        let sent = serde_json::json!({
+            "kind": "engine_measured",
+            "resources": {
+                "cpu_short": false,
+                "memory_short": true,
+                "disk_short": false,
+                "cpu_needed_millis": 4000,
+                "cpu_available_millis": 8000,
+                "memory_needed_mib": 8192,
+                "memory_available_mib": 4096,
+                "disk_needed_mib": 40960,
+                "disk_available_mib": 120000
+            }
+        });
+        let event = serde_json::from_value::<EventData>(sent.clone()).unwrap();
+        assert_eq!(event.event_name(), "oss.desktop.engine_measured");
+        assert_eq!(serde_json::to_value(&event).unwrap(), sent);
+        for (field, value) in [
+            ("drive", serde_json::json!("C:\\Users\\someone")),
+            ("hostname", serde_json::json!("someones-macbook")),
+            ("engine", serde_json::json!("podman")),
+        ] {
+            let mut private = sent.clone();
+            private["resources"][field] = value.clone();
+            assert!(serde_json::from_value::<EventData>(private).is_err());
+            let mut beside = sent.clone();
+            beside[field] = value;
+            assert!(serde_json::from_value::<EventData>(beside).is_err());
+        }
+        let mut worded = sent.clone();
+        worded["resources"]["memory_available_mib"] = serde_json::json!("4 GB");
+        assert!(serde_json::from_value::<EventData>(worded).is_err());
+        assert!(serde_json::from_value::<EventData>(
+            serde_json::json!({ "kind": "engine_measured" })
+        )
+        .is_err());
+        // One `Resources` schema, the same in both events.
+        assert_eq!(
+            schema_json()["events"]["engine_measured"]["resources"],
+            schema_json()["events"]["setup_failed"]["resources"]
+        );
+    }
+
+    /// With usage data off, neither new event is kept or sent.
+    #[test]
+    fn opt_out_keeps_no_connection_or_engine_event() {
+        let dir = temp_dir("connect-engine-opt-out");
+        let telemetry = Telemetry::open_with_env(
+            &dir,
+            context("1.2.3", Engine::None),
+            enabled("http://127.0.0.1:9/ingest".to_string()),
+            EnvOverride::Disabled,
+        )
+        .unwrap();
+        telemetry
+            .record(EventData::OpenbotConnect {
+                screen: ConnectScreen::Cloud,
+                outcome: ConnectOutcome::Completed,
+                duration_ms: Some(1),
+            })
+            .unwrap();
+        telemetry
+            .record(EventData::EngineMeasured {
+                resources: Resources {
+                    cpu_short: false,
+                    memory_short: false,
+                    disk_short: false,
+                    disk_nearly_full: false,
+                    cpu_needed_millis: 4000,
+                    cpu_available_millis: Some(8000),
+                    memory_needed_mib: 8192,
+                    memory_available_mib: Some(16384),
+                    disk_needed_mib: 40960,
+                    disk_available_mib: None,
+                },
+            })
+            .unwrap();
+        telemetry.flush().unwrap();
+        assert!(telemetry.install_id().is_none());
+        assert!(!state_path(&dir).exists());
     }
 
     #[test]
@@ -3112,6 +3327,59 @@ mod tests {
             .queue
             .iter()
             .any(|event| matches!(event.data, EventData::SetupAbandoned { .. })));
+    }
+
+    /// Signed in to OpenBot Cloud from the first screen, then quit: setup ended with the
+    /// connection, so the quit is not an abandonment. A go that only started still is.
+    #[test]
+    fn a_completed_connection_ends_setup_so_a_quit_is_not_abandonment() {
+        for (outcomes, abandoned) in [
+            (
+                vec![ConnectOutcome::Started, ConnectOutcome::Completed],
+                false,
+            ),
+            (vec![ConnectOutcome::Started], true),
+            (vec![ConnectOutcome::Started, ConnectOutcome::Failed], true),
+        ] {
+            let dir = temp_dir("connect-then-quit");
+            let telemetry = Telemetry::open_with_env(
+                &dir,
+                context("1.2.3", Engine::None),
+                Config::disabled_for_tests(),
+                EnvOverride::Enabled,
+            )
+            .unwrap();
+            telemetry
+                .record(EventData::StepViewed {
+                    step: Step::Welcome,
+                })
+                .unwrap();
+            for outcome in &outcomes {
+                telemetry
+                    .record(EventData::OpenbotConnect {
+                        screen: ConnectScreen::Cloud,
+                        outcome: *outcome,
+                        duration_ms: None,
+                    })
+                    .unwrap();
+            }
+            telemetry.shutdown().unwrap();
+            let state = telemetry.snapshot().unwrap();
+            assert_eq!(
+                state.queue.iter().any(|event| matches!(
+                    event.data,
+                    EventData::SetupAbandoned {
+                        step: Step::Welcome
+                    }
+                )),
+                abandoned,
+                "{outcomes:?}"
+            );
+            assert!(!state
+                .queue
+                .iter()
+                .any(|event| matches!(event.data, EventData::Activated)));
+        }
     }
 
     #[test]

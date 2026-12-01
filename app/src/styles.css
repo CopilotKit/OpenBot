@@ -3,7 +3,7 @@
 @import "shadcn/tailwind.css";
 /* Composer chips/dropdown. Reads the shadcn tokens declared below, so it themes itself. */
 @import "prompt-area/tailwind.css";
-@import "@fontsource-variable/inter";
+@import "@fontsource-variable/figtree";
 @import "./theme.css";
 @import "./skins/skins.css";
 
@@ -17,6 +17,132 @@
 @source "../node_modules/@streamdown/code/dist/*.js";
 /* And its maths plugin, likewise. */
 @source "../node_modules/@streamdown/math/dist/*.js";
+
+/* Conversation prose uses the chat type scale and keeps embedded code in one surface. */
+[data-reply-prose] [data-streamdown^="heading-"] {
+  margin-block: 1.2em 0.35em;
+  line-height: 1.3;
+}
+
+[data-reply-prose] > :first-child > [data-streamdown^="heading-"]:first-child {
+  margin-block-start: 0;
+}
+
+[data-reply-prose] [data-streamdown="heading-1"] {
+  font-size: 1.35em;
+}
+
+[data-reply-prose] [data-streamdown="heading-2"] {
+  font-size: 1.2em;
+}
+
+[data-reply-prose] [data-streamdown="heading-3"] {
+  font-size: 1.08em;
+}
+
+[data-reply-prose] [data-streamdown="list-item"] {
+  padding-block: 0.125em;
+}
+
+[data-reply-prose] [data-streamdown="blockquote"] {
+  border-inline-start: 1px solid var(--border);
+  font-style: normal;
+}
+
+[data-reply-prose] [data-streamdown="code-block"] {
+  background: var(--card);
+  gap: 0;
+  padding: 0;
+}
+
+[data-reply-prose] [data-streamdown="code-block-header"],
+[data-reply-prose]
+  [data-streamdown="code-block"]
+  > div:has(> [data-streamdown="code-block-actions"]) {
+  height: 2.5rem;
+  padding-inline: 0.75rem;
+}
+
+/* Streamdown positions its sticky toolbar over a padded header. Match the header
+ * height here so the toolbar stays centered when the outer padding is removed. */
+[data-reply-prose]
+  [data-streamdown="code-block"]
+  > div:has(> [data-streamdown="code-block-actions"]) {
+  margin-block-start: -2.5rem;
+}
+
+[data-reply-prose] [data-streamdown="code-block-body"] {
+  background: transparent;
+  border: 0;
+}
+
+[data-reply-prose] [data-streamdown="code-block-actions"] {
+  background: var(--card);
+  border: 0;
+  gap: 0.25rem;
+  padding: 0;
+  backdrop-filter: none;
+}
+
+[data-reply-prose] [data-streamdown="table-wrapper"] {
+  min-width: 0;
+  gap: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+[data-reply-prose] [data-streamdown="table-wrapper"] > div:has(> table) {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+[data-reply-prose] [data-streamdown="table-header"] {
+  background: transparent;
+}
+
+[data-reply-prose] [data-slot="markdown-table-actions"] + div th {
+  padding-block-start: 0.125rem;
+}
+
+[data-reply-prose]
+  :is(
+    [data-streamdown="code-block-actions"],
+    [data-slot="markdown-table-actions"]
+  )
+  button:has(> svg) {
+  display: inline-grid;
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  place-items: center;
+}
+
+[data-reply-prose] [data-streamdown="table"] :is(th, td):first-child {
+  padding-inline-start: 0;
+}
+
+[data-reply-prose] [data-streamdown="table"] :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
+[data-reply-prose]
+  :is([data-streamdown="code-block-actions"], [data-streamdown="table-wrapper"])
+  button {
+  border-radius: var(--radius-md);
+}
+
+:is(
+    [data-reply-actions],
+    [data-reply-prose]
+      :is(
+        [data-streamdown="code-block-actions"],
+        [data-streamdown="table-wrapper"]
+      )
+  )
+  button:focus-visible {
+  outline: 2px solid var(--ring);
+}
 
 /*
  * Maths a Bot writes, drawn by KaTeX (lib/math-plugin.ts). KaTeX's own fonts set the formula, as
@@ -132,6 +258,40 @@
 }
 
 /*
+ * Where a picture a Bot is making will be (`GeneratedImageCard`): a wide, soft band of light crosses
+ * the muted placeholder on a slow diagonal, so the card reads as being painted, not stuck. The band
+ * is the foreground at a low strength, so it shows on the muted fill in either theme. Reduced motion
+ * leaves the placeholder still.
+ */
+.image-painting {
+  background-image: linear-gradient(
+    115deg,
+    transparent 30%,
+    color-mix(in oklch, var(--foreground) 7%, transparent) 50%,
+    transparent 70%
+  );
+  background-size: 250% 100%;
+  background-repeat: no-repeat;
+  animation: image-painting 2.4s linear infinite;
+}
+
+@keyframes image-painting {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .image-painting {
+    animation: none;
+    background-image: none;
+  }
+}
+
+/*
  * A progress bar with no value (`<Progress value={null}>`): something is under way and nothing knows
  * how far it has got, such as a Bot's computer starting. A short segment travels the track and goes
  * round again. Unlayered, like the shimmer above, so it outranks the indicator's own width.
@@ -168,7 +328,12 @@
   }
 }
 
-.tool-line[open] .tool-line-chevron {
+/* Keep closed content out of layout even when WebKit gives nested disclosures a box. */
+.tool-line:not([open]) > :not(summary) {
+  display: none;
+}
+
+.tool-line[open] > summary > .tool-line-chevron {
   transform: rotate(90deg);
 }
 
@@ -457,6 +622,13 @@
  * Home's first view of a visit (`useHomeIntro` in components/home/home-field.tsx): the heading, the
  * message box and Explore Bots rise in from a slight blur, one after another, while the orb's field
  * draws itself behind them. Not at all with less motion asked for.
+ *
+ * The blur ends at `blur(0)`, not `none`. WebKit on Linux (WPE, which the WebKit tests run in)
+ * crashed its web process now and then while the rise ran, from `blur(4px)` to `none` with the
+ * transform beside it: a null pointer in its compositor thread (`ThreadedCompositor`) as it painted
+ * the layers. Each half alone never crashed it, nor did the same blur ended at `blur(0)`, which
+ * draws the same. The rise fills backwards only, so once it is over nothing of it is left on the
+ * page, `blur(0)` included, exactly as `none` left it.
  */
 @keyframes home-rise {
   from {
@@ -467,11 +639,19 @@
   to {
     opacity: 1;
     transform: none;
-    filter: none;
+    filter: blur(0);
   }
 }
+/*
+ * Filled BACKWARDS, not both: held at its first frame through the delay, then let go. An animation of
+ * `transform` or `filter` that still applies makes the element the frame fixed elements inside it
+ * are placed in, and the box's `/` and `@` menus are fixed at the caret's place in the window: held
+ * at its last frame, the rise moved them as far from the box as the box is from the window's corner,
+ * off the screen (home-holds-still.test.tsx, "Home's / menu"). The last frame is the element's own
+ * look, so letting go of it changes nothing that can be seen.
+ */
 .home-intro [data-intro] {
-  animation: home-rise 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: home-rise 700ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 .home-intro [data-intro="heading"] {
   animation-delay: 150ms;

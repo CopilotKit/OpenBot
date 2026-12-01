@@ -54,7 +54,22 @@ export type SetupEvent =
    * calendar: where, and nothing else (`BusinessBooker`).
    */
   | { kind: "business_opened"; place: DesktopBusinessPlace }
-  | { kind: "business_booked"; place: DesktopBusinessPlace };
+  | { kind: "business_booked"; place: DesktopBusinessPlace }
+  /*
+   * The first screen's connection to an OpenBot that runs elsewhere, by the screen it was made on:
+   * OpenBot Cloud's sign-in (`cloud`) or a company's OpenBot by its address (`connect_openbot`).
+   * How it went and how long it took, and nothing else: never the address (`useConnectToOpenBot`).
+   */
+  | {
+      kind: "openbot_connect";
+      screen: ConnectScreen;
+      // `completed` is the shell's own to say (`connect_to_openbot`), and refused from here.
+      outcome: "started" | "failed" | "cancelled";
+      duration_ms?: number;
+    };
+
+/** The first screen's two ways to connect to an OpenBot that runs elsewhere. */
+export type ConnectScreen = "cloud" | "connect_openbot";
 
 export function harnessChoiceEvent(id: string): SetupEvent | null {
   // Match values rather than indexing with an arbitrary string, including prototype keys.

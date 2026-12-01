@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { IconClock } from "@tabler/icons-react";
 import { cleanup, render } from "@testing-library/react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { IconClock } from "@/components/icons";
 import { RoutineTile } from "@/components/routines/routine-tile";
 import { ORB_NAMES, TILE_FIELDS, TILE_INK } from "@/lib/orb-look";
 import { settleReactWork } from "./settle-react-work";

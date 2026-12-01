@@ -472,6 +472,11 @@ policies apply. See [OpenAI WebRTC](https://developers.openai.com/api/docs/guide
 | `OKTA_OAUTH_CLIENT_SECRET`   | Okta client secret.                                                                    |
 | `OKTA_OAUTH_ISSUER`          | Which Okta, for example `https://example.okta.com/oauth2/default`.                     |
 | `OKTA_OAUTH_SCOPES`          | Optional. The scopes sign-in asks for, separated by spaces or commas, always including `openid`. Unset, it asks for `openid profile email`; set `openid` for a provider that grants nothing else. |
+| `APPLE_OAUTH_CLIENT_ID`      | Sign in with Apple's Services ID, such as `com.example.openbot.web`. See [Sign in with Apple](#sign-in-with-apple). |
+| `APPLE_OAUTH_TEAM_ID`        | Your Apple Developer team id.                                                          |
+| `APPLE_OAUTH_KEY_ID`         | The id of the Sign in with Apple key.                                                  |
+| `APPLE_OAUTH_PRIVATE_KEY`    | The contents of that key's `.p8` file. The server makes the client secret Apple asks for from it; there is no secret to copy from Apple. |
+| `APPLE_OAUTH_APP_BUNDLE_IDENTIFIER` | Optional. An iPhone app's bundle id, so sign-in from that app's own Sign in with Apple is accepted as well as the web's. |
 | `BETTER_AUTH_SECRET`         | At least 32 characters. Required with any provider.                                    |
 | `BETTER_AUTH_URL`            | Public API server base URL, where OAuth callbacks return. Required with any provider.  |
 | `TRUSTED_ORIGINS`            | Comma-separated app origins accepted by the API, plus every host in a registered OIDC provider's discovery document. Unset, sign-in accepts the app on port 3010 at `127.0.0.1`, `[::1]` and `localhost`. |
@@ -592,7 +597,8 @@ to delete a recording, or a Learning space that still holds one, so nobody can d
 from OpenBot, and a person's recordings stay in Intelligence after they are removed from OpenBot.
 
 **Any one provider turns sign-in on**, and several may be configured at once. Each provider's id and
-secret must be set together, Okta additionally needs its issuer, and any of them requires
+secret must be set together, Okta additionally needs its issuer, Apple needs its Services ID, team
+id, key id and private key together, and any of them requires
 `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `INITIAL_ADMIN_EMAILS`. Every incomplete combination is
 refused at start-up rather than at somebody's first attempt to sign in, and so are the leftovers of
 one: `BETTER_AUTH_SECRET` or `BETTER_AUTH_URL` with no provider, and `OKTA_OAUTH_ISSUER` or
@@ -618,7 +624,7 @@ added it. The client secret and any SAML signing material are encrypted at rest 
 `KEY_ENCRYPTION_KEY`.
 
 The redirect URI to register with each provider is `<BETTER_AUTH_URL>/api/auth/callback/<provider>`,
-where `<provider>` is `google`, `microsoft` or `okta`.
+where `<provider>` is `google`, `microsoft`, `okta` or `apple`.
 
 `OPENBOT_PUBLIC_URL` and `OPENBOT_APP_URL` matter only for a connector each person connects their own account to, such as Google Drive.
 
@@ -627,6 +633,41 @@ where `<provider>` is `google`, `microsoft` or `okta`.
 `OPENBOT_APP_URL` is where the callback sends the person afterwards. It is a separate setting because the app and the API are separate addresses: locally the app is Vite on `3010` and the API is `3001`, so a relative redirect would land on the API, which serves no pages. A deployment serving both from one origin can leave it unset.
 
 A [Composio](plugins/composio.md) app needs `OPENBOT_APP_URL` and nothing else of the two: the consent lives at the broker, so no redirect URI of ours is registered anywhere, but the address Composio returns somebody to has to be absolute and this is where it comes from. Connecting a brokered account refuses where it resolves to nothing, rather than sending somebody to a consent screen with no way back.
+
+### Sign in with Apple
+
+The sign-in screen offers Continue with Apple once `APPLE_OAUTH_CLIENT_ID`, `APPLE_OAUTH_TEAM_ID`,
+`APPLE_OAUTH_KEY_ID` and `APPLE_OAUTH_PRIVATE_KEY` are set. Everything they name is made in your
+Apple Developer account, under Certificates, Identifiers & Profiles.
+
+1. **An App ID with Sign in with Apple.** Turn on the Sign in with Apple capability for it.
+2. **A Services ID, for the web.** Turn on Sign in with Apple for it, with that App ID as its primary,
+   and configure it with the domain OpenBot is reached at and the return URL
+   `<BETTER_AUTH_URL>/api/auth/callback/apple`. Its identifier is `APPLE_OAUTH_CLIENT_ID`.
+3. **A key.** Create a key with Sign in with Apple, for the same App ID, and download its `.p8`
+   file; Apple lets you download it once. Its key id is `APPLE_OAUTH_KEY_ID`, the file's contents are
+   `APPLE_OAUTH_PRIVATE_KEY`, and `APPLE_OAUTH_TEAM_ID` is the team id shown on your developer
+   account. Apple has no client secret to copy: the server makes the one Apple asks for from this
+   key itself.
+
+**Apple needs HTTPS on a real domain.** It accepts no `localhost`, no IP address and no plain
+`http://` as a domain or return URL, so Apple sign-in can't be tried at `http://localhost:3001`.
+Use the deployment's own address, or a tunnel with a valid certificate.
+
+**Apple comes back by posting a form.** Apple returns somebody to the return URL by submitting a form
+from `https://appleid.apple.com`, another site than OpenBot's. The server trusts that origin for
+Apple's callback by itself, so it does not go in `TRUSTED_ORIGINS`.
+
+**Register where OpenBot's mail comes from.** Somebody signing in can choose Hide My Email, and
+OpenBot then gets an address at `privaterelay.appleid.com` that forwards to theirs. Apple forwards
+mail to those addresses only from sources you register: under Services, configure Sign in with Apple
+for Email Communication and add the domain or address OpenBot's mail is sent from. The domain needs
+an SPF record, and DKIM where your mail provider sends from its own domain. Mail from a source that
+isn't registered bounces, so invitations and notices never reach people who hid their address.
+See Apple's [Configure private email relay service](https://developer.apple.com/help/account/capabilities/configure-private-email-relay-service/).
+
+`APPLE_OAUTH_APP_BUNDLE_IDENTIFIER` is only for an iPhone app that signs people in with Apple
+itself: its bundle id, so the server accepts that app's sign-in as well as the web's.
 
 ### Company systems behind Microsoft Entra
 

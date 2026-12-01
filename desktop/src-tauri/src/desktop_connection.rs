@@ -19,27 +19,56 @@ pub fn client() -> Result<Client, String> {
         .map_err(|error| format!("Could not create connection status client: {error}"))
 }
 
-pub fn poll(client: &Client, port: u16, token: &str) -> Result<Option<Connection>, String> {
+/// Why a poll gave no status.
+#[derive(Debug, PartialEq, Eq)]
+pub enum PollFailure {
+    /// The server answered 429: over its limit, and to be asked again after this long
+    /// (`rate_limited`). It answered, so it is not a server that has gone quiet.
+    Busy(std::time::Duration),
+    /// No answer, or one that was not a status.
+    Failed(String),
+}
+
+impl std::fmt::Display for PollFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Busy(wait) => write!(
+                f,
+                "Connection status request was over the server's limit; asked again in {}s.",
+                wait.as_secs()
+            ),
+            Self::Failed(said) => f.write_str(said),
+        }
+    }
+}
+
+pub fn poll(client: &Client, port: u16, token: &str) -> Result<Option<Connection>, PollFailure> {
+    let failed = |said: String| PollFailure::Failed(said);
     let response = client
         .get(format!(
             "http://127.0.0.1:{port}/api/desktop/connection-failure"
         ))
         .header("x-openbot-desktop-host-token", token)
         .send()
-        .map_err(|error| format!("Connection status request failed: {error}"))?;
+        .map_err(|error| failed(format!("Connection status request failed: {error}")))?;
     // Older installed payloads have no status endpoint. This is a capability check, not auth.
     if response.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok(None);
     }
+    if openbot_desktop_lib::rate_limited::is(response.status().as_u16()) {
+        return Err(PollFailure::Busy(openbot_desktop_lib::rate_limited::wait(
+            response.headers(),
+        )));
+    }
     if !response.status().is_success() {
-        return Err(format!(
+        return Err(failed(format!(
             "Connection status request returned HTTP {}.",
             response.status()
-        ));
+        )));
     }
     let failure = response
         .json::<Option<Failure>>()
-        .map_err(|_| "Connection status response was invalid.".to_string())?;
+        .map_err(|_| failed("Connection status response was invalid.".to_string()))?;
     match failure {
         None => Ok(None),
         Some(Failure { connection, code }) => match (connection.as_str(), code.as_str()) {
@@ -47,7 +76,9 @@ pub fn poll(client: &Client, port: u16, token: &str) -> Result<Option<Connection
             ("intelligence", "intelligence_authentication_failed") => {
                 Ok(Some(Connection::Intelligence))
             }
-            _ => Err("Connection status response contained an unsupported failure.".into()),
+            _ => Err(failed(
+                "Connection status response contained an unsupported failure.".into(),
+            )),
         },
     }
 }
@@ -116,5 +147,32 @@ mod tests {
             server.join().unwrap();
             assert_eq!(result.map_err(|_| ()), expected);
         }
+    }
+
+    /// A server over its limit answered: the watcher is told how long to wait, never that the
+    /// server stopped answering.
+    #[test]
+    fn a_429_says_how_long_to_wait_and_is_not_a_silent_server() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line == "\r\n" || line.is_empty() {
+                    break;
+                }
+            }
+            let body = r#"{"type":"https://open.bot/errors/rate-limited","title":"Too Many Requests","status":429,"code":"RATE_LIMITED","detail":"Too many call attempts. Try again in a moment."}"#;
+            write!(stream, "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/problem+json\r\nRetry-After: 7\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        });
+        let result = poll(&client().unwrap(), port, "synthetic-run-token");
+        server.join().unwrap();
+        assert_eq!(
+            result,
+            Err(PollFailure::Busy(std::time::Duration::from_secs(7)))
+        );
     }
 }

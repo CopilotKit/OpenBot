@@ -20,6 +20,7 @@ import { CodingTools } from "./coding-tools";
 import { ComputerTools } from "./computer-tools";
 import { EscalationTool } from "./escalation-tool";
 import { GalleryTools } from "./gallery-tools";
+import { GenerateImageTool } from "./generate-image-tool";
 import { GENERATIVE_UI_DESIGN_SKILL } from "./generative-ui";
 import { HandoffTool } from "./handoff-tool";
 import { OrchestrationTools } from "./orchestration-tools";
@@ -100,6 +101,8 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
         <OrchestrationTools />
         {/* A Bot offering a check-in on what the two of them just looked at. Runs on the server. */}
         <CheckInOfferTool />
+        {/* A Bot making a picture: its card, from the call and its stored answer. Runs on the server. */}
+        <GenerateImageTool />
         {/* A coding harness Bot's own tools, which it runs itself: commands, diffs and its plan. */}
         <CodingTools />
         {/* Gallery tools are registered once; their handlers ask about the Bot that made the call (see botOfCall). */}

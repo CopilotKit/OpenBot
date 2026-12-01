@@ -65,6 +65,8 @@ const request = (
   appTitle: "Gmail",
   kind: "grant",
   status: "pending",
+  note: null,
+  urgent: false,
   agentId: "expenses",
   botName: "Expenses",
   requestedBy: "u_ada",
@@ -146,7 +148,7 @@ function serving(options: {
   return sent;
 }
 
-function draw(Page: () => ReactNode) {
+function draw(Page: () => ReactNode, at = "/") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -173,12 +175,15 @@ function draw(Page: () => ReactNode) {
   });
   const router = createRouter({
     routeTree: root.addChildren([page, app, composio, bot]),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    history: createMemoryHistory({ initialEntries: [at] }),
   });
-  return render(
-    <QueryClientProvider client={client}>
-      <RouterProvider router={router as never} />
-    </QueryClientProvider>,
+  return Object.assign(
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router as never} />
+      </QueryClientProvider>,
+    ),
+    { client },
   );
 }
 
@@ -494,4 +499,76 @@ test("the inbox reads every page of waiting requests, and counts them all", asyn
   expect(await view.findByText("Give Notion to Expenses")).toBeTruthy();
   const gmail = within(await view.findByTestId("plugin-composio-gmail"));
   expect(gmail.getByText("2 requests")).toBeTruthy();
+});
+
+/*
+ * Every notice about a request links to Admin, Apps with `?request=`: the push, the email, Slack,
+ * Teams and OpenBot's own. The link lands on that request's row, marked and focused, so the admin
+ * answers the one they were told about. One that is no longer waiting says so, in one line.
+ */
+test("a notice's link opens Apps at its request: scrolled to, marked and focused", async () => {
+  const scrolled: string[] = [];
+  const scroll = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+    scrolled.push(this.getAttribute("data-request") ?? "");
+  };
+  try {
+    serving({
+      requests: [
+        request(),
+        request({ id: "req_2", appKey: "notion", appTitle: "Notion" }),
+      ],
+    });
+    const Page = PluginsIndexRoute.options.component as () => ReactNode;
+    const view = draw(Page, "/?request=req_2");
+    const row = (await view.findByText("Give Notion to Expenses")).closest(
+      "[data-request]",
+    ) as HTMLElement;
+    await waitFor(() => expect(document.activeElement).toBe(row));
+    expect(row.getAttribute("aria-current")).toBe("true");
+    expect(row.hasAttribute("data-marked")).toBe(true);
+    expect(scrolled).toEqual(["req_2"]);
+    // Only that one: the other request reads as every row does.
+    const other = view
+      .getByText("Give Gmail to Expenses")
+      .closest("[data-request]") as HTMLElement;
+    expect(other.hasAttribute("data-marked")).toBe(false);
+    expect(view.queryByRole("status")).toBeNull();
+  } finally {
+    HTMLElement.prototype.scrollIntoView = scroll;
+  }
+});
+
+test("a notice's link to a request no longer waiting says so, above whatever is", async () => {
+  serving({ requests: [request()] });
+  const Page = PluginsIndexRoute.options.component as () => ReactNode;
+  const view = draw(Page, "/?request=req_gone");
+  expect((await view.findByRole("status")).textContent).toBe(
+    "That request isn't waiting anymore. It was approved, dismissed, or closed.",
+  );
+  expect(view.getByText("Give Gmail to Expenses")).toBeTruthy();
+});
+
+test("with nothing waiting at all, the link still says its request isn't", async () => {
+  serving({ requests: [] });
+  const Page = PluginsIndexRoute.options.component as () => ReactNode;
+  const view = draw(Page, "/?request=req_1");
+  expect((await view.findByRole("status")).textContent).toBe(
+    "That request isn't waiting anymore. It was approved, dismissed, or closed.",
+  );
+  expect(view.queryByText("Requests")).toBeNull();
+});
+
+test("a request answered here, after its link opened it, is not then called gone", async () => {
+  serving({ requests: [request()] });
+  const Page = PluginsIndexRoute.options.component as () => ReactNode;
+  const view = draw(Page, "/?request=req_1");
+  await view.findByText("Give Gmail to Expenses");
+  // Answered here: the list reads again and is empty.
+  serving({ requests: [] });
+  await view.client.invalidateQueries();
+  await waitFor(() =>
+    expect(view.queryByText("Give Gmail to Expenses")).toBeNull(),
+  );
+  expect(view.queryByRole("status")).toBeNull();
 });

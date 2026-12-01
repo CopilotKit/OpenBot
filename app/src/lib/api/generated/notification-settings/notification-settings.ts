@@ -29,6 +29,7 @@ import type {
   OrganizationNotFoundResponse,
   OwnOnlyResponse,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UpdateBotNotificationSettingsHeaders,
@@ -71,7 +72,7 @@ export const getGetNotificationSettingsUrl = (
 };
 
 /**
- * Return which ways of reaching the person each kind of update may use, for every one of their Bots at once: progress, decisions, questions, and what their Bots' check-ins found. A kind the person never chose for goes every way they can be reached. Only the person themselves may read them.
+ * Return which ways of reaching the person each kind of update may use, for every one of their Bots at once: progress, decisions, questions, and what their Bots' check-ins found. For an admin, also where they hear that someone asked for access to an app, and the ways this deployment can tell them. A kind the person never chose for goes every way they can be reached. Only the person themselves may read them.
  * @summary Read where a person's updates go
  */
 export const getNotificationSettings = async (
@@ -104,6 +105,7 @@ export const getGetNotificationSettingsQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -158,6 +160,7 @@ export type GetNotificationSettingsQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -168,6 +171,7 @@ export function useGetNotificationSettings<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -202,6 +206,7 @@ export function useGetNotificationSettings<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -236,6 +241,7 @@ export function useGetNotificationSettings<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -266,6 +272,7 @@ export function useGetNotificationSettings<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -363,6 +370,7 @@ export const getUpdateNotificationSettingsMutationOptions = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -418,6 +426,7 @@ export type UpdateNotificationSettingsMutationError =
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateNotificationSettingsMutationVariables = {
@@ -437,6 +446,7 @@ export const useUpdateNotificationSettings = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -506,6 +516,7 @@ export const getGetBotNotificationSettingsQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -563,6 +574,7 @@ export type GetBotNotificationSettingsQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | BotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -573,6 +585,7 @@ export function useGetBotNotificationSettings<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -608,6 +621,7 @@ export function useGetBotNotificationSettings<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -643,6 +657,7 @@ export function useGetBotNotificationSettings<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -674,6 +689,7 @@ export function useGetBotNotificationSettings<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -775,6 +791,7 @@ export const getUpdateBotNotificationSettingsMutationOptions = <
     | OwnOnlyResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -831,6 +848,7 @@ export type UpdateBotNotificationSettingsMutationError =
   | OwnOnlyResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateBotNotificationSettingsMutationVariables = {
@@ -851,6 +869,7 @@ export const useUpdateBotNotificationSettings = <
     | OwnOnlyResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -930,6 +949,7 @@ export const getListNotificationTransportsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -980,6 +1000,7 @@ export type ListNotificationTransportsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -990,6 +1011,7 @@ export function useListNotificationTransports<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1024,6 +1046,7 @@ export function useListNotificationTransports<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1058,6 +1081,7 @@ export function useListNotificationTransports<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1088,6 +1112,7 @@ export function useListNotificationTransports<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(

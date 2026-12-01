@@ -83,12 +83,24 @@ pub fn check(typed: &str) -> Result<(String, Metadata), Problem> {
 pub fn probe(address: &str) -> Result<Metadata, Problem> {
     let host = host_of(address);
     let client = http().map_err(|error| Kind::Unreachable.problem(&host, error))?;
+    // A 429 is that OpenBot answering, over its limit for now: never "there's no OpenBot", "too
+    // old" or "can't reach" (`rate_limited`). Asked again when the person tries again.
     let get = |path: &str| {
-        client
+        let answered = client
             .get(format!("{address}{path}"))
             .header(reqwest::header::ACCEPT, "application/json")
             .send()
-            .map_err(|error| Kind::Unreachable.problem(&host, transport(error)))
+            .map_err(|error| Kind::Unreachable.problem(&host, transport(error)))?;
+        if crate::rate_limited::is(answered.status().as_u16()) {
+            return Err(Kind::Busy.problem(
+                &host,
+                format!(
+                    "GET {path} answered 429; retry after {}s",
+                    crate::rate_limited::wait(answered.headers()).as_secs()
+                ),
+            ));
+        }
+        Ok(answered)
     };
 
     let answered = get(DEPLOYMENT)?;
@@ -347,6 +359,36 @@ mod tests {
             problem.said,
             format!("OpenBot couldn't reach 127.0.0.1:{port}. Check the address and your network, then try again.")
         );
+    }
+
+    /// An OpenBot over its limit answers 429 to either question. It is there: never "there's no
+    /// OpenBot" or "too old", and never "couldn't reach". The person is told it is busy and tries
+    /// again, and it connects once the limit is lifted.
+    #[test]
+    fn an_openbot_over_its_limit_is_busy_not_missing() {
+        for path in [DEPLOYMENT, METADATA] {
+            let server = FakeOpenBot::start(Shape::Current);
+            server.rate_limit(path, 4);
+            let problem = check(&server.address()).expect_err("over its limit");
+            assert_eq!(kind_of(&problem), Some(Kind::Busy), "{path}");
+            assert_eq!(
+                problem.said,
+                format!(
+                    "The OpenBot at {} is getting a lot of requests right now. Try again in a moment.",
+                    host_of(&server.address())
+                )
+            );
+            assert!(
+                problem
+                    .detail
+                    .as_deref()
+                    .is_some_and(|detail| detail.contains("429") && detail.contains("4s")),
+                "{:?}",
+                problem.detail
+            );
+            server.lift_rate_limit(path);
+            assert!(check(&server.address()).is_ok(), "{path}");
+        }
     }
 
     #[test]

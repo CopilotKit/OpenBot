@@ -890,8 +890,8 @@ describe.skipIf(!asked)("the first screen at the window's default size", () => {
         await page
           .getByRole("button", { name: "Sign in to OpenBot Cloud" })
           .waitFor();
-        // Measured in the window's own face, at rest: a line set in the fallback, before Inter has
-        // loaded, can wrap where Inter's doesn't, and the card's entrance moves every box.
+        // Measured in the window's own face, at rest: a line set in the fallback, before Figtree
+        // has loaded, can wrap where Figtree's doesn't, and the card's entrance moves every box.
         await settled(page);
         const shape = await page.evaluate(() => {
           const rail = document.querySelector("main > .rail") as HTMLElement;
@@ -2594,16 +2594,17 @@ describe.skipIf(!asked)("an update this computer has no room for", () => {
             const retry = [...document.querySelectorAll("main button")].filter(
               (button) => button.textContent === "Retry",
             );
-            const failed = [...document.querySelectorAll("main li")].filter(
-              (row) => row.textContent?.includes("Failed"),
-            );
+            // The page, not the sidebar, whose stages name the failed one without its reason.
+            const failed = [
+              ...document.querySelectorAll("main > .sheet li"),
+            ].filter((row) => row.textContent?.includes("Failed"));
             const named = (label: string) =>
               [...document.querySelectorAll("main button")].filter(
                 (button) => button.textContent === label,
               ).length;
             const ledeBox = box(lede);
             const retryBox = box(retry[0]);
-            const rowsBox = box(document.querySelector("main li"));
+            const rowsBox = box(document.querySelector("main > .sheet li"));
             const text = document.querySelector("main")?.textContent ?? "";
             return {
               heading: document.querySelector("main h1")?.textContent,

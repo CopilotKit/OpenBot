@@ -12,6 +12,7 @@ import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { Button } from "@/components/ui/button";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { type AppAccess, botAppQueryOptions } from "@/lib/app-access/queries";
+import { SHARED_BOT_APPS } from "@/lib/app-access/restriction";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { useDeclaredBotId } from "@/lib/copilot/active-bot";
@@ -210,6 +211,8 @@ function LiveAppAccessCard({
           : "my-2 flex w-full max-w-2xl flex-col gap-3 rounded-xl border border-border p-4"
       }
       data-app-access={prompt.serverId}
+      // No mark beside the sentence: what opens under it starts where the sentence does.
+      data-inline-card={inline ? "" : undefined}
       data-state={access?.state}
     >
       {inline ? (
@@ -303,6 +306,23 @@ function refusedSentence(
     prompt.reason === "tools" &&
     (access.state === "not_granted" || access.state === "owner_grantable")
   ) {
+    // The server's reason, where it gives one, decides who is named (`restrictedBy`).
+    if (
+      access.restrictedBy !== undefined &&
+      access.state === "not_granted" &&
+      edition === "team" &&
+      !admin
+    )
+      return toolsSentence(
+        access.displayName,
+        prompt.need,
+        bot,
+        access.restrictedBy === null,
+        admins,
+        access.restrictedBy === "bot_not_yours",
+        access.request !== null,
+        access.restrictedBy === "bot_ownerless",
+      );
     const ownersGive =
       open !== null &&
       edition === "team" &&
@@ -331,7 +351,7 @@ function refusedSentence(
     return admin
       ? `Your organization's ${access.displayName} account needs reconnecting.`
       : withAdmins(
-          `Your organisation's ${access.displayName} account needs reconnecting. Only an admin can reconnect it.`,
+          `Your organization's ${access.displayName} account needs reconnecting. Only an admin can reconnect it.`,
           admins,
         );
   return appAccessSentence(
@@ -360,6 +380,8 @@ function toolsSentence(
   admins: readonly AdminName[],
   ownersGive = false,
   requested = false,
+  /** A Bot nobody owns: said as a shared Bot is everywhere (`SHARED_BOT_APPS`). */
+  shared = false,
 ): string {
   const who = bot ?? "This Bot";
   const doing = plainNeed(need);
@@ -367,6 +389,7 @@ function toolsSentence(
     ? `${who} can't ${doing} yet.`
     : `${who} needs more of ${app} for this.`;
   if (gives) return first;
+  if (shared) return `${first} ${withAdmins(SHARED_BOT_APPS, admins)}`;
   if (ownersGive)
     return `${first} Only its owner or an admin can give it that.${requested ? "" : " Request access to ask for it."}`;
   return withAdmins(`${first} Only an admin can give it that.`, admins);

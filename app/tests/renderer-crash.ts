@@ -2,7 +2,7 @@ import { test as bunTest } from "bun:test";
 import type { Browser, BrowserContext, Page } from "playwright-core";
 
 /*
- * A REAL-BROWSER TEST THAT THE BROWSER ITSELF CRASHED RUNS ONCE MORE. NOTHING ELSE DOES.
+ * A REAL-BROWSER TEST THAT THE BROWSER ITSELF CRASHED RUNS AGAIN, UP TO TWICE. NOTHING ELSE DOES.
  *
  * Under CI's load (the WebKit job runs eight files at once, each with Chromium and WebKit), WebKit
  * on Linux kills its own web process now and then: a segmentation fault in its compositor thread
@@ -13,9 +13,13 @@ import type { Browser, BrowserContext, Page } from "playwright-core";
  *
  * So the real-browser test files take `test` from here instead of from bun:test. It is bun's own
  * `test`, with one difference: when a page's renderer crashed while the test ran, as Playwright
- * reports it (`page.on("crash")`), the test runs once more, and the log says so. A test that fails
- * any other way fails on its first go, as it always did, and one that crashes the renderer again
- * fails on its second.
+ * reports it (`page.on("crash")`), the test runs again, and the log says so, up to
+ * `CRASH_RETRIES` times. A test that fails any other way fails on that go, as it always did.
+ *
+ * Two goes were not enough. On CI the same home test in WebKit crashed twice in a row, on main at
+ * 52e5fc274 and on pull requests based on it, and failed the job for the crash alone: of 13 crashes
+ * retried over main's last 14 runs, 11 were in first-message-thinking's home tests and 2 in
+ * home-holds-still's.
  *
  * Every browser Playwright launches in the file's process is watched, however the file launches
  * it: the browser types are patched where Playwright keeps them, before any test runs.
@@ -60,24 +64,29 @@ export function rendererCrashes(): number {
   return renderersCrashed;
 }
 
+/** How many more goes a test gets when the browser's renderer crashed in it: three goes in all. */
+export const CRASH_RETRIES = 2;
+
 /**
- * Run `body`, and run it once more if a page's renderer crashed while it ran. Any other failure,
- * and a second crash, is the test's.
+ * Run `body`, and run it again if a page's renderer crashed while it ran, up to `CRASH_RETRIES`
+ * times. Any other failure, and a crash on the last go, is the test's.
  */
 export async function survivingRendererCrash(
   body: () => unknown | Promise<unknown>,
 ): Promise<void> {
-  const before = renderersCrashed;
-  try {
-    await body();
-  } catch (error) {
-    // Playwright says the renderer crashed as the calls waiting on its page fail: let it say so.
-    await new Promise((done) => setTimeout(done, 100));
-    if (renderersCrashed === before) throw error;
-    console.warn(
-      `The browser's renderer crashed during this test, so it runs once more. The failure it caused: ${error}`,
-    );
-    await body();
+  for (let go = 0; ; go += 1) {
+    const before = renderersCrashed;
+    try {
+      await body();
+      return;
+    } catch (error) {
+      // Playwright says the renderer crashed as the calls waiting on its page fail: let it say so.
+      await new Promise((done) => setTimeout(done, 100));
+      if (renderersCrashed === before || go === CRASH_RETRIES) throw error;
+      console.warn(
+        `The browser's renderer crashed during this test, so it runs again (${go + 1} of ${CRASH_RETRIES}). The failure it caused: ${error}`,
+      );
+    }
   }
 }
 
@@ -92,7 +101,7 @@ function surviving(body: Body): Body {
 type Options = Parameters<typeof bunTest>[2];
 
 /**
- * bun's `test`, where a test the browser's renderer crashed in runs once more: called directly, or
+ * bun's `test`, where a test the browser's renderer crashed in runs again: called directly, or
  * through `test.skipIf` and `test.if`. Everything else on it is bun's own.
  */
 export const test: typeof bunTest = new Proxy(bunTest, {
