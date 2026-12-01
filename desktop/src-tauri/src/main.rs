@@ -1934,7 +1934,14 @@ fn record_setup_event<R: tauri::Runtime>(app: tauri::AppHandle<R>, event: serde_
         | telemetry::EventData::HarnessChosen { .. }
         | telemetry::EventData::ModelChosen { .. }
         | telemetry::EventData::BusinessOpened { .. }
-        | telemetry::EventData::BusinessBooked { .. }),
+        | telemetry::EventData::BusinessBooked { .. }
+        // `completed` is the desktop's own to say (`desktop_connected::connect_to_openbot`).
+        | telemetry::EventData::OpenbotConnect {
+            outcome: telemetry::ConnectOutcome::Started
+                | telemetry::ConnectOutcome::Failed
+                | telemetry::ConnectOutcome::Cancelled,
+            ..
+        }),
     ) = serde_json::from_value(event)
     {
         desktop_telemetry::record(&app, event);
@@ -11945,19 +11952,23 @@ async fn local_eval_terms(
     attempt: String,
 ) -> Result<local_eval::Terms, local_eval::Failure> {
     let root = selected_root_or_default(&app);
+    let measuring = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let asked = std::time::Instant::now();
         // The CLI checks its engine before it answers. See `know_cli_engine`.
         know_cli_engine(&root);
-        // An engine too small for local setup is said here, before Start fails on it.
-        let terms =
-            account_terms(
-                own_machine_on_its_way(&root),
-                || match local_eval::engine_size_terms() {
-                    Some(too_small) => Ok(too_small),
-                    None => local_eval::terms_installed(&attempt),
-                },
-            );
+        // An engine too small for local setup is said here, before Start fails on it. What was
+        // measured of it, too small or not, goes in usage data.
+        let terms = account_terms(own_machine_on_its_way(&root), || {
+            let measured = local_eval::engine_size_terms_measured();
+            if let Some((measure, _)) = &measured {
+                desktop_telemetry::engine_measured(&measuring, measure);
+            }
+            match measured.and_then(|(_, terms)| terms) {
+                Some(too_small) => Ok(too_small),
+                None => local_eval::terms_installed(&attempt),
+            }
+        });
         // What the step waits on, said in the log when it changes. See `AccountWait`.
         let step = RUNNING_LOGGED
             .lock()
@@ -12923,6 +12934,9 @@ fn publish_connection_failure<R: tauri::Runtime>(
 /// up. Longer than the server takes to come back after its restart policy restarts it.
 const SERVER_GONE_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// How often the watcher asks a running OpenBot for a refused connection.
+const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
+
 /**
 Watch a running OpenBot for a connection it reports refused, and send the window back to setup to
 refresh it.
@@ -12954,9 +12968,12 @@ fn watch_connections<R: tauri::Runtime>(
         let mut setup_shown = false;
         // Whether the log has said, for this silence, that the server is up and left to finish.
         let mut busy_said = false;
+        // How long until the next ask: two seconds, or the wait a server over its limit gave.
+        let mut next_ask_after = WATCH_EVERY;
 
         loop {
-            std::thread::sleep(std::time::Duration::from_secs(2));
+            std::thread::sleep(next_ask_after);
+            next_ask_after = WATCH_EVERY;
             let shell = app.state::<Shell>();
             // Not this run's any more, or no run at all.
             if shell.generation.load(std::sync::atomic::Ordering::SeqCst) != generation
@@ -12972,7 +12989,8 @@ fn watch_connections<R: tauri::Runtime>(
                 continue;
             }
             let polled = desktop_connection::poll(&client, server_port, &token);
-            if polled.is_ok() {
+            // A 429 is the server answering, over its limit: not a silence.
+            if !matches!(polled, Err(desktop_connection::PollFailure::Failed(_))) {
                 if busy_said {
                     log::info!("[watch] OpenBot is answering again");
                 }
@@ -12991,6 +13009,14 @@ fn watch_connections<R: tauri::Runtime>(
                     }
                 }
                 Ok(None) => {}
+                // Asked again only after the wait it gave, never at the usual two seconds.
+                Err(desktop_connection::PollFailure::Busy(wait)) => {
+                    log::info!(
+                        "[watch] OpenBot is over its limit; asking again in {}s",
+                        wait.as_secs()
+                    );
+                    next_ask_after = wait.max(WATCH_EVERY);
+                }
                 Err(error) => {
                     if !poll_failed {
                         log::warn!("[watch] {error}");

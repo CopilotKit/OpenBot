@@ -11,6 +11,25 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Rounder corners, the same in every skin.** Corners are a touch rounder: 10px on cards, 8px on
   buttons and fields, 14px on menus and dialogs, as OpenBot Desktop's setup window already had.
   OpenDuet, OpenFuse and OpenDots take the same corners instead of their own.
+- **Going back to a conversation shows it at once.** Each click between conversations drew an
+  empty transcript, then every message sliding in again, while the conversation joined its thread
+  and read its history. The app now keeps what the conversations opened most recently showed (up
+  to 20, up to about 50 MB each and 100 MB in all), in memory only, and draws that while the
+  history is read behind it; what is new since comes in when it arrives. A conversation opened for
+  the first time since the page loaded, or left while its Bot was still working, loads as before.
+  Nothing kept is stored on the computer, and signing out or switching organization lets it go.
+- **OpenBot Desktop counts a connection from its first screen, and the engine setup measured.**
+  While you share usage data, signing in to OpenBot Cloud or connecting to your company's OpenBot
+  from the first screen says it started, then completed, failed or was cancelled, with how long it
+  took, and never the address. Quitting after such a connection no longer counts as setup
+  abandoned. Setup on this computer says once what it measured of the engine it
+  runs on (CPUs, memory and free disk against what setup needs), not only when the engine is too
+  small ([desktop/TELEMETRY.md](desktop/TELEMETRY.md)).
+- **New Bot lets you choose its default model.** A Bot that runs here can start on the model you
+  pick when you make it, such as a design Bot on Claude Opus. Leave it alone and the Bot uses your
+  default, as before. You can still change it later in the Bot's Setup.
+- **Connect more providers from the model picker.** The plus beside the model search opens
+  Settings → AI providers. It shows only to people who can connect one there.
 - **The Theme menu shows Light, Dark and System in a short window.** With little room above and
   below the Theme setting, as in a small or zoomed-in window, the menu cut off Dark. It now moves
   up or down to show all three, and scrolls when the window is too short for them.
@@ -2026,6 +2045,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   with rings of dots that brighten as you type, and the page rises in on the first Home of a visit.
   Nothing moves when your system asks for less motion. Skins keep their own look. OpenBot
   Desktop's setup window and the phone app take the same grays.
+- **New icons, the same in every app.** The web app, the browser extension and OpenBot Desktop draw
+  their icons from Hugeicons' free set instead of Tabler: rounder, with a slightly lighter line, at
+  the same sizes and in the same places. Each icon keeps its meaning, and the skins take them too.
 - **Product telemetry says which kind of install sent it.** An event's `environment` was read from
   `NODE_ENV`, which a Compose install and OpenBot Desktop leave empty, so every event said
   `unknown`. It now comes from the build: a release, a release candidate or an internal build says
