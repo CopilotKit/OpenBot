@@ -58,7 +58,7 @@ export function ArtifactsHostPage({
         artifact.error.status === 403 ||
         artifact.error.status === 401));
   return (
-    <HostFrame outside={outside}>
+    <HostFrame artifactId={artifactId} outside={outside}>
       {unnamed || artifact.error ? (
         // A narrow column of its own: one sentence and, for somebody outside, one box.
         <div className="mx-auto w-full max-w-sm px-4 py-16">
@@ -71,7 +71,12 @@ export function ArtifactsHostPage({
                 {artifact.error ? viewerFailure(artifact.error) : NOT_THERE}
               </p>
             </div>
-            {outside && refused ? <CodeForm artifactId={artifactId} /> : null}
+            {outside && refused ? (
+              <>
+                <SignInHere artifactId={artifactId} />
+                <CodeForm artifactId={artifactId} />
+              </>
+            ) : null}
           </Card>
         </div>
       ) : (
@@ -86,6 +91,33 @@ export function ArtifactsHostPage({
         />
       )}
     </HostFrame>
+  );
+}
+
+/**
+ * Where somebody in the organization signs in on this host. The app's sign-in cookie never comes
+ * here (it is the app's address alone), so this starts the server's hand-off: the app's address
+ * vouches for whoever is signed in there, or has them sign in first, and sends them back here with
+ * a session of this host's own (server: artifacts/sharing/host-sign-in.ts).
+ */
+export function artifactsHostSignInPath(artifactId: string): string {
+  return `/api/auth/artifacts-host/start?${new URLSearchParams({ to: `/${artifactId}` })}`;
+}
+
+function SignInHere({ artifactId }: { artifactId: string }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-muted-foreground text-xs">
+        In the organization it was shared with? Sign in to open it.
+      </p>
+      <Button
+        nativeButton={false}
+        render={<a href={artifactsHostSignInPath(artifactId)} />}
+        variant="outline"
+      >
+        Sign in
+      </Button>
+    </div>
   );
 }
 
@@ -138,9 +170,11 @@ function CodeForm({ artifactId }: { artifactId: string }) {
 }
 
 function HostFrame({
+  artifactId,
   outside,
   children,
 }: {
+  artifactId: string;
   outside: boolean;
   children: ReactNode;
 }) {
@@ -150,13 +184,23 @@ function HostFrame({
         <OpenBotLogo className="size-5" />
         <span className="font-semibold text-sm tracking-tight">OpenBot</span>
         {outside ? (
-          <span
-            className="ml-auto inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-muted-foreground text-xs"
-            data-slot="made-by-a-bot"
-          >
-            <IconSparkles aria-hidden className="size-3.5" />
-            Made by a Bot
-          </span>
+          <div className="ml-auto flex items-center gap-2">
+            <span
+              className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-muted-foreground text-xs"
+              data-slot="made-by-a-bot"
+            >
+              <IconSparkles aria-hidden className="size-3.5" />
+              Made by a Bot
+            </span>
+            <Button
+              nativeButton={false}
+              render={<a href={artifactsHostSignInPath(artifactId)} />}
+              size="sm"
+              variant="ghost"
+            >
+              Sign in
+            </Button>
+          </div>
         ) : null}
       </header>
       {outside ? (
