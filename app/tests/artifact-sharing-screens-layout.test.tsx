@@ -405,6 +405,55 @@ async function measured(page: Page) {
 
 const FINE = { sideways: false, cut: [], overlapping: [], dialogInside: true };
 
+/**
+ * What sits behind an open dialog and how its title reads: the backdrop is drawn, covers the whole
+ * window and is what a point beside the dialog lands on (so it is above the panel the dialog opened
+ * from, dimming it), and the title is whole, wrapped rather than cut short with an ellipsis.
+ */
+async function behindTheDialog(page: Page) {
+  return page.evaluate(() => {
+    const dialog = document.querySelector("[data-slot=dialog-content]");
+    const title = dialog?.querySelector("[data-slot=dialog-title]");
+    if (!dialog || !title) throw new Error("no dialog open");
+    const overlay = document.querySelector("[data-slot=dialog-overlay]");
+    const box = dialog.getBoundingClientRect();
+    const around = [
+      [2, 2],
+      [innerWidth - 2, 2],
+      [2, innerHeight - 2],
+      [innerWidth - 2, innerHeight - 2],
+    ].filter(
+      ([x, y]) =>
+        x < box.left || x > box.right || y < box.top || y > box.bottom,
+    );
+    const backdrop = overlay?.getBoundingClientRect();
+    const words = title.getBoundingClientRect();
+    return {
+      backdrop: overlay !== null,
+      coversWindow: backdrop
+        ? backdrop.left <= 0 &&
+          backdrop.top <= 0 &&
+          backdrop.right >= innerWidth &&
+          backdrop.bottom >= innerHeight
+        : false,
+      onTop:
+        around.length > 0 &&
+        around.every(([x, y]) => {
+          const hit = document.elementFromPoint(x, y);
+          return overlay !== null && hit !== null && overlay.contains(hit);
+        }),
+      titleWhole:
+        title.scrollWidth <= title.clientWidth + 0.5 &&
+        words.left >= box.left - 0.5 &&
+        words.right <= box.right + 0.5,
+      titleText: title.textContent,
+      bodySideways: [
+        ...dialog.querySelectorAll("[data-slot=dialog-body]"),
+      ].some((body) => body.scrollWidth > body.clientWidth + 0.5),
+    };
+  });
+}
+
 async function look(page: Page, name: string) {
   if (shots) {
     mkdirSync(shots, { recursive: true });
@@ -485,6 +534,32 @@ describe.skipIf(!asked)("artifact sharing screens", () => {
                 path: join(shots, `admin-permissions-${tag}.png`),
               });
             }
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+        test(`the Share dialog opened from the artifact panel dims the panel and shows its whole title, in ${tag}`, async () => {
+          const page = await open(
+            new World(),
+            "/share-panel",
+            engine,
+            theme,
+            window,
+            (one) => one.getByRole("dialog", { name: /^Share “/ }).waitFor(),
+          );
+          try {
+            await page.getByText("Dana Whitfield").waitFor();
+            await restyle(page);
+            await look(page, `share-panel-${tag}`);
+            expect(await behindTheDialog(page)).toEqual({
+              backdrop: true,
+              coversWindow: true,
+              onTop: true,
+              titleWhole: true,
+              titleText: "Share “Coffee subscription launch plan”",
+              bodySideways: false,
+            });
           } finally {
             await page.close();
           }
