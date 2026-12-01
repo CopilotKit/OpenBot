@@ -5,25 +5,38 @@ export function GalleryFrame({
   title,
   caption,
   action,
+  className,
+  pendingTitle,
   children,
 }: {
+  /** For a frame placed in a layout of its own, such as a dashboard's grid: its width and margin. */
+  className?: string;
   title?: string;
   /** One line under the title. The Bot's reason for showing this, not a description of the widget. */
   caption?: string;
   /** Buttons that act on what is shown, drawn beside the title rather than under the body. */
   action?: ReactNode;
+  /** Keep the title row in place while the first arguments are arriving. */
+  pendingTitle?: boolean;
   children: ReactNode;
 }) {
   return (
     <figure
       data-slot="gallery-frame"
-      className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card dark:border-transparent"
+      className={cn(
+        "my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card",
+        className,
+      )}
     >
-      {(title || action) && (
+      {(title || action || pendingTitle) && (
         <figcaption className="flex items-start justify-between gap-4 border-b border-border px-4 py-3">
           <div className="min-w-0">
             {title ? (
               <p className="truncate text-sm font-medium">{title}</p>
+            ) : pendingTitle ? (
+              <div className="flex h-5 w-32 items-center">
+                <GalleryPlaceholder className="h-2.5 w-full" />
+              </div>
             ) : null}
             {caption ? (
               <p className="mt-0.5 text-xs text-muted-foreground">{caption}</p>
@@ -37,6 +50,19 @@ export function GalleryFrame({
   );
 }
 
+/** A decorative part of a loading component. Its parent supplies the status. */
+export function GalleryPlaceholder({ className }: { className: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "image-painting block rounded-md bg-muted-foreground/15",
+        className,
+      )}
+    />
+  );
+}
+
 /** Fixed semantic tone vocabulary for model-filled components. */
 export type Tone = "neutral" | "positive" | "caution" | "negative";
 
@@ -44,7 +70,7 @@ const TONES: Record<Tone, string> = {
   neutral: "bg-foreground/5 text-foreground/70",
   positive: "bg-success/10 text-success",
   caution: "bg-warning/10 text-warning",
-  negative: "bg-red-500/10 text-red-700 dark:text-red-400 dark:bg-red-500/15",
+  negative: "bg-destructive/10 text-destructive",
 };
 
 export function Badge({

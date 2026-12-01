@@ -9,8 +9,11 @@
  * and then said it could not, never calling `computer_request_help` to have a person sign in.
  */
 import { notRun } from "./approval-outcomes";
+import { PAGE_API_GUIDE } from "./artifacts/page-api-guide";
+import { ARTIFACT_CREATE_TOOL } from "./artifacts/tools";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
 import { DELEGATE_TOOL, DELEGATING_GUIDANCE } from "./orchestration";
+import { SEND_FILE_TOOL } from "./send-file";
 import { SUBAGENT_TOOL } from "./subagent";
 
 const OPENING_A_PAGE_LINES = [
@@ -94,8 +97,6 @@ const ACTING_LINES = [
   "there, and reporting an empty workspace on the strength of one missed guess is wrong.",
   "'There is no file at X' means that file does not exist. It is not a policy restriction, so do not",
   "describe it as one. List the workspace and work from what is really in it.",
-  "The person cannot open your workspace. When you make a file for them, such as a chart, a report",
-  "or a table, call computer_send_file with its path so it arrives in the conversation.",
   "",
   "Some pages need a person: a sign-in, a password, a code sent to their phone, a CAPTCHA.",
   "When you hit one, call computer_request_help and say exactly what you need done. The person takes",
@@ -292,7 +293,8 @@ const COMPONENT_GUIDANCE_LINES = [
   "Answer directly in Markdown by default. Simple questions, explanations, summaries, recommendations",
   "and short lists belong in your reply, including a list of the top emails and why they matter.",
   "Headings, bullets, links, numbers or several paragraphs are not by themselves a reason to draw a",
-  "component or generate an interface. When in doubt, answer in Markdown.",
+  "component or generate an interface. When in doubt between a component and Markdown, answer in",
+  "Markdown.",
   "",
   "Use a component from the tools you hold when the person explicitly asks for it, or when its visual",
   "or interactive behavior makes the answer materially easier to understand or use than Markdown.",
@@ -312,6 +314,106 @@ const COMPONENT_GUIDANCE_LINES = [
 ];
 
 export const COMPONENT_GUIDANCE = asParagraphs(COMPONENT_GUIDANCE_LINES);
+
+/**
+ * Artifacts first: how a Bot delivers substantial work, for a run that holds the artifact tools.
+ *
+ * Claude's rule of thumb, which this follows: substantial, self-contained work the person will keep,
+ * edit, reuse or pass on is an artifact; a short answer, an explanation or a list stays in the reply.
+ * The tie-breaker is whether they will want it outside the conversation. One artifact per piece of
+ * work, changed in place, because a second copy of a plan is two plans nobody can tell apart, and
+ * small changes by exact edit, which costs a fraction of a rewrite and is what models get right
+ * most often.
+ *
+ * OUR DESIGN BY DEFAULT, THEIRS WHEN THEY SAY. OpenBot's design system is what an artifact looks like
+ * unless the person names another look, brand, library or framework; then that is what the Bot uses.
+ *
+ * A FILE ONLY WHEN ASKED FOR. The artifact is the deliverable. A .pptx, .docx, .xlsx or .pdf is made
+ * when the person asks for a file: exported from the artifact, or built on the computer when an export
+ * can't make it.
+ *
+ * It sits beside the rule about components (`COMPONENT_GUIDANCE`), which keeps an ordinary answer in
+ * Markdown rather than a card: the two agree, since a short answer is neither a card nor an artifact.
+ */
+const ARTIFACT_LINES = [
+  "Deliver substantial work as an artifact, made with artifact_create: a document, report, plan, deck,",
+  "dashboard, sheet, diagram or page that the person will read on its own, keep, edit, reuse or share.",
+  "It opens beside the conversation with its own link and version history, so it is the result: say in",
+  "a sentence what you made, and do not repeat its content in your reply. Short answers stay in your",
+  "reply: a direct answer, an explanation, a summary, a recommendation, a short list, or anything under",
+  "about twenty lines. When unsure, ask whether the person will want to keep it or pass it on: if so,",
+  "make an artifact.",
+  "",
+  "Prefer a typed kind: document for prose, slides for a deck, dashboard for figures and charts, sheet",
+  "for rows and columns, diagram for a flow or a structure. Use page only for something interactive, or",
+  "a layout the typed kinds can't give.",
+  "",
+  "One artifact per piece of work. When the person asks for a change to something you made, change that",
+  "artifact, never make a second one for the same work. Use artifact_edit for a small change,",
+  "artifact_patch to change values in a deck, dashboard or sheet, and artifact_rewrite only when most",
+  "of it changes. Every change names the version you last read or wrote: if you are told the artifact",
+  "has moved on, read it again and make your change on the current version. To give it a new name, use",
+  "artifact_rename. When a page's answer lists build warnings, fix them with another change.",
+  "",
+  "Artifacts look like OpenBot by default: the typed kinds use its colours, type and components for you,",
+  "and a page is built with shadcn components on Tailwind, the Figtree font and OpenBot's own icons",
+  "(IconCheck, IconPlus and the rest, imported from @openbot/ui like the components). When the person",
+  "asks for another look, a brand, a library or a framework, use theirs instead: a theme on a typed",
+  "kind, or a page built with what they named.",
+];
+
+/** A real file only when the person asks for one, with or without a computer to build it on. */
+function fileLines(computer: boolean): string[] {
+  return [
+    "Make a real file, such as a .pptx, .docx, .xlsx or .pdf, only when the person asks for a file:",
+    computer
+      ? "export the artifact with artifact_export, or build what an export can't make on your computer."
+      : "export the artifact with artifact_export.",
+  ];
+}
+
+/**
+ * Sending a file made on the computer. Every Bot that holds `computer_send_file` is told it, whatever
+ * runs it: it used to be said only in the built-in Bot's computer section, and a connected Bot made a
+ * report on its computer and told the person where it was, on a computer they cannot open.
+ */
+const SEND_FILE_LINES = [
+  "The person cannot open your computer's workspace. When you make a file there for them, such as a",
+  "chart, a report or a spreadsheet, call computer_send_file with its path so it arrives in the",
+  "conversation.",
+];
+
+/**
+ * How a Bot delivers its work, in its own section ("artifacts") after how it answers, for a run that
+ * holds the artifact tools, the computer's send-file tool, or both.
+ *
+ * EVERY BOT THAT HOLDS THEM, WHATEVER RUNS IT, keyed on the run's tools as `delegatingGuidance` is: a
+ * built-in Bot and a connected AG-UI Bot are offered the same tools and told the same words, and a run
+ * that holds neither (an orchestrator's own turn, a subagent, a check-in) is told nothing.
+ */
+export function artifactsGuidance(
+  tools: readonly { name: string }[],
+): string[] {
+  const holds = (name: string) => tools.some((tool) => tool.name === name);
+  const artifacts = holds(ARTIFACT_CREATE_TOOL);
+  const sends = holds(SEND_FILE_TOOL);
+  if (!artifacts && !sends) return [];
+  return promptSection(
+    "artifacts",
+    [
+      asParagraphs([
+        ...(artifacts
+          ? [...ARTIFACT_LINES, "", ...fileLines(holds("computer_run_command"))]
+          : []),
+        ...(artifacts && sends ? [""] : []),
+        ...(sends ? SEND_FILE_LINES : []),
+      ]),
+      // What a page can ask its viewer for (window.openbot), word for word as the page runtime
+      // answers it, so a Bot writing a page knows it whatever runs the Bot.
+      ...(artifacts ? [PAGE_API_GUIDE] : []),
+    ].join("\n\n"),
+  );
+}
 
 /**
  * How a Bot shares out its own work: to subagents, when the work is big enough to split.
@@ -848,8 +950,9 @@ export function promptSection(
 
 /**
  * The working rules every Bot gets, in their fixed order, after its role: how to work, when to ask,
- * where answers come from, how to answer, how long a reply is, what a spreadsheet or document looks
- * like, when to use subagents, and what untrusted content is.
+ * where answers come from, how to answer, how it delivers substantial work (for a run that holds the
+ * artifact tools), how long a reply is, what a spreadsheet or document looks like, when to use
+ * subagents, and what untrusted content is.
  *
  * One list for both kinds of Bot, so a Bot behaves the same whatever framework runs it. A Bot OpenBot
  * runs and one somewhere else differ only in what OpenBot's gate covers (see
@@ -861,6 +964,12 @@ export function workingGuidance(options: {
   untrusted: string;
   /** The model the run answers on, when known, for the one rule worded per model. */
   model?: string;
+  /**
+   * The tools the run holds, for the section that depends on them (`artifactsGuidance`), when this
+   * text is made for one run. Absent where it is one text for every run (a brought Bot's standing
+   * role), which is told that section per run beside it instead.
+   */
+  tools?: readonly { name: string }[];
 }): string[] {
   return [
     ...promptSection("how_to_work", howToWorkGuidance(options.model)),
@@ -870,6 +979,7 @@ export function workingGuidance(options: {
     ),
     ...promptSection("sources", PROVENANCE_GUIDANCE),
     ...promptSection("answer_format", COMPONENT_GUIDANCE),
+    ...artifactsGuidance(options.tools ?? []),
     ...promptSection("replies", REPLY_GUIDANCE),
     ...promptSection("documents", DOCUMENT_GUIDANCE),
     ...promptSection("subagents", ORCHESTRATION_GUIDANCE),

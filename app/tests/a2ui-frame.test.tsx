@@ -134,7 +134,7 @@ async function open(
     deviceScaleFactor: 2,
   });
   page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/")
@@ -144,8 +144,8 @@ async function open(
       });
     if (path === "/frame.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    // Inter, which the app's stylesheet asks for at ./files/.
-    const font = join(inter, path.split("/").pop() ?? "");
+    // Figtree, which the app's stylesheet asks for at ./files/.
+    const font = join(figtree, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     return route.fulfill({ status: 404 });

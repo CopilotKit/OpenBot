@@ -66,6 +66,7 @@ import type {
   ReplayBotGrantsHeaders,
   ServerErrorResponse,
   TakeBackBotAppHeaders,
+  TooManyRequestsResponse,
   TranslateBotGrantsHeaders,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
@@ -153,6 +154,7 @@ export const getListBotGrantsQueryOptions = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -200,6 +202,7 @@ export type ListBotGrantsQueryError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | BotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -209,6 +212,7 @@ export function useListBotGrants<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -239,6 +243,7 @@ export function useListBotGrants<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -269,6 +274,7 @@ export function useListBotGrants<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -295,6 +301,7 @@ export function useListBotGrants<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -390,6 +397,7 @@ export const getBatchUpdateBotGrantsMutationOptions = <
     | BotGrantForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -444,6 +452,7 @@ export type BatchUpdateBotGrantsMutationError =
   | BotGrantForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type BatchUpdateBotGrantsMutationVariables = {
@@ -463,6 +472,7 @@ export const useBatchUpdateBotGrants = <
     | BotGrantForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -552,6 +562,7 @@ export const getTranslateBotGrantsMutationOptions = <
     | AdminOnlyResponse
     | BotOrAppNotFoundResponse
     | BotGrantConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -608,6 +619,7 @@ export type TranslateBotGrantsMutationError =
   | AdminOnlyResponse
   | BotOrAppNotFoundResponse
   | BotGrantConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ModelFailedResponse
   | ModelNotConfiguredResponse
@@ -629,6 +641,7 @@ export const useTranslateBotGrants = <
     | AdminOnlyResponse
     | BotOrAppNotFoundResponse
     | BotGrantConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -719,6 +732,7 @@ export const getReplayBotGrantsMutationOptions = <
     | AdminOnlyResponse
     | BotOrAppNotFoundResponse
     | BotGrantConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -773,6 +787,7 @@ export type ReplayBotGrantsMutationError =
   | AdminOnlyResponse
   | BotOrAppNotFoundResponse
   | BotGrantConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplayBotGrantsMutationVariables = {
@@ -792,6 +807,7 @@ export const useReplayBotGrants = <
     | AdminOnlyResponse
     | BotOrAppNotFoundResponse
     | BotGrantConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -879,6 +895,7 @@ export const getReplaceBotGrantMutationOptions = <
     | BotGrantForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -934,6 +951,7 @@ export type ReplaceBotGrantMutationError =
   | BotGrantForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplaceBotGrantMutationVariables = {
@@ -954,6 +972,7 @@ export const useReplaceBotGrant = <
     | BotGrantForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1035,6 +1054,7 @@ export const getDeleteBotGrantMutationOptions = <
     | BotGrantForbiddenResponse
     | BotGrantNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1089,6 +1109,7 @@ export type DeleteBotGrantMutationError =
   | BotGrantForbiddenResponse
   | BotGrantNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteBotGrantMutationVariables = {
@@ -1108,6 +1129,7 @@ export const useDeleteBotGrant = <
     | BotGrantForbiddenResponse
     | BotGrantNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1186,6 +1208,7 @@ export const getListBotAppsQueryOptions = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1233,6 +1256,7 @@ export type ListBotAppsQueryError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | BotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1242,6 +1266,7 @@ export function useListBotApps<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1272,6 +1297,7 @@ export function useListBotApps<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1302,6 +1328,7 @@ export function useListBotApps<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1328,6 +1355,7 @@ export function useListBotApps<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1418,6 +1446,7 @@ export const getGetBotAppQueryOptions = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotOrAppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1469,6 +1498,7 @@ export type GetBotAppQueryError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | BotOrAppNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1478,6 +1508,7 @@ export function useGetBotApp<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotOrAppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1509,6 +1540,7 @@ export function useGetBotApp<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotOrAppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1540,6 +1572,7 @@ export function useGetBotApp<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotOrAppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1567,6 +1600,7 @@ export function useGetBotApp<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotOrAppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1665,6 +1699,7 @@ export const getGiveBotAppMutationOptions = <
     | BotGrantForbiddenResponse
     | BotOrAppNotFoundResponse
     | BotAppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1720,6 +1755,7 @@ export type GiveBotAppMutationError =
   | BotGrantForbiddenResponse
   | BotOrAppNotFoundResponse
   | BotAppConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type GiveBotAppMutationVariables = {
@@ -1740,6 +1776,7 @@ export const useGiveBotApp = <
     | BotGrantForbiddenResponse
     | BotOrAppNotFoundResponse
     | BotAppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1821,6 +1858,7 @@ export const getTakeBackBotAppMutationOptions = <
     | BotGrantForbiddenResponse
     | BotOrAppNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1875,6 +1913,7 @@ export type TakeBackBotAppMutationError =
   | BotGrantForbiddenResponse
   | BotOrAppNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type TakeBackBotAppMutationVariables = {
@@ -1894,6 +1933,7 @@ export const useTakeBackBotApp = <
     | BotGrantForbiddenResponse
     | BotOrAppNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1981,6 +2021,7 @@ export const getApproveBotAppMutationOptions = <
     | AdminOnlyResponse
     | BotOrAppNotFoundResponse
     | BotAppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -2038,6 +2079,7 @@ export type ApproveBotAppMutationError =
   | AdminOnlyResponse
   | BotOrAppNotFoundResponse
   | BotAppConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | AppDirectoryUnavailableResponse
@@ -2060,6 +2102,7 @@ export const useApproveBotApp = <
     | AdminOnlyResponse
     | BotOrAppNotFoundResponse
     | BotAppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -2125,6 +2168,7 @@ export const getGetAppTeamGrantsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AppOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2176,6 +2220,7 @@ export type GetAppTeamGrantsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | AppOrTeamNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2186,6 +2231,7 @@ export function useGetAppTeamGrants<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AppOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2220,6 +2266,7 @@ export function useGetAppTeamGrants<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AppOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2254,6 +2301,7 @@ export function useGetAppTeamGrants<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AppOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2284,6 +2332,7 @@ export function useGetAppTeamGrants<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AppOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2381,6 +2430,7 @@ export const getReplaceAppTeamGrantsMutationOptions = <
     | AdminOnlyResponse
     | AppOrTeamNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2435,6 +2485,7 @@ export type ReplaceAppTeamGrantsMutationError =
   | AdminOnlyResponse
   | AppOrTeamNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplaceAppTeamGrantsMutationVariables = {
@@ -2454,6 +2505,7 @@ export const useReplaceAppTeamGrants = <
     | AdminOnlyResponse
     | AppOrTeamNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2536,6 +2588,7 @@ export const getListGiveableAppsQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2591,6 +2644,7 @@ export type ListGiveableAppsQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2601,6 +2655,7 @@ export function useListGiveableApps<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2636,6 +2691,7 @@ export function useListGiveableApps<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2671,6 +2727,7 @@ export function useListGiveableApps<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2702,6 +2759,7 @@ export function useListGiveableApps<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(

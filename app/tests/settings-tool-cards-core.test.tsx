@@ -123,12 +123,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/cards.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, path.split("/").pop() ?? "");
+    const font = join(figtree, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) return route.fulfill({ status: 404 });
@@ -461,7 +461,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
                 ].map(
                   (row) =>
                     row.lastElementChild?.classList.contains(
-                      "tabler-icon-chevron-right",
+                      "icon-chevron-right",
                     ) ?? false,
                 ),
               ),

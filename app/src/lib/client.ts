@@ -13,6 +13,7 @@
  */
 
 import {
+  ARTIFACT_ACTIVITY,
   CAPABILITIES_HEADER,
   COMPUTER_STEP_TAKEN,
   CONVERSATION_WORK_TURN,
@@ -45,10 +46,14 @@ export const CLIENT_NAME = clientToken("web");
  * - `conversation-work-turn`: a conversation's work names the person's own turn the server is
  *   carrying on, and the conversation reads as working and follows it (`carriedByServer` in
  *   channel-chat.tsx); its work rows draw nothing for it.
+ * - `artifact-activity`: the conversation events socket says what changes on an artifact the person
+ *   has open (its comments, who else has it open, a page's shared data), and the socket hands it to
+ *   whoever shows that artifact (lib/artifacts/activity.ts). No REST answer reads it.
  */
 export const PAGE_CAPABILITIES: readonly string[] = [
   COMPUTER_STEP_TAKEN,
   CONVERSATION_WORK_TURN,
+  ARTIFACT_ACTIVITY,
 ];
 
 /** {@link PAGE_CAPABILITIES} as the header and the conversation events socket carry it. */
@@ -250,7 +255,7 @@ export class ClientError extends Error {
  * `Retry-After` as milliseconds from now: a number of seconds, or a date (RFC 9110). Undefined when
  * there is none, or it is neither.
  */
-function retryAfterOf(response: Response): number | undefined {
+export function retryAfterOf(response: Response): number | undefined {
   const value = response.headers.get("Retry-After")?.trim();
   if (!value) return undefined;
   if (/^\d+$/.test(value)) return Number(value) * 1000;

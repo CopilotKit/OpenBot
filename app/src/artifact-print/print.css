@@ -1,0 +1,143 @@
+/*
+ * The print page's styles: the app's own (Tailwind, OpenBot's tokens, Figtree) and the rules paper
+ * needs. Nothing here is fetched from anywhere but the page's own files.
+ */
+@import "tailwindcss";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/figtree";
+@import "../theme.css";
+
+/* Streamdown draws the Markdown; Tailwind only ships classes it can see used (see styles.css). */
+@source "../../node_modules/streamdown/dist/*.js";
+@source "../../node_modules/@streamdown/math/dist/*.js";
+
+/* KaTeX, as styles.css sets it for a reply. */
+.katex {
+  font-size: 1.1em;
+}
+
+/* Backgrounds, tints and chart colours print as drawn, not dropped to save ink. */
+html {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* Headings in the artifact's heading font when its theme names one. */
+[data-print-root] :is(h1, h2, h3, h4, h5, h6) {
+  font-family: var(--print-heading-font, inherit);
+}
+
+/* A picture of an HTML block sits on the slide PowerPoint draws, so its page has no ground. */
+html[data-print-kind="html-block"],
+html[data-print-kind="html-block"] body {
+  background: transparent;
+}
+
+/*
+ * Pages. Each kind prints on its own named page (CSS Paged Media, supported by Chromium's print),
+ * so one stylesheet holds all three sizes. Print with `preferCSSPageSize`.
+ */
+@page {
+  margin: 0;
+}
+
+@page slide {
+  size: 1280px 720px;
+  margin: 0;
+}
+
+@page document {
+  size: A4;
+  margin: 18mm 18mm 20mm;
+}
+
+/* A deck: one slide to a page, nothing between them. */
+.print-slide {
+  page: slide;
+  break-after: page;
+  break-inside: avoid;
+}
+
+.print-slide:last-child {
+  break-after: auto;
+}
+
+@media print {
+  .print-document {
+    page: document;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+}
+
+/* A document on paper: headings stay with what follows, a figure is never cut in two. */
+.print-document :is(h1, h2, h3, h4, h5, h6) {
+  break-after: avoid;
+  break-inside: avoid;
+}
+
+.print-document :is(h1, h2, h3, h4, h5, h6) + * {
+  break-before: avoid;
+}
+
+.print-avoid-break,
+.print-document :is(figure, pre, blockquote, img, .katex-display) {
+  break-inside: avoid;
+}
+
+.print-document :is(p, li) {
+  orphans: 3;
+  widows: 3;
+}
+
+/* A long table breaks between rows and repeats its header on the next page. */
+.print-row {
+  break-inside: avoid;
+}
+
+thead {
+  display: table-header-group;
+}
+
+/* Markdown inside a block (a bullet, a callout, a table cell) has no outer margins of its own. */
+.print-tight > :first-child,
+.print-tight > :first-child > :first-child {
+  margin-top: 0;
+}
+
+.print-tight > :last-child,
+.print-tight > :last-child > :last-child {
+  margin-bottom: 0;
+}
+
+/*
+ * A code block on paper: the code, with no toolbar. Streamdown keeps a header for the language and
+ * its Copy and Download buttons, which are off here and leave an empty bar.
+ */
+.print-markdown [data-streamdown="code-block-header"] {
+  display: none;
+}
+
+/* A Markdown table reads like a component table (renderers/table.tsx), a row never split. */
+.print-markdown [data-streamdown="table-header"] {
+  @apply bg-muted/50;
+}
+
+.print-markdown [data-streamdown="table-header-cell"] {
+  @apply px-3 py-2 text-xs font-medium text-muted-foreground;
+}
+
+.print-markdown [data-streamdown="table-cell"] {
+  @apply px-3 py-2;
+}
+
+.print-markdown [data-streamdown="table-row"] {
+  break-inside: avoid;
+}
+
+/* The gallery's card spans its grid cell on a dashboard, where the gallery caps it for a chat column. */
+.print-dashboard-grid [data-slot="gallery-frame"] {
+  margin: 0;
+  max-width: none;
+}

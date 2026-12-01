@@ -109,7 +109,9 @@ export const ListBotsResponse = zod.object({
           ),
         hasAuth: zod
           .boolean()
-          .describe("Whether a key is set for its address. Never the key."),
+          .describe(
+            "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+          ),
         hasCallbackToken: zod
           .boolean()
           .describe(
@@ -260,6 +262,18 @@ export const createBotBodyEndpointTwoRegExp = new RegExp(
 export const createBotBodyAuthHeaderRegExp = new RegExp("^[A-Za-z0-9-]*$");
 export const createBotBodyInstructionsMax = 5000;
 
+export const createBotBodyDefaultModelModelMax = 500;
+
+export const createBotBodyDefaultModelModelRegExp = new RegExp("\\S");
+export const createBotBodyDefaultModelEffortMax = 40;
+
+export const createBotBodyDefaultModelEffortRegExp = new RegExp("\\S");
+export const createBotBodyDefaultModelSourceMax = 40;
+
+export const createBotBodyDefaultModelSourceRegExp = new RegExp(
+  "^[a-z][a-z0-9-]*$",
+);
+
 export const CreateBotBody = zod
   .object({
     name: zod
@@ -320,6 +334,33 @@ export const CreateBotBody = zod
       .optional()
       .describe(
         "New instructions for the starter Bot, 1 to 5000 characters once trimmed. Absent leaves them as they are; every other Bot ignores them.",
+      ),
+    defaultModel: zod
+      .object({
+        model: zod
+          .string()
+          .min(1)
+          .max(createBotBodyDefaultModelModelMax)
+          .regex(createBotBodyDefaultModelModelRegExp),
+        effort: zod
+          .string()
+          .min(1)
+          .max(createBotBodyDefaultModelEffortMax)
+          .regex(createBotBodyDefaultModelEffortRegExp)
+          .nullable(),
+        source: zod
+          .string()
+          .min(1)
+          .max(createBotBodyDefaultModelSourceMax)
+          .regex(createBotBodyDefaultModelSourceRegExp)
+          .optional()
+          .describe(
+            "Who serves the model, as the catalogue's connections name it (ModelCatalogueConnection source). The default applies for a person with a connection of that kind that can run. Omit for the default connection's.",
+          ),
+      })
+      .nullish()
+      .describe(
+        "The Bot's default model and thinking level, checked as updateBot checks it. Omit, or send null, for the deployment default.",
       ),
     harness: zod
       .enum([
@@ -395,7 +436,9 @@ export const CreateBotResponse = zod.object({
         ),
       hasAuth: zod
         .boolean()
-        .describe("Whether a key is set for its address. Never the key."),
+        .describe(
+          "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -562,7 +605,9 @@ export const GetBotResponse = zod.object({
         ),
       hasAuth: zod
         .boolean()
-        .describe("Whether a key is set for its address. Never the key."),
+        .describe(
+          "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -864,7 +909,9 @@ export const UpdateBotResponse = zod.object({
         ),
       hasAuth: zod
         .boolean()
-        .describe("Whether a key is set for its address. Never the key."),
+        .describe(
+          "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -1173,7 +1220,9 @@ export const DuplicateBotResponse = zod.object({
         ),
       hasAuth: zod
         .boolean()
-        .describe("Whether a key is set for its address. Never the key."),
+        .describe(
+          "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -1352,7 +1401,9 @@ export const HideBotResponse = zod.object({
         ),
       hasAuth: zod
         .boolean()
-        .describe("Whether a key is set for its address. Never the key."),
+        .describe(
+          "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -1531,7 +1582,9 @@ export const UnhideBotResponse = zod.object({
         ),
       hasAuth: zod
         .boolean()
-        .describe("Whether a key is set for its address. Never the key."),
+        .describe(
+          "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -1710,7 +1763,9 @@ export const PinBotResponse = zod.object({
         ),
       hasAuth: zod
         .boolean()
-        .describe("Whether a key is set for its address. Never the key."),
+        .describe(
+          "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -1889,7 +1944,9 @@ export const UnpinBotResponse = zod.object({
         ),
       hasAuth: zod
         .boolean()
-        .describe("Whether a key is set for its address. Never the key."),
+        .describe(
+          "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -2110,7 +2167,190 @@ export const RevokeBotCallbackTokenResponse = zod.object({
         ),
       hasAuth: zod
         .boolean()
-        .describe("Whether a key is set for its address. Never the key."),
+        .describe(
+          "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
+      hasCallbackToken: zod
+        .boolean()
+        .describe(
+          "Whether it holds a credential for calling OpenBot's tools back. Never the credential.",
+        ),
+      isolated: zod
+        .boolean()
+        .describe(
+          "Whether its owner asked for it to have a computer of its own. isolationActive says whether it has one now.",
+        ),
+      computer: zod
+        .string()
+        .optional()
+        .describe(
+          "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
+        ),
+      instructions: zod
+        .string()
+        .optional()
+        .describe(
+          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+        ),
+      framework: zod
+        .string()
+        .optional()
+        .describe(
+          'What runs it, by the name a person reads ("LangChain", "OpenBot"). Absent when OpenBot doesn\'t know.',
+        ),
+      canManage: zod
+        .boolean()
+        .describe("Whether the caller may change and delete it."),
+      mine: zod
+        .boolean()
+        .describe(
+          "Whether the caller created it. Separate from canManage, which is also true for an administrator on everybody's Bots.",
+        ),
+      withheld: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+        ),
+      assignedToMe: zod
+        .boolean()
+        .describe("Whether an administrator assigned this Bot to the caller."),
+      lastConversationAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
+        ),
+      builtIn: zod
+        .boolean()
+        .describe(
+          "Whether it runs at the deployment's own managed address, so it needs no callback credential of its own.",
+        ),
+      runsOnOpenBotModel: zod
+        .boolean()
+        .describe(
+          "Whether it runs on OpenBot's model, so a person can pick the model per conversation.",
+        ),
+      defaultModel: zod
+        .object({
+          model: zod.string(),
+          effort: zod.string().nullable(),
+          source: zod
+            .string()
+            .describe(
+              "The model connection source when the default was saved.",
+            ),
+        })
+        .nullish()
+        .describe(
+          "The Bot's saved default model and thinking level. Null follows the deployment default.",
+        ),
+      keyFromOpenBot: zod
+        .boolean()
+        .describe(
+          "Whether OpenBot gives it a key for its tools on every run, because OpenBot runs it.",
+        ),
+      isolationActive: zod
+        .boolean()
+        .describe("Whether its next run gets a computer of its own."),
+      isolationOffReason: zod
+        .union([
+          zod.literal("admin"),
+          zod.literal("deployment"),
+          zod.literal(null),
+        ])
+        .nullable()
+        .describe(
+          "Why an isolated Bot runs on a shared computer instead. admin: its owner no longer holds Isolated Bots. deployment: this deployment cannot make another computer. Null otherwise.",
+        ),
+    })
+    .describe(
+      "A Bot as the caller sees it. canManage, mine, systemOwned and the isolation fields are the server's verdicts for this caller; a client renders them and never recomputes them. No secret is ever part of a Bot: hasAuth and hasCallbackToken say whether one is set.",
+    ),
+});
+
+/**
+ * Stop sending a key to the address a Bot runs at, and retire the key so it can't be read or used again. Its runs then reach the address with no key. Setting or replacing a key is updateBot's auth. Only whoever may manage the Bot may remove it. Removing a key that is not there changes nothing.
+ * @summary Remove a Bot's key
+ */
+
+export const removeBotKeyPathBotIdRegExp = new RegExp("\\S");
+
+export const RemoveBotKeyParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(removeBotKeyPathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const removeBotKeyHeaderIdempotencyKeyMax = 128;
+
+export const RemoveBotKeyHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(removeBotKeyHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const RemoveBotKeyResponse = zod.object({
+  bot: zod
+    .object({
+      id: zod.string().describe("The Bot's id."),
+      name: zod.string().describe("What the Bot is called."),
+      title: zod
+        .string()
+        .describe("The subtitle under its name. May be empty."),
+      roleDescription: zod
+        .string()
+        .describe("What it does, in its owner's words."),
+      avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+      visibility: zod
+        .enum(["public", "private"])
+        .describe("Public Bots are shared with everybody in the organization."),
+      hidden: zod
+        .boolean()
+        .describe("Whether the caller hid it from their own list."),
+      pinned: zod
+        .boolean()
+        .describe("Whether the caller pinned it to the top of their own list."),
+      systemOwned: zod
+        .boolean()
+        .describe(
+          "Whether it comes with OpenBot rather than belonging to a person.",
+        ),
+      ownerless: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether nobody owns it, as with a Bot OpenBot made for everyone in the organization. Only an admin can give such a Bot apps. Absent or false for a Bot a person owns. Never accepted when a Bot is created or changed.",
+        ),
+      packageBotId: zod
+        .string()
+        .nullish()
+        .describe(
+          "Which of the Bots an OpenBot starts with this one is, so a client recognises it in whichever organization it is in. It is the id that Bot has in the install package: the same as id in the organization `default`, and the package's id on another organization's copy, whose own id is generated. Null for a Bot somebody made. Never accepted when a Bot is created or changed.",
+        ),
+      endpoint: zod
+        .string()
+        .nullable()
+        .describe(
+          "The AG-UI address it runs at, as it was stored. Null for a Bot that runs inside OpenBot. Every address saved through this API is an absolute http or https address (see the request's endpoint), but one saved by an older release is returned as it is, so this field states no format.",
+        ),
+      hasAuth: zod
+        .boolean()
+        .describe(
+          "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(

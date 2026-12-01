@@ -58,6 +58,8 @@ paths:
           $ref: './common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/MoveUnavailable'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -178,6 +180,8 @@ paths:
           $ref: './common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/ExportNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -207,6 +211,8 @@ paths:
           $ref: '#/components/responses/MoveUnavailable'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -285,6 +291,8 @@ paths:
           $ref: '#/components/responses/ExportNotReady'
         '416':
           $ref: '#/components/responses/RangeNotSatisfiable'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -403,6 +411,8 @@ paths:
           $ref: './common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/MoveUnavailable'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -446,6 +456,8 @@ paths:
           $ref: './common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/ImportNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -580,6 +592,8 @@ paths:
           $ref: '#/components/responses/ImportNotFound'
         '409':
           $ref: '#/components/responses/ImportConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -625,6 +639,8 @@ paths:
           $ref: '#/components/responses/ImportNotFound'
         '409':
           $ref: '#/components/responses/ImportConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -689,6 +705,7 @@ components:
         - files
         - settings
         - model-keys
+        - artifacts
       description: >-
         A kind of thing that moves. bots: Bots with their settings and
         instructions. skills: skills, a Bot's and the person's (and the
@@ -698,8 +715,9 @@ components:
         with their schedules. files: files sent in conversations and kept on
         a Bot's computer. settings: the person's standing instructions and
         preferences. model-keys: a model key, only when the person chose to
-        bring it. A later OpenBot may add a kind; count one you don't know
-        like any other.
+        bring it. artifacts: the person's artifacts, each with every version
+        and the files it uses (bytes counts every version). A later OpenBot
+        may add a kind; count one you don't know like any other.
     MoveCount:
       type: object
       required: [kind, count]
@@ -791,6 +809,7 @@ components:
             - model-key-kept-existing
             - model-key-not-brought
             - item-skipped
+            - bot-key-not-brought
           description: >-
             isolated-bot-made-ordinary: OpenBot Cloud has no isolated
             computers, so a Bot that had one runs on an ordinary one.
@@ -799,7 +818,9 @@ components:
             the person already had an AI connection here, which was kept.
             model-key-not-brought: the person chose not to bring a model key.
             item-skipped: one item couldn't be imported; message says which
-            and why. A later OpenBot may add a code; show the message.
+            and why. bot-key-not-brought: the key a Bot's address sits behind
+            couldn't come across, so the Bot needs it set again here; bots
+            names each one. A later OpenBot may add a code; show the message.
         kind:
           $ref: '#/components/schemas/MoveKind'
         count:
@@ -814,6 +835,24 @@ components:
           description: The names of the items, such as the Bots, when there are a few.
           items:
             type: string
+        bots:
+          type: array
+          description: >-
+            The Bots the note is about, by their id here, so a client can open
+            each one. Only on a note about Bots that need something done
+            (bot-key-not-brought); absent otherwise.
+          items:
+            $ref: '#/components/schemas/MoveNoteBot'
+    MoveNoteBot:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          description: The Bot's id in the organization the move went into.
+        name:
+          type: string
+          description: The Bot's name.
     ExportEstimate:
       type: object
       required: [counts, estimatedBytes, storedBytes, reconnect, modelKeysAvailable]
@@ -1349,7 +1388,10 @@ components:
                 requestId: req_example
                 traceId: trace_example
     TooManyMoves:
-      description: Too many exports, imports or parts at once for one person.
+      description: >-
+        Too many exports, imports or parts at once for one person. Or the
+        caller is asking too fast for the limit every signed-in operation
+        has (TooManyRequests).
       headers:
         Retry-After:
           description: Seconds to wait.

@@ -1,6 +1,6 @@
-import { IconPlug } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { AppAccessCard } from "@/components/channels/app-access-card";
+import { IconPlug } from "@/components/icons";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";

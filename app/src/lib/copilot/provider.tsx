@@ -13,6 +13,8 @@ import {
 } from "@/lib/organizations/current";
 import { generativeUiProviderOptions } from "./a2ui";
 import { ActiveBotProvider } from "./active-bot";
+import { ArtifactCommentTools } from "./artifact-comment-tools";
+import { ArtifactTools } from "./artifact-tools";
 import { BotOffers } from "./bot-offer";
 import { BotTools } from "./bot-tools";
 import { CheckInOfferTool } from "./check-in-offer-tool";
@@ -20,6 +22,7 @@ import { CodingTools } from "./coding-tools";
 import { ComputerTools } from "./computer-tools";
 import { EscalationTool } from "./escalation-tool";
 import { GalleryTools } from "./gallery-tools";
+import { GenerateImageTool } from "./generate-image-tool";
 import { GENERATIVE_UI_DESIGN_SKILL } from "./generative-ui";
 import { HandoffTool } from "./handoff-tool";
 import { OrchestrationTools } from "./orchestration-tools";
@@ -98,8 +101,14 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
         <EscalationTool />
         {/* A Bot handing work into a task thread, reacting, or giving a thread's link. Server-run. */}
         <OrchestrationTools />
+        {/* A Bot making, changing, finding, exporting and sharing artifacts. Answered on the server. */}
+        <ArtifactTools />
         {/* A Bot offering a check-in on what the two of them just looked at. Runs on the server. */}
         <CheckInOfferTool />
+        {/* A Bot making a picture: its card, from the call and its stored answer. Runs on the server. */}
+        <GenerateImageTool />
+        {/* A Bot reading, answering and resolving comments on an artifact. Runs on the server. */}
+        <ArtifactCommentTools />
         {/* A coding harness Bot's own tools, which it runs itself: commands, diffs and its plan. */}
         <CodingTools />
         {/* Gallery tools are registered once; their handlers ask about the Bot that made the call (see botOfCall). */}

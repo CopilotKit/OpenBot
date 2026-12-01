@@ -1,4 +1,4 @@
-import { IconBuilding, IconChevronRight } from "@tabler/icons-react";
+import { IconBuilding, IconChevronRight } from "@/components/icons";
 import { useEffect, useRef, useState } from "react";
 import { Trademark } from "@/components/edition/brand-name";
 import {
@@ -18,7 +18,6 @@ import {
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { hostedSignInAddress } from "@/lib/auth/hosted";
-import { resumeUrlFor } from "@/lib/auth/resume";
 import { cn } from "@/lib/utils";
 
 /** The sign-in screen's heading on OpenBot Cloud. */
@@ -93,7 +92,12 @@ export function companyOpenBotAddress(typed: string): URL | null {
  * Only on OpenBot Cloud (`hostedSignIn`). An OpenBot a company runs itself keeps its own sign-in
  * screen, and nothing here mentions installing OpenBot on a computer.
  */
-export function CloudSignIn({ flowId }: { flowId?: string }) {
+export function CloudSignIn({
+  resumeUrl = window.location.origin,
+}: {
+  /** Where the hosted sign-in brings the browser back to (`resumeUrlFor`): home unless the sign-in screen says otherwise. */
+  resumeUrl?: string;
+}) {
   const [opening, setOpening] = useState(false);
   const [goingElsewhere, setGoingElsewhere] = useState(false);
   return (
@@ -103,7 +107,9 @@ export function CloudSignIn({ flowId }: { flowId?: string }) {
       </p>
       {/*
        * A link that looks like the primary button: the server takes the browser on to the hosted
-       * sign-in and back to where sign-in would have brought them, with `?flow_id=` carried through.
+       * sign-in and back to where sign-in would have brought them: an app's `?flow_id=` carried
+       * through, else the page they were sent to sign in from (`?next=`), else home. The server
+       * sends a person back only to its own origin (openbot-backend hosted-sign-in.ts `returnAddress`).
        */}
       <a
         aria-disabled={opening || undefined}
@@ -112,7 +118,7 @@ export function CloudSignIn({ flowId }: { flowId?: string }) {
           "mt-6 h-10 w-full tracking-tight",
           opening && "pointer-events-none opacity-50",
         )}
-        href={hostedSignInAddress(resumeUrlFor(window.location.origin, flowId))}
+        href={hostedSignInAddress(resumeUrl)}
         onClick={() => setOpening(true)}
       >
         {opening ? "Opening sign-in…" : "Sign in or create an account"}

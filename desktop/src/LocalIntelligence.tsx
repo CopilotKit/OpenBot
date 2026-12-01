@@ -1371,9 +1371,12 @@ export function LocalIntelligence({
           now={handOff}
           releaseDue={releaseDue}
           description={
-            presentation === "rail"
-              ? "OpenBot opens by itself when it's ready."
-              : undefined
+            presentation !== "rail"
+              ? undefined
+              : releaseDue || releasing
+                ? "OpenBot opens by itself when it's ready."
+                : // A start, with the Starting screen's words: the wait has a reason, said plainly.
+                  "Everything OpenBot needs runs on your computer. OpenBot opens by itself when it's ready."
           }
         />
       )}
@@ -1383,7 +1386,12 @@ export function LocalIntelligence({
       )}
       {!(presentation === "rail" && journeying) && (
         <SetupProgress
-          steps={rows}
+          // The rail holds every stage; the page keeps only the one that stopped, with its words.
+          steps={
+            presentation === "rail"
+              ? rows.filter((row) => !completed(row))
+              : rows
+          }
           showElapsed={!journeying}
           presentation={
             offerStart
@@ -1399,7 +1407,7 @@ export function LocalIntelligence({
       {journeying && releaseDetail && presentation !== "rail" && (
         <p>{detail}</p>
       )}
-      {journeying && presentation === "rail" && (
+      {journeying && presentation === "rail" && (releaseDue || releasing) && (
         <p className="update-data-reassurance">
           Your Bots, sign-ins and data stay as they are.
         </p>

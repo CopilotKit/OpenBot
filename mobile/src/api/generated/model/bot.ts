@@ -38,7 +38,7 @@ export interface Bot {
    * @nullable
    */
   endpoint: string | null;
-  /** Whether a key is set for its address. Never the key. */
+  /** Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key. */
   hasAuth: boolean;
   /** Whether it holds a credential for calling OpenBot's tools back. Never the credential. */
   hasCallbackToken: boolean;

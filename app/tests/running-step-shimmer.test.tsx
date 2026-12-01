@@ -127,26 +127,26 @@ function transcript(messages: Message[], busy: boolean) {
 
 const SHIMMER = "tool-line-running";
 
-test("the step still running shimmers, and stops when its answer arrives", async () => {
+test("the running app step shows one progress indicator until it has an answer", async () => {
   const view = render(transcript(run(false), true));
 
   // Named as the app's page names it, not in its stored order ("Fetch message by thread id").
-  // Its row, and its line beneath the folded group saying what is under way: both shimmer.
-  const running = await view.findAllByText("Fetch thread messages");
-  expect(running).toHaveLength(2);
-  for (const step of running)
-    expect(step.classList.contains(SHIMMER)).toBe(true);
+  const running = await view.findByText("Fetch thread messages");
+  const indicator = running.closest('[data-slot="live-connector-step"]');
+  expect(indicator?.textContent).toContain("Gmail");
+  expect(indicator?.textContent).toContain("In progress");
   // The steps already answered look as they always have.
   const finished = view.getAllByText("Fetch emails");
   expect(finished).toHaveLength(4);
   for (const step of finished)
     expect(step.classList.contains(SHIMMER)).toBe(false);
 
-  // Answered: nothing is under way, so only its row is left, and it no longer shimmers.
+  // Answered: the step stays in the group and its progress indicator goes away.
   view.rerender(transcript(run(true), true));
   expect(
     view.getByText("Fetch thread messages").classList.contains(SHIMMER),
   ).toBe(false);
+  expect(view.queryByText("In progress")).toBeNull();
   expect(view.queryByRole("list", { name: "Working now" })).toBeNull();
 });
 

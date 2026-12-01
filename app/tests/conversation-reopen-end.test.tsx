@@ -1,0 +1,1048 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { GENERATE_IMAGE_TOOL } from "@openbot/shared/generate-image";
+import { SEND_FILE_TOOL } from "@openbot/shared/send-file";
+import type { Browser, BrowserType, Page } from "playwright-core";
+import { compile } from "tailwindcss";
+import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { personBody } from "./accounts-api";
+import { botGrantsBody } from "./bot-grants-api";
+import { still } from "./page-still";
+import { test } from "./renderer-crash";
+
+/**
+ * A long conversation opens at its newest message, in a real browser.
+ *
+ * Seen in the signed 1.2.4 Windows Desktop upgrade test: a long conversation opened again showed
+ * its history partway up, with the scroll-to-end button showing, and one press of it showed the
+ * newest message. This opens a long conversation the ways a person does, with the real sidebar and
+ * the real conversation, the app's own stylesheet from the first frame, and the history's pictures
+ * arriving after the words as a hosted server's do:
+ *
+ * - loaded straight onto it, as a reload or OpenBot Desktop after an update does;
+ * - opened from the sidebar, the first time in this page;
+ * - loaded while the history read taken with the join is a moment behind, so the newest turn comes
+ *   in after the conversation is drawn, with the replay or the read after it;
+ * - gone back to after another conversation, when what it showed was kept and is drawn at once;
+ * - gone back to after a turn was asked from a phone meanwhile, which the read brings in.
+ *
+ * The gateway replays the thread's runs as Intelligence does, past the join's deadline for a thread
+ * this long. Each time, once the page is still, the view is at the end of the conversation, its
+ * newest message is in view, and the scroll-to-end button is not offered.
+ *
+ * Before the fix the two cases where a turn arrives after the conversation is drawn failed: the
+ * transcript took the person's message in it for one just sent, lifted it to the top of the view,
+ * and left the answer below the fold (`useSentHere` in chat-transcript.tsx).
+ *
+ *   OPENBOT_APP_BROWSER=1 bun test app/tests/conversation-reopen-end.test.tsx
+ *
+ * Chromium by default. OPENBOT_APP_ENGINES=chromium,webkit adds WebKit, as CI runs it. With
+ * OPENBOT_APP_SHOTS=<dir> each landing is saved as conversation-reopen-end-<step>-<engine>.png.
+ */
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const shots = process.env.OPENBOT_APP_SHOTS;
+const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
+  .split(",")
+  .map((engine) => engine.trim())
+  .filter((engine) => engine === "chromium" || engine === "webkit") as (
+  | "chromium"
+  | "webkit"
+)[];
+
+const APP = join(import.meta.dir, "..");
+const origin = () => `http://127.0.0.1:${port}`;
+const ORGANIZATION = "/api/v2/organizations/default";
+
+/** How long a history read takes to answer, as a hosted read of a long thread does. */
+const READ_MS = 600;
+/** How long a picture takes to arrive after it is asked for: after the words, as on a real server. */
+const PICTURE_MS = 900;
+
+const LONG_THREAD = "long-thread";
+const SHORT_THREAD = "short-thread";
+
+/** The pictures in the long conversation, served as real PNGs of their own shape. */
+const PICTURES = {
+  chart: {
+    id: "6c1a0f52-1d2e-4a7b-9c3d-1e2f3a4b5c6d",
+    width: 1200,
+    height: 800,
+  },
+  logo: {
+    id: "7d2b1e63-2e3f-4b8c-8d4e-2f3a4b5c6d7e",
+    width: 1024,
+    height: 1024,
+  },
+  poster: {
+    id: "8e3c2f74-3f4a-4c9d-9e5f-3a4b5c6d7e8f",
+    width: 1024,
+    height: 1536,
+  },
+} as const;
+type Picture = keyof typeof PICTURES;
+
+/** The newest thing said in the long conversation: under a tall picture that arrives late. */
+const NEWEST = "That's the poster for Friday's offsite, ready to print.";
+
+const picture = (key: Picture) => {
+  const { id, width, height } = PICTURES[key];
+  return {
+    attachmentId: id,
+    name: `${key}.png`,
+    mimeType: "image/png",
+    sizeBytes: 180_000,
+    url: `/api/attachments/${id}`,
+    width,
+    height,
+  };
+};
+
+/** One turn of the long conversation: what the person asked, and what came back. */
+function turn(index: number): unknown[] {
+  const n = index + 1;
+  const asked = {
+    id: `u${n}`,
+    role: "user",
+    content: `Question ${n}: how is workstream ${n} going this quarter?`,
+  };
+  const said = (content: string) => ({
+    id: `a${n}`,
+    role: "assistant",
+    content,
+  });
+  const call = (
+    name: string,
+    args: unknown,
+    answer: unknown,
+    words: string,
+  ) => [
+    {
+      id: `c${n}`,
+      role: "assistant",
+      content: null,
+      toolCalls: [{ id: `call_${n}`, name, args }],
+    },
+    {
+      id: `r${n}`,
+      role: "tool",
+      toolCallId: `call_${n}`,
+      content: JSON.stringify(answer),
+    },
+    said(words),
+  ];
+  switch (index % 6) {
+    case 0:
+      return [
+        asked,
+        said(
+          Array.from(
+            { length: 3 },
+            (_, paragraph) =>
+              `Workstream ${n}, part ${paragraph + 1}: the team closed the open reviews, moved two deals into next quarter and wrote up what changed since the last check-in, so the forecast reads the same in every region.`,
+          ).join("\n\n"),
+        ),
+      ];
+    case 1:
+      return [
+        asked,
+        said(
+          `Here are the numbers for workstream ${n}:\n\n| Region | Target | Actual | Change |\n| --- | --- | --- | --- |\n${[
+            "North",
+            "South",
+            "East",
+            "West",
+            "Central",
+            "Online",
+          ]
+            .map(
+              (region, row) =>
+                `| ${region} | ${100 + row * 10} | ${95 + row * 12} | ${row % 2 ? "+" : "-"}${row + 1}% |`,
+            )
+            .join("\n")}`,
+        ),
+      ];
+    case 2:
+      return [
+        asked,
+        said(
+          `The script that builds workstream ${n}'s report:\n\n\`\`\`ts\n${Array.from(
+            { length: 14 },
+            (_, line) =>
+              `const step${line} = await load("workstream-${n}", { page: ${line} });`,
+          ).join("\n")}\n\`\`\``,
+        ),
+      ];
+    case 3:
+      return [
+        asked,
+        ...call(
+          GENERATE_IMAGE_TOOL,
+          { prompt: `A logo for workstream ${n}` },
+          {
+            ok: true,
+            image: picture("logo"),
+            model: {
+              id: "gpt-image-2",
+              label: "GPT Image 2",
+              vendor: "openai",
+            },
+            prompt: `A logo for workstream ${n}`,
+          },
+          `Here's a logo for workstream ${n}.`,
+        ),
+      ];
+    case 4:
+      return [
+        asked,
+        ...call(
+          SEND_FILE_TOOL,
+          { path: `charts/workstream-${n}.png` },
+          {
+            ok: true,
+            file: {
+              attachmentId: PICTURES.chart.id,
+              name: `workstream-${n}.png`,
+              mimeType: "image/png",
+              sizeBytes: 180_000,
+              url: `/api/attachments/${PICTURES.chart.id}`,
+            },
+          },
+          `Here's workstream ${n}'s chart.`,
+        ),
+      ];
+    default:
+      return [
+        asked,
+        said(
+          Array.from(
+            { length: 10 },
+            (_, item) =>
+              `${item + 1}. **Step ${item + 1}.** Go through workstream ${n}'s forecast line by line.`,
+          ).join("\n"),
+        ),
+      ];
+  }
+}
+
+/** The long conversation as the store holds it: many turns, the newest a tall picture and words. */
+const LONG_STORED: unknown[] = [
+  ...Array.from({ length: 36 }, (_, index) => turn(index)).flat(),
+  { id: "u-last", role: "user", content: "And a tall poster for the offsite?" },
+  {
+    id: "c-last",
+    role: "assistant",
+    content: null,
+    toolCalls: [
+      {
+        id: "call_last",
+        name: GENERATE_IMAGE_TOOL,
+        args: { prompt: "A tall poster for the offsite", aspect: "portrait" },
+      },
+    ],
+  },
+  {
+    id: "r-last",
+    role: "tool",
+    toolCallId: "call_last",
+    content: JSON.stringify({
+      ok: true,
+      image: picture("poster"),
+      model: { id: "gpt-image-2", label: "GPT Image 2", vendor: "openai" },
+      prompt: "A tall poster for the offsite",
+    }),
+  },
+  { id: "a-last", role: "assistant", content: NEWEST },
+];
+
+const SHORT_STORED: unknown[] = [
+  { id: "notes-asked", role: "user", content: "Notes from the meeting?" },
+  {
+    id: "notes-answer",
+    role: "assistant",
+    content: "Here are the notes from today.",
+  },
+];
+
+/** The newest thing said in the turn asked from a phone while the person was away. */
+const PHONE_NEWEST = "Here's the square badge you asked for from your phone.";
+
+/** A turn the person asked from their phone while this conversation was closed on the computer. */
+const PHONE_TURN: unknown[] = [
+  {
+    id: "u-phone",
+    role: "user",
+    content: "From my phone: a square badge for the offsite too?",
+  },
+  {
+    id: "c-phone",
+    role: "assistant",
+    content: null,
+    toolCalls: [
+      {
+        id: "call_phone",
+        name: GENERATE_IMAGE_TOOL,
+        args: { prompt: "A square badge for the offsite" },
+      },
+    ],
+  },
+  {
+    id: "r-phone",
+    role: "tool",
+    toolCallId: "call_phone",
+    content: JSON.stringify({
+      ok: true,
+      image: picture("logo"),
+      model: { id: "gpt-image-2", label: "GPT Image 2", vendor: "openai" },
+      prompt: "A square badge for the offsite",
+    }),
+  },
+  { id: "a-phone", role: "assistant", content: PHONE_NEWEST },
+];
+
+/**
+ * What the long thread holds now. `phone`: the turn asked from a phone has been added. `lagOnce`:
+ * the next read of it is a moment behind, without its newest turn, as a read taken just before a
+ * turn ended is; reads after it are not.
+ */
+const longThread = { phone: false, lagOnce: false };
+
+function storedMessages(threadId: string): unknown[] {
+  if (threadId !== LONG_THREAD) return SHORT_STORED;
+  return longThread.phone ? [...LONG_STORED, ...PHONE_TURN] : LONG_STORED;
+}
+
+/** What a read of a thread is answered with now: see `longThread.lagOnce`. */
+function readMessages(threadId: string): { id: string; role: string }[] {
+  const messages = storedMessages(threadId) as { id: string; role: string }[];
+  if (threadId !== LONG_THREAD || !longThread.lagOnce) return messages;
+  longThread.lagOnce = false;
+  return messages.slice(
+    0,
+    messages.findLastIndex((message) => message.role === "user"),
+  );
+}
+
+/** A thread's stored messages as a read of them answers, `after` a message or whole. */
+function threadBody(threadId: string, after: string | null) {
+  const messages = readMessages(threadId);
+  if (after === null) return { messages };
+  const at = messages.findIndex((message) => message.id === after);
+  return at >= 0
+    ? {
+        messages: messages.slice(at + 1),
+        after: { messageId: after, found: true },
+      }
+    : { messages, after: { messageId: after, found: false } };
+}
+
+/** How long the gateway takes over each run it replays: a long thread replays past the deadline. */
+const REPLAY_RUN_MS = 60;
+
+type Stored = {
+  id: string;
+  role: string;
+  content: string | null;
+  toolCallId?: string;
+  toolCalls?: { id: string; name: string; args: unknown }[];
+};
+
+/**
+ * What the gateway sends a browser that has joined a thread, as Intelligence does: every run the
+ * thread holds, replayed as its AG-UI events (the person's message in the run's input), then
+ * `replay_complete` and `stream_idle`. A run at a time, as a hosted gateway streams a long thread.
+ */
+async function replay(
+  threadId: string,
+  send: (name: string, payload: unknown) => void,
+) {
+  let seq = 0;
+  const event = (runId: string, fields: Record<string, unknown>) => {
+    seq += 1;
+    return {
+      ...fields,
+      threadId,
+      runId,
+      run_id: runId,
+      metadata: { cpki_event_id: `${threadId}-${seq}`, cpki_event_seq: seq },
+    };
+  };
+  const runs: Stored[][] = [];
+  for (const message of storedMessages(threadId) as Stored[]) {
+    if (message.role === "user") runs.push([message]);
+    else runs.at(-1)?.push(message);
+  }
+  for (const [index, [asked, ...rest]] of runs.entries()) {
+    if (!asked) continue;
+    const runId = `${threadId}-run-${index}`;
+    send(
+      "ag_ui_event",
+      event(runId, {
+        type: "RUN_STARTED",
+        input: {
+          threadId,
+          runId,
+          messages: [{ id: asked.id, role: "user", content: asked.content }],
+          tools: [],
+          context: [],
+          state: {},
+        },
+      }),
+    );
+    for (const message of rest) {
+      if (message.role === "tool") {
+        send(
+          "ag_ui_event",
+          event(runId, {
+            type: "TOOL_CALL_RESULT",
+            messageId: message.id,
+            toolCallId: message.toolCallId,
+            content: message.content,
+            role: "tool",
+          }),
+        );
+        continue;
+      }
+      for (const call of message.toolCalls ?? []) {
+        send(
+          "ag_ui_event",
+          event(runId, {
+            type: "TOOL_CALL_START",
+            toolCallId: call.id,
+            toolCallName: call.name,
+            parentMessageId: message.id,
+          }),
+        );
+        send(
+          "ag_ui_event",
+          event(runId, {
+            type: "TOOL_CALL_ARGS",
+            toolCallId: call.id,
+            delta: JSON.stringify(call.args),
+          }),
+        );
+        send(
+          "ag_ui_event",
+          event(runId, { type: "TOOL_CALL_END", toolCallId: call.id }),
+        );
+      }
+      if (message.content) {
+        send(
+          "ag_ui_event",
+          event(runId, {
+            type: "TEXT_MESSAGE_START",
+            messageId: message.id,
+            role: "assistant",
+          }),
+        );
+        send(
+          "ag_ui_event",
+          event(runId, {
+            type: "TEXT_MESSAGE_CONTENT",
+            messageId: message.id,
+            delta: message.content,
+          }),
+        );
+        send(
+          "ag_ui_event",
+          event(runId, { type: "TEXT_MESSAGE_END", messageId: message.id }),
+        );
+      }
+    }
+    send("ag_ui_event", event(runId, { type: "RUN_FINISHED" }));
+    await sleep(REPLAY_RUN_MS);
+  }
+  send("replay_complete", { latestEventId: `${threadId}-${seq}` });
+  send("stream_idle", { latestEventId: `${threadId}-${seq}` });
+}
+
+const BOT = {
+  ...getGetBotResponseMock().bot,
+  mine: true,
+  canManage: true,
+  systemOwned: false,
+  visibility: "private" as const,
+  hidden: false,
+  builtIn: true,
+  runsOnOpenBotModel: true,
+  endpoint: null,
+  framework: "OpenBot",
+};
+const BOTS = [
+  { ...BOT, id: "plan-bot", name: "Plan Bot" },
+  { ...BOT, id: "notes-bot", name: "Notes Bot" },
+];
+
+const threadOfBot = (botId: string) =>
+  botId === "plan-bot" ? LONG_THREAD : SHORT_THREAD;
+const threadOfConversation = (conversationId: string) =>
+  conversationId === "long-conversation" ? LONG_THREAD : SHORT_THREAD;
+
+let port = 0;
+let server: ReturnType<typeof Bun.serve> | undefined;
+
+const sleep = (milliseconds: number) =>
+  new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+/** What the server answers: a status and a body, or nothing for an address it does not have. */
+function answer(
+  path: string,
+  method: string,
+): { status?: number; json?: unknown } | undefined {
+  if (path === "/api/copilotkit/info")
+    return {
+      json: {
+        version: "fixture",
+        agents: Object.fromEntries(
+          BOTS.map((bot) => [
+            bot.id,
+            { description: "Fixture", capabilities: {} },
+          ]),
+        ),
+        mode: "intelligence",
+        intelligence: { wsUrl: `ws://127.0.0.1:${port}/client` },
+        telemetryDisabled: true,
+      },
+    };
+  const connect = path.match(/\/agent\/([^/]+)\/connect$/);
+  if (connect) {
+    const threadId = threadOfBot(connect[1] ?? "");
+    return {
+      json: {
+        threadId,
+        runId: null,
+        joinToken: "join-token",
+        realtime: {
+          clientUrl: `ws://127.0.0.1:${port}/client`,
+          topic: `thread:${threadId}`,
+        },
+      },
+    };
+  }
+  const joinToken = path.match(/\/conversations\/([^/]+)\/join-tokens$/);
+  if (joinToken) {
+    const threadId = threadOfConversation(joinToken[1] ?? "");
+    return {
+      status: 201,
+      json: {
+        joinToken: "join-token",
+        expiresAt: new Date(Date.now() + 30_000).toISOString(),
+        threadId,
+        runId: null,
+        realtime: {
+          clientUrl: `ws://127.0.0.1:${port}/client`,
+          topic: `thread:${threadId}`,
+        },
+      },
+    };
+  }
+  const bot = path.match(/\/bots\/([^/]+)$/);
+  if (bot)
+    return { json: { bot: BOTS.find((one) => one.id === bot[1]) ?? BOT } };
+  if (path === `${ORGANIZATION}/bots`)
+    return { json: { bots: BOTS, nextCursor: null } };
+  if (/\/bots\/[^/]+\/grants$/.test(path)) return { json: botGrantsBody() };
+  if (/\/bots\/[^/]+\/components$/.test(path))
+    return { json: { components: [], nextCursor: null } };
+  if (path === `${ORGANIZATION}/people/me/capabilities`)
+    return { json: { capabilities: {}, enforced: false } };
+  if (path === `${ORGANIZATION}/people/me`)
+    return {
+      json: {
+        person: personBody({
+          id: "dana",
+          name: "Dana Reyes",
+          email: "dana.reyes@northwind.example",
+          role: "admin",
+        }),
+        openbotVersion: "v1.2.4",
+      },
+    };
+  if (path === `${ORGANIZATION}/deployment`)
+    return {
+      json: {
+        generativeUi: true,
+        selfHostBanner: false,
+        localEvaluation: false,
+        edition: "team",
+        authProviders: [],
+        ssoConfigured: false,
+        ssoRequired: false,
+      },
+    };
+  if (/\/conversations\/[^/]+\/(activity|signal-busy)$/.test(path))
+    return { status: 204 };
+  if (/\/conversations\/[^/]+\/voice-sessions$/.test(path))
+    return { json: { sessions: [], nextCursor: null } };
+  if (method === "HEAD") return { status: 404 };
+  return undefined;
+}
+
+/** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
+async function bundle(): Promise<string> {
+  const built = await Bun.build({
+    entrypoints: [join(import.meta.dir, "conversation-reopen-end.fixture.tsx")],
+    target: "browser",
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    plugins: [
+      {
+        name: "no-marks",
+        setup(build) {
+          build.onResolve({ filter: /^@\/lib\/marks$/ }, () => ({
+            path: "marks",
+            namespace: "no-marks",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "no-marks" }, () => ({
+            contents: "export const markFor = () => null;",
+            loader: "js",
+          }));
+        },
+      },
+    ],
+  });
+  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  const script = built.outputs.find((output) => output.kind === "entry-point");
+  if (!script) throw new Error("bundle has no entry point");
+  return script.text();
+}
+
+/** The directory of an installed package, from the app or the repository root. */
+function packageDir(name: string): string {
+  const dir = [
+    join(APP, "node_modules", name),
+    join(APP, "..", "node_modules", name),
+  ].find(existsSync);
+  if (!dir) throw new Error(`no package ${name}`);
+  return dir;
+}
+
+/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
+function packageStylesheet(id: string): string {
+  const parts = id.split("/");
+  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+  const dir = packageDir(name ?? id);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const subpath = `.${id.slice((name ?? id).length)}`;
+  const entry = pkg.exports?.[subpath];
+  const file =
+    typeof entry === "string"
+      ? entry
+      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
+  return join(dir, file);
+}
+
+/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
+async function stylesheet(classes: string[]): Promise<string> {
+  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
+  const entry = join(APP, "src", "styles.css");
+  const compiler = await compile(readFileSync(entry, "utf8"), {
+    base: dirname(entry),
+    loadStylesheet: async (id, base) => {
+      const path =
+        id === "tailwindcss"
+          ? join(tailwind, "index.css")
+          : id.startsWith(".")
+            ? join(base, id)
+            : packageStylesheet(id);
+      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
+    },
+  });
+  return compiler.build(classes);
+}
+
+/*
+ * The pictures, as real PNGs: each drawn by the browser at its own size and saved as a screenshot,
+ * so a card loads, measures and lays out a real image of that shape.
+ */
+const ART: Record<Picture, string> = {
+  chart: `<div style="position:absolute;inset:0;background:#fff;font:600 28px system-ui;color:#222;padding:48px">Workstream
+    <div style="position:absolute;left:80px;right:60px;bottom:80px;top:150px;display:flex;align-items:flex-end;gap:60px;border-bottom:3px solid #bbb">
+    <div style="flex:1;height:55%;background:#6366f1;border-radius:8px 8px 0 0"></div>
+    <div style="flex:1;height:72%;background:#6366f1;border-radius:8px 8px 0 0"></div>
+    <div style="flex:1;height:90%;background:#6366f1;border-radius:8px 8px 0 0"></div></div></div>`,
+  logo: `<div style="position:absolute;inset:0;background:linear-gradient(#0f4c4c,#2f8f86 55%,#f3e6c8 55%)"></div>
+    <div style="position:absolute;left:50%;top:43%;width:46%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:#f6d58a"></div>`,
+  poster: `<div style="position:absolute;inset:0;background:linear-gradient(#123f45,#2f8f86 58%,#f3e6c8 58%)"></div>
+    <div style="position:absolute;left:0;right:0;top:6%;text-align:center;font:700 14vw Georgia,serif;color:#f3e6c8">OFFSITE</div>`,
+};
+const pngs = new Map<string, Uint8Array<ArrayBuffer>>();
+
+const browsers = new Map<string, Browser>();
+let script: string;
+/** The app's stylesheet for every class the conversations draw, served in the page from the start. */
+let css = "";
+
+function html(): string {
+  return `<!doctype html><html lang="en" class="light" style="color-scheme: light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>${css}</style></head><body class="bg-background text-foreground"><div id="root"></div><script>window.newest = ${JSON.stringify(NEWEST)};</script><script type="module" src="/conversation.js"></script></body></html>`;
+}
+
+async function reply(request: Request, url: URL): Promise<Response> {
+  const path = url.pathname;
+  if (path === "/conversation.js")
+    return new Response(script, {
+      headers: { "content-type": "text/javascript" },
+    });
+  if (path.startsWith("/files/")) {
+    const font = join(
+      packageDir("@fontsource-variable/figtree"),
+      "files",
+      path.split("/").pop() ?? "",
+    );
+    if (existsSync(font)) return new Response(Bun.file(font));
+  }
+  // A stored picture, as the server serves an attachment, and after the words have arrived.
+  const attachment = path.match(/\/attachments\/([^/]+)$/);
+  const png = attachment ? pngs.get(attachment[1] ?? "") : undefined;
+  if (png) {
+    await sleep(PICTURE_MS);
+    return new Response(request.method === "HEAD" ? null : png, {
+      headers: { "content-type": "image/png" },
+    });
+  }
+  if (path.startsWith("/api/")) {
+    const thread = path.match(/\/threads\/([^/]+)\/messages$/);
+    if (thread) {
+      const threadId = decodeURIComponent(thread[1] ?? "");
+      await sleep(READ_MS);
+      return Response.json(threadBody(threadId, url.searchParams.get("after")));
+    }
+    const said = answer(path, request.method);
+    if (!said) return Response.json({ detail: "Not found." }, { status: 404 });
+    return said.json === undefined
+      ? new Response(null, { status: said.status ?? 200 })
+      : Response.json(said.json, { status: said.status ?? 200 });
+  }
+  return new Response(html(), { headers: { "content-type": "text/html" } });
+}
+
+/** Every class the page has drawn since it opened, gathered as it draws. */
+const GATHER_CLASSES = () => {
+  const seen = new Set<string>();
+  (window as { classesSeen?: Set<string> }).classesSeen = seen;
+  const gather = (root: ParentNode) => {
+    for (const element of root.querySelectorAll("[class]"))
+      for (const name of element.classList) seen.add(name);
+  };
+  new MutationObserver(() => gather(document)).observe(document, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["class"],
+  });
+};
+
+beforeAll(async () => {
+  if (!asked) return;
+  server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request, bun) {
+      const url = new URL(request.url);
+      if (request.headers.get("upgrade") === "websocket")
+        return bun.upgrade(request, { data: {} })
+          ? undefined
+          : new Response("upgrade failed", { status: 400 });
+      return reply(request, url);
+    },
+    websocket: {
+      message(socket, message) {
+        const [joinRef, ref, topic, name] = JSON.parse(String(message)) as [
+          string | null,
+          string | null,
+          string,
+          string,
+        ];
+        socket.send(
+          JSON.stringify([
+            joinRef,
+            ref,
+            topic,
+            "phx_reply",
+            { status: "ok", response: {} },
+          ]),
+        );
+        if (name !== "phx_join") return;
+        void replay(topic.replace(/^thread:/, ""), (event, payload) => {
+          if (socket.readyState === 1)
+            socket.send(JSON.stringify([joinRef, null, topic, event, payload]));
+        });
+      },
+    },
+  });
+  port = server.port ?? 0;
+  script = await bundle();
+  const playwright = await import("playwright-core");
+  for (const engine of engines) {
+    const type: BrowserType = playwright[engine];
+    browsers.set(
+      engine,
+      // The CI job installs full Chromium without the headless shell.
+      await type.launch(engine === "chromium" ? { channel: "chromium" } : {}),
+    );
+  }
+  const painter = browsers.values().next().value as Browser;
+  for (const [key, shape] of Object.entries(PICTURES)) {
+    const page = await painter.newPage({
+      viewport: { width: shape.width, height: shape.height },
+    });
+    await page.setContent(
+      `<body style="margin:0;position:relative;width:100vw;height:100vh;overflow:hidden">${ART[key as Picture]}</body>`,
+    );
+    pngs.set(shape.id, new Uint8Array(await page.screenshot({ type: "png" })));
+    await page.close();
+  }
+  /*
+   * A first pass through both conversations, unstyled, to know which classes the stylesheet needs:
+   * then every page the tests open is styled from its first frame, as the app is.
+   */
+  const page = await painter.newPage({
+    viewport: { width: 1280, height: 800 },
+  });
+  try {
+    await page.addInitScript(GATHER_CLASSES);
+    await page.goto(`${origin()}/channel/long-conversation`);
+    await page.getByText(NEWEST).waitFor({ timeout: 20_000 });
+    await switchTo(page, "Meeting notes");
+    await page
+      .getByText("Here are the notes from today.")
+      .waitFor({ timeout: 20_000 });
+    await switchTo(page, "Quarter review");
+    await page.getByText(NEWEST).waitFor({ timeout: 20_000 });
+    await sleep(PICTURE_MS * 2);
+    const classes = await page.evaluate(() => [
+      ...((window as { classesSeen?: Set<string> }).classesSeen ?? []),
+    ]);
+    css = await stylesheet(classes);
+  } finally {
+    await page.close();
+  }
+}, 180_000);
+
+afterAll(async () => {
+  for (const browser of browsers.values()) await browser.close();
+  server?.stop(true);
+});
+
+async function open(engine: string, conversation: string): Promise<Page> {
+  const browser = browsers.get(engine);
+  if (!browser) throw new Error(`no ${engine}`);
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 800 },
+  });
+  page.on("pageerror", (error) => console.error(error));
+  await page.goto(`${origin()}/channel/${conversation}`);
+  return page;
+}
+
+/** Switch to a conversation with the sidebar, as a person does. */
+async function switchTo(page: Page, summary: string) {
+  await page
+    .getByRole("link", { name: new RegExp(summary) })
+    .first()
+    .click();
+}
+
+/** Where the conversation's view is, and what it offers. */
+type Place = {
+  /** How far the view is from the end of the conversation, in pixels. */
+  fromEnd: number;
+  /** Whether the scroll-to-end button is offered. */
+  button: boolean;
+  /** Whether the newest message's last line is inside the view. */
+  newestInView: boolean;
+};
+
+/**
+ * Where the view comes to rest: the same for half a second. The scroller follows a change a frame
+ * after it lands, so one reading can fall between the two.
+ */
+async function restingPlace(page: Page): Promise<Place> {
+  let last = "";
+  let same = 0;
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const place = rounded(await placeOf(page));
+    const now = JSON.stringify(place);
+    same = now === last ? same + 1 : 0;
+    last = now;
+    if (same >= 5 || Date.now() > deadline) return place;
+    await sleep(100);
+  }
+}
+
+/** The view at rest at the end of the conversation, photographed at rest as `step` (see `shoot`). */
+async function expectAtTheEnd(page: Page, step: string) {
+  const place = await restingPlace(page);
+  await shoot(page, step);
+  expect(place).toEqual(AT_THE_END);
+}
+
+/** The words the long conversation ends on now: see `longThread`. */
+const newest = () => (longThread.phone ? PHONE_NEWEST : NEWEST);
+
+function placeOf(page: Page): Promise<Place> {
+  return page.evaluate((words) => {
+    const view = document.querySelector<HTMLElement>(
+      "[data-slot=message-scroller-viewport]",
+    );
+    if (!view)
+      return { fromEnd: Number.NaN, button: false, newestInView: false };
+    const button = document.querySelector(
+      "[data-slot=message-scroller-button]",
+    );
+    const rows = [...view.querySelectorAll<HTMLElement>("[data-message-id]")];
+    const last = rows.findLast((row) => row.textContent?.includes(words));
+    const box = last?.getBoundingClientRect();
+    const frame = view.getBoundingClientRect();
+    return {
+      fromEnd: view.scrollHeight - view.scrollTop - view.clientHeight,
+      button: button?.getAttribute("data-active") === "true",
+      newestInView:
+        box !== undefined &&
+        box.bottom <= frame.bottom + 1 &&
+        box.top >= frame.top - 1,
+    };
+  }, newest());
+}
+
+/** Until the newest words are drawn, every picture has loaded, and the page holds still. */
+async function settled(page: Page) {
+  await page.getByText(newest()).waitFor({ timeout: 20_000 });
+  await page.waitForFunction(
+    () => {
+      const images = [
+        ...document.querySelectorAll<HTMLImageElement>(
+          "[data-slot=message-scroller-viewport] img",
+        ),
+      ];
+      return (
+        images.length > 0 &&
+        images.every((image) => image.complete && image.naturalWidth > 0)
+      );
+    },
+    undefined,
+    { timeout: 20_000 },
+  );
+  await still(page);
+}
+
+async function shoot(page: Page, step: string) {
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot({
+    path: join(shots, `conversation-reopen-end-${step}.png`),
+  });
+}
+
+/** At the end: the newest message in view and no button to get there. */
+const AT_THE_END: Place = { fromEnd: 0, button: false, newestInView: true };
+/** Within the scroller's own edge (8px) of the end counts as at it. */
+function rounded(place: Place): Place {
+  return { ...place, fromEnd: place.fromEnd <= 8 ? 0 : place.fromEnd };
+}
+
+/** Away to the short conversation and back to the long one, with the sidebar. */
+async function awayAndBack(page: Page) {
+  await switchTo(page, "Meeting notes");
+  await page
+    .getByText("Here are the notes from today.")
+    .waitFor({ timeout: 20_000 });
+  await switchTo(page, "Quarter review");
+}
+
+describe.skipIf(!asked)("a long conversation opened again", () => {
+  for (const engine of engines) {
+    test(`loaded straight onto it, as after a reload or an update, lands at the newest message, in ${engine}`, async () => {
+      longThread.phone = false;
+      longThread.lagOnce = false;
+      const page = await open(engine, "long-conversation");
+      try {
+        await settled(page);
+        await expectAtTheEnd(page, `loaded-${engine}`);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    test(`opened from the sidebar, the first time in this page, lands at the newest message, in ${engine}`, async () => {
+      longThread.phone = false;
+      longThread.lagOnce = false;
+      const page = await open(engine, "short-conversation");
+      try {
+        await page
+          .getByText("Here are the notes from today.")
+          .waitFor({ timeout: 20_000 });
+        await switchTo(page, "Quarter review");
+        await settled(page);
+        await expectAtTheEnd(page, `first-open-${engine}`);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    /*
+     * THE BUG. The history read taken with the join is a moment behind: the turn that ended just
+     * before the conversation opened isn't in it. The conversation is drawn from that read, at its
+     * end, and the newest turn comes in a moment later, with the join's replay or the read after it.
+     * The transcript took the person's message arriving in it for one they had just sent, lifted it
+     * to the top of the view, and left the Bot's answer under it below the fold.
+     */
+    test(`loaded straight onto it while its history read is a moment behind, lands at the newest message, in ${engine}`, async () => {
+      longThread.phone = false;
+      longThread.lagOnce = true;
+      const page = await open(engine, "long-conversation");
+      try {
+        await settled(page);
+        await expectAtTheEnd(page, `loaded-read-behind-${engine}`);
+      } finally {
+        longThread.lagOnce = false;
+        await page.close();
+      }
+    }, 60_000);
+
+    test(`gone back to after another conversation lands at the newest message, in ${engine}`, async () => {
+      longThread.phone = false;
+      longThread.lagOnce = false;
+      const page = await open(engine, "long-conversation");
+      try {
+        await settled(page);
+        await expectAtTheEnd(page, `before-back-${engine}`);
+        // What was kept is drawn at once, and the read follows.
+        await awayAndBack(page);
+        await settled(page);
+        await sleep(READ_MS * 2);
+        await still(page);
+        await expectAtTheEnd(page, `back-${engine}`);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    /*
+     * The same, going back: what was kept is drawn at once, at its end, and the read brings the turn
+     * the person asked from their phone meanwhile, which must not be lifted as if just sent here.
+     */
+    test(`gone back to after a turn was added from a phone lands at the newest message, in ${engine}`, async () => {
+      longThread.phone = false;
+      longThread.lagOnce = false;
+      const page = await open(engine, "long-conversation");
+      try {
+        await settled(page);
+        await expectAtTheEnd(page, `before-phone-turn-${engine}`);
+        await switchTo(page, "Meeting notes");
+        await page
+          .getByText("Here are the notes from today.")
+          .waitFor({ timeout: 20_000 });
+        longThread.phone = true;
+        await switchTo(page, "Quarter review");
+        await settled(page);
+        await sleep(READ_MS * 2);
+        await still(page);
+        await expectAtTheEnd(page, `back-phone-turn-${engine}`);
+      } finally {
+        longThread.phone = false;
+        await page.close();
+      }
+    }, 60_000);
+  }
+});

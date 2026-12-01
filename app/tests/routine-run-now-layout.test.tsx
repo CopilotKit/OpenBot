@@ -208,6 +208,17 @@ describe.skipIf(!asked)("Run now on a routine's page", () => {
           await style(page);
           await shoot(page, `routine-run-now-after-${name}.png`);
           expect(await sideways(page)).toBe(false);
+          if (shots) {
+            // The page scrolls inside its column, so Runs is pictured on its own.
+            const runs = page.locator("section", {
+              has: page.getByRole("heading", { name: "Runs" }),
+            });
+            await runs.scrollIntoViewIfNeeded();
+            await still(page);
+            await runs.screenshot({
+              path: join(shots, `routine-run-now-runs-${name}.png`),
+            });
+          }
           if (before) return page.close();
 
           const seen = await page.evaluate(() => {
@@ -236,6 +247,27 @@ describe.skipIf(!asked)("Run now on a routine's page", () => {
           expect(seen.href).toBe("/channel/conversation-1");
           expect(seen.linkShown).toBe(true);
           expect(seen.inside).toBe(true);
+
+          // The run reads Manual under Runs. Run now is the button's word alone.
+          await page.getByText(/^Manual · /).waitFor();
+          const runNow = await page.evaluate(() => {
+            const button = [...document.querySelectorAll("button")].find(
+              (element) => element.textContent?.includes("Run now"),
+            );
+            const walker = document.createTreeWalker(
+              document.body,
+              NodeFilter.SHOW_TEXT,
+            );
+            const outside: string[] = [];
+            for (let node = walker.nextNode(); node; node = walker.nextNode())
+              if (
+                node.textContent?.includes("Run now") &&
+                !button?.contains(node)
+              )
+                outside.push(node.textContent);
+            return { button: !!button, outside };
+          });
+          expect(runNow).toEqual({ button: true, outside: [] });
           await page.close();
         }, 60_000);
       }

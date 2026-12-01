@@ -56,6 +56,7 @@ import type {
   RespondToQuestionRequest,
   RunComputerStepHeaders,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UpdateApprovalPreferencesHeaders,
@@ -146,6 +147,7 @@ export const getListApprovalsQueryOptions = <
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -197,6 +199,7 @@ export type ListApprovalsQueryError =
   | UnauthenticatedResponse
   | ApprovalsOwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -207,6 +210,7 @@ export function useListApprovals<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -238,6 +242,7 @@ export function useListApprovals<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -269,6 +274,7 @@ export function useListApprovals<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -296,6 +302,7 @@ export function useListApprovals<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -392,6 +399,7 @@ export const getDecideApprovalMutationOptions = <
     | ApprovalsForbiddenResponse
     | ApprovalNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -447,6 +455,7 @@ export type DecideApprovalMutationError =
   | ApprovalsForbiddenResponse
   | ApprovalNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DecideApprovalMutationVariables = {
@@ -467,6 +476,7 @@ export const useDecideApproval = <
     | ApprovalsForbiddenResponse
     | ApprovalNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -546,6 +556,7 @@ export const getListQuestionsQueryOptions = <
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -597,6 +608,7 @@ export type ListQuestionsQueryError =
   | UnauthenticatedResponse
   | ApprovalsOwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -607,6 +619,7 @@ export function useListQuestions<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -638,6 +651,7 @@ export function useListQuestions<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -669,6 +683,7 @@ export function useListQuestions<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -696,6 +711,7 @@ export function useListQuestions<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -793,6 +809,7 @@ export const getRespondToQuestionMutationOptions = <
     | ApprovalsOwnOnlyResponse
     | QuestionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -848,6 +865,7 @@ export type RespondToQuestionMutationError =
   | ApprovalsOwnOnlyResponse
   | QuestionNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RespondToQuestionMutationVariables = {
@@ -868,6 +886,7 @@ export const useRespondToQuestion = <
     | ApprovalsOwnOnlyResponse
     | QuestionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -949,6 +968,7 @@ export const getDismissQuestionMutationOptions = <
     | ApprovalsOwnOnlyResponse
     | QuestionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1003,6 +1023,7 @@ export type DismissQuestionMutationError =
   | ApprovalsOwnOnlyResponse
   | QuestionNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DismissQuestionMutationVariables = {
@@ -1022,6 +1043,7 @@ export const useDismissQuestion = <
     | ApprovalsOwnOnlyResponse
     | QuestionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1085,6 +1107,7 @@ export const getGetApprovalPreferencesQueryOptions = <
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1139,6 +1162,7 @@ export type GetApprovalPreferencesQueryError =
   | UnauthenticatedResponse
   | ApprovalsOwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1149,6 +1173,7 @@ export function useGetApprovalPreferences<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1183,6 +1208,7 @@ export function useGetApprovalPreferences<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1217,6 +1243,7 @@ export function useGetApprovalPreferences<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1247,6 +1274,7 @@ export function useGetApprovalPreferences<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1344,6 +1372,7 @@ export const getUpdateApprovalPreferencesMutationOptions = <
     | ApprovalsForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1399,6 +1428,7 @@ export type UpdateApprovalPreferencesMutationError =
   | ApprovalsForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateApprovalPreferencesMutationVariables = {
@@ -1418,6 +1448,7 @@ export const useUpdateApprovalPreferences = <
     | ApprovalsForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1500,6 +1531,7 @@ export const getListPersonApprovalRulesQueryOptions = <
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1555,6 +1587,7 @@ export type ListPersonApprovalRulesQueryError =
   | UnauthenticatedResponse
   | ApprovalsOwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1565,6 +1598,7 @@ export function useListPersonApprovalRules<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1600,6 +1634,7 @@ export function useListPersonApprovalRules<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1635,6 +1670,7 @@ export function useListPersonApprovalRules<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1666,6 +1702,7 @@ export function useListPersonApprovalRules<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1765,6 +1802,7 @@ export const getCreatePersonApprovalRuleMutationOptions = <
     | ApprovalsForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1819,6 +1857,7 @@ export type CreatePersonApprovalRuleMutationError =
   | ApprovalsForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreatePersonApprovalRuleMutationVariables = {
@@ -1838,6 +1877,7 @@ export const useCreatePersonApprovalRule = <
     | ApprovalsForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1929,6 +1969,7 @@ export const getUpdatePersonApprovalRuleMutationOptions = <
     | ApprovalsForbiddenResponse
     | ApprovalRuleNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1985,6 +2026,7 @@ export type UpdatePersonApprovalRuleMutationError =
   | ApprovalsForbiddenResponse
   | ApprovalRuleNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdatePersonApprovalRuleMutationVariables = {
@@ -2005,6 +2047,7 @@ export const useUpdatePersonApprovalRule = <
     | ApprovalsForbiddenResponse
     | ApprovalRuleNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2090,6 +2133,7 @@ export const getDeletePersonApprovalRuleMutationOptions = <
     | ApprovalsOwnOnlyResponse
     | ApprovalRuleNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2144,6 +2188,7 @@ export type DeletePersonApprovalRuleMutationError =
   | ApprovalsOwnOnlyResponse
   | ApprovalRuleNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeletePersonApprovalRuleMutationVariables = {
@@ -2163,6 +2208,7 @@ export const useDeletePersonApprovalRule = <
     | ApprovalsOwnOnlyResponse
     | ApprovalRuleNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2245,6 +2291,7 @@ export const getListConversationGrantsQueryOptions = <
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2300,6 +2347,7 @@ export type ListConversationGrantsQueryError =
   | UnauthenticatedResponse
   | ApprovalsOwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2310,6 +2358,7 @@ export function useListConversationGrants<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2345,6 +2394,7 @@ export function useListConversationGrants<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2380,6 +2430,7 @@ export function useListConversationGrants<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2411,6 +2462,7 @@ export function useListConversationGrants<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2510,6 +2562,7 @@ export const getDeleteConversationGrantMutationOptions = <
     | ApprovalsOwnOnlyResponse
     | ConversationGrantNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2565,6 +2618,7 @@ export type DeleteConversationGrantMutationError =
   | ApprovalsOwnOnlyResponse
   | ConversationGrantNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteConversationGrantMutationVariables = {
@@ -2584,6 +2638,7 @@ export const useDeleteConversationGrant = <
     | ApprovalsOwnOnlyResponse
     | ConversationGrantNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2653,6 +2708,7 @@ export const getGetApprovalModeQueryOptions = <
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2710,6 +2766,7 @@ export type GetApprovalModeQueryError =
   | UnauthenticatedResponse
   | ApprovalsOwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2720,6 +2777,7 @@ export function useGetApprovalMode<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2755,6 +2813,7 @@ export function useGetApprovalMode<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2790,6 +2849,7 @@ export function useGetApprovalMode<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2821,6 +2881,7 @@ export function useGetApprovalMode<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2919,6 +2980,7 @@ export const getRunComputerStepMutationOptions = <
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2973,6 +3035,7 @@ export type RunComputerStepMutationError =
   | ApprovalsOwnOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RunComputerStepMutationVariables = {
@@ -2992,6 +3055,7 @@ export const useRunComputerStep = <
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3079,6 +3143,7 @@ export const getListConversationApprovalsQueryOptions = <
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3145,6 +3210,7 @@ export type ListConversationApprovalsQueryError =
   | UnauthenticatedResponse
   | ApprovalsOwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -3155,6 +3221,7 @@ export function useListConversationApprovals<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3191,6 +3258,7 @@ export function useListConversationApprovals<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3227,6 +3295,7 @@ export function useListConversationApprovals<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3259,6 +3328,7 @@ export function useListConversationApprovals<
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(

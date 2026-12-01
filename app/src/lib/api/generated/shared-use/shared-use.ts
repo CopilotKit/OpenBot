@@ -35,6 +35,7 @@ import type {
   SharedUseRequestDecidedResponse,
   SharedUseRequestFiled,
   SharedUseRequestPage,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -119,6 +120,7 @@ export const getListSharedUseRequestsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -169,6 +171,7 @@ export type ListSharedUseRequestsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -179,6 +182,7 @@ export function useListSharedUseRequests<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -213,6 +217,7 @@ export function useListSharedUseRequests<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -247,6 +252,7 @@ export function useListSharedUseRequests<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -277,6 +283,7 @@ export function useListSharedUseRequests<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -370,6 +377,7 @@ export const getCreateSharedUseRequestMutationOptions = <
     | SharedUseOwnerOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -423,6 +431,7 @@ export type CreateSharedUseRequestMutationError =
   | SharedUseOwnerOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateSharedUseRequestMutationVariables = {
@@ -441,6 +450,7 @@ export const useCreateSharedUseRequest = <
     | SharedUseOwnerOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -524,6 +534,7 @@ export const getApproveSharedUseRequestMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | SharedUseRequestDecidedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -577,6 +588,7 @@ export type ApproveSharedUseRequestMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | SharedUseRequestDecidedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ApproveSharedUseRequestMutationVariables = {
@@ -595,6 +607,7 @@ export const useApproveSharedUseRequest = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | SharedUseRequestDecidedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -678,6 +691,7 @@ export const getDeclineSharedUseRequestMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | SharedUseRequestDecidedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -731,6 +745,7 @@ export type DeclineSharedUseRequestMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | SharedUseRequestDecidedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeclineSharedUseRequestMutationVariables = {
@@ -749,6 +764,7 @@ export const useDeclineSharedUseRequest = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | SharedUseRequestDecidedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -815,6 +831,7 @@ export const getGetBotSharedUseQueryOptions = <
     | UnauthenticatedResponse
     | SharedUseOwnerOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -864,6 +881,7 @@ export type GetBotSharedUseQueryError =
   | UnauthenticatedResponse
   | SharedUseOwnerOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -874,6 +892,7 @@ export function useGetBotSharedUse<
     | UnauthenticatedResponse
     | SharedUseOwnerOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -908,6 +927,7 @@ export function useGetBotSharedUse<
     | UnauthenticatedResponse
     | SharedUseOwnerOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -942,6 +962,7 @@ export function useGetBotSharedUse<
     | UnauthenticatedResponse
     | SharedUseOwnerOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -972,6 +993,7 @@ export function useGetBotSharedUse<
     | UnauthenticatedResponse
     | SharedUseOwnerOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
