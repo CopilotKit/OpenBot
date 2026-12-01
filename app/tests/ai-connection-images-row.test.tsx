@@ -103,6 +103,7 @@ const CAN_MAKE_PICTURES: ModelCatalogue = {
   ],
   choosable: true,
   listed: true,
+  // In the server's order of preference: the default first, then each maker's best before the rest.
   imageModels: [
     { id: "gpt-image-2", label: "GPT Image 2", vendor: "openai", edits: true },
     {
@@ -111,8 +112,47 @@ const CAN_MAKE_PICTURES: ModelCatalogue = {
       vendor: "google",
       edits: true,
     },
+    {
+      id: "gpt-image-2-mini",
+      label: "GPT Image 2 mini",
+      vendor: "openai",
+      edits: true,
+    },
+    {
+      id: "gemini-3.1-flash-lite-image",
+      label: "Nano Banana 2 Lite",
+      vendor: "google",
+      edits: true,
+    },
   ],
   imageModel: "gpt-image-2",
+};
+
+/** The same organization where an admin's Google connection is the image default. */
+const GOOGLE_FIRST: ModelCatalogue = {
+  ...CAN_MAKE_PICTURES,
+  imageModels: [
+    {
+      id: "gemini-3.1-flash-image",
+      label: "Nano Banana 2",
+      vendor: "google",
+      edits: true,
+    },
+    { id: "gpt-image-2", label: "GPT Image 2", vendor: "openai", edits: true },
+    {
+      id: "gemini-3.1-flash-lite-image",
+      label: "Nano Banana 2 Lite",
+      vendor: "google",
+      edits: true,
+    },
+    {
+      id: "gpt-image-2-mini",
+      label: "GPT Image 2 mini",
+      vendor: "openai",
+      edits: true,
+    },
+  ],
+  imageModel: "gemini-3.1-flash-image",
 };
 
 /** The same organization where no connection can make pictures (an OpenAI key not yet verified). */
@@ -227,13 +267,20 @@ test("a provider's page names the image model it makes pictures with, or says it
   catalogue = CAN_MAKE_PICTURES;
   // The one OpenBot uses when nobody names one.
   expect(await imagesSays("openai")).toBe("Made with GPT Image 2");
-  // One a person can ask for by name.
+  // One a person can ask for by name: Google's best, the first of its own listed, not its Lite.
   expect(await imagesSays("google")).toBe(
     "Nano Banana 2, when someone asks for it",
   );
   // Anthropic makes no pictures.
   expect(await imagesSays("anthropic")).toBe(
     "Not available with this connection",
+  );
+
+  // Google's is the default: OpenAI's best is the one to ask for, not its mini.
+  catalogue = GOOGLE_FIRST;
+  expect(await imagesSays("google")).toBe("Made with Nano Banana 2");
+  expect(await imagesSays("openai")).toBe(
+    "GPT Image 2, when someone asks for it",
   );
 
   catalogue = CANT;

@@ -19,8 +19,11 @@ export type ConnectionImages =
  *
  * The catalogue lists image models across every connection, each with its maker's brand id, which is
  * the connection's provider id for a provider's own API (openai, google, xai). The one OpenBot uses
- * by default (`imageModel`) wins when it is this connection's; otherwise its newest. A catalogue
- * from an OpenBot older than pictures has no `imageModels`, and then no connection makes any.
+ * by default (`imageModel`) wins when it is this connection's. Otherwise the first of its own in the
+ * catalogue's order: the server lists image models by preference (the default first, then each
+ * maker's best first), so the first is the one a person would ask for, never a Lite beside it. A
+ * catalogue from an OpenBot older than pictures has no `imageModels`, and then no connection makes
+ * any.
  */
 export function connectionImages(
   catalogue: Pick<ModelCatalogue, "imageModels" | "imageModel">,
@@ -31,8 +34,8 @@ export function connectionImages(
   );
   const chosen = own.find((model) => model.id === catalogue.imageModel);
   if (chosen) return { kind: "default", model: chosen };
-  const newest = own[0];
-  return newest ? { kind: "by-name", model: newest } : { kind: "none" };
+  const preferred = own[0];
+  return preferred ? { kind: "by-name", model: preferred } : { kind: "none" };
 }
 
 /** The row's value, in the words a person reads. */
