@@ -5,6 +5,10 @@ import {
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
+import {
+  READ_RESULT_PART,
+  withoutPartNote,
+} from "@openbot/shared/read-result-part";
 import { RECALL_EARLIER_RESULTS } from "@openbot/shared/recall-earlier-results";
 import { researchRoleOfTool } from "@openbot/shared/research";
 import {
@@ -569,7 +573,9 @@ function detailsOf(
   const reason = refusalOf(answer);
   const refused = reason !== undefined;
   // A refusal is said in the person's words, never in the sentence written for the Bot.
-  const body = refused ? outcomeForPerson(reason) : answer;
+  // A long answer's part is the app's own text, without OpenBot's note to the Bot after it.
+  const part = answer === undefined ? undefined : withoutPartNote(answer);
+  const body = refused ? outcomeForPerson(reason) : part?.text;
   // A tool whose answer is for the model, not the person; see `ServerToolLine`.
   const own = answersTheModel(name);
   // A tool the Bot was never offered: the runtime's answer lists every tool it has, for the model.
@@ -594,6 +600,22 @@ function detailsOf(
   const folderSubject = folderStepSubject(name, args, folders);
   // Not a connector: one of this deployment's own tools, or one an external agent runs itself.
   // Named in words, never as an identifier.
+  if (name === READ_RESULT_PART) {
+    // The app's own answer, read on: its step is the app's, as the app's read is ("Used Fireflies").
+    const app = appOfRead(args);
+    const detail = partRead(args, part);
+    return {
+      ...outcome,
+      label: readToolName(name, outcome.pending).label,
+      ...(detail ? { detail } : {}),
+      // What it was given is for the model: the read's tool name and arguments, and a number.
+      inputs: [],
+      pages: 0,
+      ...(app
+        ? { kind: "connector", connector: connectorName(app), appId: app }
+        : { kind: "tool" }),
+    };
+  }
   if (!name.startsWith("mcp__"))
     return {
       ...outcome,
@@ -659,6 +681,57 @@ function detailsOf(
     connector: connectorName(server),
     appId: server,
   };
+}
+
+/**
+ * Which answer a `read_result_part` step read on in, and which part, in words: "Get transcript on
+ * Fireflies, part 2 of 3". The call names the read by the tool's name the Bot was offered, which
+ * for a Bot at an address has no `mcp__` in front (`server__tool`), and the part by its number; how
+ * many there are is in the note after the part it read.
+ */
+function readOf(args: Record<string, unknown>): string {
+  const tool = typeof args.tool === "string" ? args.tool.trim() : "";
+  return tool.startsWith("mcp__") || !tool.includes("__")
+    ? tool
+    : `mcp__${tool}`;
+}
+
+/** The app whose answer a `read_result_part` step read on in, by its key, when it is an app's. */
+function appOfRead(args: Record<string, unknown>): string | undefined {
+  const [prefix, server] = readOf(args).split("__");
+  return prefix === "mcp" && server ? server : undefined;
+}
+
+/** The words beside a `read_result_part` step: see `readOf`. */
+function partRead(
+  args: Record<string, unknown>,
+  part: { part?: number; parts?: number } | undefined,
+): string | undefined {
+  const whole = readOf(args);
+  const read = whole ? readToolName(whole) : undefined;
+  const named = read
+    ? read.detail
+      ? `${read.label} on ${read.detail}`
+      : read.label
+    : undefined;
+  const number =
+    part?.part ??
+    (typeof args.part === "number"
+      ? args.part
+      : typeof args.part === "string" && /^\d+$/.test(args.part.trim())
+        ? Number(args.part)
+        : undefined);
+  const which =
+    number === undefined
+      ? undefined
+      : part?.parts
+        ? `part ${number} of ${part.parts}`
+        : `part ${number}`;
+  if (named && which) return `${named}, ${which}`;
+  return (
+    named ??
+    (which ? which.charAt(0).toUpperCase() + which.slice(1) : undefined)
+  );
 }
 
 /**
