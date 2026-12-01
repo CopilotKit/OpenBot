@@ -8,6 +8,25 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+**OpenBot Desktop.**
+
+- **Desktop's sign-in address stays short, and a sign-in gets new features without signing in
+  again.** Desktop asked for every permission the server listed, more than ninety, by name in the
+  address it sends the browser to. That address grew past 2,048 characters, which broke sign-in to
+  OpenBot Cloud until 1.2.7, and a sign-in kept only the permissions that existed when it was made. Desktop now asks for one
+  permission, `openbot`, which stands for all of them, decided on each request, including ones
+  added later. An OpenBot that doesn't offer `openbot` is asked for every permission it lists, as
+  before.
+
+**API.**
+
+- **Added: the scope `openbot`, for OpenBot's own apps.** It is every other scope of the `appOAuth`
+  scheme, decided as each request is made, so a sign-in also gets scopes added after it was made.
+  Only OpenBot's own apps (`openbot-desktop-oauth`, `openbot-mobile`, `openbot-cli`) may use it;
+  for any other app it allows nothing. They ask for `openbot` and `offline_access`, and ask a server
+  that does not list `openbot` in its metadata for every scope it lists instead. Apps that ask for
+  the scopes by name keep working.
+
 ## 1.2.7
 
 **Before upgrading.**
