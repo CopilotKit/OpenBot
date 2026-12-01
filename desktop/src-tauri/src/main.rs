@@ -53,6 +53,8 @@ struct Shell {
     /// the supervisor.
     updating: std::sync::atomic::AtomicBool,
     update_cancelled: std::sync::atomic::AtomicBool,
+    /// What the status reads know of the engine between them, and whether the Status window shows.
+    status_reads: desktop_status::StatusReads,
     /// Session-only local folder authority; shutdown retires it before stopping the API server.
     host_access: Mutex<Option<host_access::HostAccess>>,
     /// Native Linux engine API owned by this desktop session, kept through Stop/Start.
@@ -9817,7 +9819,10 @@ fn show_status_window(app: &tauri::AppHandle) {
         focus(&window, "the Status window");
         // Shown again, it reads everything afresh. On Windows the page is not told it is visible
         // again, and a window reopened from the tray showed what it read before it was closed.
-        status_changed(app);
+        // Already showing, it reads afresh too: the person asked.
+        if !status_window_shows(app, true) {
+            ask_status_window_to_read(app);
+        }
         return;
     }
     let Ok(mut url) = setup_destination(app) else {
@@ -9837,6 +9842,7 @@ fn show_status_window(app: &tauri::AppHandle) {
     match built {
         // At the level the main window has (`zoom`).
         Ok(window) => {
+            status_window_shows(app, true);
             let _ = window.set_zoom(saved_zoom(app));
             #[cfg(windows)]
             if let Ok(hwnd) = window.hwnd() {
@@ -9953,17 +9959,30 @@ impl DesktopStatus {
     }
 }
 
+/// The Status window's page and the setup page ask this. A Status window that is not on screen is
+/// answered from what is known, and nothing is started for it (`desktop_status::Ask::quiet`).
 #[tauri::command]
 async fn desktop_status<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
+    window: tauri::Window<R>,
     memory: Option<bool>,
+) -> Result<DesktopStatus, String> {
+    let hidden = window.label() == "status" && !window_shows(&window);
+    desktop_status_for(app, memory, hidden).await
+}
+
+/// [`desktop_status`] for a caller that is not a window of the shell's: OpenBot's own page.
+async fn desktop_status_for<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    memory: Option<bool>,
+    quiet: bool,
 ) -> Result<DesktopStatus, String> {
     let memory = memory.unwrap_or(true);
     // Connected to an OpenBot that runs elsewhere: the app's own facts, and no engine asked.
     if desktop_connected::is_connected(&app) {
         return Ok(desktop_connected::status(&app));
     }
-    tauri::async_runtime::spawn_blocking(move || read_desktop_status(&app, memory))
+    tauri::async_runtime::spawn_blocking(move || read_desktop_status_as(&app, memory, quiet))
         .await
         .map_err(|error| format!("the status could not be read: {error}"))
 }
@@ -9973,59 +9992,61 @@ async fn desktop_status<R: tauri::Runtime>(
 about two seconds to sample, which left the page blank that long. The page asks without it first, so
 its rows appear at once, and with it after, filling the figures in.
 */
+#[cfg(test)]
 fn read_desktop_status<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     memory: bool,
+) -> DesktopStatus {
+    read_desktop_status_as(app, memory, false)
+}
+
+/// [`read_desktop_status`], answered from what is known with nothing started when `quiet`. What
+/// the engine runs is learned between reads, not on each (`desktop_status::Reads`).
+fn read_desktop_status_as<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    memory: bool,
+    quiet: bool,
 ) -> DesktopStatus {
     let shell = app.state::<Shell>();
     let root = cleanup_root(&shell, &stack::default_root());
     let held = shell.root.lock().unwrap().is_some() && shell.containers.lock().unwrap().is_some();
     let stack_id =
         local_eval_state::read(&root, None).map(|state| state.stack_id().as_str().to_owned());
-    let found = engine::detect();
-    let running = found.engine.filter(|_| found.responding);
-    let (containers, intelligence_containers) = match running {
-        Some(running) => {
-            let mut stats = quiet::command(
-                engine::program(running).unwrap_or_else(|| PathBuf::from(running.binary())),
-            );
-            if memory {
-                stats.args([
-                    "stats",
-                    "--no-stream",
-                    "--format",
-                    "{{.Name}}\t{{.MemUsage}}",
-                ]);
-            } else {
-                // The same two columns, the second empty, so one parser reads both.
-                stats.args(["ps", "--format", "{{.Names}}\t"]);
-            }
-            if let Some(path) = engine::path_with_docker() {
-                stats.env("PATH", path);
-            }
-            let stats = stats
-                .output()
-                .ok()
-                .filter(|output| output.status.success())
-                .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
-                .unwrap_or_default();
-            // This installation's own, by their Compose project label, never by a name prefix
-            // another project can share. See `stack::running_containers_of`.
-            let owned = found
-                .address
-                .as_ref()
-                .map(|address| stack::running_containers_of(address, &root))
-                .unwrap_or_default();
-            desktop_status::containers(&stats, &owned, stack_id.as_deref())
-        }
-        None => (Vec::new(), Vec::new()),
-    };
     let ports = ports_for_shell(app).ok();
+    let held_address = held_engine(&shell, &root);
+    let mut calls = desktop_status::EngineReads {
+        root: &root,
+        ports: ports.as_ref().map(|ports| [ports.server, ports.app]),
+    };
+    let mut reads = shell
+        .status_reads
+        .reads
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let seen = reads.read(
+        &mut calls,
+        std::time::Instant::now(),
+        desktop_status::Ask {
+            memory,
+            held: held_address.as_ref(),
+            quiet,
+        },
+    );
+    // This installation's own, by their Compose project label, never by a name prefix another
+    // project can share. See `stack::running_containers_of`.
+    let (containers, intelligence_containers) =
+        desktop_status::containers(&seen.listing, &seen.owned, stack_id.as_deref());
     // Whether this installation's OpenBot answers, shown in the window or not: one behind this app
-    // that waits for Start to upgrade it is still running.
+    // that waits for Start to upgrade it is still running. Its server publishing the ports is
+    // asked of the engine only once it answers on them, and kept while nothing changes.
     let answering = ports.as_ref().is_some_and(|ports| {
-        app_url_published_by(held_engine(&shell, &root).as_ref(), &root, ports).is_some()
+        !upgrade::interrupted(&root)
+            && already_running_on(&root, ports.server, |_, _| {
+                Ok(reads.publishes(&mut calls, quiet))
+            })
+            && stack::app_url(ports.app).is_some()
     });
+    drop(reads);
     DesktopStatus {
         openbot_running: held || answering,
         openbot_held: held,
@@ -10033,7 +10054,7 @@ fn read_desktop_status<R: tauri::Runtime>(
         containers,
         intelligence_stack: stack_id,
         intelligence_containers,
-        engine: running.map(|engine| engine.binary()),
+        engine: seen.address.map(|address| address.engine.binary()),
         root: root.display().to_string(),
         app_port: ports.map(|ports| ports.app),
         version: desktop_version(app),
@@ -10050,16 +10071,60 @@ fn read_desktop_status<R: tauri::Runtime>(
 }
 
 /// Said to the Status window when it should read everything afresh: a start, a stop or an update
-/// finished, or the window was shown again.
+/// finished, or the window was asked for while it showed.
 const STATUS_REFRESH_EVENT: &str = "status:refresh";
+
+/// Said to the Status window's page when the window comes on screen (`true`) and when it leaves it,
+/// closed to the tray or minimized (`false`). It reads only while it shows. On Windows the page is
+/// not told by the webview itself (Page Visibility) that a window shown again is visible.
+const STATUS_SHOWN_EVENT: &str = "status:shown";
 
 /**
 A start, a stop or an update has finished: the Status window, if there is one, reads everything
 again. Its services' readiness is the CLI's, which it asks only when told, since the main window's
 own CLI calls take the same lock. Seen on a Mac and on Windows: after the App row's Start brought
 everything up, the services row still said Stopped, with Start, until Refresh.
+
+What the engine runs changed, so what the status reads know of it is learned again.
 */
 fn status_changed<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    if let Some(shell) = app.try_state::<Shell>() {
+        shell
+            .status_reads
+            .reads
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .changed();
+    }
+    ask_status_window_to_read(app);
+}
+
+/// Whether a window is on screen: shown and not minimized.
+fn window_shows<R: tauri::Runtime>(window: &tauri::Window<R>) -> bool {
+    window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false)
+}
+
+/**
+The Status window came on screen (`shows`) or left it: its page is told, when that is news to it, so
+it reads at once and every so often while it shows and never while it does not. True when it was
+told. Called where the shell shows and hides it, and on the window's own focus and size changes,
+which are how a minimize and a restore arrive.
+*/
+fn status_window_shows<R: tauri::Runtime>(app: &tauri::AppHandle<R>, shows: bool) -> bool {
+    let Some(news) = app
+        .try_state::<Shell>()
+        .and_then(|shell| shell.status_reads.told(shows))
+    else {
+        return false;
+    };
+    if let Err(error) = app.emit_to("status", STATUS_SHOWN_EVENT, news) {
+        log::warn!("[status] could not tell the Status window it is shown or hidden: {error}");
+    }
+    true
+}
+
+/// The Status window, if there is one, reads everything again.
+fn ask_status_window_to_read<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if app.get_webview_window("status").is_some() {
         if let Err(error) = app.emit_to("status", STATUS_REFRESH_EVENT, ()) {
             log::warn!("[status] could not ask the Status window to read again: {error}");
@@ -10752,16 +10817,6 @@ const FROM_SETUP: &str = "from-setup";
 fn opened_by_setup(mut page: tauri::Url) -> tauri::Url {
     page.set_fragment(Some(FROM_SETUP));
     page
-}
-
-/// [`owned_app_url`] without a window: the Recorder's native host is a process of its own, started
-/// by the browser, so it holds no engine and asks whichever one answers.
-fn app_url_published_by(
-    owned: Option<&engine::Address>,
-    root: &Path,
-    ports: &openbot_env::Ports,
-) -> Option<String> {
-    app_published_by(owned, root, ports).map(|(url, _)| url)
 }
 
 /// The app's address, with the engine whose `server` container publishes it and the API.
@@ -15192,6 +15247,15 @@ fn main() {
             tauri::WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = window.hide();
+                if window.label() == "status" {
+                    status_window_shows(window.app_handle(), false);
+                }
+            }
+            // A minimize and a restore arrive as these. The Status window reads only on screen.
+            tauri::WindowEvent::Focused(_) | tauri::WindowEvent::Resized(_)
+                if window.label() == "status" =>
+            {
+                status_window_shows(window.app_handle(), window_shows(window));
             }
             // The setup screens follow the system's light and dark, and so does their title bar.
             tauri::WindowEvent::ThemeChanged(_) => {
