@@ -88,7 +88,7 @@ function directoryApp(
 const DIRECTORY = [
   {
     ...directoryApp("notion", "Notion", "consent"),
-    description: "Organize notes and files.",
+    description: "Organize notes and documents.",
   },
   {
     ...directoryApp("slack", "Slack", "consent"),
@@ -417,7 +417,7 @@ describe("Browse apps on the team edition's Connections", () => {
     await view.findByTestId("directory-notion");
     expect(directoryReads.at(-1)).toBe("notion");
     await user.click(view.getByRole("button", { name: "Files & docs" }));
-    await waitFor(() => expect(directoryReads.at(-1)).toBe("file"));
+    await waitFor(() => expect(directoryReads.at(-1)).toBe("document"));
     await view.findByTestId("directory-notion");
     expect(view.queryByTestId("directory-slack")).toBeNull();
   });

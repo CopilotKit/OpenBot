@@ -14,12 +14,12 @@ export const categories = [
   "Developer tools",
 ] as const;
 export type DiscoveryCategory = (typeof categories)[number];
-// The directory searches names and descriptions. Short stems also match related words.
+// The directory searches names and descriptions. Each shortcut uses one paged query.
 export const categorySearch: Record<DiscoveryCategory, string> = {
   Communication: "messag",
-  "Files & docs": "file",
+  "Files & docs": "document",
   Meetings: "meeting",
-  "Developer tools": "develop",
+  "Developer tools": "issue",
 };
 export function sameAppName(left: string, right: string) {
   const normalize = (name: string) =>

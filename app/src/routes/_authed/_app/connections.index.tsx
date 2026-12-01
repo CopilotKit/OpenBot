@@ -622,7 +622,7 @@ function RouteComponent() {
         personal
           ? "Connect your accounts so your Bots can use apps on your behalf."
           : browse && !mayAdd && role === "member"
-            ? "Connect your accounts here. To request another app, browse apps and ask an admin for it."
+            ? "Connect your accounts here. To get another app, open Browse apps and ask an admin for it."
             : "Connect your accounts so Bots can use apps on your behalf."
       }
       title="Apps"
