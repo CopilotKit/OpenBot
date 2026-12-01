@@ -16,7 +16,6 @@ import type {
 import { IconFilterOff, IconSearch } from "@tabler/icons-react";
 import { useState } from "react";
 import { GalleryFrame } from "@/components/gallery/frame";
-import { GalleryMarkdown } from "@/components/gallery/markdown";
 import { Button } from "@/components/ui/button";
 import {
   InputGroup,
@@ -32,6 +31,8 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { ArtifactChart } from "./chart";
+import { ArtifactMarkdown } from "./markdown";
+import { useArtifactMedium } from "./medium";
 import { MetricFigure } from "./metric";
 import { ArtifactTable } from "./table";
 import { ArtifactThemeScope, mergeThemes } from "./theme";
@@ -135,6 +136,7 @@ function WidgetView({
   content: DashboardContent;
   state: FilterState;
 }) {
+  const onPaper = useArtifactMedium() === "print";
   const frame = "my-0 h-full max-w-none";
   if (widget.type === "text") {
     return (
@@ -143,7 +145,7 @@ function WidgetView({
         className={frame}
         title={widget.title}
       >
-        <GalleryMarkdown className="text-sm">{widget.text}</GalleryMarkdown>
+        <ArtifactMarkdown className="text-sm">{widget.text}</ArtifactMarkdown>
       </GalleryFrame>
     );
   }
@@ -210,7 +212,7 @@ function WidgetView({
           caption={widget.caption}
           className={frame}
           columns={data.columns}
-          maxHeight={420}
+          maxHeight={onPaper ? undefined : 420}
           rows={data.rows}
           title={widget.title}
         />
@@ -251,6 +253,8 @@ export function DashboardView({
   mode,
 }: KindViewProps<DashboardContent>) {
   const merged = mergeThemes(content.theme, theme);
+  // Paper can't be filtered: the filters' defaults apply, and the print page says what they are.
+  const onPaper = useArtifactMedium() === "print";
   const [state, setState] = useState<FilterState>(() =>
     initialFilterState(content),
   );
@@ -292,14 +296,17 @@ export function DashboardView({
   }
 
   return (
-    <ArtifactThemeScope theme={merged}>
+    <ArtifactThemeScope
+      surfaceClassName="rounded-xl bg-background p-4"
+      theme={merged}
+    >
       <section
         aria-label="Dashboard"
         className="@container flex w-full flex-col gap-3"
         data-kind="dashboard"
         data-mode="view"
       >
-        {content.description || filters.length > 0 ? (
+        {content.description || (filters.length > 0 && !onPaper) ? (
           <div className="flex flex-col gap-3 @3xl:flex-row @3xl:items-center @3xl:justify-between">
             {content.description ? (
               <p className="text-sm text-muted-foreground">
@@ -308,7 +315,7 @@ export function DashboardView({
             ) : (
               <span />
             )}
-            {filters.length > 0 ? (
+            {filters.length > 0 && !onPaper ? (
               <div className="flex flex-wrap items-center gap-2">
                 {filters.map((filter) => (
                   <FilterControl

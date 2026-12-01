@@ -297,7 +297,10 @@ describe("the artifacts kit", () => {
   test("theme.css is the app's theme for Tailwind, with Figtree inlined", () => {
     const css = read("theme.css");
     const appTheme = readFileSync(join(APP, "src/theme.css"), "utf8");
-    expect(css).toContain("@custom-variant dark (&:is(.dark *));");
+    expect(css).toContain(
+      /^@custom-variant dark .*;$/m.exec(appTheme)?.[0] ?? "no dark variant",
+    );
+    expect(css).toContain("@custom-variant dark (&:is(.dark *");
     expect(css).toContain('@import "./tokens.css";');
     expect(/@import\s+["']tailwindcss/.test(css)).toBe(false);
     // Every mapping the app's @theme makes: colors, radius steps, text sizes, the font.
@@ -384,7 +387,8 @@ describe("the artifacts kit", () => {
       // The tokens, and the utilities that read them.
       /--primary: oklch\(/,
       /\.bg-primary\s*{\s*background-color: var\(--primary\);/,
-      /\.dark\\:bg-card:is\(\.dark \*\)\s*{\s*background-color: var\(--card\);/,
+      // Dark under `.dark`, and not inside an artifact drawn in its own light scheme.
+      /\.dark\\:bg-card:is\(\.dark \*, \[data-color-scheme="dark"\], \[data-color-scheme="dark"\] \*\):not\(\[data-color-scheme="light"\], \[data-color-scheme="light"\] \*\)\s*{\s*background-color: var\(--card\);/,
       /\.rounded-lg\s*{\s*border-radius: var\(--radius\);/,
       // The app's type scale: 15/16 of Tailwind's.
       /\.text-sm\s*{\s*font-size: 0\.8203125rem;/,

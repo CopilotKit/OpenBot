@@ -3,15 +3,16 @@ import {
   IconAlertTriangle,
   IconCircleCheck,
   IconInfoCircle,
-  IconPhotoOff,
   IconQuote,
   IconX,
 } from "@tabler/icons-react";
 import type { ReactNode } from "react";
-import { GalleryMarkdown } from "@/components/gallery/markdown";
 import { byPosition } from "@/components/gallery/positions";
 import { cn } from "@/lib/utils";
 import { ArtifactChart } from "./chart";
+import { ImagePlaceholder } from "./image-placeholder";
+import { ArtifactMarkdown } from "./markdown";
+import { useArtifactMedium } from "./medium";
 import { MetricFigure } from "./metric";
 import { sanitizeHtml } from "./sanitize";
 import { ArtifactTable } from "./table";
@@ -31,14 +32,14 @@ export function SlideMarkdown({
   className?: string;
 }) {
   return (
-    <GalleryMarkdown
+    <ArtifactMarkdown
       className={cn(
         "[&_p]:my-0 [&_p+p]:mt-3 [&_ul]:my-2 [&_ol]:my-2 [&_code]:text-[length:inherit]",
         className,
       )}
     >
       {children}
-    </GalleryMarkdown>
+    </ArtifactMarkdown>
   );
 }
 
@@ -136,6 +137,7 @@ export function ImageView({
   fill?: boolean;
 }) {
   const src = useImageSource(block.src);
+  const onPaper = useArtifactMedium() === "print";
   return (
     <figure
       className={cn("flex min-h-0 flex-col", fill ? "h-full" : "max-h-full")}
@@ -150,22 +152,17 @@ export function ImageView({
             block.fit === "contain" ? "object-contain" : "object-cover",
           )}
           decoding="async"
-          loading="lazy"
+          // On paper every picture is drawn before the page says it is ready.
+          loading={onPaper ? "eager" : "lazy"}
           referrerPolicy="no-referrer"
           src={src}
         />
       ) : (
-        <div
-          className={cn(
-            "flex min-h-40 w-full flex-1 flex-col items-center justify-center gap-2 bg-muted text-muted-foreground",
-            !fill && "rounded-lg",
-          )}
-          role="img"
-          aria-label={block.alt}
-        >
-          <IconPhotoOff aria-hidden="true" className="size-8" />
-          <span className="text-base">{block.alt}</span>
-        </div>
+        <ImagePlaceholder
+          alt={block.alt}
+          className={cn("flex-1", fill ? "h-full" : "rounded-lg")}
+          size="large"
+        />
       )}
       {block.caption && !fill ? (
         <figcaption className="mt-2 text-base text-muted-foreground">
@@ -264,12 +261,13 @@ export function QuoteView({
 }
 
 export function HtmlView({ html }: { html: string }) {
+  const offline = useArtifactMedium() === "print";
   return (
     <div
       className="min-w-0 text-xl leading-relaxed [&_a]:text-primary [&_a]:underline [&_svg]:max-w-full"
       data-block="html"
       // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitised with DOMPurify; scripts, handlers, styles and forms removed.
-      dangerouslySetInnerHTML={{ __html: sanitizeHtml(html) }}
+      dangerouslySetInnerHTML={{ __html: sanitizeHtml(html, { offline }) }}
     />
   );
 }

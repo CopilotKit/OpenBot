@@ -233,8 +233,202 @@ const READY: Record<string, string> = {
   svg: '[data-kind="diagram"] [data-slot="artifact-diagram"] svg',
   thumbnails: '[data-mode="thumbnail"][data-kind="diagram"] svg',
   themed: '[data-kind="dashboard"] [data-widget="bar"]',
+  cream: '[data-kind="dashboard"] [data-widget="metric"]',
   reference: '[data-slot="gallery-frame"]',
 };
+
+/**
+ * Every piece of text inside the artifact's themed content, with its WCAG 2.1 contrast against the
+ * ground it is drawn on (its backgrounds laid over one another down to the page's), and whether it
+ * is large text (24px, or 18.66px bold), which needs 3:1 where body text needs 4.5:1.
+ */
+function textContrasts(page: Page) {
+  return page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    const context = canvas.getContext("2d", {
+      willReadFrequently: true,
+    }) as CanvasRenderingContext2D;
+    const rgba = (colour: string): [number, number, number, number] => {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = "rgba(0,0,0,0)";
+      context.fillStyle = colour;
+      context.fillRect(0, 0, 1, 1);
+      const [r = 0, g = 0, b = 0, a = 0] = context.getImageData(
+        0,
+        0,
+        1,
+        1,
+      ).data;
+      return [r, g, b, a / 255];
+    };
+    const over = (
+      top: [number, number, number, number],
+      under: [number, number, number],
+    ): [number, number, number] => [
+      top[0] * top[3] + under[0] * (1 - top[3]),
+      top[1] * top[3] + under[1] * (1 - top[3]),
+      top[2] * top[3] + under[2] * (1 - top[3]),
+    ];
+    const luminance = ([r, g, b]: [number, number, number]) => {
+      const [R, G, B] = [r, g, b].map((part) => {
+        const c = part / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      }) as [number, number, number];
+      return 0.2126 * R + 0.7152 * G + 0.0722 * B;
+    };
+    const ground = (element: Element): [number, number, number] => {
+      const layers: [number, number, number, number][] = [];
+      for (let at: Element | null = element; at; at = at.parentElement) {
+        const colour = rgba(getComputedStyle(at).backgroundColor);
+        if (colour[3] > 0) layers.push(colour);
+      }
+      let seen: [number, number, number] = [255, 255, 255];
+      for (const layer of layers.reverse()) seen = over(layer, seen);
+      return seen;
+    };
+    const found: {
+      text: string;
+      ratio: number;
+      large: boolean;
+    }[] = [];
+    for (const scope of document.querySelectorAll(
+      '[data-slot="artifact-theme"][data-themed]',
+    )) {
+      for (const element of scope.querySelectorAll("*")) {
+        const own = [...element.childNodes]
+          .filter((node) => node.nodeType === Node.TEXT_NODE)
+          .map((node) => node.textContent ?? "")
+          .join("")
+          .trim();
+        if (!own) continue;
+        const style = getComputedStyle(element);
+        const box = element.getBoundingClientRect();
+        if (
+          box.width === 0 ||
+          box.height === 0 ||
+          style.visibility === "hidden" ||
+          element.closest("svg, .sr-only, [aria-hidden=true]")
+        )
+          continue;
+        const back = ground(element);
+        const fore = over(rgba(style.color), back);
+        const [light, dark] = [luminance(fore), luminance(back)].sort(
+          (a, b) => b - a,
+        ) as [number, number];
+        const size = Number.parseFloat(style.fontSize);
+        const bold = Number.parseInt(style.fontWeight, 10) >= 700;
+        found.push({
+          text: own.slice(0, 40),
+          ratio: (light + 0.05) / (dark + 0.05),
+          large: size >= 24 || (bold && size >= 18.66),
+        });
+      }
+    }
+    return found;
+  });
+}
+
+describe.skipIf(!asked)("a person's theme stays readable", () => {
+  for (const theme of THEMES)
+    test(`a cream deck and dashboard read in ${theme}: every text at WCAG AA on what it sits on`, async () => {
+      const { page, errors } = await open(
+        "cream",
+        theme,
+        1200,
+        READY.cream as string,
+      );
+      try {
+        const texts = await textContrasts(page);
+        expect(texts.length).toBeGreaterThan(40);
+        const unreadable = texts.filter(
+          (text) => text.ratio < (text.large ? 3 : 4.5),
+        );
+        expect(unreadable).toEqual([]);
+        // The cream is the person's, in dark mode as in light.
+        const slide = await page
+          .locator(
+            '[data-kind="slides"] section[aria-roledescription="slide"] [data-slot="slide"]',
+          )
+          .evaluate((element) => getComputedStyle(element).backgroundColor);
+        expect(slide).toBe("rgb(247, 246, 239)");
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  test("the deck's theme stays on its slides: the stepper, Notes, Present and the presenter's bar keep the app's look", async () => {
+    const { page } = await open("cream", "dark", 1200, READY.cream as string);
+    try {
+      const deck = page.locator('[data-kind="slides"][data-mode="view"]');
+      const appFont = await page.evaluate(
+        () => getComputedStyle(document.body).fontFamily,
+      );
+      const appBackground = await page.evaluate(() =>
+        getComputedStyle(document.documentElement)
+          .getPropertyValue("--background")
+          .trim(),
+      );
+      /** Where a control takes its look from: the app's, or a theme's scope around it. */
+      const look = (selector: ReturnType<typeof deck.getByRole>) =>
+        selector.evaluate((control) => ({
+          themed: !!control.closest(
+            '[data-slot="artifact-theme"][data-themed]',
+          ),
+          font: getComputedStyle(control).fontFamily,
+          background: getComputedStyle(control)
+            .getPropertyValue("--background")
+            .trim(),
+        }));
+      const appLook = {
+        themed: false,
+        font: appFont,
+        background: appBackground,
+      };
+      for (const control of [
+        deck.getByRole("button", { name: "Previous slide" }),
+        deck.getByRole("button", { name: "Next slide" }),
+        deck.getByRole("button", { name: "Notes" }),
+        deck.getByRole("button", { name: "Present" }),
+        deck.getByRole("button", { name: "Slide 2", exact: true }),
+      ])
+        expect(await look(control)).toEqual(appLook);
+      expect(
+        await deck
+          .locator('[data-slot="slide-notes"]')
+          .evaluate(
+            (notes) =>
+              !!notes.closest('[data-slot="artifact-theme"][data-themed]'),
+          ),
+      ).toBe(false);
+      // The slide itself is the deck's: its serif and its cream.
+      expect(
+        await deck
+          .locator(
+            'section[aria-roledescription="slide"] [data-slot="artifact-theme"]',
+          )
+          .evaluate((scope) => getComputedStyle(scope).fontFamily),
+      ).toContain("Georgia");
+
+      await deck.getByRole("button", { name: "Present" }).click();
+      const presenting = page.locator('[data-slot="slides-presenting"]');
+      await presenting.waitFor();
+      await settle(page);
+      await shoot(page, "kinds-cream-presenting-dark-1200");
+      for (const control of [
+        presenting.getByRole("button", { name: "Notes" }),
+        presenting.getByRole("button", { name: "Exit" }),
+        presenting.getByRole("button", { name: "Previous slide" }),
+      ])
+        expect(await look(control)).toEqual(appLook);
+      await page.keyboard.press("Escape");
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+});
 
 describe.skipIf(!asked)(
   "each kind draws, in light and dark, narrow and wide",

@@ -9,6 +9,7 @@ import {
   SLIDE_WIDTH,
 } from "../src/artifact-print/contract";
 import { DECK, JOBS } from "./artifact-print.fixture";
+import { marksPlugin } from "./marks-plugin";
 
 /**
  * The built print page, loaded exactly as the export worker loads it: from `app/dist` under a fake
@@ -104,6 +105,102 @@ async function open(
   return { page, refused, served };
 }
 
+/**
+ * The print fixture's deck drawn by the app on screen (artifact-print-compare.fixture.tsx), with the
+ * app's own stylesheet and fonts from the same build.
+ */
+async function openInApp(): Promise<Page> {
+  const built = await Bun.build({
+    entrypoints: [join(import.meta.dir, "artifact-print-compare.fixture.tsx")],
+    target: "browser",
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    plugins: [marksPlugin],
+  });
+  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  const script = await (
+    built.outputs.find((output) => output.kind === "entry-point") ??
+    built.outputs[0]
+  )?.text();
+  const index = readFileSync(join(DIST, "index.html"), "utf8");
+  const stylesheet = /href="(\/assets\/[^"]+\.css)"/.exec(index)?.[1];
+  if (!script || !stylesheet) throw new Error("no app bundle or stylesheet");
+  const context = await browser.newContext({
+    viewport: { width: SLIDE_WIDTH, height: SLIDE_HEIGHT },
+    deviceScaleFactor: 2,
+  });
+  const page = await context.newPage();
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== ORIGIN) return route.abort("blockedbyclient");
+    if (url.pathname === "/")
+      return route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="${stylesheet}"></head><body style="margin:0"><div id="root"></div><script type="module" src="/compare.js"></script></body></html>`,
+      });
+    if (url.pathname === "/compare.js")
+      return route.fulfill({ contentType: "text/javascript", body: script });
+    const file = join(DIST, normalize(url.pathname).replace(/^\/+/, ""));
+    if (!file.startsWith(DIST) || !existsSync(file))
+      return route.fulfill({ status: 404, body: "" });
+    return route.fulfill({
+      contentType: TYPES[extname(file)] ?? "application/octet-stream",
+      body: readFileSync(file),
+    });
+  });
+  await page.goto(`${ORIGIN}/`);
+  await page
+    .locator('[data-compare-slide] [data-slot="slide"]')
+    .first()
+    .waitFor();
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise((done) => setTimeout(done, 300));
+  });
+  return page;
+}
+
+/** The share of pixels that differ visibly (any channel by more than 48 of 255) between two PNGs. */
+async function differing(a: Buffer, b: Buffer): Promise<number> {
+  const page = await browser.newPage();
+  try {
+    return await page.evaluate(
+      async ([first, second]) => {
+        const load = async (data: string) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${data}`;
+          await image.decode();
+          return image;
+        };
+        const [one, two] = await Promise.all([load(first), load(second)]);
+        if (one.width !== two.width || one.height !== two.height) return 1;
+        const pixels = (image: HTMLImageElement) => {
+          const canvas = document.createElement("canvas");
+          canvas.width = image.width;
+          canvas.height = image.height;
+          const context = canvas.getContext("2d") as CanvasRenderingContext2D;
+          context.drawImage(image, 0, 0);
+          return context.getImageData(0, 0, image.width, image.height).data;
+        };
+        const p = pixels(one);
+        const q = pixels(two);
+        let different = 0;
+        for (let at = 0; at < p.length; at += 4) {
+          if (
+            Math.abs((p[at] ?? 0) - (q[at] ?? 0)) > 48 ||
+            Math.abs((p[at + 1] ?? 0) - (q[at + 1] ?? 0)) > 48 ||
+            Math.abs((p[at + 2] ?? 0) - (q[at + 2] ?? 0)) > 48
+          )
+            different += 1;
+        }
+        return different / (p.length / 4);
+      },
+      [a.toString("base64"), b.toString("base64")],
+    );
+  } finally {
+    await page.close();
+  }
+}
+
 async function ready(page: Page) {
   return page.evaluate(() => ({
     state: document.documentElement.dataset.printReady,
@@ -142,7 +239,7 @@ describe.skipIf(!asked)("the print page in a browser", () => {
       1,
     );
     expect(
-      await page.locator("[data-print-image-placeholder]").count(),
+      await page.locator('[data-slot="artifact-image-placeholder"]').count(),
     ).toBeGreaterThan(0);
     // The HTML block's script never reached the page.
     expect(await page.locator("[data-print-root] script").count()).toBe(0);
@@ -159,6 +256,63 @@ describe.skipIf(!asked)("the print page in a browser", () => {
     }
     await page.context().close();
   }, 120_000);
+
+  /*
+   * The print page drew every kind with renderers of its own, built beside the app's, so an export
+   * looked like a cousin of the artifact: other layouts, other sizes, another title slide. It draws
+   * with the app's own renderers now. Each printed slide carries the viewer's slide inside it, and
+   * looks like it: the same slide drawn by the app on screen, scaled to 1280px, is the same picture.
+   */
+  test("a printed slide is the app's own slide: the same renderer, the same picture", async () => {
+    const { page } = await open(JOBS.slides, {
+      width: SLIDE_WIDTH,
+      height: SLIDE_HEIGHT,
+    });
+    const app = await openInApp();
+    try {
+      expect((await ready(page)).state).toBe("true");
+      // Slides with nothing that is meant to differ: no picture from the web (the app draws it,
+      // paper can't fetch it) and no table (its headings sort on screen, not on paper).
+      for (const index of [0, 1, 2, 5, 6, 9, 11]) {
+        const printed = await page
+          .locator(`[data-print-slide="${index}"]`)
+          .screenshot();
+        const onScreen = await app
+          .locator(`[data-compare-slide="${index}"]`)
+          .screenshot();
+        if (shots) {
+          await Bun.write(
+            join(shots, `compare-${index + 1}-print.png`),
+            printed,
+          );
+          await Bun.write(
+            join(shots, `compare-${index + 1}-app.png`),
+            onScreen,
+          );
+        }
+        const share = await differing(printed, onScreen);
+        if (shots)
+          console.log(
+            `slide ${index + 1}: ${(share * 100).toFixed(2)}% of pixels differ`,
+          );
+        expect({ slide: index + 1, alike: share < 0.005, share }).toMatchObject(
+          {
+            slide: index + 1,
+            alike: true,
+          },
+        );
+      }
+      // And it is the viewer's slide inside each printed page, not one of the page's own.
+      expect(
+        await page
+          .locator('[data-print-slide] > * [data-slot="slide"]')
+          .count(),
+      ).toBe(DECK.slides.length);
+    } finally {
+      await page.context().close();
+      await app.context().close();
+    }
+  }, 180_000);
 
   test("draws a slide with too much on it smaller, never cut off", async () => {
     const items = Array.from(
@@ -221,9 +375,13 @@ describe.skipIf(!asked)("the print page in a browser", () => {
     expect((await ready(page)).state).toBe("true");
     expect(refused).toEqual([]);
     expect(await page.locator("[data-print-diagram] svg").count()).toBe(1);
-    expect(await page.locator("[data-print-chart]").count()).toBe(1);
-    expect(await page.locator("[data-print-callout]").count()).toBe(3);
-    expect(await page.locator("[data-print-metric]").count()).toBe(3);
+    expect(await page.locator('[data-slot="artifact-chart"]').count()).toBe(1);
+    // The app's own document: its gallery cards for the figures, notes and the quotation.
+    expect(
+      await page
+        .locator('[data-kind="document"] [data-slot="gallery-frame"]')
+        .count(),
+    ).toBeGreaterThanOrEqual(6);
     if (shots) {
       await page.screenshot({
         path: join(shots, "document-screen.png"),
@@ -259,7 +417,7 @@ describe.skipIf(!asked)("the print page in a browser", () => {
     expect(await page.locator("[data-print-filters]").textContent()).toBe(
       "Region: EMEA · Owner: All",
     );
-    expect(await page.locator("[data-print-widget]").count()).toBe(12);
+    expect(await page.locator("[data-widget]").count()).toBe(12);
     if (shots) {
       await root.screenshot({ path: join(shots, "dashboard.png") });
       await page.pdf({

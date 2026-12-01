@@ -870,6 +870,33 @@ const SCREENS: Screen[] = [
     path: `/artifacts/Zx3Ty8Wq1Pk6Lm2Nb7Vc4D`,
     ready: (page) => inViewer(page).getByText("Highlights").first().waitFor(),
   },
+  // A person's cream theme on the deck and the dashboard: the content takes it, the viewer doesn't.
+  {
+    name: "panel-themed-slides",
+    entry: "app",
+    path: `/artifacts?themed=1&artifact=Zx3Ty8Wq1Pk6Lm2Nb7Vc4D`,
+    ready: (page) => inViewer(page).getByText("Board update").first().waitFor(),
+  },
+  {
+    name: "full-screen-themed-slides",
+    entry: "app",
+    path: `/artifacts/Zx3Ty8Wq1Pk6Lm2Nb7Vc4D?themed=1`,
+    ready: (page) => inViewer(page).getByText("Board update").first().waitFor(),
+  },
+  {
+    name: "panel-themed-dashboard",
+    entry: "app",
+    path: `/artifacts?themed=1&artifact=${DASHBOARD_ID}`,
+    ready: (page) =>
+      inViewer(page).getByText("Deals by stage").first().waitFor(),
+  },
+  {
+    name: "full-screen-themed-dashboard",
+    entry: "app",
+    path: `/artifacts/${DASHBOARD_ID}?themed=1`,
+    ready: (page) =>
+      inViewer(page).getByText("Deals by stage").first().waitFor(),
+  },
   {
     name: "host-outside-public",
     entry: "app",
