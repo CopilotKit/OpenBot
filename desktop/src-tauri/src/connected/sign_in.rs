@@ -965,7 +965,6 @@ const END_PAGE_STYLE: &str = r#"
   --shadow: 0 1px 2px oklch(0.108 0.042 264.7 / 4%), 0 24px 64px -16px oklch(0.45 0.12 276 / 22%);
   --glow: oklch(0.82 0.08 285 / 55%);
   --glow-2: oklch(0.86 0.07 340 / 35%);
-  --dots: oklch(0.66 0.13 280 / 45%);
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -981,7 +980,6 @@ const END_PAGE_STYLE: &str = r#"
     --shadow: 0 1px 2px oklch(0 0 0 / 30%), 0 24px 64px -16px oklch(0 0 0 / 60%);
     --glow: oklch(0.45 0.12 280 / 28%);
     --glow-2: oklch(0.45 0.13 340 / 16%);
-    --dots: oklch(0.8 0.06 280 / 30%);
     color-scheme: dark;
   }
 }
@@ -1004,20 +1002,6 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-}
-/* A ring of dots round the card, still: Home's orb field, as far as a page with no script can draw it. */
-body::before {
-  content: "";
-  position: fixed;
-  left: 50%;
-  top: 50%;
-  width: 44rem;
-  height: 44rem;
-  translate: -50% -50%;
-  background: radial-gradient(circle, var(--dots) 1.2px, transparent 1.8px) 0 0 / 14px 14px;
-  -webkit-mask: radial-gradient(circle, transparent 54%, #000 56%, #000 62%, transparent 64%);
-  mask: radial-gradient(circle, transparent 54%, #000 56%, #000 62%, transparent 64%);
-  pointer-events: none;
 }
 .brand {
   position: fixed;
