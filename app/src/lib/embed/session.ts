@@ -90,7 +90,7 @@ const REFUSAL_SENTENCES: Record<string, string> = {
   EMBED_REFUSED_DOMAIN: "This email address isn't allowed to use OpenBot.",
   EMBED_REFUSED_REVOKED: "Your access to OpenBot was removed. Ask an admin.",
   EMBED_NO_ORGANIZATION:
-    "OpenBot couldn't tell which organization you're in. Ask an admin.",
+    "Your organization isn't set up in OpenBot yet. Ask an admin to open OpenBot first.",
   EMBED_EMAIL_TAKEN: "An account with this email already exists. Ask an admin.",
 };
 

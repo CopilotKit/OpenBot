@@ -83,6 +83,13 @@ test("an address taken by another account says to ask an admin", async () => {
   );
 });
 
+test("an organization nobody has set up yet says to ask an admin to open OpenBot", async () => {
+  const view = openPage("/embed-refused?code=EMBED_NO_ORGANIZATION");
+  await view.findByText(
+    "Your organization isn't set up in OpenBot yet. Ask an admin to open OpenBot first.",
+  );
+});
+
 test("a message in the address is never shown", async () => {
   const view = openPage(
     `/embed-refused?code=EMBED_REFUSED_REVOKED&message=${encodeURIComponent("Call 555-0100 to restore access.")}`,
