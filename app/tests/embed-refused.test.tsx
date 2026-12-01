@@ -136,6 +136,15 @@ test("only a path in this app is a place to go back to", () => {
   expect(embedRefusedDestination(undefined)).toBe("/");
 });
 
+test("an address with a control character in it is never a place to go back to", () => {
+  // A browser drops tabs and line breaks from an address, which makes each of these "//evil.example".
+  expect(embedRefusedDestination("/\t/evil.example")).toBe("/");
+  expect(embedRefusedDestination("/\n/evil.example")).toBe("/");
+  expect(embedRefusedDestination("/\r/evil.example")).toBe("/");
+  expect(embedRefusedDestination("/channel/c1\u0000")).toBe("/");
+  expect(embedRefusedDestination("/channel/c1\u007f")).toBe("/");
+});
+
 test("a refusal sent here while the page is open is shown", async () => {
   embedRefusedDeps.renew = async () => ({
     code: "EMBED_X",

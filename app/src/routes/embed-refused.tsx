@@ -24,10 +24,12 @@ export const TRY_AGAIN_FAILED: Failure = {
 
 /**
  * Where "Try again" may go: a path in this app, never another origin and never this page again.
- * Anything else is home.
+ * Anything else is home. A control character is refused outright: a browser drops a tab or a line
+ * break from an address, so "/\t/elsewhere.example" would be read as "//elsewhere.example".
  */
 export function embedRefusedDestination(next: unknown): string {
   if (typeof next !== "string") return "/";
+  if (hasControlCharacter(next)) return "/";
   if (!next.startsWith("/") || next.startsWith("//") || next.includes("\\"))
     return "/";
   if (next === "/embed-refused" || /^\/embed-refused[?#/]/.test(next))
@@ -35,6 +37,13 @@ export function embedRefusedDestination(next: unknown): string {
   return next;
 }
 
+function hasControlCharacter(text: string): boolean {
+  for (let at = 0; at < text.length; at++) {
+    const unit = text.charCodeAt(at);
+    if (unit <= 0x1f || unit === 0x7f) return true;
+  }
+  return false;
+}
 /**
  * Where OpenBot sends a person whose sign-in through the app it is embedded in was refused. `code`
  * is the API's refusal code and `message` the sentence it gave for the person. Not behind sign-in:
