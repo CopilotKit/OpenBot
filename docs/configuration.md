@@ -763,8 +763,8 @@ is the token contract a host app builds against and the token checker below.
 - Claims: `iss`, `aud`, `sub` (stable and never reused for another person), `email`, `iat`, `exp`
   (at most `iat` + 300 seconds) and `jti` (required, and accepted once, at sign-in) are required.
   `name`, `org` (`{ id, name }`) and `role` are optional. Without `name`, OpenBot uses the email.
-  Without `org`, the person isn't placed in a host organization. A `role` other than `"admin"`
-  means `member`.
+  Without `org`, everyone works in the one organization (`local`). Where there are several, a token
+  without `org` is refused. A `role` other than `"admin"` means `member`.
 - Clock skew of at most 60 seconds is tolerated.
 
 | Variable                        | Meaning                                                                                                                                |
@@ -795,9 +795,10 @@ cookie and send `Authorization: Bearer <token>` to `/api/v2` and `/api/copilotki
 `OPENBOT_EMBED_SESSION_SECONDS` (default an hour) and is not renewed once the host stops issuing
 tokens. To remove someone at once, use `revokePersonAccess` with an admin API key, or SCIM.
 
-**Trust.** A new embedded account is linked to an existing person with the same email. The trusted
-issuer can therefore sign in as any address the allowed email domains admit, including accounts
-that already exist. Trust only an issuer you would trust with those accounts.
+**Trust.** OpenBot knows an embedded person by the issuer and `sub` alone, never by email. A token
+with a new `sub` and an email another account already holds is refused (`EMBED_EMAIL_TAKEN`). The
+issuer still decides who is signed in and their role, so the host must only put addresses it has
+verified in `email`. Trust only an issuer you would trust with your people's OpenBot accounts.
 
 **Organizations.** With `OPENBOT_ORGANIZATION_AUTHORITY=local`, everyone works in one organization.
 With `intelligence-platform`, there is one OpenBot organization per host `org.id`, created by the
@@ -807,11 +808,14 @@ person in several host organizations lands in the one the token names.
 **Check a token.** Before wiring up a host, check one against the same rules:
 
 ```sh
-bun scripts/check-embed-token.ts --jwks <url> --issuer <iss> --audience <aud> [--token <jwt>]
+bun scripts/check-embed-token.ts --jwks <url> --issuer <iss> --audience <aud> [--token <jwt>] \
+  [--claim-email <name>] [--claim-name <name>] [--claim-org <name>] [--claim-role <name>]
 ```
 
-Without `--token` it reads the token from stdin. It exits `0` when the token is accepted, `1` when
-it is refused and `2` on a usage error. It does not check `jti` reuse.
+Without `--token` it reads the token from stdin. Pass the `--claim-*` flags when the server sets
+`OPENBOT_EMBED_CLAIM_*`; each defaults to the field's own name. It exits `0` when the token is
+accepted, `1` when it is refused, and `2` on a usage error or when the issuer's keys could not be
+fetched. It does not check `jti` reuse.
 
 ## One Bot handing work to another
 
