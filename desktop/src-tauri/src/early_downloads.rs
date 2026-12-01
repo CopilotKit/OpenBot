@@ -177,6 +177,10 @@ pub struct Pinned {
 pub trait Progress: Sync {
     fn size(&self, _size: u64) {}
     fn bytes(&self, _bytes: u64) {}
+    /// Whether the work that owns this progress has been cancelled.
+    fn cancelled(&self) -> bool {
+        false
+    }
 }
 
 impl Progress for () {}
@@ -351,11 +355,19 @@ fn download_resuming(
 ) -> Result<(), String> {
     let mut attempts = 1;
     loop {
+        if progress.cancelled() {
+            return Err("cancelled".to_string());
+        }
         let result = attempt(source, partial, pinned, progress);
         match result {
             Ok(()) => return Ok(()),
             // Not an attempt that failed: the next one asks for the rest.
-            Err(Failed::Held) => wait_for_room(&|| {}, &|| true),
+            Err(Failed::Held) => {
+                if progress.cancelled() {
+                    return Err("cancelled".to_string());
+                }
+                wait_for_room(&|| {}, &|| !progress.cancelled());
+            }
             Err(Failed::ForGood(error)) => return Err(error),
             Err(Failed::ForNow(error)) => match waits.get(attempts - 1) {
                 Some(wait) => {
@@ -363,7 +375,9 @@ fn download_resuming(
                         "[download] attempt {attempts} of {}: {error}; trying again",
                         waits.len() + 1
                     );
-                    std::thread::sleep(*wait);
+                    if wait_cancelled(progress, *wait) {
+                        return Err("cancelled".to_string());
+                    }
                     attempts += 1;
                 }
                 None if attempts == 1 => return Err(error),
@@ -371,6 +385,21 @@ fn download_resuming(
             },
         }
     }
+}
+
+/// Wait `wait`, unless the work that owns `progress` is cancelled first.
+fn wait_cancelled(progress: &dyn Progress, wait: Duration) -> bool {
+    let until = std::time::Instant::now() + wait;
+    while std::time::Instant::now() < until {
+        if progress.cancelled() {
+            return true;
+        }
+        std::thread::sleep(
+            Duration::from_millis(100)
+                .min(until.saturating_duration_since(std::time::Instant::now())),
+        );
+    }
+    progress.cancelled()
 }
 
 /// How long connecting may take, and how long a download may go without a byte arriving: the same
@@ -472,6 +501,10 @@ fn attempt(
 
     let mut buffer = vec![0u8; 256 * 1024];
     loop {
+        if progress.cancelled() {
+            let _ = have.file.flush();
+            return Err(Failed::ForGood("cancelled".to_string()));
+        }
         if held_for_room() {
             have.file.flush().map_err(|error| {
                 Failed::ForGood(format!("could not write the download: {error}"))

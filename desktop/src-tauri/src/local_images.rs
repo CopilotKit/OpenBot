@@ -135,6 +135,23 @@ pub fn cli_cluster_images(source: &str) -> Option<Vec<String>> {
         .collect()
 }
 
+/**
+The image the CLI runs to measure the engine's memory and disk before a first setup, read from the
+CLI's own inventory: the k3s image, which the CLI names by digest. `None` when the CLI's bytes do
+not say.
+*/
+pub fn cli_probe_image(source: &str) -> Option<String> {
+    let support: Support = serde_json::from_str(&json_of(literal_after(
+        source,
+        "define_CLI_LOCAL_EVALUATION_SUPPORT_default = ",
+    )?)?)
+    .ok()?;
+    support.images.get(PROBE_IMAGE)?.reference()
+}
+
+/// The name the CLI's inventory gives the image it measures the engine with.
+const PROBE_IMAGE: &str = "k3s";
+
 #[derive(Deserialize)]
 struct Support {
     images: BTreeMap<String, Image>,
@@ -1502,6 +1519,21 @@ mod tests {
                 "docker.io/rancher/mirrored-pause@sha256:74c4244427b7312c5b901fe0f67cbc53683d06f4f24c6faee65d4182bf0fa893",
             ]
         );
+    }
+
+    #[test]
+    fn reads_the_image_the_cli_measures_the_engine_with() {
+        // The k3s image, which the CLI runs by its digest before it measures the engine's memory
+        // and disk.
+        assert_eq!(
+            cli_probe_image(CLI_48A3863).as_deref(),
+            Some(
+                "docker.io/rancher/k3s@sha256:53cf744fe2fabf140cee240d2db70d13a4f2d98f1a13c98f58f457f423096917"
+            )
+        );
+        // A CLI whose bytes do not say which image that is is not guessed for.
+        let without = CLI_48A3863.replace("define_CLI_LOCAL_EVALUATION_SUPPORT_default = {", "");
+        assert_eq!(cli_probe_image(&without), None);
     }
 
     #[test]

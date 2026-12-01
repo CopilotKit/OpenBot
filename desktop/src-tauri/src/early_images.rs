@@ -310,6 +310,10 @@ impl Together<'_> {
                 };
                 self.together.parent.bytes(total);
             }
+
+            fn cancelled(&self) -> bool {
+                self.together.parent.cancelled()
+            }
         }
         One {
             together: self,
@@ -354,8 +358,14 @@ pub fn download(
 
     let mut wanted: Vec<(Downloaded, String)> = Vec::new();
     for image in images {
+        if progress.cancelled() {
+            return Err("cancelled".to_string());
+        }
         let resolved =
             tauri::async_runtime::block_on(resolve(&client, registries, image, architecture));
+        if progress.cancelled() {
+            return Err("cancelled".to_string());
+        }
         let (source, bytes, digest, document) = match resolved {
             Ok(resolved) => resolved,
             Err(error) => {
@@ -471,8 +481,22 @@ fn loaded_name(image: &str) -> String {
 /// The OCI image layout for `record`, as a tar, written to `into`: `oci-layout`, an `index.json`
 /// naming the platform's manifest, and every blob it needs from `folder`.
 pub fn write_layout(record: &Downloaded, folder: &Path, into: impl Write) -> Result<(), String> {
-    let name = loaded_name(&record.image);
-    let tag = name.rsplit(':').next().unwrap_or("latest").to_string();
+    write_layout_named(record, folder, &loaded_name(&record.image), into)
+}
+
+/// The same layout, named `name` in the engine. A digest reference is kept as a digest reference:
+/// Podman resolves that exact name without asking its registry, and records it on the container.
+fn write_layout_named(
+    record: &Downloaded,
+    folder: &Path,
+    name: &str,
+    into: impl Write,
+) -> Result<(), String> {
+    let tag = if name.contains('@') {
+        name.to_string()
+    } else {
+        name.rsplit(':').next().unwrap_or("latest").to_string()
+    };
     let index = serde_json::json!({
         "schemaVersion": 2,
         "mediaType": "application/vnd.oci.image.index.v1+json",
@@ -514,6 +538,40 @@ pub fn write_layout(record: &Downloaded, folder: &Path, into: impl Write) -> Res
 
 /// Load `record` into `engine`: its OCI layout streamed into `load`.
 pub fn load(engine: &Address, record: &Downloaded, folder: &Path) -> Result<String, String> {
+    load_named(engine, record, folder, &loaded_name(&record.image), &|| {
+        false
+    })
+}
+
+/// Load `record` under `name`, stopping when `cancel` is requested.
+pub(crate) fn load_named(
+    engine: &Address,
+    record: &Downloaded,
+    folder: &Path,
+    name: &str,
+    cancel: &(dyn Fn() -> bool + Sync),
+) -> Result<String, String> {
+    if cancel() {
+        return Err("cancelled".to_string());
+    }
+    struct Cancelled<'a, W> {
+        into: W,
+        cancel: &'a (dyn Fn() -> bool + Sync),
+    }
+
+    impl<W: Write> Write for Cancelled<'_, W> {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if (self.cancel)() {
+                return Err(std::io::Error::other("cancelled"));
+            }
+            self.into.write(bytes)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.into.flush()
+        }
+    }
+
     let mut child = engine
         .command()
         .arg("load")
@@ -527,7 +585,17 @@ pub fn load(engine: &Address, record: &Downloaded, folder: &Path) -> Result<Stri
         .take()
         .ok_or_else(|| "load took no input".to_string())?;
     let written = std::thread::scope(|scope| {
-        let writer = scope.spawn(|| write_layout(record, folder, stdin));
+        let writer = scope.spawn(|| {
+            write_layout_named(
+                record,
+                folder,
+                name,
+                Cancelled {
+                    into: stdin,
+                    cancel,
+                },
+            )
+        });
         let output = child.wait_with_output();
         (writer.join(), output)
     });
