@@ -1218,6 +1218,21 @@ export function ChannelChat({
             ? usable
             : fresh;
         const isCurrent = current && version === historyReadVersion.current;
+        console.log(
+          "[reload-dbg]",
+          JSON.stringify({
+            at: Date.now(),
+            what: "opening-merge",
+            joined,
+            answering,
+            keptEnded,
+            isCurrent,
+            usable: usable !== null,
+            local: agent.messages.map((m) => `${m.role}:${m.id}`),
+            stored: stored.messages.map((m) => `${m.role}:${m.id}`),
+            removed: [...snapshotRemoved.current],
+          }),
+        );
         if (isCurrent) {
           // The gateway snapshot can lag the store. Keep its valid local rows even when the
           // corresponding stored row is unreadable, while restoring other readable additions.
@@ -1488,6 +1503,18 @@ export function ChannelChat({
             withCurrentA2uiVersions(current.messages),
             stored.messages,
             { removed: snapshotRemoved.current },
+          );
+          console.log(
+            "[reload-dbg]",
+            JSON.stringify({
+              at: Date.now(),
+              what: "pull-merge",
+              opening,
+              local: current.messages.map((m) => `${m.role}:${m.id}`),
+              stored: stored.messages.map((m) => `${m.role}:${m.id}`),
+              removed: [...snapshotRemoved.current],
+              changed: messages !== current.messages,
+            }),
           );
           if (messages === current.messages) continue;
           current.setMessages(messages);

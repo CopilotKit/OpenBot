@@ -30,9 +30,39 @@ export function watchSnapshotRemovals(
 ): () => void {
   /** The messages there were when the run started: none of them is this run's to take away. */
   let before: ReadonlySet<string> = new Set(agent.messages.map(({ id }) => id));
+  let lastIds = "";
+  const dbg = (what: string, extra: Record<string, unknown>) =>
+    console.log(
+      "[reload-dbg]",
+      JSON.stringify({ at: Date.now(), what, ...extra }),
+    );
   const { unsubscribe } = agent.subscribe({
+    onRunInitialized: () => dbg("run-initialized", {}),
+    onRunFinalized: () => dbg("run-finalized", {}),
+    onEvent: ({ event }) => {
+      const fields = event as {
+        type: string;
+        runId?: string;
+        run_id?: string;
+        metadata?: { cpki_event_seq?: number };
+      };
+      if (fields.type === "RAW" || fields.type.startsWith("TEXT_MESSAGE_C"))
+        return;
+      dbg("event", {
+        type: fields.type,
+        run: (fields.runId ?? fields.run_id ?? "").slice(0, 8),
+        seq: fields.metadata?.cpki_event_seq,
+      });
+    },
+    onMessagesChanged: ({ messages }) => {
+      const ids = messages.map((m) => `${m.role}:${m.id}`).join(",");
+      if (ids === lastIds) return;
+      lastIds = ids;
+      dbg("messages", { ids });
+    },
     onRunStartedEvent: ({ messages }) => {
       before = new Set(messages.map(({ id }) => id));
+      dbg("run-started-before", { before: [...before] });
     },
     onMessagesSnapshotEvent: ({ event, messages }) => {
       const kept = new Set(event.messages.map(({ id }) => id));
@@ -40,8 +70,19 @@ export function watchSnapshotRemovals(
       const roles = new Set<string>(event.messages.map(({ role }) => role));
       for (const message of messages) {
         if (!roles.has(message.role)) continue;
-        if (!kept.has(message.id) && !before.has(message.id))
+        if (!kept.has(message.id) && !before.has(message.id)) {
           removed.add(message.id);
+          console.log(
+            "[reload-dbg]",
+            JSON.stringify({
+              at: Date.now(),
+              what: "snapshot-removed",
+              id: message.id,
+              snapshotIds: [...kept],
+              before: [...before],
+            }),
+          );
+        }
       }
     },
   });
