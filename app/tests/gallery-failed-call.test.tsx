@@ -27,7 +27,7 @@ import { settleReactWork } from "./settle-react-work";
  *
  * Seen on Windows with a Claude Agent SDK Bot: it called the table with its `columns` array missing
  * both brackets. Claude Code refused the arguments before the browser saw the call, the call ended
- * with that error as its result, and the card said "Waiting for complete table data…" for good, and
+ * with that error as its result, and the card said "Drawing the table…" for good, and
  * again when the conversation was reopened. Every component is drawn here by the real transcript,
  * through the renderers the app registers, from the call as it streamed (`live`) and as a reloaded
  * conversation has it (`reloaded`).
@@ -181,7 +181,7 @@ for (const component of ALL) {
 
       expect(await view.findByText(failure(component.title))).toBeTruthy();
       expect(view.getByText(UNREADABLE)).toBeTruthy();
-      expect(view.queryByText(/Waiting for complete table data/)).toBeNull();
+      expect(view.queryByText(/Drawing the table/)).toBeNull();
       expect(view.queryByText(/Choosing a report/)).toBeNull();
     });
   }
@@ -199,7 +199,7 @@ for (const component of ALL) {
  * and a failure once its arguments are final, whatever the result says.
  */
 for (const [name, waiting] of [
-  ["showTable", /Waiting for complete table data/],
+  ["showTable", /Drawing the table/],
   ["showActivityReport", /Choosing a report/],
 ] as const) {
   const { title } = spec(name);

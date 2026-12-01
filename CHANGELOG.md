@@ -8,6 +8,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **See which app the Bot is using, and reopen its steps after it answers.** Running app steps
+  show the app and the action. Finished steps fold into one line above the answer. Replies also
+  get clearer headings, lighter tables, labeled charts and a Copy button closer to the text.
+  Generated charts and tables show their shape while data arrives and fill in as values stream.
 - **Going back to a conversation replays only what is new.** Each visit to a conversation joined
   its thread with nothing to go on, and the gateway replayed every run of it from the start, about
   42 KB a run. The app now keeps each conversation's agent while you are elsewhere (the 20 opened
@@ -21,7 +25,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   every visit. It now asks for what follows the turns it already has, from the start of its newest
   turn, and keeps the rest. This needs a CopilotKit Intelligence and a CopilotKit runtime that
   understand `after` on a thread's messages; against older ones the whole history is read, as
-  before.
+  before. OpenBot's server now runs on CopilotKit 1.88.1-canary.openbot-thread-after, which is
+  1.88.0 with only that change added. AG-UI stays 1.0.2.
 - **A Bot reads an app's long answer to the end.** A meeting's transcript, a long document or any
   other answer longer than 20,000 characters used to be cut there, with no way for the Bot to read
   the rest: asked to sum up a meeting, a Bot never saw most of it and went looking elsewhere. Now

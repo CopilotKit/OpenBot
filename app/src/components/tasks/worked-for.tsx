@@ -17,12 +17,14 @@ import {
 import {
   stepsUnderWay,
   type TranscriptItem,
+  WorkAppIcons,
   WorkingNow,
 } from "@/components/channels/tool-activity";
 import { ToolLine } from "@/components/channels/tool-line";
 import { type ApprovalInboxData, approvalInboxOptions } from "@/lib/approvals";
 import { briefDuration, useSecondsSince } from "@/lib/elapsed";
 import { FolderNamesContext } from "@/lib/folders/folder-steps";
+import { researchRoleOfCall } from "@/lib/plugins/research-results";
 import { subscribeToQueryCache } from "@/lib/query-cache-store";
 import {
   type BotTask,
@@ -229,12 +231,25 @@ function WorkLine({
         folders,
       )
     : [];
+  const apps = work.rows.flatMap(({ item }) => {
+    const tools =
+      item.kind === "tools" ? item.steps : item.kind === "tool" ? [item] : [];
+    return tools.flatMap(({ toolCall }) => {
+      const name = toolCall.function.name;
+      const [namespace, appId, action] = name.split("__");
+      return namespace === "mcp" && appId && action && !researchRoleOfCall(name)
+        ? [appId]
+        : [];
+    });
+  });
   return (
     <div data-slot="worked-for" data-running={running || undefined}>
       <ToolLine
         bare
+        icon={apps.length ? <WorkAppIcons names={apps} /> : undefined}
         label={text}
         running={running}
+        openKey={work.id}
         live={underWay.length ? <WorkingNow steps={underWay} /> : undefined}
       >
         <div className="space-y-3 py-1 text-sm">{children}</div>
