@@ -1,5 +1,4 @@
 import createDOMPurify, { type Config } from "dompurify";
-import { config as zodConfig } from "zod";
 
 /**
  * TRUSTED TYPES: NO STRING REACHES A PLACE THAT RUNS CODE.
@@ -29,11 +28,22 @@ import { config as zodConfig } from "zod";
  *   throws as it loads, and everything bundled with it goes too.
  *
  * Zod is told not to compile its parsers (`jitless`). It would only find out by trying `new
- * Function("")`, which is refused here, and each refusal is a reported violation. (A2UI's own older
- * copy of Zod keeps its setting to itself and still tries once; that refusal is expected.)
+ * Function("")`, which is refused here, and each refusal is a reported violation. Zod asks the
+ * moment a module makes an object schema, so the setting has to be in place before any module that
+ * makes one has run (`stopZodCompiling`). AG-UI's older copy of Zod (the `zod/v4` in Zod 3.25) kept
+ * its setting to itself and tried once anyway; the build makes it read the shared setting too
+ * (`shareZodSettings` in vite.config.ts). A bundle made without that step still sees its one try.
  *
- * Imported first by `main.tsx`, so it is in place before anything else in the app runs. A browser
- * without Trusted Types (an older WebKit) has none of this and draws everything as before.
+ * FIRST, IN A CHUNK OF ITS OWN. `main.tsx` imports this before anything else, but the build runs a
+ * chunk an entry imports before the entry's own code, and this module once sat in the entry with
+ * every Zod schema in the shared chunk ahead of it: each page load made a schema before the setting
+ * and the policies existed, and the console showed the refusal under a chunk the build happened to
+ * name after Mermaid. So the build puts this module and DOMPurify, its only import, in a chunk of
+ * their own that imports nothing (`selectOpenBotManualChunk` in vite.config.ts), which the entry
+ * imports first. This module must keep importing nothing else; Zod's setting is written where every
+ * Zod 4 copy reads it, not through Zod.
+ *
+ * A browser without Trusted Types (an older WebKit) has none of this and draws everything as before.
  */
 
 /** The policy names `index.html` allows, in its `trusted-types` directive. */
@@ -55,6 +65,21 @@ export function isEmptyFunction(sink: string, input: string): boolean {
     sink === "Function" &&
     input.replace(/\bfunction\b|\banonymous\b|[\s(){}]/g, "") === ""
   );
+}
+
+/**
+ * Zod's `jitless`, set without importing Zod. Since 4.4 every copy of Zod 4 keeps its global settings
+ * in one object on `globalThis` (`__zod_globalConfig`), made only if nobody made it first, so the
+ * object made here is the one each copy reads (what `z.config({ jitless: true })` would write). Not
+ * through `z.config`: importing Zod would put it, and every schema made beside it, ahead of this.
+ */
+export function stopZodCompiling(
+  scope: { __zod_globalConfig?: Record<string, unknown> } = globalThis as {
+    __zod_globalConfig?: Record<string, unknown>;
+  },
+): void {
+  scope.__zod_globalConfig ??= {};
+  scope.__zod_globalConfig.jitless = true;
 }
 
 /** The parts of the Trusted Types API used here, which TypeScript's DOM types don't have yet. */
@@ -163,7 +188,7 @@ function install(): Installed {
   if (!trustedTypes) return { policy: null };
 
   // The app's Zod and CopilotKit's newer copy share this setting (Zod keeps it on `globalThis`).
-  zodConfig({ jitless: true });
+  stopZodCompiling();
 
   const kept = (window as unknown as Record<symbol, Installed | undefined>)[
     KEPT

@@ -62,6 +62,12 @@ const DANA = {
 };
 
 class World {
+  /**
+   * OpenBot Desktop: the personal edition, with no public address, so the server says public links
+   * and outside invitations are unavailable, and the link is the app's own.
+   */
+  constructor(readonly desktop = false) {}
+
   policy: ArtifactPolicy = {
     publicLinks: true,
     outsideInvites: true,
@@ -72,6 +78,24 @@ class World {
   writes: { method: string; path: string; body: unknown }[] = [];
 
   sharing(): ArtifactSharing {
+    const shared = this.everywhere();
+    return this.desktop
+      ? {
+          ...shared,
+          url: `http://127.0.0.1:3000/artifacts/${ARTIFACT}`,
+          visibility: "private",
+          effectiveVisibility: "private",
+          // Nobody else on one person's computer to have shared it with or asked for it.
+          people: [],
+          teams: [],
+          invites: [],
+          accessRequests: [],
+          policy: { publicLinks: "unavailable", outsideInvites: "unavailable" },
+        }
+      : shared;
+  }
+
+  private everywhere(): ArtifactSharing {
     return {
       artifactId: ARTIFACT,
       organizationId: "default",
@@ -171,7 +195,10 @@ class World {
     if (path === `${ORGANIZATION}/artifacts/${ARTIFACT}/sharing`)
       return { status: 200, json: this.sharing() };
     if (path === `${ORGANIZATION}/deployment`)
-      return { status: 200, json: deploymentBody({ edition: "team" }) };
+      return {
+        status: 200,
+        json: deploymentBody({ edition: this.desktop ? "personal" : "team" }),
+      };
     if (path === `${ORGANIZATION}/people/me`)
       return {
         status: 200,
@@ -507,6 +534,62 @@ describe.skipIf(!asked)("artifact sharing screens", () => {
               .evaluate((body) => body.scrollTo(0, body.scrollHeight));
             await still(page);
             await look(page, `share-dialog-end-${tag}`);
+            // Somewhere with a public address offers anyone with the link, and outside invitations.
+            await page
+              .getByRole("combobox", { name: "Who can open it" })
+              .click();
+            await page
+              .getByRole("option", { name: "Anyone with the link" })
+              .waitFor();
+            await page.keyboard.press("Escape");
+            await page.getByLabel("Email address to invite").waitFor();
+            expect(
+              await page.locator("[data-slot=share-no-public-address]").count(),
+            ).toBe(0);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+        test(`OpenBot Desktop's Share dialog offers nothing that reaches outside, and says why, in ${tag}`, async () => {
+          const page = await open(
+            new World(true),
+            "/share",
+            engine,
+            theme,
+            window,
+            (one) => one.getByText("Dana Whitfield").waitFor(),
+          );
+          try {
+            const why = page.locator("[data-slot=share-no-public-address]");
+            await why.waitFor();
+            expect(await why.textContent()).toBe(
+              "This OpenBot runs only on your computer, so nobody else can open its links. To share with anyone, use OpenBot Cloud.",
+            );
+            // No invitations by email: neither the section nor its box.
+            expect(
+              await page.getByText("People outside the organization").count(),
+            ).toBe(0);
+            expect(
+              await page.getByLabel("Email address to invite").count(),
+            ).toBe(0);
+            await look(page, `share-dialog-desktop-${tag}`);
+            // The audience offers only who can open it here.
+            await page
+              .getByRole("combobox", { name: "Who can open it" })
+              .click();
+            await page.getByRole("option").first().waitFor();
+            await restyle(page);
+            expect(await page.getByRole("option").allTextContents()).toEqual([
+              "Only people with access",
+              "Everyone in Northwind",
+            ]);
+            if (shots) {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(shots, `share-dialog-desktop-audience-${tag}.png`),
+              });
+            }
           } finally {
             await page.close();
           }
