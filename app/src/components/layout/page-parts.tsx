@@ -173,8 +173,8 @@ export function PageRows({
      * inside a card of divided rows painted a hover as a floating pill: a middle row has no corners,
      * and the first and last cannot be concentric with the card while sitting a border inside it.
      *
-     * Every row is at least 56px, whatever it holds. A title over a description is 65px; a lone
-     * line would be 48px and look stunted beside it, so it is held up to the floor. A description
+     * Every row is at least 56px, whatever it holds. A title over a description is 71px; a lone
+     * line would be 47px and look stunted beside it, so it is held up to the floor. A description
      * that wraps to a second line still grows the row rather than being clipped.
      */
     <div

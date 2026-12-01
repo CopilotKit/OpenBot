@@ -138,25 +138,19 @@ body {
  */
 
 /*
- * Text is sized on a 15px base while everything else is on Tailwind's 16px rem.
+ * Text is on Tailwind's own type scale, in whole pixels.
  *
- * The root stays at the browser's 16px so spacing, sizes and radii land on Tailwind's 4px grid
- * (`p-4` is 16px, `h-8` is 32px). Only type keeps the scale it had under the old 15px root: each
- * size below is Tailwind's default multiplied by 15/16, so `text-sm` is still 13.125px. Line
- * heights are Tailwind's own unitless ratios and scale with them. `body` reads `--text-base`, so
- * unclassed text is 15px too.
+ * The root is the browser's 16px, and no `--text-*` step is set here, so each one is Tailwind's
+ * default: `text-xs` is 12px, `text-sm` 14px, `text-base` 16px, `text-lg` 18px, `text-xl` 20px,
+ * `text-2xl` 24px, `text-3xl` 30px and `text-4xl` 36px, each with Tailwind's line height. `body`
+ * reads `text-base`, so unclassed text is 16px. Text was once 15/16 of these, which put every
+ * step on a fraction of a pixel and made it smaller than the same step in shadcn.
+ *
+ * `--text-conversation` is ours: the size a conversation's messages are set in.
  */
 @theme inline {
-  --text-xs: 0.703125rem; /* 11.25px */
-  --text-sm: 0.8203125rem; /* 13.125px */
-  --text-base: 0.9375rem; /* 15px */
   --text-conversation: 1rem;
   --text-conversation--line-height: 1.5;
-  --text-lg: 1.0546875rem; /* 16.875px */
-  --text-xl: 1.171875rem; /* 18.75px */
-  --text-2xl: 1.40625rem; /* 22.5px */
-  --text-3xl: 1.7578125rem; /* 28.125px */
-  --text-4xl: 2.109375rem; /* 33.75px */
   --font-heading: var(--font-sans);
   --font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);

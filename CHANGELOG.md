@@ -19,6 +19,14 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
     Send the ids in the body of `POST /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read`
     (`readRecordingTitles`) instead.
 
+**The web app.**
+
+- **Text is larger and on whole pixels.** The app's type scale was 15/16 of Tailwind's, so each
+  size was a fraction of a pixel. It is now Tailwind's own: rows, names and fields are 14px (were
+  13.125px), labels, times and counts 12px (were 11.25px), body text 16px and page titles 24px.
+  The line under a row's name is 14px in a muted color, the same size as the name (was 11.25px).
+  Rows with a description are 6px taller. OpenBot Desktop's setup window keeps its own scale.
+
 **OpenBot Desktop.**
 
 - **Desktop's sign-in address stays short, and a sign-in gets new features without signing in

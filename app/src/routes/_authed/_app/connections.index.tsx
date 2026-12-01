@@ -1055,7 +1055,7 @@ function BrowseTile({
       </RowMark>
       <ItemContent className="min-w-0 gap-0.5">
         <ItemTitle className="block w-auto truncate">{browse.title}</ItemTitle>
-        <ItemDescription className="line-clamp-1 text-xs">
+        <ItemDescription className="line-clamp-1">
           {browse.description}
         </ItemDescription>
       </ItemContent>

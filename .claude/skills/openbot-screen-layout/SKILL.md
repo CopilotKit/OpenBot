@@ -72,7 +72,7 @@ components above; a screen that sets its own is drifting.
 | Section heading → description | 4px | `PageSection` |
 | Heading block → section content | 16px | `PageRows` / `PageEmpty` (`mt-4`) |
 | Controls stacked inside a section | 12px | the screen, with `gap-3` |
-| A row in `PageRows` | 65px with a description, never under 56px | `Item` (`px-4 py-3.5 gap-3`), `PageRows` (`min-h-14`) |
+| A row in `PageRows` | 71px with a description, never under 56px | `Item` (`px-4 py-3.5 gap-3`), `PageRows` (`min-h-14`) |
 | Divider between rows | inset 16px from both edges | `PageRows`, on every horizontal `Separator` inside it |
 
 The 32px under the title is deliberately tighter than the 48px between sections: the title belongs
@@ -204,10 +204,8 @@ Only where the request asks for a dialog (Screens, Not Dialogs).
 ## Units
 
 The root is the browser's 16px, so Tailwind's spacing, sizes and widths are their documented values
-(`p-4` is 16px, `max-w-3xl` is 768px) and land on its 4px grid. Text is the exception: `styles.css`
-sets every `--text-*` to Tailwind's default times 15/16, so `text-sm` is 13.125px and body text is
-15px. That is the scale this app has always read at; do not size text in px or rem by hand to match
-the docs.
+(`p-4` is 16px, `max-w-3xl` is 768px) and land on its 4px grid. Text is on Tailwind's own scale
+too: `text-xs` is 12px, `text-sm` 14px and body text 16px. Do not size text in px or rem by hand.
 
 Even so, never hardcode a pixel constant derived from a Tailwind token, and never compute a ratio
 from one. Measure the element — `offsetWidth`, `clientWidth`, a `ResizeObserver` — and scale from what
