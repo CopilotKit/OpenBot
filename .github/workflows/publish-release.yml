@@ -166,7 +166,18 @@ jobs:
               exit 1
             }
           fi
+      # The installer downloads cosign with curl --retry 3, which counts only a few failures as
+      # transient: github.com's release downloads have answered HTTP 618, which fails at once.
+      # curl reads $CURL_HOME/.curlrc before its command line, so this file adds --retry-all-errors,
+      # a fixed delay and a time limit to every download the installer makes, and its --retry 3
+      # still bounds them. The installer's own checksum and signature checks are unchanged.
+      - name: Retry the cosign installer's downloads on any error
+        run: |
+          mkdir -p "$RUNNER_TEMP/cosign-curl"
+          printf '%s\n' retry-all-errors 'retry-delay = 10' 'retry-max-time = 120' > "$RUNNER_TEMP/cosign-curl/.curlrc"
       - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        env:
+          CURL_HOME: ${{ runner.temp }}/cosign-curl
         with:
           cosign-release: v2.6.5
       # What the OpenBot images of this release were published with: the two Helm charts the release
@@ -441,7 +452,14 @@ jobs:
             fi
             echo "OPENBOT_PUBLISHED_ASSETS=$published" >> "$GITHUB_ENV"
           fi
+      # As above: every download the installer makes is retried on any error.
+      - name: Retry the cosign installer's downloads on any error
+        run: |
+          mkdir -p "$RUNNER_TEMP/cosign-curl"
+          printf '%s\n' retry-all-errors 'retry-delay = 10' 'retry-max-time = 120' > "$RUNNER_TEMP/cosign-curl/.curlrc"
       - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        env:
+          CURL_HOME: ${{ runner.temp }}/cosign-curl
         with:
           cosign-release: v2.6.5
       # The two Helm charts, `openbot` and `openbot-bundle`, as the OpenBot images of this release

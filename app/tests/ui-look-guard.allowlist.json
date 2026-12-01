@@ -131,7 +131,6 @@
     "corner": 3
   },
   "components/gallery/frame.tsx": {
-    "darkColor": 3,
     "card": 1
   },
   "components/gallery/preview.tsx": {

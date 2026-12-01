@@ -149,9 +149,36 @@ function webManifest() {
   return `${JSON.stringify(manifest, null, 2)}\n`;
 }
 
-const WHOLE: Record<(typeof WHOLE_FILES)[number], () => string> = {
+/**
+ * The tokens of an artifact's page: every color, light on `:root` and dark on `.dark`, and the
+ * corner radius every rounded corner is worked out from. A page runs in a sandboxed frame without
+ * the app's stylesheets, so the artifacts kit (app/scripts/build-artifacts-kit.ts) gives it this.
+ * The radius is the web app's own, read from app/src/theme.css, so the two can't drift apart.
+ */
+function artifactTokens(root: string) {
+  const theme = readFileSync(join(root, "app/src/theme.css"), "utf8");
+  const radius = /:root\s*{[^}]*?--radius:\s*([^;]+);/.exec(theme)?.[1]?.trim();
+  if (!radius) throw new Error("app/src/theme.css: no --radius on :root");
+  const block = (selector: string, mode: Mode, extra: string[]) =>
+    [
+      `${selector} {`,
+      `  color-scheme: ${mode};`,
+      ...regionLines(mode, "all", "  "),
+      ...extra,
+      "}",
+    ].join("\n");
+  return `/* Written by \`bun run tokens:generate\` from tokens/src/scheme.ts. Don't edit it: change the scheme there. */
+
+${block(":root", "light", [`  --radius: ${radius};`])}
+
+${block(".dark", "dark", [])}
+`;
+}
+
+const WHOLE: Record<(typeof WHOLE_FILES)[number], (root: string) => string> = {
   "mobile/src/scheme.ts": mobileScheme,
   "app/public/manifest.webmanifest": webManifest,
+  "app/src/lib/artifacts/tokens.css": artifactTokens,
 };
 
 /** Every generated file, by its path from the repository root, as it should be. */
@@ -160,6 +187,6 @@ export function generate(root: string) {
   for (const file of REGIONS) {
     files.set(file, fillRegions(readFileSync(join(root, file), "utf8"), file));
   }
-  for (const file of WHOLE_FILES) files.set(file, WHOLE[file]());
+  for (const file of WHOLE_FILES) files.set(file, WHOLE[file](root));
   return files;
 }

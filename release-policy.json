@@ -1,12 +1,13 @@
 {
   "$schema": "./shared/release-policy.schema.json",
-  "version": "v1.2.4",
+  "version": "v1.2.5",
   "compatibility": {
     "launcherApi": 1,
     "configSchema": 1,
     "extensionApi": 1,
     "database": {
       "from": [
+        "0203_work_items_announce_due",
         "0197_windows_computers",
         "0193_ai_connections_privatemode",
         "0188_audit_events_redacted_index",
@@ -24,13 +25,14 @@
         "0082_routine_goal",
         "0077_channel_opening"
       ],
-      "to": "0203_work_items_announce_due",
+      "to": "0206_artifacts_collab",
       "rollbackCompatible": false
     },
     "intelligenceCapabilities": []
   },
   "upgrade": {
     "fromVersions": [
+      "v1.2.4",
       "v1.2.3",
       "v1.2.2",
       "v1.2.1",

@@ -210,6 +210,12 @@ export const ALLOWED: Allowed[] = [
     why: "Better Auth's own address for the organization a session works in, which switching sets",
   },
   {
+    file: "app/src/artifacts-host/host-page.tsx",
+    what: "/api/auth/artifacts-host/start?{}",
+    rule: "sign-in-protocol",
+    why: "signing in on the artifacts host: a page that leaves for the app's own sign-in and comes back to the artifact with a session of the artifacts host's own",
+  },
+  {
     file: "mobile/src/api/request.ts",
     what: "/api/auth/hosted/sign-in",
     rule: "sign-in-protocol",
@@ -275,6 +281,7 @@ export const ALLOWED: Allowed[] = [
     "app/src/lib/channels/use-channel-events.ts",
     "app/src/components/computer/live-screen.tsx",
     "app/src/components/computer/live-terminal.tsx",
+    "app/src/lib/artifacts/events.ts",
   ].map(
     (file): Allowed => ({
       file,
