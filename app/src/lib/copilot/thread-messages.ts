@@ -1,10 +1,12 @@
 import type { Message } from "@ag-ui/core";
 import { MessageSchema } from "@ag-ui/core/schemas";
-import { tryClient } from "@/lib/client";
+import { retryAfterOf, tryClient } from "@/lib/client";
+import { TOO_MANY_REQUESTS } from "@/lib/load-failure";
 import {
   currentOrganizationId,
   organizationHeaders,
 } from "@/lib/organizations/current";
+import { busyWaitMs } from "@/query-client";
 
 /**
  * The messages a thread already holds, for restoring a conversation somebody comes back to.
@@ -58,6 +60,13 @@ export type StoredThread = {
    * Asking again at once would only have the store build the same history again.
    */
   noAnswer?: true;
+  /**
+   * Set when the store refused the read because this person asked too much of OpenBot at once (429),
+   * with the `Retry-After` it gave. Nothing is lost: the history is there to read a little later.
+   * A shared read waits that long, doubled for each refusal in a row, before it asks again
+   * ({@link sharedRead}), and a conversation asks again rather than saying its history is gone.
+   */
+  tooManyRequests?: { retryAfterMs: number | undefined };
 };
 
 const UNAVAILABLE_THREAD: StoredThread = {
@@ -154,6 +163,11 @@ async function fetchThread(
         headers: organizationHeaders(currentOrganizationId()),
       },
     );
+    if (response.status === TOO_MANY_REQUESTS)
+      return {
+        ...UNAVAILABLE_THREAD,
+        tooManyRequests: { retryAfterMs: retryAfterOf(response) },
+      };
     if (!response.ok) return UNAVAILABLE_THREAD;
     const body: unknown = await response.json();
     const stored =
@@ -186,16 +200,30 @@ function sharedRead(
   const key = JSON.stringify([currentOrganizationId(), threadId, agentId]);
   const onItsWay = share.get(key);
   if (onItsWay && !options.fresh) return onItsWay;
-  const controller = new AbortController();
-  const ceiling = setTimeout(() => controller.abort(), options.ceilingMs);
-  // Whichever caller started it, a read answers with the whole history, so any caller may join it.
-  const read = fetchThread(threadId, agentId, controller.signal, options.anchor)
-    .then((stored) => (controller.signal.aborted ? NO_ANSWER_THREAD : stored))
-    .finally(() => {
+  const read = (async () => {
+    // Refused for too many requests: the store is not asked again before the wait it set is over.
+    const wait = (refusedTooMany.get(share)?.get(key)?.until ?? 0) - Date.now();
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    const controller = new AbortController();
+    const ceiling = setTimeout(() => controller.abort(), options.ceilingMs);
+    try {
+      // Whichever caller started it, a read answers with the whole history, so any caller may join it.
+      const stored = await fetchThread(
+        threadId,
+        agentId,
+        controller.signal,
+        options.anchor,
+      );
+      if (controller.signal.aborted) return NO_ANSWER_THREAD;
+      noteRefusal(share, key, stored);
+      return stored;
+    } finally {
       clearTimeout(ceiling);
-      // What it found is not kept: the next read asks again, for what is stored by then.
-      if (share.get(key) === read) share.delete(key);
-    });
+    }
+  })().finally(() => {
+    // What it found is not kept: the next read asks again, for what is stored by then.
+    if (share.get(key) === read) share.delete(key);
+  });
   share.set(key, read);
   return read;
 }
@@ -233,6 +261,34 @@ function readAfter(body: object, messageId: string): boolean {
     "messageId" in after &&
     after.messageId === messageId
   );
+}
+
+/** Each share's reads refused 429 in a row, by thread: how many, and when the store may be asked again. */
+const refusedTooMany = new WeakMap<
+  ReadShare,
+  Map<string, { times: number; until: number }>
+>();
+
+/**
+ * A 429 counted: the next shared read of the thread waits the Retry-After it gave (a second at the
+ * soonest), doubled for each refusal in a row, a minute at the most, as a refused query is waited
+ * (`busyWaitMs`). Any other answer ends the run.
+ */
+function noteRefusal(share: ReadShare, key: string, stored: StoredThread) {
+  let refusals = refusedTooMany.get(share);
+  if (!stored.tooManyRequests) {
+    refusals?.delete(key);
+    return;
+  }
+  if (!refusals) {
+    refusals = new Map();
+    refusedTooMany.set(share, refusals);
+  }
+  const times = (refusals.get(key)?.times ?? 0) + 1;
+  refusals.set(key, {
+    times,
+    until: Date.now() + busyWaitMs(stored.tooManyRequests.retryAfterMs, times),
+  });
 }
 
 /**

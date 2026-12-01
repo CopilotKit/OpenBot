@@ -1,9 +1,9 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import {
   IconDeviceDesktop,
   IconDeviceDesktopExclamation,
-} from "@tabler/icons-react";
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+} from "@/components/icons";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Empty,
