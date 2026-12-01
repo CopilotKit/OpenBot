@@ -410,6 +410,9 @@ function answer(method: string, url: URL): Response | undefined {
   // The organization's apps switch, which a skill's tool list reads: open, the default.
   if (path === "/api/v2/organizations/default/settings/apps")
     return json({ lockedDown: false });
+  // This OpenBot has no Windows computers, so Admin, Computers draws no Windows allowlist.
+  if (path === "/api/v2/organizations/default/settings/windows-allowlist")
+    return json({ enabled: false, apps: [], available: false });
   // Managed updates don't apply to this OpenBot, so Admin doesn't list them.
   if (path === "/api/v2/organizations/default/management")
     return Response.json(
@@ -884,7 +887,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   /** Each request to the API these routes had no answer for: a screen that would say it failed. */
   const unanswered: string[] = [];
   await page.route(`${ORIGIN}/**`, async (route) => {
@@ -893,7 +896,7 @@ async function open(
     const path = url.pathname;
     if (path === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, path.split("/").pop() ?? "");
+    const font = join(figtree, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {

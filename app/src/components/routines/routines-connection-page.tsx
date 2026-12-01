@@ -1,4 +1,4 @@
-import { IconChevronRight, IconClock } from "@tabler/icons-react";
+import { IconChevronRight, IconClock } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -42,7 +42,7 @@ export function RoutinesConnectionPage() {
   return (
     <PageShell
       action={<NewRoutineButton />}
-      backButton={{ label: "Connections", linkProps: { to: "/connections" } }}
+      backButton={{ label: "Apps", linkProps: { to: "/connections" } }}
       description="Routines are work your Bots do on a schedule. Every Bot can set one up for you."
       title="Routines"
     >

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
@@ -14,6 +14,7 @@ import {
   SARITA,
   SUPPORT_NORDICS,
 } from "./people-lists-api";
+import { test } from "./renderer-crash";
 
 /**
  * Every list of people pages and searches the way Admin's People does, and a person is only ever
@@ -179,13 +180,13 @@ async function open(
   });
   page.on("pageerror", (error) => console.error(error));
   const sent: Sent[] = [];
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.pathname === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, url.pathname.split("/").pop() ?? "");
+    const font = join(figtree, url.pathname.split("/").pop() ?? "");
     if (url.pathname.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (url.pathname.startsWith("/api/")) {

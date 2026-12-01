@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type {
@@ -8,6 +8,7 @@ import type {
   WebSocketRoute,
 } from "playwright-core";
 import { compile } from "tailwindcss";
+import { test } from "./renderer-crash";
 
 /**
  * A conversation's row in the sidebar says Working for as long as its Bot works, subtasks and all,
@@ -219,7 +220,7 @@ async function open(
     server.latest = socket;
     connected(socket);
   });
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
@@ -230,7 +231,7 @@ async function open(
       });
     if (path === "/shell.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, path.split("/").pop() ?? "");
+    const font = join(figtree, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path === `${ORGANIZATION}/conversations`) {

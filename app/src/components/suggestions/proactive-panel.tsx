@@ -4,7 +4,7 @@ import {
   IconChevronRight,
   IconPlus,
   IconRadar,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useId, useState } from "react";
@@ -199,8 +199,11 @@ export function ProactiveResearchSettings({
           {blocked === "Off for all your Bots" ? (
             <>
               You turned off check-ins for all your Bots in{" "}
-              <Link className="underline underline-offset-4" to="/routines">
-                Routines
+              <Link
+                className="underline underline-offset-4"
+                to="/settings/notifications"
+              >
+                Notifications
               </Link>
               .
             </>

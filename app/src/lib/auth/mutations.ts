@@ -1,6 +1,7 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { updatePerson } from "@/lib/api/generated/people/people";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { forgetTranscripts } from "@/lib/copilot/kept-transcripts";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import {
   desktopConnectionQueryOptions,
@@ -12,6 +13,7 @@ import { clearSkin } from "@/skins/store";
 import { authClient } from "./client";
 import { hostedSignOutAddress } from "./hosted";
 import { authKeys } from "./queries";
+import { forgetSignedIn } from "./was-signed-in";
 
 const SIGN_OUT_UNFINISHED = "Signing out did not finish. Try again.";
 
@@ -88,6 +90,8 @@ export type SignedOut = { leaving: boolean };
 export function signOutMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (): Promise<SignedOut> => {
+      // Forgotten before any branch, so the desktop and hosted paths forget too and the next visit shows no app frame to a visitor.
+      forgetSignedIn();
       if (await connectedThroughDesktop(queryClient)) {
         await signOutThroughDesktop();
         return { leaving: true };
@@ -96,6 +100,8 @@ export function signOutMutationOptions(queryClient: QueryClient) {
       // While still signed in, so the server can be told. Never holds the sign-out up for long.
       await forgetThisBrowser();
       await signOut();
+      // Forgotten again: a gate that passed while the request was out has remembered them since.
+      forgetSignedIn();
       if (!hosted) return { leaving: false };
       window.location.assign(
         hostedSignOutAddress(`${window.location.origin}/sign`),
@@ -104,6 +110,9 @@ export function signOutMutationOptions(queryClient: QueryClient) {
     },
     onSuccess: () => {
       clearSkin();
+      forgetSignedIn();
+      // What was on screen of each conversation, kept in memory, goes with the person.
+      forgetTranscripts();
       queryClient.removeQueries({ queryKey: authKeys.all });
     },
   });

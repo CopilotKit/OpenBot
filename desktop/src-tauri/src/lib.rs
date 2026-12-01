@@ -35,6 +35,8 @@ pub mod move_to_cloud;
 #[cfg(target_os = "macos")]
 pub mod native_alert;
 pub mod netavark_rules;
+pub mod onepassword;
+pub mod onepassword_helper_pin;
 pub mod own_machine;
 pub mod own_podman;
 pub mod page_problems;
@@ -47,6 +49,7 @@ pub mod provider;
 pub mod provider_oauth;
 pub mod pull_metrics;
 pub mod quiet;
+pub mod rate_limited;
 pub mod recorder_external;
 pub mod recorder_host;
 pub mod recorder_install;

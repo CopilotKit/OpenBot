@@ -51,6 +51,7 @@ import type {
   OwnOnlyResponse,
   PauseBotHeaders,
   PinBotHeaders,
+  RemoveBotKeyHeaders,
   ReportBotDeclineHeaders,
   ResetBotHeaders,
   ResumeBotHeaders,
@@ -59,6 +60,7 @@ import type {
   StopBotHandoffHeaders,
   StopBotHandoffRequest,
   TestBotConnectionHeaders,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UnhideBotHeaders,
@@ -145,6 +147,7 @@ export const getListBotsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -184,6 +187,7 @@ export type ListBotsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -194,6 +198,7 @@ export function useListBots<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -224,6 +229,7 @@ export function useListBots<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -254,6 +260,7 @@ export function useListBots<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -280,6 +287,7 @@ export function useListBots<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -361,6 +369,7 @@ export const getCreateBotMutationOptions = <
     | BotForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -409,6 +418,7 @@ export type CreateBotMutationError =
   | BotForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateBotMutationVariables = {
@@ -427,6 +437,7 @@ export const useCreateBot = <
     | BotForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -479,6 +490,7 @@ export const getGetBotQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -520,6 +532,7 @@ export type GetBotQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | BotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -530,6 +543,7 @@ export function useGetBot<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -560,6 +574,7 @@ export function useGetBot<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -590,6 +605,7 @@ export function useGetBot<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -616,6 +632,7 @@ export function useGetBot<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -698,6 +715,7 @@ export const getUpdateBotMutationOptions = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -746,6 +764,7 @@ export type UpdateBotMutationError =
   | BotForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateBotMutationVariables = {
@@ -765,6 +784,7 @@ export const useUpdateBot = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -838,6 +858,7 @@ export const getDeleteBotMutationOptions = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -886,6 +907,7 @@ export type DeleteBotMutationError =
   | BotForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteBotMutationVariables = {
@@ -904,6 +926,7 @@ export const useDeleteBot = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -986,6 +1009,7 @@ export const getTestBotConnectionMutationOptions = <
     | BotForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1034,6 +1058,7 @@ export type TestBotConnectionMutationError =
   | BotForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type TestBotConnectionMutationVariables = {
@@ -1052,6 +1077,7 @@ export const useTestBotConnection = <
     | BotForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1125,6 +1151,7 @@ export const getDuplicateBotMutationOptions = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1173,6 +1200,7 @@ export type DuplicateBotMutationError =
   | BotForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DuplicateBotMutationVariables = {
@@ -1191,6 +1219,7 @@ export const useDuplicateBot = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1264,6 +1293,7 @@ export const getHideBotMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | BotAssignedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1312,6 +1342,7 @@ export type HideBotMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | BotAssignedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type HideBotMutationVariables = {
@@ -1330,6 +1361,7 @@ export const useHideBot = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | BotAssignedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1403,6 +1435,7 @@ export const getUnhideBotMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1451,6 +1484,7 @@ export type UnhideBotMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UnhideBotMutationVariables = {
@@ -1469,6 +1503,7 @@ export const useUnhideBot = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1542,6 +1577,7 @@ export const getPinBotMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1590,6 +1626,7 @@ export type PinBotMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type PinBotMutationVariables = {
@@ -1608,6 +1645,7 @@ export const usePinBot = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1681,6 +1719,7 @@ export const getUnpinBotMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1729,6 +1768,7 @@ export type UnpinBotMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UnpinBotMutationVariables = {
@@ -1747,6 +1787,7 @@ export const useUnpinBot = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1827,6 +1868,7 @@ export const getIssueBotCallbackTokenMutationOptions = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1880,6 +1922,7 @@ export type IssueBotCallbackTokenMutationError =
   | BotForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type IssueBotCallbackTokenMutationVariables = {
@@ -1898,6 +1941,7 @@ export const useIssueBotCallbackToken = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1981,6 +2025,7 @@ export const getRevokeBotCallbackTokenMutationOptions = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2034,6 +2079,7 @@ export type RevokeBotCallbackTokenMutationError =
   | BotForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RevokeBotCallbackTokenMutationVariables = {
@@ -2052,6 +2098,7 @@ export const useRevokeBotCallbackToken = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2076,6 +2123,148 @@ export const useRevokeBotCallbackToken = <
     getRevokeBotCallbackTokenMutationOptions(options),
     queryClient,
   );
+};
+export const getRemoveBotKeyUrl = (organizationId: string, botId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/remove-key`;
+};
+
+/**
+ * Stop sending a key to the address a Bot runs at, and retire the key so it can't be read or used again. Its runs then reach the address with no key. Setting or replacing a key is updateBot's auth. Only whoever may manage the Bot may remove it. Removing a key that is not there changes nothing.
+ * @summary Remove a Bot's key
+ */
+export const removeBotKey = async (
+  organizationId: string,
+  botId: string,
+  headers: RemoveBotKeyHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<BotResponse>(getRemoveBotKeyUrl(organizationId, botId), {
+    ...options,
+    method: "POST",
+    headers: { ...headers, ...getHeaders(options?.headers) },
+  });
+};
+
+export const getRemoveBotKeyMutationKey = () => ["removeBotKey"] as const;
+
+export const getRemoveBotKeyMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotForbiddenResponse
+    | BotNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof removeBotKey>>,
+    TError,
+    RemoveBotKeyMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof removeBotKey>>,
+  TError,
+  RemoveBotKeyMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRemoveBotKeyMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof removeBotKey>>,
+    RemoveBotKeyMutationVariables
+  > = (props) => {
+    const { organizationId, botId, headers } = props ?? {};
+
+    return removeBotKey(organizationId, botId, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RemoveBotKeyMutationResult = NonNullable<
+  Awaited<ReturnType<typeof removeBotKey>>
+>;
+
+export type RemoveBotKeyMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | BotForbiddenResponse
+  | BotNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RemoveBotKeyMutationVariables = {
+  organizationId: string;
+  botId: string;
+  headers: RemoveBotKeyHeaders;
+};
+
+/**
+ * @summary Remove a Bot's key
+ */
+export const useRemoveBotKey = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotForbiddenResponse
+    | BotNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof removeBotKey>>,
+      TError,
+      RemoveBotKeyMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof removeBotKey>>,
+  TError,
+  RemoveBotKeyMutationVariables,
+  TContext
+> => {
+  return useMutation(getRemoveBotKeyMutationOptions(options), queryClient);
 };
 export const getReportBotDeclineUrl = (
   organizationId: string,
@@ -2138,6 +2327,7 @@ export const getReportBotDeclineMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2192,6 +2382,7 @@ export type ReportBotDeclineMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReportBotDeclineMutationVariables = {
@@ -2211,6 +2402,7 @@ export const useReportBotDecline = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2268,6 +2460,7 @@ export const getGetBotHandoffQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2313,6 +2506,7 @@ export type GetBotHandoffQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | BotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2323,6 +2517,7 @@ export function useGetBotHandoff<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2353,6 +2548,7 @@ export function useGetBotHandoff<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2383,6 +2579,7 @@ export function useGetBotHandoff<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2409,6 +2606,7 @@ export function useGetBotHandoff<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2479,6 +2677,7 @@ export const getGetBotLifecycleQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2528,6 +2727,7 @@ export type GetBotLifecycleQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | BotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2538,6 +2738,7 @@ export function useGetBotLifecycle<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2572,6 +2773,7 @@ export function useGetBotLifecycle<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2606,6 +2808,7 @@ export function useGetBotLifecycle<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2636,6 +2839,7 @@ export function useGetBotLifecycle<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2720,6 +2924,7 @@ export const getPauseBotMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2768,6 +2973,7 @@ export type PauseBotMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type PauseBotMutationVariables = {
@@ -2786,6 +2992,7 @@ export const usePauseBot = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2859,6 +3066,7 @@ export const getResumeBotMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2907,6 +3115,7 @@ export type ResumeBotMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ResumeBotMutationVariables = {
@@ -2925,6 +3134,7 @@ export const useResumeBot = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3004,6 +3214,7 @@ export const getResetBotMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3052,6 +3263,7 @@ export type ResetBotMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ResetBotMutationVariables = {
@@ -3071,6 +3283,7 @@ export const useResetBot = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3128,6 +3341,7 @@ export const getGetBotActivityQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3173,6 +3387,7 @@ export type GetBotActivityQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | BotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -3183,6 +3398,7 @@ export function useGetBotActivity<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3213,6 +3429,7 @@ export function useGetBotActivity<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3243,6 +3460,7 @@ export function useGetBotActivity<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3269,6 +3487,7 @@ export function useGetBotActivity<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3355,6 +3574,7 @@ export const getStopBotHandoffMutationOptions = <
     | ForbiddenResponse
     | HandoffNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3403,6 +3623,7 @@ export type StopBotHandoffMutationError =
   | ForbiddenResponse
   | HandoffNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type StopBotHandoffMutationVariables = {
@@ -3422,6 +3643,7 @@ export const useStopBotHandoff = <
     | ForbiddenResponse
     | HandoffNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3501,6 +3723,7 @@ export const getListBotAttentionQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3556,6 +3779,7 @@ export type ListBotAttentionQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -3566,6 +3790,7 @@ export function useListBotAttention<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3601,6 +3826,7 @@ export function useListBotAttention<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3636,6 +3862,7 @@ export function useListBotAttention<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3667,6 +3894,7 @@ export function useListBotAttention<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(

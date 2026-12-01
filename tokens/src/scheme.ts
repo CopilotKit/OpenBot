@@ -78,17 +78,23 @@ const light: Palette = {
   "muted-foreground": "oklch(0.506 0.045 257.4)",
   accent: "oklch(0.956 0.009 250.2)",
   "accent-foreground": "oklch(0.108 0.042 264.7)",
-  destructive: "oklch(0.504 0.178 22.9)",
+  destructive: "oklch(0.46 0.173 22.6)",
   success: "oklch(0.514 0.1 167.2)",
-  warning: "oklch(0.555 0.163 49)",
+  warning: "oklch(0.521 0.143 47.7)",
   border: "oklch(0.108 0.042 264.7 / 20%)",
   input: "oklch(0.108 0.042 264.7 / 20%)",
-  ring: "oklch(0.644 0.167 276.1)",
-  "chart-1": "oklch(0.869 0.022 252.894)",
-  "chart-2": "oklch(0.554 0.046 257.417)",
-  "chart-3": "oklch(0.446 0.043 257.281)",
-  "chart-4": "oklch(0.372 0.044 257.287)",
-  "chart-5": "oklch(0.279 0.041 260.031)",
+  ring: "oklch(0.638 0.167 276.1)",
+  /*
+   * The chart series are OpenBot's own hues: the brand blue, warning's amber, success's teal,
+   * destructive's rose and the sidebar's violet. Each is clearly colourful and at least 3:1 against
+   * the card in its mode, and the order keeps neighbours apart for protan, deutan and tritan
+   * colour vision (tokens/tests/chart.test.ts holds both).
+   */
+  "chart-1": "oklch(0.46 0.2 264)",
+  "chart-2": "oklch(0.66 0.146 66)",
+  "chart-3": "oklch(0.62 0.122 170)",
+  "chart-4": "oklch(0.5 0.2 18)",
+  "chart-5": "oklch(0.6 0.2 286)",
   "empty-pattern-color": "oklch(0.746 0.117 279.9)",
   sidebar: "oklch(0.948 0.01 251.8)",
   "sidebar-foreground": "oklch(0.108 0.042 264.7)",
@@ -97,7 +103,7 @@ const light: Palette = {
   "sidebar-accent": "oklch(0.832 0.085 281.4 / 30%)",
   "sidebar-accent-foreground": "oklch(0.108 0.042 264.7)",
   "sidebar-border": "oklch(0.108 0.042 264.7 / 20%)",
-  "sidebar-ring": "oklch(0.644 0.167 276.1)",
+  "sidebar-ring": "oklch(0.638 0.167 276.1)",
 };
 
 /*
@@ -128,11 +134,11 @@ const dark: Palette = {
   border: "oklch(0.956 0.004 252 / 16%)",
   input: "oklch(0.956 0.004 252 / 16%)",
   ring: "oklch(0.713 0.151 277.7)",
-  "chart-1": "oklch(0.869 0.022 252.894)",
-  "chart-2": "oklch(0.554 0.046 257.417)",
-  "chart-3": "oklch(0.446 0.043 257.281)",
-  "chart-4": "oklch(0.372 0.044 257.287)",
-  "chart-5": "oklch(0.279 0.041 260.031)",
+  "chart-1": "oklch(0.58 0.2 264)",
+  "chart-2": "oklch(0.76 0.168 66)",
+  "chart-3": "oklch(0.86 0.17 170)",
+  "chart-4": "oklch(0.6 0.2 18)",
+  "chart-5": "oklch(0.76 0.128 286)",
   "empty-pattern-color": "oklch(0.832 0.085 281.4)",
   sidebar: "oklch(0.156 0.017 252)",
   "sidebar-foreground": "oklch(0.956 0.004 252)",

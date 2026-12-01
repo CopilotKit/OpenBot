@@ -50,6 +50,7 @@ import type {
   ReportRecorderActivityHeaders,
   ServerErrorResponse,
   TooManyRecorderConnectCodesResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -309,6 +310,7 @@ export const getListRecorderConnectionsQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -364,6 +366,7 @@ export type ListRecorderConnectionsQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -374,6 +377,7 @@ export function useListRecorderConnections<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -409,6 +413,7 @@ export function useListRecorderConnections<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -444,6 +449,7 @@ export function useListRecorderConnections<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -475,6 +481,7 @@ export function useListRecorderConnections<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -574,6 +581,7 @@ export const getDeleteRecorderConnectionMutationOptions = <
     | OwnOnlyResponse
     | RecorderConnectionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -629,6 +637,7 @@ export type DeleteRecorderConnectionMutationError =
   | OwnOnlyResponse
   | RecorderConnectionNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteRecorderConnectionMutationVariables = {
@@ -648,6 +657,7 @@ export const useDeleteRecorderConnection = <
     | OwnOnlyResponse
     | RecorderConnectionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -730,6 +740,7 @@ export const getListRecordingsQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecordingsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -782,6 +793,7 @@ export type ListRecordingsQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | RecordingsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -793,6 +805,7 @@ export function useListRecordings<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecordingsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -825,6 +838,7 @@ export function useListRecordings<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecordingsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -857,6 +871,7 @@ export function useListRecordings<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecordingsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -885,6 +900,7 @@ export function useListRecordings<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecordingsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1130,6 +1146,7 @@ export const getDeleteCurrentRecorderConnectionMutationOptions = <
     | ForbiddenResponse
     | RecorderConnectionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1183,6 +1200,7 @@ export type DeleteCurrentRecorderConnectionMutationError =
   | ForbiddenResponse
   | RecorderConnectionNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | RecorderAuthorityUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1201,6 +1219,7 @@ export const useDeleteCurrentRecorderConnection = <
     | ForbiddenResponse
     | RecorderConnectionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1258,6 +1277,7 @@ export const getGetRecorderIdentityQueryOptions = <
     | RecorderSignedOutResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1303,6 +1323,7 @@ export type GetRecorderIdentityQueryError =
   | RecorderSignedOutResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | RecorderAuthorityUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1313,6 +1334,7 @@ export function useGetRecorderIdentity<
     | RecorderSignedOutResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1346,6 +1368,7 @@ export function useGetRecorderIdentity<
     | RecorderSignedOutResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1379,6 +1402,7 @@ export function useGetRecorderIdentity<
     | RecorderSignedOutResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1408,6 +1432,7 @@ export function useGetRecorderIdentity<
     | RecorderSignedOutResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1471,6 +1496,7 @@ export const getGetRecorderLearningQueryOptions = <
     | RecorderSignedOutResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1516,6 +1542,7 @@ export type GetRecorderLearningQueryError =
   | RecorderSignedOutResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | RecorderAuthorityUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1526,6 +1553,7 @@ export function useGetRecorderLearning<
     | RecorderSignedOutResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1559,6 +1587,7 @@ export function useGetRecorderLearning<
     | RecorderSignedOutResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1592,6 +1621,7 @@ export function useGetRecorderLearning<
     | RecorderSignedOutResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1621,6 +1651,7 @@ export function useGetRecorderLearning<
     | RecorderSignedOutResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1712,6 +1743,7 @@ export const getReportRecorderActivityMutationOptions = <
     | IdempotencyConflictResponse
     | PayloadTooLargeResponse
     | RecorderJsonOnlyResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1768,6 +1800,7 @@ export type ReportRecorderActivityMutationError =
   | IdempotencyConflictResponse
   | PayloadTooLargeResponse
   | RecorderJsonOnlyResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | RecorderAuthorityUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1789,6 +1822,7 @@ export const useReportRecorderActivity = <
     | IdempotencyConflictResponse
     | PayloadTooLargeResponse
     | RecorderJsonOnlyResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,

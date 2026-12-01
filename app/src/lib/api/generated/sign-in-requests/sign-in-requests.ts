@@ -40,6 +40,7 @@ import type {
   SubmitSignInHeaders,
   SubmitSignInRequest,
   TakeOverSignInHeaders,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UseSavedLoginHeaders,
@@ -129,6 +130,7 @@ export const getListSignInRequestsQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -184,6 +186,7 @@ export type ListSignInRequestsQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -194,6 +197,7 @@ export function useListSignInRequests<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -229,6 +233,7 @@ export function useListSignInRequests<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -264,6 +269,7 @@ export function useListSignInRequests<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -295,6 +301,7 @@ export function useListSignInRequests<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -394,6 +401,7 @@ export const getCreateSignInRequestMutationOptions = <
     | OwnOnlyResponse
     | SignInBotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInComputersUnavailableResponse
     | UnexpectedErrorResponse,
@@ -449,6 +457,7 @@ export type CreateSignInRequestMutationError =
   | OwnOnlyResponse
   | SignInBotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | SignInComputersUnavailableResponse
   | UnexpectedErrorResponse;
@@ -469,6 +478,7 @@ export const useCreateSignInRequest = <
     | OwnOnlyResponse
     | SignInBotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInComputersUnavailableResponse
     | UnexpectedErrorResponse,
@@ -539,6 +549,7 @@ export const getGetSignInRequestQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | SignInRequestNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -596,6 +607,7 @@ export type GetSignInRequestQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | SignInRequestNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -606,6 +618,7 @@ export function useGetSignInRequest<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | SignInRequestNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -641,6 +654,7 @@ export function useGetSignInRequest<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | SignInRequestNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -676,6 +690,7 @@ export function useGetSignInRequest<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | SignInRequestNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -707,6 +722,7 @@ export function useGetSignInRequest<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | SignInRequestNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -807,6 +823,7 @@ export const getSubmitSignInMutationOptions = <
     | SignInForbiddenResponse
     | SignInRequestNotFoundResponse
     | SignInRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -863,6 +880,7 @@ export type SubmitSignInMutationError =
   | SignInForbiddenResponse
   | SignInRequestNotFoundResponse
   | SignInRequestConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type SubmitSignInMutationVariables = {
@@ -883,6 +901,7 @@ export const useSubmitSignIn = <
     | SignInForbiddenResponse
     | SignInRequestNotFoundResponse
     | SignInRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -971,6 +990,7 @@ export const getSubmitSignInCodeMutationOptions = <
     | SignInForbiddenResponse
     | SignInRequestNotFoundResponse
     | SignInRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1027,6 +1047,7 @@ export type SubmitSignInCodeMutationError =
   | SignInForbiddenResponse
   | SignInRequestNotFoundResponse
   | SignInRequestConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type SubmitSignInCodeMutationVariables = {
@@ -1047,6 +1068,7 @@ export const useSubmitSignInCode = <
     | SignInForbiddenResponse
     | SignInRequestNotFoundResponse
     | SignInRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1134,6 +1156,7 @@ export const getUseSavedLoginMutationOptions = <
     | SignInForbiddenResponse
     | SignInRequestNotFoundResponse
     | SignInRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1190,6 +1213,7 @@ export type UseSavedLoginMutationError =
   | SignInForbiddenResponse
   | SignInRequestNotFoundResponse
   | SignInRequestConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UseSavedLoginMutationVariables = {
@@ -1210,6 +1234,7 @@ export const useUseSavedLogin = <
     | SignInForbiddenResponse
     | SignInRequestNotFoundResponse
     | SignInRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1291,6 +1316,7 @@ export const getTakeOverSignInMutationOptions = <
     | SignInForbiddenResponse
     | SignInRequestNotFoundResponse
     | SignInRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1345,6 +1371,7 @@ export type TakeOverSignInMutationError =
   | SignInForbiddenResponse
   | SignInRequestNotFoundResponse
   | SignInRequestConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type TakeOverSignInMutationVariables = {
@@ -1364,6 +1391,7 @@ export const useTakeOverSignIn = <
     | SignInForbiddenResponse
     | SignInRequestNotFoundResponse
     | SignInRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1445,6 +1473,7 @@ export const getFinishSignInMutationOptions = <
     | SignInForbiddenResponse
     | SignInRequestNotFoundResponse
     | SignInRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1499,6 +1528,7 @@ export type FinishSignInMutationError =
   | SignInForbiddenResponse
   | SignInRequestNotFoundResponse
   | SignInRequestConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type FinishSignInMutationVariables = {
@@ -1518,6 +1548,7 @@ export const useFinishSignIn = <
     | SignInForbiddenResponse
     | SignInRequestNotFoundResponse
     | SignInRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1599,6 +1630,7 @@ export const getCancelSignInMutationOptions = <
     | SignInForbiddenResponse
     | SignInRequestNotFoundResponse
     | SignInRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1653,6 +1685,7 @@ export type CancelSignInMutationError =
   | SignInForbiddenResponse
   | SignInRequestNotFoundResponse
   | SignInRequestConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CancelSignInMutationVariables = {
@@ -1672,6 +1705,7 @@ export const useCancelSignIn = <
     | SignInForbiddenResponse
     | SignInRequestNotFoundResponse
     | SignInRequestConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

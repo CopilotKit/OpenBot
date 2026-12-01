@@ -890,8 +890,8 @@ describe.skipIf(!asked)("the first screen at the window's default size", () => {
         await page
           .getByRole("button", { name: "Sign in to OpenBot Cloud" })
           .waitFor();
-        // Measured in the window's own face, at rest: a line set in the fallback, before Inter has
-        // loaded, can wrap where Inter's doesn't, and the card's entrance moves every box.
+        // Measured in the window's own face, at rest: a line set in the fallback, before Figtree
+        // has loaded, can wrap where Figtree's doesn't, and the card's entrance moves every box.
         await settled(page);
         const shape = await page.evaluate(() => {
           const rail = document.querySelector("main > .rail") as HTMLElement;
@@ -1943,8 +1943,8 @@ const PROVIDERS = [
   "Anthropic",
   "Google Gemini",
   "xAI",
-  "Unbiased AI",
   "TrustedRouter",
+  "Privatemode",
   "Any OpenAI-compatible endpoint",
 ];
 
@@ -2254,6 +2254,7 @@ describe.skipIf(!asked)(
               tile: tile && { left: tile.left, width: tile.width },
             };
           });
+        await settled(page);
         const listing = await where();
         expect(listing.scrolls).toBe(true);
         expect(listing.scrollbar).toBe(true);
@@ -2263,7 +2264,7 @@ describe.skipIf(!asked)(
         await page
           .getByRole("button", { name: "Choose a different provider" })
           .waitFor();
-        await page.waitForTimeout(400);
+        await settled(page);
         const chosen = await where();
         expect(chosen.scrolls).toBe(false);
         expect(chosen.row).toEqual(listing.row);
@@ -2593,16 +2594,17 @@ describe.skipIf(!asked)("an update this computer has no room for", () => {
             const retry = [...document.querySelectorAll("main button")].filter(
               (button) => button.textContent === "Retry",
             );
-            const failed = [...document.querySelectorAll("main li")].filter(
-              (row) => row.textContent?.includes("Failed"),
-            );
+            // The page, not the sidebar, whose stages name the failed one without its reason.
+            const failed = [
+              ...document.querySelectorAll("main > .sheet li"),
+            ].filter((row) => row.textContent?.includes("Failed"));
             const named = (label: string) =>
               [...document.querySelectorAll("main button")].filter(
                 (button) => button.textContent === label,
               ).length;
             const ledeBox = box(lede);
             const retryBox = box(retry[0]);
-            const rowsBox = box(document.querySelector("main li"));
+            const rowsBox = box(document.querySelector("main > .sheet li"));
             const text = document.querySelector("main")?.textContent ?? "";
             return {
               heading: document.querySelector("main h1")?.textContent,
@@ -3103,7 +3105,7 @@ describe.skipIf(!asked)("approved layout: shutdown Progress rail", () => {
           expect(seen.buttons).toBe(0);
           expect(seen.activeDetailVisible).toBe(false);
           expect(seen.explanation).toBe(
-            "OpenBot is stopping what it started on this computer, then it closes.",
+            "OpenBot is stopping everything it runs on this computer. Then it closes.",
           );
         };
         try {
@@ -3182,7 +3184,7 @@ describe.skipIf(!asked)("approved layout: shutdown Progress rail", () => {
           expect(
             await page
               .getByText(
-                "Part of it could not be stopped. OpenBot says what happened the next time it opens.",
+                "Part of it couldn't be stopped. OpenBot will tell you what happened the next time it opens.",
                 { exact: true },
               )
               .count(),
@@ -6413,6 +6415,162 @@ describe.skipIf(!asked)("approved layout: finishing", () => {
           ).toBe(false);
           await check(false, "consent-changed");
           expect(logActions).toEqual(["Copy logs", "Save to a file"]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+});
+
+/*
+ * Seen on a Mac with a 1024x768 screen: Start failed, and the window showed "Failed · OpenBot did
+ * not start." at the top while what went wrong, its logs and Retry sat below the fold, with nothing
+ * to say the window scrolls. The tester found them only with Page Down. What went wrong and Retry
+ * are in view as the failure arrives, at every size the window can be.
+ */
+describe.skipIf(!asked)("approved layout: failed start", () => {
+  for (const [width, height] of [
+    [1000, 800],
+    [1024, 768],
+    // The setup window on that 1024x768 screen, under the menu bar and above the Dock.
+    [990, 620],
+    [720, 560],
+  ] as const)
+    for (const colorScheme of ["light", "dark"] as const)
+      test(`${width}x${height} ${colorScheme}: what went wrong and Retry are in view without scrolling`, async () => {
+        const page = await browser.newPage({
+          viewport: { width, height },
+          colorScheme,
+        });
+        try {
+          await toTheAiStep(page);
+          await page.evaluate(() => {
+            globalThis.__workbench!.setAnswer("connect_local_eval", {
+              mode: "value",
+              value: {
+                outcome: "completed",
+                stack: { id: "local-abc123" },
+                reason: null,
+                conflicted: false,
+              },
+            });
+            globalThis.__workbench!.setAnswer("run_local_eval", {
+              mode: "value",
+              value: {
+                outcome: "completed",
+                stack: {
+                  id: "local-abc123",
+                  installedRelease: "0.16.0-rc.10",
+                  step: "ready",
+                  urls: {
+                    api: "http://127.0.0.1:64770",
+                    dashboard: "http://127.0.0.1:64771",
+                    gateway: "ws://127.0.0.1:64772",
+                  },
+                  hasFailedStep: false,
+                  updateInProgress: false,
+                  unfinishedUpdate: null,
+                  observed: null,
+                },
+                reason: null,
+                readiness: "ready",
+                licence: "valid",
+                licenceExpiresAt: null,
+                checksPassed: false,
+              },
+            });
+            // The longest way forward Start says today, with the output behind it.
+            globalThis.__workbench!.setAnswer("start_stack", {
+              mode: "fail",
+              problem: {
+                said: "Docker Desktop isn't sharing your OpenBot folder, so OpenBot can't start. In Docker Desktop's Settings, open File sharing, add /Users/someone/OpenBot, and apply the change. Then try again.",
+                detail:
+                  "Error response from daemon: mounts denied: The path /Users/someone/OpenBot is not shared from the host and is not known to Docker.",
+              },
+            });
+          });
+          await page.getByText("Anthropic", { exact: true }).click();
+          await page
+            .getByRole("tab", { name: "Use an API key", exact: true })
+            .click();
+          await page
+            .getByLabel("Anthropic API key", { exact: true })
+            .fill("a-key-for-this-test");
+          await page
+            .getByRole("button", { name: "Continue", exact: true })
+            .click();
+          await page
+            .getByRole("heading", { name: "Finishing setup" })
+            .waitFor();
+          await page.evaluate(() =>
+            (globalThis.__fake!.finishSetUp as () => void)(),
+          );
+          await page
+            .locator(".finishing-layout")
+            .getByRole("button", { name: "Retry", exact: true })
+            .waitFor();
+          await settled(page);
+          // Measured as the failure arrived: nothing here scrolls the window.
+          const seen = await page.evaluate(() => {
+            const sheet =
+              document.querySelector<HTMLElement>(".finishing-layout")!;
+            const body = sheet.querySelector<HTMLElement>(".setup-body")!;
+            const card = sheet.querySelector<HTMLElement>(
+              '.blocker[role="alert"]',
+            )!;
+            const retry = [
+              ...sheet.querySelectorAll<HTMLButtonElement>("button"),
+            ].find((button) => button.textContent?.trim() === "Retry")!;
+            const view = body.getBoundingClientRect();
+            const inView = (element: Element) => {
+              const box = element.getBoundingClientRect();
+              const hit = document.elementFromPoint(
+                box.x + box.width / 2,
+                box.y + box.height / 2,
+              );
+              return (
+                box.height > 0 &&
+                box.top >= Math.max(0, view.top) - 1 &&
+                box.bottom <= Math.min(innerHeight, view.bottom) + 1 &&
+                hit !== null &&
+                element.contains(hit)
+              );
+            };
+            return {
+              heading: inView(card.querySelector("h2")!),
+              said: inView(card.querySelector("p")!),
+              retry: inView(retry),
+              retries: [
+                ...sheet.querySelectorAll<HTMLButtonElement>("button"),
+              ].filter((button) => button.textContent?.trim() === "Retry")
+                .length,
+              pageWidth: document.documentElement.scrollWidth,
+              pageHeight: document.documentElement.scrollHeight,
+              horizontalOverflow: body.scrollWidth > body.clientWidth,
+            };
+          });
+          if (process.env.OPENBOT_APP_SHOTS)
+            await page.screenshot({
+              path: `${process.env.OPENBOT_APP_SHOTS}/failed-start-${width}x${height}-${colorScheme}.png`,
+            });
+          expect(seen).toEqual({
+            heading: true,
+            said: true,
+            retry: true,
+            retries: 1,
+            pageWidth: seen.pageWidth,
+            pageHeight: seen.pageHeight,
+            horizontalOverflow: false,
+          });
+          expect(seen.pageWidth).toBeLessThanOrEqual(width);
+          expect(seen.pageHeight).toBeLessThanOrEqual(height);
+          // Everything else the failure offers is still there, under it.
+          for (const name of ["Copy logs", "Save to a file", "Back"])
+            expect(
+              await page
+                .locator(".finishing-layout")
+                .getByRole("button", { name, exact: true })
+                .count(),
+            ).toBe(1);
         } finally {
           await page.close();
         }

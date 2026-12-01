@@ -1,4 +1,4 @@
-import { IconChevronRight, IconCpu } from "@tabler/icons-react";
+import { IconChevronRight, IconCpu } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
@@ -31,6 +31,7 @@ import {
 } from "@/lib/load-failure";
 import { connectionOf, pickerGroups } from "@/lib/models/connections";
 import {
+  botDefaultFor,
   effortLabel,
   type ModelPick,
   offeredBotDefault,
@@ -88,17 +89,23 @@ export function DefaultModelSection({
     setEditing(true);
   };
   const custom = draft ?? saved ?? deploymentPick;
+  /*
+   * Only a model its connection lists is saved. A connection that lists nothing (a provider OpenBot
+   * no longer offers, as the default) leaves nothing to save until a model is picked.
+   */
+  const customSelectable =
+    custom !== undefined && modelOf(catalogue, custom) !== undefined;
   const changed = useDeploymentDefault
     ? agent.defaultModel !== null
-    : custom !== undefined &&
+    : customSelectable &&
       (custom.model !== saved?.model || custom.effort !== saved.effort);
   const save = async () => {
-    if (!useDeploymentDefault && !custom) return;
+    if (!useDeploymentDefault && !customSelectable) return;
     try {
       await onSave(
         useDeploymentDefault || !custom
           ? null
-          : savedDefault(custom, catalogue),
+          : botDefaultFor(custom, catalogue),
       );
       setEditing(false);
     } catch (failure) {
@@ -282,26 +289,7 @@ function modelOf(
   return models?.find(({ id }) => id === pick.model);
 }
 
-/**
- * What a Bot's default is saved as: the model and effort, and with several connections the kind of
- * connection it is on (`source`), never one person's connection. With one connection, no source: the
- * server stamps the one in use, as it always did.
- */
-function savedDefault(
-  pick: ModelPick,
-  catalogue: ModelCatalogue | undefined,
-): { model: string; effort: string | null; source?: string } {
-  const source =
-    pickerGroups(catalogue).length > 0
-      ? connectionOf(catalogue, pick.connection)?.source
-      : undefined;
-  return {
-    model: pick.model,
-    effort: pick.effort,
-    ...(source ? { source } : {}),
-  };
-}
-
+/** How a default reads in its row: the model, and the thinking level where it shows one. */
 function modelSummary(model: ModelOption, effort: string | null) {
   const thinking = shownEffort(model, effort);
   return thinking ? `${model.label} · ${effortLabel(thinking)}` : model.label;

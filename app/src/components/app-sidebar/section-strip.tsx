@@ -1,4 +1,4 @@
-import { type Icon, IconLogout, IconMessages } from "@tabler/icons-react";
+import { type Icon, IconLogout, IconMessages } from "@/components/icons";
 import { Link, useRouterState } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import AgentOrb from "@/components/agents/orb/agent-orb";
@@ -50,7 +50,6 @@ import { useSignOut } from "./use-sign-out";
  */
 const STRIP_NAMES: Partial<Record<string, string>> = {
   [CONVERSATIONS]: "Chats",
-  connections: "Apps",
 };
 
 /** OpenBot's orb at the top of the strip. It goes home, as the product's name did. */

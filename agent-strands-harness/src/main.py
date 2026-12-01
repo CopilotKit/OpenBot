@@ -28,11 +28,10 @@ from pathlib import Path
 # level above this Bot in the repository, and one level above /app/src in the image the Dockerfile
 # builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from strands_bot import WithoutForwardedProps, create_app, model_id, serve
+from strands_bot import WithoutForwardedProps, WordsAsSaid, create_app, model_id, serve
 from strands_system_prompt import RunSystemPrompt
 
 from ag_ui_strands import StrandsAgentConfig, StrandsHarnessAgent
-from strands.models.litellm import LiteLLMModel
 from strands_harness import HARNESS_CONTRACT
 
 # The model row this Bot runs on is the Strands Bot's: the same framework, the same clients, the
@@ -66,7 +65,7 @@ def harness_options() -> dict:
     """
     return {
         "model": (os.environ.get("STRANDS_HARNESS_MODEL") or "").strip()
-        or LiteLLMModel(model_id=_model_id()),
+        or WordsAsSaid(model_id=_model_id()),
         "builtin_tools": _listed("STRANDS_HARNESS_TOOLS"),
         "interventions": (os.environ.get("STRANDS_HARNESS_INTERVENTIONS") or "").strip() or None,
         "builtin_plugins": [],

@@ -20,6 +20,8 @@ from fastapi.responses import JSONResponse
 from pydantic_ai import Agent
 from pydantic_ai.ui.ag_ui import AGUIAdapter
 
+from src.reminders import ProgressReminder
+
 TOKEN_HEADER = "x-openbot-agent-token"
 
 
@@ -56,7 +58,8 @@ def _drop_blank_base_urls() -> None:
 
 
 _drop_blank_base_urls()
-agent = Agent(_model_id())
+# A word now and then on a long job: see reminders.py.
+agent = Agent(_model_id(), capabilities=[ProgressReminder()])
 app = FastAPI()
 # Each run's model calls carry its own gateway token, in its organization. See run_model_key.py.
 app.add_middleware(RunModelKey)

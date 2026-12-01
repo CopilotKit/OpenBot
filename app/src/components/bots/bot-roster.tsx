@@ -1,4 +1,4 @@
-import { IconBolt, IconChevronRight, IconPlus } from "@tabler/icons-react";
+import { IconBolt, IconChevronRight, IconPlus } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
@@ -29,6 +29,7 @@ import { Separator } from "@/components/ui/separator";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { groupRoster } from "@/lib/agents/roster";
 import { shownSubtitle } from "@/lib/agents/subtitle";
+import { SHARED_BOT_LINE } from "@/lib/app-access/restriction";
 import {
   type BotAttention,
   botAttentionQueryOptions,
@@ -237,6 +238,13 @@ function RosterRow({
   state: BotAttention | undefined;
 }) {
   const stopped = useStoppedTasks();
+  /*
+   * A Bot nobody owns is the organization's, used by everyone in it, and only an admin gives it
+   * apps: said on its row, so nobody takes it for a Bot of their own (found in dogfooding).
+   */
+  const team =
+    useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "team";
+  const shared = team && agent.ownerless === true;
   const summary = state
     ? [state.paused ? "Paused" : "", attentionSummary(state, stopped(agent.id))]
         .filter(Boolean)
@@ -254,7 +262,12 @@ function RosterRow({
       <ItemContent>
         <ItemTitle>{agent.name}</ItemTitle>
         <ItemDescription>
-          {summary || shownSubtitle(agent.title)}
+          {[
+            summary || shownSubtitle(agent.title),
+            shared ? SHARED_BOT_LINE : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </ItemDescription>
       </ItemContent>
       <ItemActions>

@@ -188,6 +188,33 @@ function setupEvents() {
     .map((call) => call.args);
 }
 
+/**
+ * The first screen's connections to an OpenBot elsewhere, as counted: screen and outcome, and
+ * whether a time came with them (how long varies from run to run).
+ */
+function connectEvents() {
+  return setupEvents()
+    .map(
+      (call) =>
+        (call as { event: Record<string, unknown> }).event as {
+          kind: string;
+          screen?: string;
+          outcome?: string;
+          duration_ms?: unknown;
+        },
+    )
+    .filter((event) => event.kind === "openbot_connect")
+    .map(({ screen, outcome, duration_ms, ...rest }) => {
+      expect(rest).toEqual({ kind: "openbot_connect" });
+      if (duration_ms !== undefined) {
+        expect(Number.isInteger(duration_ms) && Number(duration_ms) >= 0).toBe(
+          true,
+        );
+      }
+      return { screen, outcome, timed: duration_ms !== undefined };
+    });
+}
+
 /** Install on the first screen, past the account step, to the AI provider screen. */
 async function reachAi(view: Awaited<ReturnType<typeof renderApp>>) {
   await installLocal(view);
@@ -248,6 +275,24 @@ function expectStandardSheet(heading: HTMLElement) {
   expect(beside.length).toBeLessThanOrEqual(1);
   if (beside[0]) expect(beside[0].nextElementSibling).toBe(sheet);
   expect(sheet?.querySelector(".lede, [role=status]")).not.toBeNull();
+}
+
+/**
+ * A restart that runs: its one heading, the task, is in the sidebar over its stages, beside the
+ * inset page that holds what is happening now.
+ */
+function expectRestartRail(heading: HTMLElement): HTMLElement {
+  const rail = heading.closest("aside.rail.update-history");
+  expect(rail).not.toBeNull();
+  expect(rail?.parentElement?.tagName).toBe("MAIN");
+  expect(rail?.parentElement?.classList.contains("with-progress-rail")).toBe(
+    true,
+  );
+  const sheet = rail?.nextElementSibling as HTMLElement;
+  expect(sheet?.matches(".sheet.connection-sheet.restart-layout")).toBe(true);
+  expect(sheet?.querySelector("h1")).toBeNull();
+  expect(rail?.parentElement?.children).toHaveLength(2);
+  return sheet;
 }
 
 /** Shutdown's one heading is in the progress sidebar, beside the current task's inset pane. */
@@ -323,13 +368,25 @@ function expectCompletedMilestones(
   view: ReturnType<typeof render>,
   names: string[],
 ) {
-  const local = within(
-    view.getByRole("region", { name: "OpenBot on this computer" }),
+  const local = within(localRegion(view));
+  // A restart's stages are in its sidebar, the current one among them, and the page has none.
+  const rail = view.container.querySelector<HTMLElement>(
+    "main > aside.update-history",
   );
-  const rows = local.queryAllByRole("listitem");
+  if (rail) expect(local.queryAllByRole("listitem")).toEqual([]);
+  const rows = rail
+    ? within(rail)
+        .queryAllByRole("listitem")
+        .filter((row) => within(row).queryByText("Complete"))
+    : local.queryAllByRole("listitem");
   expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual(names);
   for (const row of rows)
     expect(within(row).getByText("Complete")).toBeTruthy();
+}
+
+/** The page's part about OpenBot on this computer: its rows, not the sidebar's stages. */
+function localRegion(view: ReturnType<typeof render>) {
+  return view.getByRole("region", { name: "OpenBot on this computer" });
 }
 
 /** A status line that is still working: its words, with the setup rows' spinner beside them. */
@@ -1396,12 +1453,24 @@ test("a good address signs in through the browser, and nothing on this computer 
       command: "check_openbot_address",
       args: { address: "openbot.example.com" },
     },
-    { command: "connect_to_openbot", args: { address: ELSEWHERE } },
+    {
+      command: "connect_to_openbot",
+      args: {
+        address: ELSEWHERE,
+        screen: "connect_openbot",
+        waitedMs: expect.any(Number),
+      },
+    },
   ]);
   // The screen is counted, and the address never is.
   expect(setupEvents()).toContainEqual({
     event: { kind: "step_viewed", step: "connect_openbot" },
   });
+  // Started when Connect was pressed. Completed is the shell's to count, from the screen and the
+  // time it was handed above: this page has gone to OpenBot by the time the shell answers.
+  expect(connectEvents()).toEqual([
+    { screen: "connect_openbot", outcome: "started", timed: false },
+  ]);
   expect(JSON.stringify(setupEvents())).not.toContain("openbot.example.com");
 });
 
@@ -1652,8 +1721,16 @@ test("a launch after the sign-in ended says so once, with the address filled in 
     "check_openbot_address",
     "connect_to_openbot",
   ]);
+  // Sign in again is a new go at connecting: started, and still waiting on the browser.
   expect(setupEvents()).toEqual([
     { event: { kind: "step_viewed", step: "connect_openbot" } },
+    {
+      event: {
+        kind: "openbot_connect",
+        screen: "connect_openbot",
+        outcome: "started",
+      },
+    },
   ]);
   expect(strays).toEqual([]);
 });
@@ -1991,7 +2068,10 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     await view.findByText("Finish signing in in your browser.");
     expect(asked(from)).toEqual([
       { command: "check_openbot_address", args: { address: CLOUD } },
-      { command: "connect_to_openbot", args: { address: CLOUD } },
+      {
+        command: "connect_to_openbot",
+        args: { address: CLOUD, screen: "cloud", waitedMs: expect.any(Number) },
+      },
     ]);
     // While the browser is waited on, Cancel is the way out: the rows and the links hold still.
     expect(
@@ -2046,6 +2126,121 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     await view.findByText("Opening OpenBot…");
     expect(view.queryByRole("alert")).toBeNull();
     expect(checks).toBe(2);
+  });
+
+  /*
+   * Signing in to OpenBot Cloud from the first screen used to say nothing. Each go says it started
+   * when Sign in is pressed, then how it ended, by the screen and nothing else: never the address
+   * or the sentence about what went wrong.
+   */
+  test("signing in to OpenBot Cloud is counted from the first screen: started, then failed, completed or cancelled", async () => {
+    setupRootConfiguration("/tmp/cloud-sign-in-counted", async () =>
+      emptyConfiguration(),
+    );
+    const said =
+      "OpenBot couldn't reach api.open.bot. Check the address and your network, then try again.";
+    let checks = 0;
+    const signIn = deferred<null>();
+    withLocalCli({
+      connection: THIS_COMPUTER,
+      record_setup_event: null,
+      check_openbot_address: (args: { address: string }) => {
+        checks += 1;
+        if (checks === 1) throw { said, kind: "unreachable" };
+        return { address: args.address };
+      },
+      connect_to_openbot: () => signIn.promise,
+    });
+    const view = await renderApp();
+    await userEvent.click(
+      view.getByRole("button", { name: "Sign in to OpenBot Cloud" }),
+    );
+    expect((await view.findByRole("alert")).textContent).toBe(said);
+    expect(connectEvents()).toEqual([
+      { screen: "cloud", outcome: "started", timed: false },
+      { screen: "cloud", outcome: "failed", timed: true },
+    ]);
+    await userEvent.click(view.getByRole("button", { name: "Try again" }));
+    await view.findByText("Finish signing in in your browser.");
+    await act(async () => signIn.resolve(null));
+    await view.findByText("Opening OpenBot…");
+    // Completed is the shell's to count: it is told which screen asked, and nothing else.
+    expect(connectEvents()).toEqual([
+      { screen: "cloud", outcome: "started", timed: false },
+      { screen: "cloud", outcome: "failed", timed: true },
+      { screen: "cloud", outcome: "started", timed: false },
+    ]);
+    const signIns = invokeCalls.filter(
+      (call) => call.command === "connect_to_openbot",
+    );
+    expect(signIns.map((call) => call.args)).toEqual([
+      {
+        address: "https://api.open.bot",
+        screen: "cloud",
+        waitedMs: expect.any(Number),
+      },
+    ]);
+    expect(JSON.stringify(setupEvents())).not.toContain("open.bot");
+    expect(JSON.stringify(setupEvents())).not.toContain("couldn't reach");
+  });
+
+  test("a Cloud sign-in cancelled from the first screen is counted once as cancelled, and its end afterwards says nothing", async () => {
+    setupRootConfiguration("/tmp/cloud-sign-in-cancelled", async () =>
+      emptyConfiguration(),
+    );
+    const signIn = deferred<null>();
+    withLocalCli({
+      connection: THIS_COMPUTER,
+      record_setup_event: null,
+      check_openbot_address: (args: { address: string }) => ({
+        address: args.address,
+      }),
+      connect_to_openbot: () => signIn.promise,
+      cancel_connect: null,
+    });
+    const view = await renderApp();
+    await userEvent.click(
+      view.getByRole("button", { name: "Sign in to OpenBot Cloud" }),
+    );
+    await view.findByText("Finish signing in in your browser.");
+    await userEvent.click(view.getByRole("button", { name: "Cancel" }));
+    // The browser's sign-in ends later, as the shell stops it: that go was cancelled already.
+    await act(async () =>
+      signIn.reject({ said: "Cancelled.", kind: "sign-in-cancelled" }),
+    );
+    expect(connectEvents()).toEqual([
+      { screen: "cloud", outcome: "started", timed: false },
+      { screen: "cloud", outcome: "cancelled", timed: true },
+    ]);
+  });
+
+  test("a Cloud sign-in left behind when the screen goes says only that it started", async () => {
+    setupRootConfiguration("/tmp/cloud-sign-in-left", async () =>
+      emptyConfiguration(),
+    );
+    const signIn = deferred<null>();
+    withLocalCli({
+      connection: THIS_COMPUTER,
+      record_setup_event: null,
+      check_openbot_address: (args: { address: string }) => ({
+        address: args.address,
+      }),
+      connect_to_openbot: () => signIn.promise,
+      cancel_connect: null,
+    });
+    const view = await renderApp();
+    await userEvent.click(
+      view.getByRole("button", { name: "Sign in to OpenBot Cloud" }),
+    );
+    await view.findByText("Finish signing in in your browser.");
+    view.unmount();
+    await act(async () =>
+      signIn.reject({ said: "Cancelled.", kind: "sign-in-cancelled" }),
+    );
+    expect(invokeCalls.map((call) => call.command)).toContain("cancel_connect");
+    expect(connectEvents()).toEqual([
+      { screen: "cloud", outcome: "started", timed: false },
+    ]);
   });
 
   test("a build pointed at another OpenBot Cloud signs in there", async () => {
@@ -2159,7 +2354,11 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
         },
         {
           command: "connect_to_openbot",
-          args: { address: "https://api.cloud-test.example.com" },
+          args: {
+            address: "https://api.cloud-test.example.com",
+            screen: "cloud",
+            waitedMs: expect.any(Number),
+          },
         },
       ]);
     } finally {
@@ -2333,6 +2532,8 @@ test("a saved sign-in that can't open OpenBot says why on the connect screen, an
     "show_connected",
     "show_connected",
   ]);
+  // Opened with the sign-in this computer had: not a go at connecting, so nothing is counted.
+  expect(connectEvents()).toEqual([]);
   expect(strays).toEqual([]);
 });
 
@@ -3454,7 +3655,9 @@ test("a start that wakes the computer's software and updates OpenBot says it in 
   const seen = (beat: string) => {
     if (beat !== "running on the version it had") {
       expect(
-        view.queryByRole("listitem", { name: "Getting OpenBot ready" }),
+        within(localRegion(view)).queryByRole("listitem", {
+          name: "Getting OpenBot ready",
+        }),
       ).toBeNull();
       expectCompletedMilestones(view, [
         "Setting up OpenBot",
@@ -3468,7 +3671,11 @@ test("a start that wakes the computer's software and updates OpenBot says it in 
       text: view.container.textContent ?? "",
       behind: behindNow(view),
     });
+    // The page beside the sidebar, whose stages count steps of their own.
+    pages[beat] =
+      view.container.querySelector("main > .sheet")?.textContent ?? "";
   };
+  const pages: Record<string, string> = {};
   await view.findByRole("heading", { name: "Starting OpenBot" });
   await emitProgress({
     step: "start-machine",
@@ -3505,14 +3712,14 @@ test("a start that wakes the computer's software and updates OpenBot says it in 
   expect(said["waking the software"]).toContain(
     "Starting the software OpenBot runs onAbout a minute left · 0s so far",
   );
-  // The journey owns the current operation, without a duplicate row or step count.
+  // The journey owns the current operation, without a duplicate row or step count in the page.
   expect(said["waking the software"]).not.toContain("In progress");
   for (const beat of [
     "waking the software",
     "updating",
     "downloading the update",
   ])
-    expect(said[beat]).not.toMatch(/Step \d of \d/);
+    expect(pages[beat]).not.toMatch(/Step \d of \d/);
   expect(said.updating).toContain(
     "Getting the update readyAbout 2 minutes left",
   );
@@ -4544,6 +4751,11 @@ test("Quit shows Shutting down with each part's row as it starts and ends", asyn
   );
   const view = await renderApp();
   await view.findByRole("heading", { name: "OpenBot is running" });
+  // `findByRole` resolves as soon as the heading commits, before React flushes passive effects
+  // from the same render (including `CheckForUpdates`'s mount `app_update_offer` call). Drain
+  // them before snapshotting `callsBefore` so the running screen's own mount call is never
+  // counted as a call made while quitting.
+  await act(async () => {});
   const callsBefore = invokeCalls.length;
 
   await emitQuit({ seq: 2, steps: [running("stop-openbot")] });
@@ -4582,7 +4794,7 @@ test("Quit shows Shutting down with each part's row as it starts and ends", asyn
     rowStatus(view, "Stopping OpenBot's services").getByText("Failed"),
   ).toBeTruthy();
   expect(view.getByRole("status").textContent).toBe(
-    "Part of it could not be stopped. OpenBot says what happened the next time it opens.",
+    "Part of it couldn't be stopped. OpenBot will tell you what happened the next time it opens.",
   );
   // The window only shows; it never asks anything of the native side while it quits.
   expect(invokeCalls.slice(callsBefore)).toEqual([]);
@@ -4613,7 +4825,7 @@ test("a window sent to the Shutting down page catches up, then follows the rows"
     ).toBeTruthy(),
   );
   expect(view.getByRole("status").textContent).toBe(
-    "OpenBot is stopping what it started on this computer, then it closes.",
+    "OpenBot is stopping everything it runs on this computer. Then it closes.",
   );
   await emitQuit({
     seq: 4,
@@ -4660,7 +4872,7 @@ test("Stop OpenBot and Show OpenBot say what they are doing at once", async () =
   expect(view.queryByText("Stopping OpenBot…")).toBeNull();
 });
 
-test("relaunch's Starting and Opening screens use the standard setup column", async () => {
+test("relaunch's Starting screen names its task in the sidebar, and Stopped and Opening keep one column", async () => {
   setupConnectedLocalStack(
     "/tmp/local-eval-relaunch-layout",
     localStatus("ready", "valid"),
@@ -4673,10 +4885,11 @@ test("relaunch's Starting and Opening screens use the standard setup column", as
   const starting = await view.findByRole("heading", {
     name: "Starting OpenBot",
   });
-  expectStandardSheet(starting);
-  const sheet = starting.closest(".sheet") as HTMLElement;
+  const sheet = expectRestartRail(starting);
   expect(
-    await within(sheet).findByRole("list", { name: "Setup progress" }),
+    await within(starting.closest("aside") as HTMLElement).findByRole("list", {
+      name: "Stages",
+    }),
   ).toBeTruthy();
   expect(within(sheet).getByRole("button", { name: "Cancel" })).toBeTruthy();
   await act(async () => status.resolve(localStatus("ready", "valid")));
@@ -4795,6 +5008,31 @@ function withDockerQuit() {
   return docker;
 }
 
+/**
+ * The Starting screen says why there is a wait: everything OpenBot needs runs on this computer. In
+ * setup's plain words, so never "backend" (`TECHNICAL`), and with no time of its own: the card
+ * under it says how long is left.
+ */
+test("the Starting screen says everything OpenBot needs runs on this computer", async () => {
+  setupConnectedLocalStack(
+    "/tmp/local-eval-starting-words",
+    localStatus("ready", "valid"),
+  );
+  // Docker Desktop quit holds the start on the Starting screen until it answers.
+  const docker = withDockerQuit();
+  const view = await renderApp();
+  await view.findByRole("heading", { name: "Starting OpenBot" });
+  expect(
+    view.getByText(
+      "Everything OpenBot needs runs on your computer. OpenBot opens by itself when it's ready.",
+    ),
+  ).toBeTruthy();
+  expect(view.container.textContent).not.toMatch(/\bback ?end\b/i);
+  await emitDockerSettled(true, "Docker Desktop is running.");
+  await act(async () => docker.wake.resolve(null));
+  await view.findByRole("heading", { name: "OpenBot is running" });
+});
+
 test("relaunch with Docker Desktop quit opens it, says so, and starts once it answers", async () => {
   // Live Mac check of #1295: after a reboot Docker Desktop was not running. The relaunch went
   // straight to the CLI, which answered "docker-unavailable", and stopped at "Waiting for the back
@@ -4810,9 +5048,11 @@ test("relaunch with Docker Desktop quit opens it, says so, and starts once it an
   await view.findByRole("heading", { name: "Starting OpenBot" });
   await emitDockerHandOff();
   expectJourney(view, DOCKER_HAND_OFF);
-  // The hand-off is the journey's current operation, above only completed milestones.
+  // The hand-off is the journey's current operation; the stages are the sidebar's.
   expect(
-    view.queryByRole("listitem", { name: "Getting OpenBot ready" }),
+    within(localRegion(view)).queryByRole("listitem", {
+      name: "Getting OpenBot ready",
+    }),
   ).toBeNull();
   expectCompletedMilestones(view, ["Setting up OpenBot", "Connecting OpenBot"]);
   expect(view.getAllByRole("progressbar")).toHaveLength(1);
@@ -7305,7 +7545,8 @@ test("the last quit's notices go once Start runs, and a Start that stops says on
   expect(view.getByRole("alert").textContent).toContain(notice);
 
   await userEvent.click(view.getByRole("button", { name: "Start OpenBot" }));
-  const row = await view.findByRole("listitem", {
+  // The row that stopped, in the page with what it said; the sidebar has its name only.
+  const row = await within(localRegion(view)).findByRole("listitem", {
     name: "Getting OpenBot ready",
   });
   await waitFor(() =>

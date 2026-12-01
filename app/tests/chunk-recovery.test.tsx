@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * A part of the app that couldn't be fetched is fetched again, and a release that replaced the
@@ -290,10 +291,10 @@ async function open(
         },
       });
     });
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const where = new URL(route.request().url()).pathname;
-    const font = join(inter, where.split("/").pop() ?? "");
+    const font = join(figtree, where.split("/").pop() ?? "");
     if (where.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     return answer(route, state);

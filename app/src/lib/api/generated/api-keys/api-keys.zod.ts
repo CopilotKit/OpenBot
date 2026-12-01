@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return one page of the API keys a person made, newest first. Never a key itself: start is its first characters, enough to tell keys apart. Only the person themselves may list them, signed in to OpenBot rather than with a key or an app's sign-in. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the API keys a person made, newest first. Never a key itself: start is its first characters, enough to tell keys apart. Only the person themselves may list them, from the signed-in web app or their local personal edition. API keys and app OAuth tokens can't list keys. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's API keys
  */
 
@@ -101,7 +101,7 @@ export const ListApiKeysResponse = zod.object({
 });
 
 /**
- * Make an API key that acts as the person on the API, in this organization only: the one it was made in. In any other organization it is refused as if the organization did not exist. The key itself is in this answer and never again: OpenBot keeps only a hash of it. Only the person themselves may make one, signed in to OpenBot: a key can never make another key, and neither can an app's sign-in. A key ends when it expires, when it is deleted, or when an administrator removes the person.
+ * Make an API key that acts as the person on the API, in this organization only: the one it was made in. In any other organization it is refused as if the organization did not exist. The key itself is in this answer and never again: OpenBot keeps only a hash of it. Only the person themselves may make one, from the signed-in web app or their local personal edition. API keys and app OAuth tokens can't make keys. A key ends when it expires, when it is deleted, or when an administrator removes the person.
  * @summary Make an API key
  */
 
@@ -192,7 +192,7 @@ export const CreateApiKeyResponse = zod.object({
 });
 
 /**
- * End an API key: from now on every request it signs is refused. Only the person who made it may delete it, signed in to OpenBot. A key already deleted is not found.
+ * End an API key so it can no longer authenticate requests. Only the person who made it may delete it, from the signed-in web app or their local personal edition. A key already deleted is not found.
  * @summary Delete an API key
  */
 

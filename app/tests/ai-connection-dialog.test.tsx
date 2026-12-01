@@ -305,12 +305,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const where = new URL(route.request().url()).pathname;
     if (where === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, where.split("/").pop() ?? "");
+    const font = join(figtree, where.split("/").pop() ?? "");
     if (where.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (where.startsWith("/api/")) {
@@ -441,8 +441,8 @@ describe.skipIf(!asked)("changing the AI connection in Settings", () => {
             "Anthropic",
             "Google Gemini",
             "xAI",
-            "Unbiased AI",
             "TrustedRouter",
+            "Privatemode",
             "Any OpenAI-compatible endpoint",
           ]);
           expect(await measured(page)).toEqual(FINE);

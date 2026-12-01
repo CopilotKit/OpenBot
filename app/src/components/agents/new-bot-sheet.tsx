@@ -10,17 +10,18 @@ import {
   IconInfoCircle,
   IconLock,
   IconUsers,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import {
   type UseQueryResult,
   useMutation,
   useQuery,
 } from "@tanstack/react-query";
 import { MotionConfig, motion, useReducedMotion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { CustomAgentCta } from "@/components/agents/custom-agent-cta";
 import { HarnessMark } from "@/components/agents/harness-mark";
 import AgentOrb from "@/components/agents/orb/agent-orb";
+import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { RoutinesAppHint } from "@/components/routines/routines-app-hint";
@@ -79,6 +80,9 @@ import {
   failureSaid,
   loadFailure,
 } from "@/lib/load-failure";
+import { canChoose } from "@/lib/models/connections";
+import { botDefaultFor, type ModelPick, shownPick } from "@/lib/models/effort";
+import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { useOrganizationAudience } from "@/lib/organizations/queries";
 import { type PluginServer, pluginKeys } from "@/lib/plugins/queries";
 import { cn } from "@/lib/utils";
@@ -223,6 +227,12 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
   const isolationAllowed = mine?.capabilities.isolatedComputers !== false;
   /** Shared with the person's own computer unless they tick it. */
   const [isolated, setIsolated] = useState(false);
+  /*
+   * The Bot's default model, for a Bot that runs here: none until the person picks one, so a Bot
+   * made without touching it is made as before, on the deployment's default.
+   */
+  const { data: catalogue } = useQuery(modelCatalogueQueryOptions());
+  const [defaultPick, setDefaultPick] = useState<ModelPick>();
   const [step, setStep] = useState<Step>("about");
   const [direction, setDirection] = useState(1);
   const [name, setName] = useState("");
@@ -339,6 +349,10 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
       // that runs here is made on. None for an agent somebody already runs, since nobody said what
       // is behind its address.
       ...(framework ? { harness: framework } : {}),
+      // Only a Bot that runs here takes OpenBot's model; an agent somebody runs picks its own.
+      ...(!managed && defaultPick
+        ? { defaultModel: botDefaultFor(defaultPick, catalogue) }
+        : {}),
     });
     /*
      * The ticked apps, given once the Bot exists. A refusal is not a failed create: the Bot is made,
@@ -512,6 +526,30 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
                   }}
                   onVisibility={setVisibility}
                   visibility={visibility}
+                  modelField={
+                    builtInAvailable && canChoose(catalogue) ? (
+                      <Field>
+                        <FieldLabel>
+                          Default model
+                          <span className="font-normal text-muted-foreground">
+                            Optional
+                          </span>
+                        </FieldLabel>
+                        <ModelPicker
+                          catalogue={catalogue}
+                          // Leaving for Settings would lose everything typed here.
+                          connectMore={false}
+                          onChange={setDefaultPick}
+                          showValue
+                          value={defaultPick ?? shownPick(null, catalogue)}
+                        />
+                        <FieldDescription>
+                          New conversations with this Bot start on this model.
+                          You can change it later in its Setup.
+                        </FieldDescription>
+                      </Field>
+                    ) : null
+                  }
                 />
                 {!builtInAvailable && (
                   <p className="mt-3 text-sm text-muted-foreground">
@@ -715,7 +753,10 @@ function AboutStep({
   onName,
   onInstructions,
   onVisibility,
+  modelField,
 }: {
+  /** The Default model field, for a Bot that runs here and has models to choose from. */
+  modelField?: ReactNode;
   name: string;
   nameError?: string;
   instructions: string;
@@ -772,6 +813,7 @@ function AboutStep({
           value={instructions}
         />
       </Field>
+      {modelField}
       {personal ? (
         <BusinessComputerLink />
       ) : (
@@ -868,7 +910,7 @@ function EveryAppList({
     <FieldSet>
       <FieldLegend variant="label">Apps it can use</FieldLegend>
       <FieldDescription>
-        Every Bot can use every app you connect in Connections.
+        Every Bot can use every app you connect in Apps.
       </FieldDescription>
       {turnedOn.error ? (
         <p className="text-destructive text-sm" role="alert">
@@ -1044,6 +1086,64 @@ export function RuntimeStep({
   );
 }
 
+/** Where docs/agent-frameworks.md is read, each framework's setup a section of it. */
+export const AGENT_FRAMEWORKS_DOCS =
+  "https://github.com/CopilotKit/OpenBot/blob/main/docs/agent-frameworks.md";
+
+/**
+ * The frameworks whose AG-UI receivers take the Bot's role and tool guidance at full strength only
+ * from a caller they trust, by harness id, with the docs section that sets each one up. LangChain is
+ * the Python LangGraph receiver, Mastra the Mastra one. "An agent you already run" may be either, so
+ * it links both. Every other framework passes the role through as it ships, and gets no hint.
+ *
+ * Nothing here says what an endpoint declared: the address step can't know that. It says what such a
+ * receiver needs, and where to read how to give it.
+ */
+const TRUSTED_GUIDANCE_SETUP: Record<
+  string,
+  readonly { name: string; href: string }[]
+> = {
+  langgraph: [
+    { name: "LangGraph", href: `${AGENT_FRAMEWORKS_DOCS}#langgraph` },
+  ],
+  mastra: [{ name: "Mastra", href: `${AGENT_FRAMEWORKS_DOCS}#mastra` }],
+  "byo-url": [
+    { name: "LangGraph", href: `${AGENT_FRAMEWORKS_DOCS}#langgraph` },
+    { name: "Mastra", href: `${AGENT_FRAMEWORKS_DOCS}#mastra` },
+  ],
+};
+
+/**
+ * What a framework's receiver needs to give the Bot its full role and tool guidance, under the
+ * address. Nothing for a framework that needs nothing.
+ *
+ * Kept below the address's own description and below a failed test, since it is about how the agent
+ * is set up and not about this address. The description above it is no longer the field's
+ * second-to-last line, so it keeps its own spacing instead of tucking up under the input.
+ */
+function TrustedGuidanceHint({ harness }: { harness: string | null }) {
+  const setup = TRUSTED_GUIDANCE_SETUP[harness ?? "byo-url"];
+  if (!setup) return null;
+  return (
+    <FieldDescription className="text-pretty">
+      For the Bot to get its full role and tool guidance, your agent has to
+      trust OpenBot. Add your agent's key below, or give the address of a
+      listener only OpenBot can reach, with trusted ingress turned on. Set it up
+      for{" "}
+      {setup.map((entry, index) => (
+        // A fragment, not a span: the description underlines only the links that are its children.
+        <Fragment key={entry.name}>
+          {index > 0 ? " or " : null}
+          <a href={entry.href} rel="noopener noreferrer" target="_blank">
+            {entry.name}
+          </a>
+        </Fragment>
+      ))}
+      .
+    </FieldDescription>
+  );
+}
+
 /**
  * The address of an agent somebody else runs, and the key it sits behind if it has one.
  *
@@ -1113,16 +1213,17 @@ export function EndpointStep({
               {failureSaid(endpointError)}
             </FieldError>
           ) : mastra ? (
-            <FieldDescription>
+            <FieldDescription className="nth-last-2:mt-0">
               Give the address of your Mastra server. It needs to run one agent,
               and OpenBot's server has to be able to reach it.
             </FieldDescription>
           ) : (
-            <FieldDescription>
+            <FieldDescription className="nth-last-2:mt-0">
               Any agent that speaks AG-UI works. OpenBot connects to it, so it
               has to be reachable from OpenBot's server.
             </FieldDescription>
           )}
+          <TrustedGuidanceHint harness={harness} />
         </Field>
         <Field>
           <FieldLabel htmlFor="new-bot-key">

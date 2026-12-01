@@ -22,22 +22,31 @@
  *   which). Only the checks the release gate itself re-runs on such a commit run: `format, lint,
  *   types`, and the tests that read CHANGELOG.md or release-policy.json.
  *
- * Every other event (a push to main, the release's own call of CI, a schedule) runs everything, and
- * so does a pull request labelled `full-ci`.
+ * main's own run of a commit the merge queue merged runs none of CI's checks again: the queue's run
+ * tested that very commit, so it skips them and names that run (decideMainPush), keeping only the
+ * jobs that write a cache the push changed the key of. A push the queue did not test (an admin's
+ * merge, a direct push) runs everything. So does every other event (a merge group, the release's own
+ * call of CI, a schedule), and a pull request labelled `full-ci`.
  *
  * Usage, from the root of a checkout with the history (fetch-depth 0):
  *
  *   bun scripts/ci-changes.ts ci|desktop
  *
- * Env: GITHUB_EVENT_PATH, GITHUB_EVENT_NAME, GITHUB_REPOSITORY, GITHUB_RUN_ID and GH_TOKEN, as
- * Actions sets them. Writes one output per job (`true` to run it) and the changed tests, as JSON
- * arrays, to $GITHUB_OUTPUT, and what it decided and why to $GITHUB_STEP_SUMMARY.
+ * Env: GITHUB_EVENT_PATH, GITHUB_EVENT_NAME, GITHUB_REF, GITHUB_SHA, GITHUB_REPOSITORY,
+ * GITHUB_RUN_ID and GH_TOKEN, as Actions sets them, and WORKFLOW_NAME (`github.workflow`). Writes one
+ * output per job (`true` to run it), the changed tests as JSON arrays, and `queue_run` (the merge
+ * queue's run that stands in for this one, or empty) to $GITHUB_OUTPUT, and what it decided and why
+ * to $GITHUB_STEP_SUMMARY.
  */
 
 import { randomBytes } from "node:crypto";
 import { appendFileSync, readFileSync } from "node:fs";
 import { changedFiles } from "./release-candidate-check";
-import { releaseFileViolations } from "./release-ci-gate";
+import {
+  type CiRun,
+  releaseFileViolations,
+  testedMainAt,
+} from "./release-ci-gate";
 
 /** How far back along the first parents a commit where a job passed is looked for. */
 export const MAX_ANCESTORS = 50;
@@ -564,6 +573,97 @@ function releaseDecision(
   return decision;
 }
 
+/**
+ * The jobs main's run keeps for the caches they write, and the files their cache is keyed on. A cache
+ * written by main is read by main's later runs and by every pull request; one written by a merge group
+ * is only ever read by that group's ref, which is gone once it merges. So when a merged commit changes
+ * a cache's key, main's run still runs the job that writes it. The Bun cache on Linux is written by
+ * `changes` itself, and the image builds' cache by `component dockerfile`, which main always runs.
+ */
+export const CACHE_WRITERS: {
+  output: string;
+  key: (path: string) => boolean;
+  cache: string;
+}[] = [
+  {
+    output: "mobile",
+    key: matcher("mobile/package-lock.json"),
+    cache: "the native app's npm cache",
+  },
+  {
+    output: "python_harness",
+    key: matcher("agent-*/requirements*.txt"),
+    cache: "the harnesses' pip caches",
+  },
+  {
+    // Bun's version is pinned in ci.yml; only `startup` keeps Bun's cache on macOS.
+    output: "startup",
+    key: matcher(".github/workflows/ci.yml"),
+    cache: "Bun's cache on macOS",
+  },
+];
+
+/** The merge queue's successful run of CI at exactly this commit, if the queue tested it. */
+export function queueRunAt(
+  runs: CiRun[],
+  sha: string,
+  repository: string,
+): CiRun | undefined {
+  return runs.find(
+    (run) =>
+      run.event === "merge_group" &&
+      testedMainAt(run, sha, repository) &&
+      run.status === "completed" &&
+      run.conclusion === "success",
+  );
+}
+
+/**
+ * Decides main's run of CI for a push. A commit the merge queue merged is the very commit the queue's
+ * run tested, so when that run passed nothing is run again but the jobs that write a cache whose key
+ * this push changed. `pushed` is the files the push changed, or undefined when they could not be read,
+ * which runs every cache writer. Any other push (an admin's merge past the queue, a direct push) runs
+ * everything, as before.
+ */
+export function decideMainPush(
+  runs: CiRun[],
+  sha: string,
+  repository: string,
+  pushed: string[] | undefined,
+): Decision & { queueRun?: CiRun } {
+  const queueRun = queueRunAt(runs, sha, repository);
+  if (!queueRun) {
+    return everything(
+      rulesOf("ci"),
+      `No passing merge-queue run of CI at ${sha}: everything runs.`,
+    );
+  }
+  const run: Record<string, boolean> = { partial: false };
+  for (const rule of rulesOf("ci")) run[rule.output] = false;
+  const reasons = [
+    `Tested in the merge queue: ${queueRun.html_url}. Its checks are not run again on the same commit.`,
+  ];
+  for (const writer of CACHE_WRITERS) {
+    const changed = pushed?.filter(writer.key);
+    if (changed && changed.length === 0) continue;
+    run[writer.output] = true;
+    reasons.push(
+      changed
+        ? `${writer.output}: runs, to write ${writer.cache}: ${changed.join(", ")} changed.`
+        : `${writer.output}: runs, to write ${writer.cache}: the push's files could not be read.`,
+    );
+  }
+  return {
+    run,
+    tests: [],
+    browserTests: [],
+    webkitTests: [],
+    desktopBrowserTests: [],
+    reasons,
+    queueRun,
+  };
+}
+
 function describe(changes: Change[]): string {
   const shown = changes.slice(0, 5).map((change) => change.path);
   return changes.length > 5
@@ -696,7 +796,56 @@ type PullRequestEvent = {
     head: { ref: string; sha: string; repo?: { full_name?: string } | null };
     base: { sha: string };
   };
+  /** A push's previous head of the branch. */
+  before?: string;
 };
+
+/**
+ * CI's merge-queue runs at a commit. The queue merges once `verify` passes, a moment before its run
+ * is marked completed, so a queue run still finishing is waited for, for up to two minutes.
+ */
+function queueRuns(repository: string, sha: string): CiRun[] {
+  const deadline = Date.now() + 120_000;
+  for (;;) {
+    const runs = JSON.parse(
+      exec([
+        "gh",
+        "api",
+        `repos/${repository}/actions/workflows/ci.yml/runs?head_sha=${sha}&event=merge_group&per_page=100`,
+      ]),
+    ).workflow_runs as CiRun[];
+    const finishing = runs.some(
+      (run) => testedMainAt(run, sha, repository) && run.status !== "completed",
+    );
+    if (
+      !finishing ||
+      queueRunAt(runs, sha, repository) ||
+      Date.now() > deadline
+    )
+      return runs;
+    Bun.sleepSync(10_000);
+  }
+}
+
+/** The files a push changed, or undefined when they cannot be read whole. */
+function pushedFiles(
+  repository: string,
+  before: string | undefined,
+  sha: string,
+): string[] | undefined {
+  if (!before || /^0+$/.test(before)) return undefined;
+  try {
+    const files = (
+      JSON.parse(
+        exec(["gh", "api", `repos/${repository}/compare/${before}...${sha}`]),
+      ).files ?? []
+    ).map((file: { filename: string }) => file.filename) as string[];
+    // The compare API lists at most 300 files.
+    return files.length < 300 ? files : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function writeOutput(name: string, value: string) {
   const file = process.env.GITHUB_OUTPUT;
@@ -713,7 +862,7 @@ if (import.meta.main) {
   }
   const repository = process.env.GITHUB_REPOSITORY ?? "";
   const eventName = process.env.GITHUB_EVENT_NAME ?? "";
-  let decision: Decision;
+  let decision: Decision & { queueRun?: CiRun };
   try {
     const event = (
       process.env.GITHUB_EVENT_PATH
@@ -729,18 +878,35 @@ if (import.meta.main) {
       head: pull.head.sha,
       base: pull.base.sha,
     };
-    decision = decide(
-      workflow,
-      pr,
-      liveDeps(
-        workflow,
+    // main's own run of a push. Not the release's call of these checks, which sees the push that
+    // published it as its event too: `github.workflow` there is the caller's, Publish release.
+    const mainPush =
+      workflow === "ci" &&
+      eventName === "push" &&
+      process.env.GITHUB_REF === "refs/heads/main" &&
+      process.env.WORKFLOW_NAME === "CI";
+    if (mainPush) {
+      const sha = process.env.GITHUB_SHA ?? "";
+      decision = decideMainPush(
+        queueRuns(repository, sha),
+        sha,
         repository,
-        Number(process.env.GITHUB_RUN_ID ?? 0),
-        // This repository's runs, and the pull request's own when it comes from a fork, so one
-        // fork's run never stands in for another's.
-        [repository, pr?.headRepository ?? repository],
-      ),
-    );
+        pushedFiles(repository, event.before, sha),
+      );
+    } else {
+      decision = decide(
+        workflow,
+        pr,
+        liveDeps(
+          workflow,
+          repository,
+          Number(process.env.GITHUB_RUN_ID ?? 0),
+          // This repository's runs, and the pull request's own when it comes from a fork, so one
+          // fork's run never stands in for another's.
+          [repository, pr?.headRepository ?? repository],
+        ),
+      );
+    }
   } catch (error) {
     // Unable to decide is never a reason to skip: everything runs.
     decision = everything(
@@ -751,6 +917,7 @@ if (import.meta.main) {
   for (const [output, value] of Object.entries(decision.run)) {
     writeOutput(output, String(value));
   }
+  writeOutput("queue_run", decision.queueRun?.html_url ?? "");
   writeOutput("tests", JSON.stringify(decision.tests));
   writeOutput("browser_tests", JSON.stringify(decision.browserTests));
   writeOutput("webkit_tests", JSON.stringify(decision.webkitTests));

@@ -3,7 +3,7 @@ import {
   IconKey,
   IconPlug,
   IconWorld,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { useState } from "react";
 import { PageRows } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
@@ -236,7 +236,7 @@ export function McpAllowlistSection() {
                 <ItemContent>
                   <ItemTitle>Approve a connector by its address</ItemTitle>
                   <ItemDescription>
-                    So people can add it from Connections.
+                    So people can add it from Apps.
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>

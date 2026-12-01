@@ -1,4 +1,4 @@
-import { IconBell } from "@tabler/icons-react";
+import { IconBell } from "@/components/icons";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -80,7 +80,13 @@ export function NotifyPrompt() {
       <ItemMedia variant="icon">
         <IconBell />
       </ItemMedia>
-      <ItemContent>
+      {/*
+       * The sentence claims 192px before the buttons may sit beside it. The row wraps, but
+       * `ItemContent` starts from nothing (`flex-1`), so the buttons stayed on its line whenever
+       * they fitted beside its longest word, and on a 400px phone the sentence read one word to a
+       * line. 192px still fits beside the bell on a 320px phone.
+       */}
+      <ItemContent className="basis-48">
         <ItemTitle className="text-pretty">
           Get notified when your Bot finishes or needs your approval.
         </ItemTitle>

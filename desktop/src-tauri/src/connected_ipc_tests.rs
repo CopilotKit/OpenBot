@@ -1,6 +1,7 @@
 // Included by main.rs: the app connected to an OpenBot that runs elsewhere, through the shell's own
 // registered commands, its window rules and its Stop and Quit. The sign-in and the relay themselves
-// are tested in the library (`connected`), against an OpenBot stand-in these tests do not have.
+// are tested in the library (`connected`), against a full OpenBot stand-in; here only a `/health`
+// stand-in is used.
 mod connected_ipc {
     use super::*;
     use openbot_desktop_lib::connected::{choice, credentials};
@@ -248,6 +249,43 @@ mod connected_ipc {
         }
     }
 
+    /// The first screen hands Connect the screen it was pressed on and how long it has waited
+    /// (`useConnectToOpenBot` sends `screen` and `waitedMs`), and a connection that works is
+    /// counted `completed` from them. Under any other name they would be dropped and nothing
+    /// counted, so these are the names read: a screen that is not one of the two, or a time that
+    /// is not a number, is refused before anything is tried.
+    #[test]
+    fn connect_reads_the_screen_and_the_wait_by_the_names_the_window_sends() {
+        let shell = Connected::new();
+        let connect = |args| shell.ask_with(SETUP, "connect_to_openbot", args);
+        // Taken: the blank address is what is refused, as the sentence the window shows.
+        for screen in ["cloud", "connect_openbot"] {
+            let answered = connect(serde_json::json!({
+                "address": "",
+                "screen": screen,
+                "waitedMs": 400
+            }));
+            assert!(
+                answered
+                    .as_ref()
+                    .is_err_and(|problem| problem.get("said").is_some()),
+                "{screen}: {answered:?}"
+            );
+        }
+        // The window's own names are read: anything but a closed screen and a number in them is
+        // refused as it arrives.
+        for args in [
+            serde_json::json!({ "address": "", "screen": "account_menu", "waitedMs": 400 }),
+            serde_json::json!({ "address": "", "screen": "cloud", "waitedMs": "400 ms" }),
+        ] {
+            let answered = connect(args.clone());
+            assert!(
+                answered.as_ref().is_err_and(serde_json::Value::is_string),
+                "{args}: {answered:?}"
+            );
+        }
+    }
+
     /// OpenBot's page, served through the relay, may ask where it runs, sign out, change the
     /// connection and name the organisation. A page on another loopback port may not.
     #[test]
@@ -283,6 +321,65 @@ mod connected_ipc {
             assert!(build.contains(&format!("\"{command}\",")), "{command}");
             assert!(
                 page_source.contains(&format!("async fn {command}(")),
+                "{command}"
+            );
+            assert!(desktop_page::PERMISSIONS.contains(
+                &format!("openbot-desktop:allow-{}", command.replace('_', "-")).as_str()
+            ));
+        }
+    }
+
+    /// OpenBot's page, served through the relay, may ask the desktop to fill a sign-in from
+    /// 1Password: the two commands are the plugin's own, each with a permission of its own, granted
+    /// to the relay's exact origin. A page on another loopback port, at `localhost` or `[::1]`, or at
+    /// the typed address itself may not, and nothing at the relay's address may before it is trusted.
+    #[test]
+    fn the_relays_page_may_ask_the_1password_commands_and_no_other_page_may() {
+        let shell = Connected::new();
+        // Typed and on record, as a connected launch finds it.
+        shell.choose(choice::Mode::Connected, ADDRESS, None);
+        let calls = [
+            (
+                "plugin:openbot-desktop|onepassword_available",
+                serde_json::json!({}),
+            ),
+            (
+                "plugin:openbot-desktop|onepassword_fill",
+                serde_json::json!({ "signInRequestId": "r1" }),
+            ),
+        ];
+        // Tauri's ACL refusing the call before anything ran, not a command's own refusal.
+        let refused = |answered: &Result<serde_json::Value, serde_json::Value>| {
+            matches!(answered, Err(serde_json::Value::String(said)) if said.contains(" not allowed"))
+        };
+        let page = "http://127.0.0.1:49200/settings/computer";
+        for (call, args) in &calls {
+            let answered = shell.ask_with(page, call, args.clone());
+            assert!(refused(&answered), "{call}: {answered:?}");
+        }
+        desktop_connected::showing_for_test(shell.handle(), RELAY);
+        for (call, args) in &calls {
+            assert_eq!(
+                shell.ask_with(page, call, args.clone()),
+                Ok(serde_json::Value::Null),
+                "{call}"
+            );
+            for other in [
+                "http://127.0.0.1:49201/",
+                "http://localhost:49200/",
+                "http://[::1]:49200/",
+                &format!("{ADDRESS}/"),
+            ] {
+                let answered = shell.ask_with(other, call, args.clone());
+                assert!(refused(&answered), "{other} reached {call}: {answered:?}");
+            }
+        }
+        let build = include_str!("../build.rs");
+        let page_source = include_str!("desktop_page.rs");
+        for command in ["onepassword_available", "onepassword_fill"] {
+            assert!(build.contains(&format!("\"{command}\",")), "{command}");
+            assert!(
+                page_source.contains(&format!("async fn {command}<")),
                 "{command}"
             );
             assert!(desktop_page::PERMISSIONS.contains(
@@ -520,11 +617,11 @@ mod connected_ipc {
         let _ = std::fs::remove_dir_all(path.bin());
     }
 
-    /// The organisation picked in the app is kept beside the address, told back to the page, and
-    /// kept through a sign-out, so the next sign-in at that address works where the person left
-    /// off: a token remembers nothing, so the app is what remembers. Sign-out forgets the saved
-    /// sign-in and keeps the address; back on this computer the choice is local, with the address
-    /// still remembered for another time and the organisation gone.
+    /// The organisation picked in the app's switcher is kept beside the address and told back to
+    /// the page. A new sign-in names none, at that address or another: the person picks one as
+    /// they sign in and the token keeps it. Sign-out forgets the saved sign-in and keeps the
+    /// address; back on this computer the choice is local, with the address still remembered for
+    /// another time and the organisation gone.
     #[test]
     fn the_organisation_is_kept_through_sign_out_and_cleared_back_on_this_computer() {
         let _ports = crate::test_support::hold_ports();
@@ -576,17 +673,11 @@ mod connected_ipc {
                 "signedIn": false
             })
         );
-        // Signing in again at the same address carries it into the new sign-in, which the relay
-        // then names; at another address it is gone.
-        let kept = choice::read(&shell.config);
+        // Signing in again names none, at the same address or another: the new sign-in works
+        // where the person picked as they signed in.
+        assert_eq!(choice::signed_in_at(&address).organization_id, None);
         assert_eq!(
-            choice::signed_in_at(&kept, &address)
-                .organization_id
-                .as_deref(),
-            Some("org_A1-b")
-        );
-        assert_eq!(
-            choice::signed_in_at(&kept, "https://another.example.com").organization_id,
+            choice::signed_in_at("https://another.example.com").organization_id,
             None
         );
 
@@ -776,7 +867,24 @@ mod connected_ipc {
         .unwrap();
 
         desktop_connected::change_connection_now(shell.handle()).unwrap();
-        let (mut stopping, _) = compose.accept().unwrap();
+        // Waited for with a limit: a compose down that never reaches the barrier fails the test,
+        // and does not hang it.
+        compose.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut stopping = loop {
+            match compose.accept() {
+                Ok((stopping, _)) => break stopping,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(
+                        Instant::now() < deadline,
+                        "compose down never reached its barrier"
+                    );
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => panic!("waiting for compose down: {error}"),
+            }
+        };
+        stopping.set_nonblocking(false).unwrap();
         // Not asked to choose until OpenBot has stopped.
         assert_eq!(
             shell.ask(SETUP, "take_connection_notice"),
@@ -887,15 +995,126 @@ mod connected_ipc {
         assert!(chosen.contains("\"logs\" => save_troubleshooting_logs_from_menu(app.clone()),"));
     }
 
-    /// An OpenBot stand-in on 127.0.0.1 that answers `GET /health` as a real one does, with a request
-    /// id, for as many requests as it gets until the test ends.
+    /// While 1Password fills are paused, both menus carry Allow 1Password Fills Again, connected or
+    /// not: the tray in each of its two branches, the window menu once before its branches split.
+    /// Choosing it lifts the pause and rebuilds the menus. Read as text, as the other menu tests
+    /// are: AppKit's menus cannot be built here.
+    #[test]
+    fn both_menus_offer_allow_onepassword_fills_again_while_paused() {
+        let main = include_str!("main.rs");
+        let at = |pieces: &[&str]| main.find(&pieces.concat()).unwrap();
+        let menus = &main[at(&["\nfn install", "_menus"])..];
+        let menus = &menus[..menus.find("app.set_menu(").unwrap()];
+        for entries in ["let tray_entries = ", "let window_entries = "] {
+            let built = &menus[menus.find(entries).unwrap()..];
+            let branches = built.find("if connected {").unwrap();
+            let entry = built
+                .find("resume_menu_entry(")
+                .unwrap_or_else(|| panic!("{entries} lacks Allow 1Password Fills Again"));
+            assert!(entry < branches, "{entries}: read before the branches split");
+            // Offered only while paused and turned on: `resume_menu_entry` asks the gate and the switch.
+            assert!(
+                built[entry..]
+                    .starts_with("resume_menu_entry(app)"),
+                "{entries}: offered only while paused: {}",
+                &built[entry..entry + 80]
+            );
+        }
+        let tray = &menus[menus.find("let tray_entries = ").unwrap()..];
+        let tray = &tray[..tray.find("let window_entries = ").unwrap()];
+        let returned = tray.find("return Ok(entries);").unwrap();
+        let connected = &tray[tray.find("if connected {").unwrap()..returned];
+        let carried = "entries.extend(resume.map(resume_fills).transpose()?);";
+        assert_eq!(
+            connected.matches(carried).count(),
+            1,
+            "the connected tray lacks it"
+        );
+        assert_eq!(
+            tray[returned..].matches(carried).count(),
+            1,
+            "the local tray lacks it"
+        );
+
+        let chosen = &main[at(&["\nfn cho", "se(app"])..];
+        let chosen = &chosen[..chosen.find("\n}\n").unwrap()];
+        // The arm is the one call `allow_fills_again_lifts_the_pause_the_page_was_told_of` runs:
+        // `chose` takes the app's own runtime, so a test cannot call `chose` itself.
+        assert_eq!(
+            chosen
+                .matches("desktop_onepassword::RESUME_FILLS => resume_onepassword_fills(app),\n")
+                .count(),
+            1,
+            "choosing it does something"
+        );
+        let resumes = &main[at(&["\nfn resume_onepassword_fil", "ls<R"]) + 1..];
+        let resumes = &resumes[..resumes.find("\n}\n").unwrap()];
+        let statements: Vec<&str> = resumes.lines().skip(1).map(str::trim).collect();
+        assert_eq!(
+            statements,
+            [
+                "// Nothing of 1Password is offered while fills are turned off, so a stale menu lifts nothing.",
+                "if !desktop_onepassword::enabled(app) {",
+                "return;",
+                "}",
+                "desktop_onepassword::gate(app).resume();",
+                "desktop_onepassword::menu_refresh(app).now();"
+            ],
+            "{resumes}"
+        );
+    }
+
+    /// Only the person, from the desktop's own menu, lifts a pause: `chose`'s Allow 1Password
+    /// Fills Again is the one caller of `resume_onepassword_fills`, which holds the one `.resume()`
+    /// in main.rs, and no other source file calls it, the shell's and the 1Password library's
+    /// alike, in every subfolder. Only the gate's own file, where it is defined and tested, and the
+    /// test files, which name it, are left out.
+    #[test]
+    fn only_the_menu_resumes_onepassword_fills() {
+        let resume = [".resu", "me()"].concat();
+        let main = include_str!("main.rs");
+        assert_eq!(main.matches(&resume).count(), 1);
+        let resumes = ["resume_onepassword_fil", "ls"].concat();
+        let defined = &main[main.find(&["\nfn ", &resumes, "<R"].concat()).unwrap()..];
+        assert!(defined[..defined.find("\n}\n").unwrap()].contains(&resume));
+        // Named twice: its definition, and the one call, in `chose`'s Allow 1Password Fills Again
+        // arm.
+        assert_eq!(main.matches(&resumes).count(), 2);
+        let chosen = &main[main.find(&["\nfn cho", "se(app"].concat()).unwrap()..];
+        let chosen = &chosen[..chosen.find("\n}\n").unwrap()];
+        let arm = ["desktop_onepassword::RESUME_FILLS => ", &resumes, "(app),"].concat();
+        assert!(chosen.contains(&arm));
+        let src = super::onepassword_ipc::sources();
+        let mut read = 0;
+        for (file, text) in super::onepassword_ipc::rust_files(&src) {
+            let name = file.to_string_lossy().replace('\\', "/");
+            if name == "main.rs" || name == "onepassword/gate.rs" || name.ends_with("_tests.rs") {
+                continue;
+            }
+            read += 1;
+            assert!(!text.contains(&resume), "{name} resumes fills");
+        }
+        // A floor, so a scan that read nothing cannot pass.
+        assert!(read >= 20, "read only {read} files");
+    }
+
+    /// An OpenBot stand-in on 127.0.0.1 that answers every request with what a real OpenBot's
+    /// `GET /health` answers, with a request id, for as many requests as it gets until the test
+    /// ends.
     fn health_answering() -> String {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
         std::thread::spawn(move || {
             use std::io::{BufRead, BufReader, Write};
             for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { return };
+                // One failed accept does not end the stand-in: say so, and go on.
+                let mut stream = match stream {
+                    Ok(stream) => stream,
+                    Err(error) => {
+                        eprintln!("the /health stand-in could not accept: {error}");
+                        continue;
+                    }
+                };
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut line = String::new();
                 while reader.read_line(&mut line).is_ok_and(|read| read > 2) {

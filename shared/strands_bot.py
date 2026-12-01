@@ -16,13 +16,20 @@ from pathlib import Path
 # The other files every language in the box reads live beside this one: in the repository under
 # shared/, and in an image wherever its Dockerfile copies them.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from model_providers import bot_settings
+import gemini_signatures
+from empty_turns import without_empty_turns
+from model_providers import bot_settings, litellm_model_id
 from run_model_key import RunModelKey
 from strands_system_prompt import invocation_state
+
+# A tool call handed back to Gemini 3 goes with Google's placeholder for its thought signature,
+# which the integration does not carry between runs. See gemini_signatures.py.
+gemini_signatures.install()
 
 from ag_ui_strands import add_strands_fastapi_endpoint
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from strands.models.litellm import LiteLLMModel
 
 TOKEN_HEADER = "x-openbot-agent-token"
 
@@ -39,7 +46,21 @@ def model_id(bot: str) -> str:
     or sent only the second half to the endpoint.
     """
     settings = bot_settings(bot)
-    return f"{settings.provider}/{settings.model}"
+    return litellm_model_id(settings.provider, settings.model)
+
+
+class WordsAsSaid(LiteLLMModel):
+    """LiteLLM, sending each step with only the words the model said.
+
+    A step with no words goes as no words, never as LiteLLM's "[System: Empty message content
+    sanitised to satisfy protocol]", which Claude would read as its own line and say again
+    (`shared/empty_turns.py`). Only the request each call sends changes: the agent's messages are
+    left as they were.
+    """
+
+    def format_request(self, messages, *args, **kwargs):
+        request = super().format_request(messages, *args, **kwargs)
+        return {**request, "messages": without_empty_turns(request["messages"])}
 
 
 def create_app(harness: str) -> FastAPI:

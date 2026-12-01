@@ -18,8 +18,8 @@ import { approvalInboxResponse, approvalWriteResponse } from "./approvals-api";
 import { settleReactWork } from "./settle-react-work";
 
 /*
- * A Bot's screen opens itself while the Bot works. On a narrow window it opens as a sheet over the
- * whole conversation, and when the Bot then stopped to ask (clicking Delete always asks), the
+ * A person watching a Bot's screen on a narrow window has it as a sheet over the whole
+ * conversation, and when the Bot then stopped to ask (clicking Delete always asks), the
  * "Waiting on you" card sat in the conversation under the sheet, blurred, until the person thought
  * to close the Computer. A waiting approval is never hidden: the sheet draws it too.
  */

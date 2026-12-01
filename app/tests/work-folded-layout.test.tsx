@@ -9,11 +9,14 @@ import { compile } from "tailwindcss";
  *
  * Reported from OpenBot Cloud: asked for the day's top five articles on a news site, a Bot ran one
  * command, and the conversation drew it in a terminal card with every line it printed, so the answer
- * sat below a screen of raw output. Here the transcript the app draws holds a browsing run, that
- * command, a Gmail run, a file the Bot sent, its answer and an approval it is waiting for. The work
- * is three folded lines; the file, the answer and the approval are in view, whole, as before. A
- * folded line opens to its card. A command still running shimmers on its line. In the app's
- * stylesheet, light and dark, at a laptop's width and a phone's: nothing scrolls sideways.
+ * sat below a screen of raw output. Here the transcript the app draws holds a browsing run, three
+ * commands on the Bot's computer, a Gmail run, a file the Bot sent, its answer and an approval it is
+ * waiting for. The work is one folded line, as a run of tool steps is, commands and all; the file,
+ * the answer and the approval are in view, whole, as before. The line opens to each step, and a
+ * command's row to its terminal block. While a command runs, the line shimmers and names it. The
+ * Computer panel's activity beside the conversation, the side rail, still shows every command with
+ * what it printed. In the app's stylesheet, light and dark, at a laptop's width and a phone's:
+ * nothing scrolls sideways.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/work-folded-layout.test.tsx
  *
@@ -127,12 +130,12 @@ async function open(
     reducedMotion: state === "running" ? "no-preference" : "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/work.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, path.split("/").pop() ?? "");
+    const font = join(figtree, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) return route.fulfill({ status: 404 });
@@ -145,9 +148,10 @@ async function open(
   await page
     .getByRole("region", { name: "Conversation" })
     .waitFor({ timeout: 15_000 });
-  // The command's card is drawn, folded or not.
+  // The commands' cards are drawn, folded or not.
   await page
     .locator('section[aria-label="Ran a command"]')
+    .first()
     .waitFor({ state: "attached", timeout: 15_000 });
   if (state === "done")
     await page
@@ -186,13 +190,16 @@ const WINDOWS: Window[] = [
   { width: 390, height: 844 },
 ];
 
+/** The line that folds the whole run of the Bot's work, by what it says. */
+const WORK_LINE = "Worked through 7 steps";
+
 describe.skipIf(!asked)("a Bot's work in a conversation", () => {
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)
       for (const window of WINDOWS) {
         const name = `${engine}-${theme}-${window.width}`;
 
-        test(`is folded and everything for the person is in view, in ${engine}, ${theme}, ${window.width}px`, async () => {
+        test(`is one folded line, commands and all, and everything for the person is in view, in ${engine}, ${theme}, ${window.width}px`, async () => {
           const page = await open(engine, theme, window, "done");
           try {
             await shoot(page, `work-done-${name}`);
@@ -201,30 +208,58 @@ describe.skipIf(!asked)("a Bot's work in a conversation", () => {
                 () => document.documentElement.scrollWidth > innerWidth,
               ),
             ).toBe(false);
+            const conversation = page.getByRole("region", {
+              name: "Conversation",
+            });
+            const rail = page.getByRole("complementary", {
+              name: "Computer activity",
+            });
 
-            // The work: three lines, each folded, none of its detail on screen.
+            // The work: one line saying what was done, folded, with none of its detail on screen.
+            const work = conversation.locator("summary", {
+              hasText: WORK_LINE,
+            });
+            expect(await work.count()).toBe(1);
+            expect(await work.isVisible()).toBe(true);
             expect(
-              await foldOf(page, 'section[aria-label="Ran a command"]'),
-            ).toEqual(["folded"]);
-            for (const line of [
-              "Ran a command",
-              "Browsed dev.to",
-              "Used Gmail",
+              await foldOf(
+                page,
+                'section[aria-label="Conversation"] section[aria-label="Ran a command"]',
+              ),
+            ).toEqual(["folded", "folded", "folded"]);
+            // No step has a line of its own: each is a row of that line, and folded with it.
+            const rows = conversation.getByText("Ran a command", {
+              exact: true,
+            });
+            expect(await rows.count()).toBeGreaterThanOrEqual(3);
+            for (const row of await rows.all())
+              expect(await row.isVisible()).toBe(false);
+            // Nor is anything a command printed.
+            for (const printed of [
+              "debug: fetched page 20",
+              "6 top-articles.csv",
             ]) {
-              const summary = page.locator("summary", { hasText: line });
-              expect(await summary.isVisible()).toBe(true);
-              const box = await summary.boundingBox();
-              // One line: the label and what it was done to, never wrapped.
-              expect(box?.height ?? 99).toBeLessThanOrEqual(28);
+              const output = conversation.getByText(printed);
+              expect(await output.count()).toBeGreaterThan(0);
+              for (const shown of await output.all())
+                expect(await shown.isVisible()).toBe(false);
             }
+
+            // The side rail still shows every command and what it printed, in full view.
             expect(
-              await page
-                .getByRole("region", { name: "Ran a command" })
-                .isVisible(),
-            ).toBe(false);
-            expect(
-              await page.getByText("debug: fetched page 20").isVisible(),
-            ).toBe(false);
+              await foldOf(
+                page,
+                'aside[aria-label="Computer activity"] section[aria-label="Ran"]',
+              ),
+            ).toEqual(["in view", "in view", "in view"]);
+            for (const shown of [
+              "debug: fetched page 20",
+              "Wrote 5 rows to top-articles.csv",
+              "6 top-articles.csv",
+            ])
+              expect(await rail.getByText(shown).first().isVisible()).toBe(
+                true,
+              );
 
             // For the person: the answer, the file and the approval, whole and not behind a fold.
             expect(
@@ -255,23 +290,55 @@ describe.skipIf(!asked)("a Bot's work in a conversation", () => {
                 .isVisible(),
             ).toBe(true);
 
-            // Opened, the command is its terminal block as it always was, inside the column.
-            await page.locator("summary", { hasText: "Ran a command" }).click();
-            const block = page.getByRole("region", { name: "Ran a command" });
+            // Opened, the line lists each step, a command as one row naming what ran.
+            await work.click();
+            const commands = conversation.locator("summary", {
+              hasText: "Ran a command",
+            });
+            expect(await commands.count()).toBe(3);
+            for (const row of await commands.all())
+              expect(await row.isVisible()).toBe(true);
+            await shoot(page, `work-listed-${name}`);
+
+            // And a command's row opens to its terminal block as it always was, inside the column.
+            await conversation
+              .locator("summary", { hasText: "wc -l top-articles.csv" })
+              .click();
+            await conversation
+              .locator("summary", { hasText: "curl -s" })
+              .click();
+            const blocks = conversation.getByRole("region", {
+              name: "Ran a command",
+            });
+            const block = blocks.first();
             expect(await block.isVisible()).toBe(true);
             expect(await block.textContent()).toContain("Exit 0");
-            const box = await block.boundingBox();
-            expect((box?.x ?? -1) >= 0).toBe(true);
-            expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(
-              window.width + 0.5,
-            );
+            expect(
+              await block.getByText("debug: fetched page 20").isVisible(),
+            ).toBe(true);
+            expect(
+              await conversation.getByText("6 top-articles.csv").isVisible(),
+            ).toBe(true);
+            for (const opened of await blocks.all()) {
+              if (!(await opened.isVisible())) continue;
+              const box = await opened.boundingBox();
+              expect((box?.x ?? -1) >= 0).toBe(true);
+              expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(
+                window.width + 0.5,
+              );
+            }
+            expect(
+              await page.evaluate(
+                () => document.documentElement.scrollWidth > innerWidth,
+              ),
+            ).toBe(false);
             await shoot(page, `work-opened-${name}`);
           } finally {
             await page.close();
           }
         }, 90_000);
 
-        test(`shimmers on a command's line while it runs, in ${engine}, ${theme}, ${window.width}px`, async () => {
+        test(`shimmers on the work's line and names the command while it runs, in ${engine}, ${theme}, ${window.width}px`, async () => {
           const page = await open(engine, theme, window, "running");
           try {
             // The rows' entrances over, and the band caught part-way across, for the picture.
@@ -298,18 +365,51 @@ describe.skipIf(!asked)("a Bot's work in a conversation", () => {
                 }
             });
             await shoot(page, `work-running-${name}`);
-            const line = page.locator("summary .tool-line-running", {
-              hasText: "Running a command",
+            const conversation = page.getByRole("region", {
+              name: "Conversation",
             });
+
+            // One line for the run, shimmering, saying a command is running.
+            const line = conversation.locator("summary .tool-line-running", {
+              hasText: "Running a command…",
+            });
+            expect(await line.count()).toBe(1);
             expect(await line.isVisible()).toBe(true);
             expect(
               await line.evaluate(
                 (element) => getComputedStyle(element).animationName,
               ),
             ).toBe("tool-line-shimmer");
+            // Under it, the command running now, shimmering too.
+            const now = conversation.getByRole("list", { name: "Working now" });
+            expect(await now.isVisible()).toBe(true);
+            expect(await now.textContent()).toContain(
+              "python3 save_csv.py top-articles.csv",
+            );
             expect(
-              await foldOf(page, 'section[aria-label="Ran a command"]'),
-            ).toEqual(["folded"]);
+              await now
+                .locator(".tool-line-running", { hasText: "Running a command" })
+                .isVisible(),
+            ).toBe(true);
+            // What the commands printed stays behind the fold in the conversation.
+            expect(
+              await foldOf(
+                page,
+                'section[aria-label="Conversation"] section[aria-label="Ran a command"]',
+              ),
+            ).toEqual(["folded", "folded"]);
+            expect(
+              await conversation
+                .getByText("debug: fetched page 20")
+                .isVisible(),
+            ).toBe(false);
+            // Beside it, the side rail shows what the first command printed.
+            expect(
+              await page
+                .getByRole("complementary", { name: "Computer activity" })
+                .getByText("debug: fetched page 20")
+                .isVisible(),
+            ).toBe(true);
           } finally {
             await page.close();
           }

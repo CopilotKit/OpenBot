@@ -94,8 +94,11 @@ Bot, and reaches the model through the server's model gateway with `MODEL_GATEWA
 is set. The engine is required for new Bots: a server that cannot find it refuses them, with a
 sentence telling the person to ask an admin, and logs why. It does not run them on its built-in
 agent instead. The server looks in this order: `LANGGRAPH_TS_AG_UI_URL`; then the picked harness,
-when it is that engine (OpenBot Desktop's); then `LANGGRAPH_TS_COMPOSE_AG_UI_URL`, which
-`docker-compose.yml` always sets to its own `agent-langgraph-ts` service. So Compose and
+when it is that engine (OpenBot Desktop's); then, only where no harness was picked in setup,
+`LANGGRAPH_TS_COMPOSE_AG_UI_URL`, which `docker-compose.yml` always sets to its own
+`agent-langgraph-ts` service. On a Claude or ChatGPT plan, OpenBot Desktop runs the plan's own
+engine (the Claude Agent SDK or the OpenAI Agents SDK) as the picked harness and no LangGraph
+engine, and new Bots run on that plan engine. So Compose and
 `scripts/start.sh` run the engine and wire it in every edition, the personal edition included, and
 OpenBot Desktop needs neither setting. The one-container image runs the engine itself, beside the
 server on the container's loopback, and wires it in with nothing set (see
@@ -131,10 +134,11 @@ model ignores.
 | `GOOGLE_API_KEY`     | unset                              | Google key when `BOT_PROVIDER=google`.                              |
 | `GOOGLE_GENERATIVE_AI_BASE_URL` | unset                   | Google-compatible endpoint that key is spent against.               |
 | `CLAUDE_CODE_OAUTH_TOKEN`, `CHATGPT_AUTH_FILE` | unset    | A model plan sign-in in place of a key: the Anthropic token from `claude setup-token`, or the file a signed-in ChatGPT plan writes. Set one, not both. The built-in Bots then run on the plan through the installed harness that holds it (`agent-claude-sdk` for Claude, `agent-langgraph-agui` for ChatGPT), named by `PICKED_HARNESS_IMAGE` and `PICKED_HARNESS_URL`, with `MANAGED_AGENT_TOKEN`. A ChatGPT plan can instead name that harness by `CHATGPT_PLAN_HARNESS_URL` (and `CHATGPT_PLAN_HARNESS_TOKEN`, which defaults to `MANAGED_AGENT_TOKEN`), which is how the TypeScript LangGraph engine reaches it too. OpenBot Desktop signs in to a ChatGPT plan with OpenAI's Sign in with ChatGPT plan usage and runs `agent-openai-agents` (the OpenAI Agents SDK) as the plan's Bot and as its harness, at `CHATGPT_PLAN_HARNESS_URL`; `CHATGPT_AUTH_FILE` then holds that sign-in's credential record, which the engine renews. A server that runs the ChatGPT sign-in itself keeps `agent-langgraph-agui` for it. The server refuses to start with both set, or with either set and that harness missing. OpenBot Desktop writes these itself; see below. |
-| `BOT_MODEL`          | the Bot's row in the spec file   | Model for whichever Bot is starting. Unset, it comes from that Bot's row in [the provider spec file](#the-provider-spec-file); the provider fallbacks are `gpt-5.5`, `claude-sonnet-5-5`, and `gemini-2.5-flash`. Set, it is the default for built-in Bots and the picked harness while the credential lists it; a person can still pick another in the composer. Unset, the [model list](#the-model-list) chooses the default. |
+| `BOT_MODEL`          | the Bot's row in the spec file   | Model for whichever Bot is starting. Unset, it comes from that Bot's row in [the provider spec file](#the-provider-spec-file); the provider fallbacks are `gpt-5.5`, `claude-sonnet-5-5`, and `gemini-3.8-flash`. Set, it is the default for built-in Bots and the picked harness while the credential lists it; a person can still pick another in the composer. Unset, the [model list](#the-model-list) chooses the default. |
 | `CHATGPT_CODEX_CLIENT_VERSION` | `0.167.0` | The Codex client version the LangGraph harness names when it reads a ChatGPT plan's model list. Change it only if the plan's list comes back empty after a Codex release. |
 | `OPENBOT_MODEL_CAPABILITIES_URL` | `https://models.dev/api.json` | Where the model list reads each model's thinking levels, line and price when the provider's own listing does not say. `off` reads none: providers that publish their own (Anthropic, xAI, a ChatGPT plan) still show thinking levels, and the default falls back to the configured model. See [The model list](#the-model-list). |
 | `AGENT_STALL_TIMEOUT_MS` | unset (off)                    | How long a Bot's stream may produce nothing before the turn is ended for it, in milliseconds. A value that is not a whole number of zero or more refuses to start. |
+| `BOT_APP_CALL_SILENCE_SECONDS` | `300`                    | How long a Bot's call to an app may go without a sign of life before OpenBot stops waiting for it and tells the Bot the call failed, in seconds. Progress the app reports and data arriving on the call both count, so a call that keeps showing life runs as long as it needs. A value that is not a whole number from 1 to 86400 refuses to start. |
 | `AGENT_TOOL_TOKEN`   | unset; `start.sh` generates one    | The secret a framework Bot presents when it calls a granted tool back through this server. |
 | `OPENBOT_TOOL_URL`   | `http://127.0.0.1:3001/api/agent-tools/call`; Compose passes `http://host.docker.internal:3001/api/agent-tools/call`, and `scripts/start.sh` passes `http://server:3001/api/agent-tools/call` | Read by the framework Bots (the LangGraph harness and the other Python Bots): where they call a granted tool back through this server. Set it when the server is not on that address, as when it runs in a container or on another port. |
 | `APP_DIST_DIR`       | unset                              | Where the built app is, when this process serves it. Set inside the container image; unset in development, where Vite serves the app. |
@@ -467,6 +471,12 @@ policies apply. See [OpenAI WebRTC](https://developers.openai.com/api/docs/guide
 | `OKTA_OAUTH_CLIENT_ID`       | Okta client id.                                                                        |
 | `OKTA_OAUTH_CLIENT_SECRET`   | Okta client secret.                                                                    |
 | `OKTA_OAUTH_ISSUER`          | Which Okta, for example `https://example.okta.com/oauth2/default`.                     |
+| `OKTA_OAUTH_SCOPES`          | Optional. The scopes sign-in asks for, separated by spaces or commas, always including `openid`. Unset, it asks for `openid profile email`; set `openid` for a provider that grants nothing else. |
+| `APPLE_OAUTH_CLIENT_ID`      | Sign in with Apple's Services ID, such as `com.example.openbot.web`. See [Sign in with Apple](#sign-in-with-apple). |
+| `APPLE_OAUTH_TEAM_ID`        | Your Apple Developer team id.                                                          |
+| `APPLE_OAUTH_KEY_ID`         | The id of the Sign in with Apple key.                                                  |
+| `APPLE_OAUTH_PRIVATE_KEY`    | The contents of that key's `.p8` file. The server makes the client secret Apple asks for from it; there is no secret to copy from Apple. |
+| `APPLE_OAUTH_APP_BUNDLE_IDENTIFIER` | Optional. An iPhone app's bundle id, so sign-in from that app's own Sign in with Apple is accepted as well as the web's. |
 | `BETTER_AUTH_SECRET`         | At least 32 characters. Required with any provider.                                    |
 | `BETTER_AUTH_URL`            | Public API server base URL, where OAuth callbacks return. Required with any provider.  |
 | `TRUSTED_ORIGINS`            | Comma-separated app origins accepted by the API, plus every host in a registered OIDC provider's discovery document. Unset, sign-in accepts the app on port 3010 at `127.0.0.1`, `[::1]` and `localhost`. |
@@ -587,11 +597,12 @@ to delete a recording, or a Learning space that still holds one, so nobody can d
 from OpenBot, and a person's recordings stay in Intelligence after they are removed from OpenBot.
 
 **Any one provider turns sign-in on**, and several may be configured at once. Each provider's id and
-secret must be set together, Okta additionally needs its issuer, and any of them requires
+secret must be set together, Okta additionally needs its issuer, Apple needs its Services ID, team
+id, key id and private key together, and any of them requires
 `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `INITIAL_ADMIN_EMAILS`. Every incomplete combination is
 refused at start-up rather than at somebody's first attempt to sign in, and so are the leftovers of
-one: `BETTER_AUTH_SECRET` or `BETTER_AUTH_URL` with no provider, and `OKTA_OAUTH_ISSUER` without
-Okta's id and secret.
+one: `BETTER_AUTH_SECRET` or `BETTER_AUTH_URL` with no provider, and `OKTA_OAUTH_ISSUER` or
+`OKTA_OAUTH_SCOPES` without Okta's id and secret.
 
 `INITIAL_ADMIN_EMAILS` is required because nothing else grants the administrator role at first: an
 address it names becomes an administrator at every sign-in and cannot be demoted from the People
@@ -613,7 +624,7 @@ added it. The client secret and any SAML signing material are encrypted at rest 
 `KEY_ENCRYPTION_KEY`.
 
 The redirect URI to register with each provider is `<BETTER_AUTH_URL>/api/auth/callback/<provider>`,
-where `<provider>` is `google`, `microsoft` or `okta`.
+where `<provider>` is `google`, `microsoft`, `okta` or `apple`.
 
 `OPENBOT_PUBLIC_URL` and `OPENBOT_APP_URL` matter only for a connector each person connects their own account to, such as Google Drive.
 
@@ -622,6 +633,41 @@ where `<provider>` is `google`, `microsoft` or `okta`.
 `OPENBOT_APP_URL` is where the callback sends the person afterwards. It is a separate setting because the app and the API are separate addresses: locally the app is Vite on `3010` and the API is `3001`, so a relative redirect would land on the API, which serves no pages. A deployment serving both from one origin can leave it unset.
 
 A [Composio](plugins/composio.md) app needs `OPENBOT_APP_URL` and nothing else of the two: the consent lives at the broker, so no redirect URI of ours is registered anywhere, but the address Composio returns somebody to has to be absolute and this is where it comes from. Connecting a brokered account refuses where it resolves to nothing, rather than sending somebody to a consent screen with no way back.
+
+### Sign in with Apple
+
+The sign-in screen offers Continue with Apple once `APPLE_OAUTH_CLIENT_ID`, `APPLE_OAUTH_TEAM_ID`,
+`APPLE_OAUTH_KEY_ID` and `APPLE_OAUTH_PRIVATE_KEY` are set. Everything they name is made in your
+Apple Developer account, under Certificates, Identifiers & Profiles.
+
+1. **An App ID with Sign in with Apple.** Turn on the Sign in with Apple capability for it.
+2. **A Services ID, for the web.** Turn on Sign in with Apple for it, with that App ID as its primary,
+   and configure it with the domain OpenBot is reached at and the return URL
+   `<BETTER_AUTH_URL>/api/auth/callback/apple`. Its identifier is `APPLE_OAUTH_CLIENT_ID`.
+3. **A key.** Create a key with Sign in with Apple, for the same App ID, and download its `.p8`
+   file; Apple lets you download it once. Its key id is `APPLE_OAUTH_KEY_ID`, the file's contents are
+   `APPLE_OAUTH_PRIVATE_KEY`, and `APPLE_OAUTH_TEAM_ID` is the team id shown on your developer
+   account. Apple has no client secret to copy: the server makes the one Apple asks for from this
+   key itself.
+
+**Apple needs HTTPS on a real domain.** It accepts no `localhost`, no IP address and no plain
+`http://` as a domain or return URL, so Apple sign-in can't be tried at `http://localhost:3001`.
+Use the deployment's own address, or a tunnel with a valid certificate.
+
+**Apple comes back by posting a form.** Apple returns somebody to the return URL by submitting a form
+from `https://appleid.apple.com`, another site than OpenBot's. The server trusts that origin for
+Apple's callback by itself, so it does not go in `TRUSTED_ORIGINS`.
+
+**Register where OpenBot's mail comes from.** Somebody signing in can choose Hide My Email, and
+OpenBot then gets an address at `privaterelay.appleid.com` that forwards to theirs. Apple forwards
+mail to those addresses only from sources you register: under Services, configure Sign in with Apple
+for Email Communication and add the domain or address OpenBot's mail is sent from. The domain needs
+an SPF record, and DKIM where your mail provider sends from its own domain. Mail from a source that
+isn't registered bounces, so invitations and notices never reach people who hid their address.
+See Apple's [Configure private email relay service](https://developer.apple.com/help/account/capabilities/configure-private-email-relay-service/).
+
+`APPLE_OAUTH_APP_BUNDLE_IDENTIFIER` is only for an iPhone app that signs people in with Apple
+itself: its bundle id, so the server accepts that app's sign-in as well as the web's.
 
 ### Company systems behind Microsoft Entra
 

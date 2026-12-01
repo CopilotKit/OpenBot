@@ -57,7 +57,81 @@ if (onMac) {
     if (built.exitCode !== 0) throw new Error(built.stderr.toString());
     compiled.set(archs.join("+"), out);
   }
+  // A stand-in for the 1Password helper: reads one request line and, only when it is exactly
+  // `{"op":"hello"}`, answers it as the helper answers `hello`
+  // (desktop/onepassword-helper/protocol.fixtures.json), then exits. Any other request, which might
+  // reach 1Password, gets an error. STAND_IN=hang never answers; STAND_IN=deaf never answers and
+  // ignores SIGALRM, as a Go program does; STAND_IN=refuse fails at start.
+  const hello = join(builds, "hello.c");
+  writeFileSync(
+    hello,
+    String.raw`#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+int main(void) {
+  const char *mode = getenv("STAND_IN");
+  if (mode && strcmp(mode, "hang") == 0) { sleep(60); return 0; }
+  if (mode && strcmp(mode, "deaf") == 0) {
+    signal(SIGALRM, SIG_IGN);
+    sleep(60);
+    return 0;
+  }
+  if (mode && strcmp(mode, "refuse") == 0) {
+    fputs("stand-in: refused to start\n", stderr);
+    return 1;
+  }
+  char line[256];
+  if (!fgets(line, sizeof line, stdin)) return 1;
+  if (strcmp(line, "{\"op\":\"hello\"}\n") != 0) {
+    puts("{\"error\":{\"kind\":\"bad_request\"}}");
+    return 0;
+  }
+  puts("{\"ok\":{\"protocol\":1,\"sdk\":\"stand-in\"}}");
+  return 0;
 }
+`,
+  );
+  for (const arch of ["x86_64", "arm64"]) {
+    const helper = join(builds, `hello-${arch}`);
+    const built = Bun.spawnSync(["cc", "-arch", arch, "-o", helper, hello]);
+    if (built.exitCode !== 0) throw new Error(built.stderr.toString());
+    compiled.set(`hello-${arch}`, helper);
+  }
+}
+/**
+ * A stand-in helper written in Go, as the real one is, that never answers. The Go runtime catches
+ * SIGALRM and, with no `signal.Notify`, does nothing, so a bound made of `alarm` alone does not stop
+ * it. Built only where `go` is on the PATH (Desktop macOS signing's macos-15 runner has it).
+ */
+const go = onMac ? Bun.which("go") : null;
+if (go) {
+  const silent = join(builds, "silent.go");
+  writeFileSync(
+    silent,
+    'package main\n\nimport "time"\n\nfunc main() { time.Sleep(60 * time.Second) }\n',
+  );
+  const out = join(builds, "silent-go");
+  const built = Bun.spawnSync([go, "build", "-o", out, silent], {
+    env: { ...process.env, GOFLAGS: "" },
+  });
+  if (built.exitCode !== 0) throw new Error(built.stderr.toString());
+  compiled.set("silent-go", out);
+}
+if (onMac && !go) {
+  console.warn(
+    "go is not on the PATH, so the test with a Go helper that never answers is skipped.",
+  );
+}
+const appleSilicon = onMac && process.arch === "arm64";
+// verify-mac-arch.sh uses Rosetta only on Apple silicon. On an Intel Mac this `arch` call succeeds
+// natively, so it would not show that Rosetta is there.
+const rosetta =
+  appleSilicon &&
+  Bun.spawnSync(["arch", "-x86_64", "/usr/bin/true"]).exitCode === 0;
+
+const HELPER = "Contents/Resources/onepassword-helper/openbot-1password";
 
 /** A Mach-O file at `path`, built for `archs` (two make a universal file). */
 function machO(path: string, ...archs: string[]) {
@@ -194,3 +268,280 @@ test.skipIf(!onMac)("an architecture it does not know is refused", () => {
   expect(result.code).toBe(1);
   expect(result.out).toContain("must be x86_64 or arm64");
 });
+
+// The 1Password helper is a resource, cross-built for Intel on the Apple silicon runner, so, like
+// the CLI's native modules, it is held to the app's architecture.
+test.skipIf(!onMac)(
+  "an Intel app lists its 1Password helper, as x86_64",
+  () => {
+    const dir = app("x86_64");
+    machO(join(dir, HELPER), "x86_64");
+    const result = verify(dir, "x86_64");
+    expect(result.code, result.out).toBe(0);
+    expect(result.out).toContain(`x86_64         ${HELPER}`);
+  },
+);
+
+test.skipIf(!onMac)(
+  "an Intel app with an Apple silicon helper fails, naming it",
+  () => {
+    const dir = app("x86_64");
+    machO(join(dir, HELPER), "arm64");
+    const result = verify(dir, "x86_64");
+    expect(result.code).toBe(1);
+    expect(result.out).toContain(`Not built for x86_64: ${HELPER} (arm64)`);
+  },
+);
+
+/** An app of `arch` whose helper is the compiled stand-in for `arch`. */
+function appWithStandInHelper(arch: string) {
+  const dir = app(arch);
+  mkdirSync(dirname(join(dir, HELPER)), { recursive: true });
+  copyFileSync(compiled.get(`hello-${arch}`) as string, join(dir, HELPER));
+  return dir;
+}
+
+/** verify-mac-arch.sh with ROSETTA_CHECK=1 and `env` added. */
+function verifyStarting(
+  dir: string,
+  arch: string,
+  env: Record<string, string> = {},
+) {
+  const result = Bun.spawnSync(["bash", script, dir, arch], {
+    env: { ...process.env, ROSETTA_CHECK: "1", ...env },
+    stdout: "pipe",
+    stderr: "pipe",
+    // An outer bound, so a check that does not stop its helper fails the test instead of hanging it.
+    timeout: 20_000,
+  });
+  return {
+    code: result.exitCode,
+    out: result.stdout.toString() + result.stderr.toString(),
+  };
+}
+
+// Shows only that the Intel helper starts and answers. That it lists and resolves through 1Password
+// must be checked on a real Intel Mac before release.
+test.skipIf(!rosetta)(
+  "with ROSETTA_CHECK=1 the Intel helper is started under Rosetta and answers hello",
+  () => {
+    const result = verifyStarting(appWithStandInHelper("x86_64"), "x86_64");
+    expect(result.code, result.out).toBe(0);
+    expect(result.out).toContain(
+      'The bundled 1Password helper runs as x86_64 under Rosetta and answered hello: {"ok":{"protocol":1,"sdk":"stand-in"}}',
+    );
+  },
+);
+
+// The Apple silicon helper is the one the scripts build and sign for the runner itself, so it is
+// started natively: a helper the hardened runtime kills at launch fails here, not on a person's Mac.
+test.skipIf(!appleSilicon)(
+  "with ROSETTA_CHECK=1 the Apple silicon helper is started natively and answers hello",
+  () => {
+    const result = verifyStarting(appWithStandInHelper("arm64"), "arm64");
+    expect(result.code, result.out).toBe(0);
+    expect(result.out).toContain(
+      'The bundled 1Password helper runs as arm64 natively and answered hello: {"ok":{"protocol":1,"sdk":"stand-in"}}',
+    );
+  },
+);
+
+test.skipIf(!appleSilicon)(
+  "a native helper that fails at start fails the check, with what it said",
+  () => {
+    const result = verifyStarting(appWithStandInHelper("arm64"), "arm64", {
+      STAND_IN: "refuse",
+    });
+    expect(result.code).toBe(1);
+    expect(result.out).toContain(
+      "The bundled 1Password helper did not answer hello natively: nothing (it said: stand-in: refused to start)",
+    );
+  },
+);
+
+test.skipIf(!appleSilicon)(
+  "a native helper that never answers is stopped, and fails the check",
+  () => {
+    const started = Date.now();
+    const result = verifyStarting(appWithStandInHelper("arm64"), "arm64", {
+      STAND_IN: "hang",
+      HELPER_START_SECONDS: "1",
+    });
+    expect(result.code).toBe(1);
+    expect(result.out).toContain(
+      "The bundled 1Password helper did not answer hello natively within 1 s: nothing",
+    );
+    expect(Date.now() - started).toBeLessThan(4000);
+  },
+);
+
+test.skipIf(!appleSilicon)(
+  "a native helper that never answers and ignores SIGALRM is killed, and fails the check",
+  () => {
+    const started = Date.now();
+    const result = verifyStarting(appWithStandInHelper("arm64"), "arm64", {
+      STAND_IN: "deaf",
+      HELPER_START_SECONDS: "1",
+    });
+    expect(Date.now() - started, result.out).toBeLessThan(4000);
+    expect(result.code).toBe(1);
+    expect(result.out).toContain(
+      "The bundled 1Password helper did not answer hello natively within 1 s: nothing",
+    );
+  },
+  30_000,
+);
+
+// The real helper is a Go program, and Go ignores SIGALRM, so this is the case the bound is for.
+test.skipIf(!appleSilicon || !go)(
+  "a native Go helper that never answers is stopped, and fails the check",
+  () => {
+    const dir = app("arm64");
+    mkdirSync(dirname(join(dir, HELPER)), { recursive: true });
+    copyFileSync(compiled.get("silent-go") as string, join(dir, HELPER));
+    const started = Date.now();
+    const result = Bun.spawnSync(["bash", script, dir, "arm64"], {
+      env: { ...process.env, ROSETTA_CHECK: "1", HELPER_START_SECONDS: "2" },
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 20_000,
+    });
+    const out = result.stdout.toString() + result.stderr.toString();
+    expect(Date.now() - started, out).toBeLessThan(6000);
+    expect(result.exitCode, out).toBe(1);
+    expect(out).toContain(
+      "The bundled 1Password helper did not answer hello natively within 2 s: nothing",
+    );
+  },
+  30_000,
+);
+
+test.skipIf(!appleSilicon)(
+  "without ROSETTA_CHECK the helper is not started",
+  () => {
+    const result = verify(appWithStandInHelper("arm64"), "arm64");
+    expect(result.code, result.out).toBe(0);
+    expect(result.out).not.toContain("answered hello");
+  },
+);
+
+/**
+ * The Rosetta check with `arch` replaced by a stand-in, so it runs on a Mac without Rosetta too.
+ * The stand-in says Rosetta is there unless NO_ROSETTA is set. For the helper it answers ANSWER, but
+ * only to a request that is exactly `{"op":"hello"}`; STAND_IN=hang and STAND_IN=refuse act as the
+ * compiled stand-in does.
+ */
+function rosettaCheck(env: Record<string, string>) {
+  const bin = temp();
+  writeFileSync(
+    join(bin, "arch"),
+    `#!/bin/bash
+shift
+case "$1" in
+  /usr/bin/true) [ -z "$NO_ROSETTA" ] ;;
+  */openbot-1password)
+    case "$STAND_IN" in
+      hang) exec sleep 60 ;;
+      refuse) echo "stand-in: refused to start" >&2; exit 1 ;;
+    esac
+    IFS= read -r line
+    if [ "$line" = '{"op":"hello"}' ]; then
+      printf '%s\\n' "$ANSWER"
+    else
+      printf '%s\\n' '{"error":{"kind":"bad_request"}}'
+    fi
+    ;;
+  *) exit 0 ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+  const dir = app("x86_64");
+  // No Node to start, so only the helper goes through the stand-in.
+  rmSync(join(dir, "Contents/Resources/cli-bundle/runtime/node"));
+  machO(join(dir, HELPER), "x86_64");
+  return verifyStarting(dir, "x86_64", {
+    PATH: `${bin}:${process.env.PATH}`,
+    ...env,
+  });
+}
+
+test.skipIf(!appleSilicon)(
+  "the Rosetta check passes a helper that answers hello",
+  () => {
+    const result = rosettaCheck({ ANSWER: '{"ok":{"protocol":1,"sdk":"x"}}' });
+    expect(result.code, result.out).toBe(0);
+    expect(result.out).toContain(
+      'The bundled 1Password helper runs as x86_64 under Rosetta and answered hello: {"ok":{"protocol":1,"sdk":"x"}}',
+    );
+  },
+);
+
+test.skipIf(!appleSilicon)(
+  "the Rosetta check fails a helper that does not answer hello",
+  () => {
+    const result = rosettaCheck({ ANSWER: '{"error":{"kind":"bad_request"}}' });
+    expect(result.code).toBe(1);
+    expect(result.out).toContain(
+      "The bundled 1Password helper did not answer hello under Rosetta",
+    );
+  },
+);
+
+// The app speaks protocol 1 (protocol::PROTOCOL in src-tauri/src/onepassword/protocol.rs). A helper
+// that answers hello with another protocol would be refused by the app, so the check refuses it.
+test.skipIf(!appleSilicon)(
+  "the Rosetta check fails a helper that answers hello with another protocol",
+  () => {
+    for (const answer of [
+      '{"ok":{"protocol":99,"sdk":"x"}}',
+      '{"ok":{"protocol":10,"sdk":"x"}}',
+      '{"ok":{"protocol":"1","sdk":"x"}}',
+      '{"ok":{"protocol":1',
+    ]) {
+      const result = rosettaCheck({ ANSWER: answer });
+      expect(result.code, result.out).toBe(1);
+      expect(result.out).toContain(
+        `The bundled 1Password helper did not answer hello with protocol 1 under Rosetta: ${answer}`,
+      );
+    }
+  },
+);
+
+test.skipIf(!appleSilicon)(
+  "the Rosetta check fails a helper that answers nothing, with what it said",
+  () => {
+    const result = rosettaCheck({ STAND_IN: "refuse" });
+    expect(result.code).toBe(1);
+    expect(result.out).toContain(
+      "The bundled 1Password helper did not answer hello under Rosetta: nothing (it said: stand-in: refused to start)",
+    );
+  },
+);
+
+test.skipIf(!appleSilicon)(
+  "the Rosetta check stops a helper that never answers",
+  () => {
+    const started = Date.now();
+    const result = rosettaCheck({
+      STAND_IN: "hang",
+      HELPER_START_SECONDS: "1",
+    });
+    expect(result.code).toBe(1);
+    expect(result.out).toContain(
+      "The bundled 1Password helper did not answer hello under Rosetta within 1 s: nothing",
+    );
+    expect(Date.now() - started).toBeLessThan(4000);
+  },
+);
+
+test.skipIf(!appleSilicon)(
+  "with ROSETTA_CHECK=1 and no Rosetta, the helper check warns that it did not run",
+  () => {
+    const result = rosettaCheck({ NO_ROSETTA: "1" });
+    expect(result.code, result.out).toBe(0);
+    expect(result.out).toContain(
+      "::warning::Rosetta is not available here, so the bundled 1Password helper was not started.",
+    );
+  },
+);

@@ -1864,26 +1864,27 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
      */
     const appBehind =
       !localStarting && !installingAfresh && appTooOld(displayedFailure);
+    /*
+     * Every screen here is the app's shell: the sidebar names the task and holds its stages, and
+     * the page holds what is happening now. While it runs, the page is the operation and the task
+     * is the heading. Once it stops, the page leads with what stopped and what to do, and the
+     * sidebar keeps the task's name over its stages.
+     */
+    const operating = localStarting || installingAfresh;
+    const task =
+      updatingSelf || roomShort ? "Updating OpenBot" : "Starting OpenBot";
     return (
       <SetupPage
-        className={updatingSelf ? "update-layout" : "returning-layout"}
+        className={`restart-layout ${operating ? "update-layout" : "returning-layout"}`}
+        headed={!operating}
         rail={
-          updatingSelf && (
-            <aside className="rail update-history" aria-label="Update progress">
-              <Lockup />
-              <header>
-                <h1 className="rail-title">Updating OpenBot</h1>
-                <p className="update-scope">On this computer</p>
-              </header>
-              <SetupProgress
-                steps={local.steps.filter((row) => !row.note && !row.pending)}
-                label="Update stages"
-                showElapsed={false}
-                quiet
-              />
-              <div className="rail-foot">OpenBot (Self-Contained)</div>
-            </aside>
-          )
+          <TaskRail
+            task={task}
+            headed={operating}
+            label={updatingSelf ? "Update progress" : "OpenBot progress"}
+            stagesLabel={updatingSelf ? "Update stages" : "Stages"}
+            steps={local.steps.filter((row) => !row.note && !row.pending)}
+          />
         }
         heading={
           updatingSelf
@@ -1903,8 +1904,9 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           (localStarting || installingAfresh
             ? // No time of its own: the card under it says how long is left, from how long each
               // part takes. "This usually takes a minute or two" sat over "About 3 minutes left"
-              // on Windows G, and the start took four.
-              "OpenBot is getting ready and opens by itself."
+              // on Windows G, and the start took four. It says everything runs here, so the wait has a
+              // reason, in the setup screens' plain words: never "backend" (`TECHNICAL` in the tests).
+              "Everything OpenBot needs runs on your computer. OpenBot opens by itself when it's ready."
             : roomShort
               ? resourcesShortSaid(roomShort)
               : "Your installation and saved connections are ready to reopen.")
@@ -1920,7 +1922,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         {freshInstall || appBehind || (
           <LocalIntelligence
             sequence={local}
-            presentation={updatingSelf ? "rail" : "default"}
+            presentation="rail"
             offerStart
             handOff={handOff}
             open={steps}
@@ -2025,7 +2027,11 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
                 ? "OpenBot is ready on this computer."
                 : leftoverVolumes.length > 0
                   ? "OpenBot starts once you choose what happens to the data a previous installation left."
-                  : "OpenBot is setting up on this computer. This can take a few minutes."}
+                  : // Not "setting up" over a failure: it isn't, and the line pushed Retry below
+                    // the fold at the window's smallest size.
+                    local.stopped && (startFailure ?? local.problem)
+                    ? "OpenBot didn't start. See what to do below."
+                    : "OpenBot is setting up on this computer. This can take a few minutes."}
             </p>
           </header>
           <div className="setup-body">
@@ -2150,6 +2156,20 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   );
   return (
     <SetupPage
+      className="restart-layout returning-layout"
+      headed
+      rail={
+        displayedFailure && steps.length > 0 ? (
+          <TaskRail
+            task="Starting OpenBot"
+            label="OpenBot progress"
+            stagesLabel="Stages"
+            steps={steps}
+          />
+        ) : (
+          <TaskRail label="OpenBot" />
+        )
+      }
       footer={statusActions}
       heading={
         forSecurity(displayedFailure) && displayedFailure
@@ -2181,11 +2201,16 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
       {/* The start's rows only when something failed, to show where. Once OpenBot runs they are
           all done, and they flashed for the moment before it opened with the native side's own
           words ("settings written, credentials stored"). */}
+      {/* The rows are in the sidebar; the page keeps only the one that did not finish. */}
       {appTooOld(displayedFailure) && displayedFailure ? (
         <AppTooOld problem={displayedFailure} headed={false} />
       ) : (
         <>
-          {displayedFailure && <SetupProgress steps={steps} />}
+          {displayedFailure && (
+            <SetupProgress
+              steps={steps.filter((row) => !(row.ok && !row.running))}
+            />
+          )}
           {displayedFailure && <Failure problem={displayedFailure} />}
         </>
       )}
@@ -2196,6 +2221,61 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           first in the card it opened the card on a line with nothing above it. */}
       {returningToInstallation && appUpdates}
     </SetupPage>
+  );
+}
+
+/**
+ * The sidebar of a screen about OpenBot on this computer once it is set up: starting it, updating
+ * it, or it running. It names the task over its stages, and the page beside it says what is
+ * happening now. `headed`: the task is the screen's heading, while it runs; once it stops, the page
+ * has a heading of its own. Without a task, only the name of what runs here, at the foot.
+ */
+function TaskRail({
+  task,
+  headed = false,
+  label,
+  stagesLabel,
+  steps = [],
+}: {
+  task?: string;
+  headed?: boolean;
+  label: string;
+  stagesLabel?: string;
+  steps?: Progress[];
+}) {
+  const Title = headed ? "h1" : "p";
+  return (
+    <aside className="rail update-history" aria-label={label}>
+      <Lockup />
+      {task && (
+        <>
+          <header>
+            <Title className="rail-title">{task}</Title>
+            <p className="update-scope">On this computer</p>
+          </header>
+          {/* Names and where each stands only: what a row says, its download and its action are
+              the page's. */}
+          <SetupProgress
+            steps={steps.map(
+              ({ step, ok, running, position, waiting, paused, note }) => ({
+                step,
+                ok,
+                running,
+                position,
+                waiting,
+                paused,
+                note,
+                detail: "",
+              }),
+            )}
+            label={stagesLabel}
+            showElapsed={false}
+            quiet
+          />
+        </>
+      )}
+      <div className="rail-foot">OpenBot (Self-Contained)</div>
+    </aside>
   );
 }
 

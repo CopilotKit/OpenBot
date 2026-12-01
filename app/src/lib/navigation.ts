@@ -5,7 +5,7 @@ import {
   IconSettings,
   IconShieldLock,
   IconUsersGroup,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
@@ -27,7 +27,7 @@ import { primitive } from "@/lib/primitives";
  * `account` ones in the menu under the person's name. A skin may group them its own way.
  *
  * The primary entries are what a person makes and comes back to: their Bots, then the every-Bot
- * pages of Routines, Memory, Skills and Apps (Connections: the apps a Bot reaches as you), in the
+ * pages of Routines, Memory, Skills and Apps (at /connections: the apps a Bot reaches as you), in the
  * order of `lib/primitives.ts`. Each is somebody's own, so none is inside Admin. What is set once
  * for every Bot (the computer, approvals, activity) is in Settings, and a Bot's own is on its page
  * (`docs/how-openbot-works.md`).
@@ -123,7 +123,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
   },
   {
     id: "connections",
-    label: "Connections",
+    label: primitive("apps").label,
     to: "/connections",
     icon: IconPlug,
     section: "primary",
@@ -207,9 +207,18 @@ export function useNavigationItems(): readonly NavigationItem[] {
     capabilities?.edition ?? "team",
     capabilities?.hostedSignIn === true,
   );
-  return capabilities
-    ? items
-    : items.filter(
-        (item) => item.kind === "dialog" || !(item.memoryOnly || item.teamOnly),
-      );
+  return capabilities ? items : beforeCapabilities(items);
+}
+
+/**
+ * What the main menu lists before the edition is known: without the destinations that wait for it
+ * (Memory, Teams). The frame drawn during the sign-in checks lists the same, so its strip has the
+ * rows the real one starts with.
+ */
+export function beforeCapabilities(
+  items: readonly NavigationItem[],
+): readonly NavigationItem[] {
+  return items.filter(
+    (item) => item.kind === "dialog" || !(item.memoryOnly || item.teamOnly),
+  );
 }

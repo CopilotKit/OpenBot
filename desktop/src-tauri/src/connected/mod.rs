@@ -39,6 +39,9 @@ pub const CLIENT_ID: &str = "openbot-desktop-oauth";
 pub enum Kind {
     AddressInvalid,
     Unreachable,
+    /// That OpenBot answered, and is over its limit for now (429, `rate_limited`). Not
+    /// `Unreachable`, and never a sign-in that ended: the window offers Try again.
+    Busy,
     NotOpenBot,
     SinglePerson,
     TooOld,
@@ -59,6 +62,7 @@ impl Kind {
         match self {
             Kind::AddressInvalid => "address-invalid",
             Kind::Unreachable => "unreachable",
+            Kind::Busy => "busy",
             Kind::NotOpenBot => "not-openbot",
             Kind::SinglePerson => "single-person",
             Kind::TooOld => "too-old",
@@ -80,6 +84,10 @@ impl Kind {
                 .into(),
             Kind::Unreachable => format!(
                 "OpenBot couldn't reach {host}. Check the address and your network, then try again."
+            ),
+            Kind::Busy => format!(
+                "The OpenBot at {host} is getting a lot of requests right now. Try again in a \
+                 moment."
             ),
             Kind::NotOpenBot => format!(
                 "There's no OpenBot at {host}. Check the address with whoever runs your OpenBot."
@@ -133,6 +141,7 @@ pub fn kind_of(problem: &Problem) -> Option<Kind> {
     [
         Kind::AddressInvalid,
         Kind::Unreachable,
+        Kind::Busy,
         Kind::NotOpenBot,
         Kind::SinglePerson,
         Kind::TooOld,

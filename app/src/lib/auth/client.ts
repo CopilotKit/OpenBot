@@ -16,6 +16,7 @@ export const authClient = createAuthClient({
 /** What each provider is called on the button, since none of them are called by their id. */
 const PROVIDER_NAMES: Record<AuthProviderId, string> = {
   google: "Google",
+  apple: "Apple",
   microsoft: "Microsoft",
   okta: "Okta",
 };
@@ -30,7 +31,7 @@ type SocialResult = { error?: { message?: string } | null };
 /**
  * Start sign-in with one provider.
  *
- * One call for all three, including Okta. Okta is served by the generic OAuth plugin rather than as
+ * One call for every provider, including Okta. Okta is served by the generic OAuth plugin rather than as
  * a named provider, but the plugin registers under a provider id like any other, so the browser does
  * not need to know which kind it is asking for. Keeping that distinction on the server is the point:
  * a deployment can gain a provider without the app being rebuilt.

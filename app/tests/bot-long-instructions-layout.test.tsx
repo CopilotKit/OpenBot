@@ -1,18 +1,19 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * A Bot's instructions at the most they take, 5000 characters, in a real browser, in light and
- * dark, wide and on a phone: its Setup page, the What it does dialog holding all 5000, the same
- * dialog refusing a 5001st, and the New Bot sheet's Instructions holding 5000.
+ * dark, wide and on a phone: its Setup page, What it does's own screen holding all 5000, the same
+ * screen refusing a 5001st, and the New Bot sheet's Instructions holding 5000.
  *
  * Drawn from bot-long-instructions-layout.fixture.tsx, styled by the app's stylesheet: the page never
- * scrolls sideways, the dialog stays inside the window with Save in view, and the refusal is shown
- * where it can be read.
+ * scrolls sideways, the form fits the window with Save in view, and the refusal is shown where it
+ * can be read.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/bot-long-instructions-layout.test.tsx
  *
@@ -188,7 +189,7 @@ async function shoot(page: Page, file: string) {
   await page.screenshot({ path: join(shots, file) });
 }
 
-/** Whether the page scrolls sideways, and the dialog's place, Save's and the refusal's. */
+/** Whether the page scrolls sideways, and the field's form's place, Save's and the refusal's. */
 function measure(page: Page) {
   return page.evaluate(() => {
     const inside = (element: Element | null | undefined) => {
@@ -202,27 +203,21 @@ function measure(page: Page) {
         box.bottom <= innerHeight
       );
     };
-    const dialog = document.querySelector("[role=dialog]");
-    const save = [...(dialog?.querySelectorAll("button") ?? [])].find(
+    const form = document.querySelector("form");
+    const save = [...(form?.querySelectorAll("button") ?? [])].find(
       (button) => button.textContent === "Save",
     );
-    const alert = dialog?.querySelector("[role=alert]");
-    // Seen in the body's scrolled view, not under the footer or above the header.
-    const body = dialog?.querySelector("[data-slot=dialog-body]");
-    const bodyBox = body?.getBoundingClientRect();
-    const alertBox = alert?.getBoundingClientRect();
+    const alert = form?.querySelector("[role=alert]");
+    // The form fits the window's width; Save and the refusal are where they can be read.
+    const formBox = form?.getBoundingClientRect();
     return {
       sideways:
         document.documentElement.scrollWidth > innerWidth ||
         document.body.scrollWidth > innerWidth,
-      dialogInside: inside(dialog),
+      formInside: !!formBox && formBox.left >= 0 && formBox.right <= innerWidth,
       saveInside: inside(save),
       alert: alert?.textContent ?? null,
-      alertSeen:
-        !!alertBox &&
-        !!bodyBox &&
-        alertBox.top >= bodyBox.top - 1 &&
-        alertBox.bottom <= bodyBox.bottom + 1,
+      alertSeen: inside(alert),
     };
   });
 }
@@ -235,7 +230,7 @@ describe.skipIf(!asked)("a Bot's instructions at 5000 characters", () => {
 
         test(`Setup holds them, and What it does saves all 5000 and refuses a 5001st, in ${engine}, ${theme}, ${window.width}px`, async () => {
           const page = await open(engine, theme, window, "setup");
-          const row = page.getByRole("button", { name: /^What it does/ });
+          const row = page.getByRole("link", { name: /^What it does/ });
           await row.waitFor();
           await styled(page);
           expect((await measure(page)).sideways).toBe(false);
@@ -248,7 +243,7 @@ describe.skipIf(!asked)("a Bot's instructions at 5000 characters", () => {
           expect(await field.inputValue()).toHaveLength(5000);
           const editing = await measure(page);
           expect(editing.sideways).toBe(false);
-          expect(editing.dialogInside).toBe(true);
+          expect(editing.formInside).toBe(true);
           expect(editing.saveInside).toBe(true);
           await shoot(page, `what-it-does-5000-${at}.png`);
 
@@ -268,8 +263,51 @@ describe.skipIf(!asked)("a Bot's instructions at 5000 characters", () => {
 
           await field.press("Backspace");
           await page.getByRole("button", { name: "Save" }).click();
-          await page.getByRole("dialog").waitFor({ state: "hidden" });
+          // Saved, back on Setup.
+          await row.waitFor();
           expect((await measure(page)).sideways).toBe(false);
+          await page.close();
+        }, 90_000);
+
+        /*
+         * The address step of a connected agent, with the hint that says how to give the Bot its
+         * full role and tool guidance under the address. It wraps inside the sheet, on a phone as
+         * well, and its links are there to press.
+         */
+        test(`New Bot's address step says how to give the Bot its full role and tool guidance, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          const page = await open(engine, theme, window, "new-bot");
+          const name = page.getByLabel("Name");
+          await name.waitFor();
+          await name.fill("Expense Review");
+          // Styled first: unstyled, the sheet's backdrop lies over everything and takes the press.
+          await styled(page);
+          await page
+            .getByRole("button", { name: /^Bring your own agent/ })
+            .click();
+          const langChain = page.getByRole("button", { name: /^LangChain/ });
+          await langChain.waitFor();
+          await styled(page);
+          await langChain.click();
+          const address = page.getByLabel("Agent address");
+          await address.waitFor();
+          await address.fill("https://agent.example.com/ag-ui");
+          await styled(page);
+          await shoot(page, `new-bot-address-${at}.png`);
+          const hint = page.getByText(/your agent has to trust OpenBot/);
+          await hint.waitFor({ timeout: 5_000 });
+          const placed = await hint.evaluate((element) => {
+            const box = element.getBoundingClientRect();
+            return {
+              inside: box.left >= 0 && box.right <= innerWidth,
+              sideways:
+                document.documentElement.scrollWidth > innerWidth ||
+                document.body.scrollWidth > innerWidth,
+            };
+          });
+          expect(placed).toEqual({ inside: true, sideways: false });
+          expect(
+            await page.getByRole("link", { name: "LangGraph" }).isVisible(),
+          ).toBe(true);
           await page.close();
         }, 90_000);
 

@@ -1,4 +1,5 @@
-import type { ReactNode, SyntheticEvent } from "react";
+import { type ReactNode, type SyntheticEvent, useState } from "react";
+import { IconChevronRight } from "@/components/icons";
 import { useToolPlace } from "@/lib/copilot/tool-place";
 
 /**
@@ -45,8 +46,14 @@ export function ToolLine({
   bare,
   detailOnOneLine,
   openKey,
+  live,
   children,
 }: {
+  /**
+   * What is under way right now, shown beneath the line while it is folded and hidden once it is
+   * opened, where the full list says the same and more. Only for a line that opens.
+   */
+  live?: ReactNode;
   /** Drawn before the label, small and muted. A group of steps puts its kinds here. */
   icon?: ReactNode;
   /** What was done, in a couple of words: "Searched Slack", "Filled in", "Read the page". */
@@ -109,6 +116,10 @@ export function ToolLine({
 }) {
   const place = useToolPlace();
   const key = openKey ?? place?.toolCallId;
+  // Whether the line is folded, for what it shows beneath itself only then (`live`).
+  const [folded, setFolded] = useState(
+    () => !(key !== undefined && opened.has(key)),
+  );
   const tone = refused
     ? "text-destructive"
     : failed
@@ -171,18 +182,24 @@ export function ToolLine({
     </span>
   );
 
-  if (!children) return <div className="my-1.5">{text}</div>;
+  /*
+   * Laid out as the summary of a line that opens is, so a line that comes to open once its step
+   * is done (a page read, then the pages it read) does not move. As a block, a line with an icon
+   * taller than its words sat two or three pixels lower than the same line opening to something.
+   */
+  if (!children) return <div className="my-1.5 flex min-w-0">{text}</div>;
 
-  const remember = key
-    ? (event: SyntheticEvent<HTMLDetailsElement>) => {
-        if (event.currentTarget.open) opened.add(key);
-        else opened.delete(key);
-      }
-    : undefined;
+  const remember = (event: SyntheticEvent<HTMLDetailsElement>) => {
+    const open = event.currentTarget.open;
+    setFolded(!open);
+    if (!key) return;
+    if (open) opened.add(key);
+    else opened.delete(key);
+  };
 
-  return (
+  const line = (
     <details
-      className="tool-line my-1.5 min-w-0"
+      className={`tool-line min-w-0 ${live ? "mt-1.5" : "my-1.5"}`}
       // Folded until the person opens it, and open again if it is drawn anew while they read it.
       open={key !== undefined && opened.has(key)}
       onToggle={remember}
@@ -191,12 +208,12 @@ export function ToolLine({
        * Native <details> owns expansion because SDK tool renderers can be re-invoked independently
        * of this component's React state.
        */}
-      <summary className="flex cursor-pointer list-none items-baseline gap-1.5">
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
         <span
           aria-hidden
-          className="tool-line-chevron shrink-0 text-xs text-muted-foreground transition-transform"
+          className="tool-line-chevron shrink-0 text-muted-foreground motion-safe:transition-transform"
         >
-          ▸
+          <IconChevronRight className="size-3.5" />
         </span>
         {text}
       </summary>
@@ -205,10 +222,18 @@ export function ToolLine({
        * server wrote for a model, so its `#` is a section marker rather than a page title.
        */}
       <div
-        className={`mt-2 border-l pl-3 text-xs ${bare ? "" : "max-h-80 overflow-auto"} [&_h1]:text-sm [&_h2]:text-xs [&_h3]:text-xs [&_h4]:text-xs [&_h1]:font-medium [&_h2]:font-medium [&_h3]:font-medium`}
+        className={`mt-2 border-border border-l pl-3 text-xs ${bare ? "" : "max-h-80 overflow-auto"} [&_h1]:text-sm [&_h2]:text-xs [&_h3]:text-xs [&_h4]:text-xs [&_h1]:font-medium [&_h2]:font-medium [&_h3]:font-medium`}
       >
         {children}
       </div>
     </details>
+  );
+  if (!live) return line;
+  // Only while folded: opened, the line's own rows say the same, and nothing is said twice.
+  return (
+    <div className="mb-1.5 min-w-0">
+      {line}
+      {folded ? <div className="mt-1">{live}</div> : null}
+    </div>
   );
 }

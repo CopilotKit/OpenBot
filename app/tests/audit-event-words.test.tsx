@@ -287,6 +287,24 @@ test("an owner giving their Bot an app, and taking it back, reads as that", asyn
   expect(view.container.textContent).not.toContain("Share");
 });
 
+/*
+ * Only an admin can share a Bot that runs on its own server with everyone. A member's attempt is
+ * refused, and the row reads as what they asked for, drawn as blocked.
+ */
+test("a member's refused share of a Bot on its own server reads in words, as blocked", async () => {
+  const view = await renderAs("team", [
+    row("s1", 42, "bot.share_refused", "agent", {
+      attempt: "publish",
+      host: "agent.example.com",
+    }),
+  ]);
+  expect(whats(view.container).map((line) => line.textContent)).toEqual([
+    "Share a Bot with everyone",
+  ]);
+  const decision = view.container.querySelector("tbody [data-column=decision]");
+  expect(decision?.textContent).toContain("Blocked");
+});
+
 /**
  * A real-product pass read "Started by a person" on every row a person started, with nobody named,
  * and searching the person's email found nothing. The server sends who in `payload.by`.

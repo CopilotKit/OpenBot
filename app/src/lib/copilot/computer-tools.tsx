@@ -5,19 +5,22 @@ import {
   SEND_FILE_TOOL,
   SEND_FILE_TOOL_DESCRIPTION,
 } from "@openbot/shared/send-file";
+import { useContext } from "react";
 import { z } from "zod";
 import { SentFileCard } from "@/components/channels/sent-file-card";
 import { ToolLine } from "@/components/channels/tool-line";
 import { ComputerView } from "@/components/computer/computer-view";
 import { HelpRequestCard } from "@/components/computer/help-request-card";
 import {
-  commandStatus,
+  commandCall,
+  STILL_STARTING_DETAIL,
   TerminalStep,
 } from "@/components/computer/terminal-block";
+import { TurnInFlightContext } from "@/components/gallery/streaming";
 import { reportBotDecline } from "@/lib/api/generated/bots/bots";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
-import { noteBrowsed, outputOf, readOutcome } from "@/lib/computers/activity";
-import { callComputer, stepOf, type ToolOutcome } from "@/lib/computers/call";
+import { noteBrowsed, readOutcome } from "@/lib/computers/activity";
+import { callComputer, stepOf } from "@/lib/computers/call";
 import { type ControlState, readControl } from "@/lib/computers/control";
 import {
   runBrowserRead,
@@ -72,6 +75,29 @@ async function waitForSecret(
     await new Promise((resolve) => setTimeout(resolve, WAIT_POLL_MS));
   }
   return "gave up";
+}
+
+/**
+ * A command's line, running only while its turn is. The SDK's status says `inProgress` for any call
+ * with no answer, so a command whose turn the person stopped read "Running a command" for good; with
+ * its turn over and no answer, it was stopped under way (`commandCall`).
+ */
+function CommandLine({
+  computerId,
+  command,
+  result,
+}: {
+  computerId: string | undefined;
+  command: unknown;
+  result: string | undefined;
+}) {
+  const live = useContext(TurnInFlightContext);
+  return (
+    <TerminalStep
+      computerId={computerId}
+      {...commandCall(command, result, live)}
+    />
+  );
 }
 
 /** What a computer tool's render can read back out of its own result. */
@@ -177,9 +203,6 @@ function ActionLine({
     />
   );
 }
-
-/** What a line says about a call that waited on a computer still starting. */
-const STILL_STARTING_DETAIL = "The computer is still starting.";
 
 /**
  * What a refused step's line says after its words: what it was aimed at, then why it did not
@@ -894,44 +917,20 @@ export function ComputerTools() {
         { method: "POST", body: input, step: stepOf({ agent, toolCall }) },
         signal,
       ),
-    render: ({ args, result, status }) => {
-      const outcome = outcomeOf(result);
-      /*
-       * One line saying what ran, folded like every step of a Bot's work, which opens to a terminal
-       * block: the prompt and the command, the end of what it printed (the rest folds away), and how
-       * it exited, clicking through to the live terminal in the Computer panel. This ran on a machine
-       * holding somebody's logins, so what it printed is always reachable here rather than taken on
-       * the model's word.
-       */
-      const byYou = byPerson(outcome);
-      const refused = outcome.refused === true;
-      return (
-        <TerminalStep
-          command={typeof args?.command === "string" ? args.command : ""}
-          computerId={bot.current}
-          output={
-            refused
-              ? outcomeForPerson(String(outcome.reason ?? ""))
-              : stillStarting(outcome)
-                ? STILL_STARTING_DETAIL
-                : outputOf(outcome as ToolOutcome)
-          }
-          status={commandStatus({
-            running: status !== "complete",
-            starting: stillStarting(outcome),
-            refused,
-            declined: outcome.declined === true,
-            byYou,
-            ...(typeof outcome.exitCode === "number"
-              ? { exitCode: outcome.exitCode }
-              : {}),
-            timedOut: outcome.timedOut === true,
-            failed: didNotWork(outcome),
-          })}
-          truncated={outcome.truncated === true}
-        />
-      );
-    },
+    /*
+     * One line saying what ran, folded like every step of a Bot's work, which opens to a terminal
+     * block: the prompt and the command, the end of what it printed (the rest folds away), and how
+     * it exited, clicking through to the live terminal in the Computer panel. This ran on a machine
+     * holding somebody's logins, so what it printed is always reachable here rather than taken on
+     * the model's word. Beside other steps it is one row of their folded line (`ToolActivity`).
+     */
+    render: ({ args, result }) => (
+      <CommandLine
+        command={args?.command}
+        computerId={bot.current}
+        result={result}
+      />
+    ),
   });
 
   useFrontendTool({

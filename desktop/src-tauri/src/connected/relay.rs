@@ -46,6 +46,11 @@ the page sees only the answer (`Forward::send`).
 The access token is replaced shortly before it ends, and when that OpenBot answers 401 to a request
 with no body the request is sent once more with a new one. When the refresh itself is refused the
 sign-in is over: the relay says so once (`Ended::SessionEnded`) and stops answering.
+
+A 429 from OpenBot (over its limit for a person, an API key or an organization) is an answer like
+any other: passed to the page as it came, status, `Retry-After` and body, and never said to the
+shell as `Ended::Unreachable`. A refresh answered 429 keeps the sign-in, and the page is answered a
+429 of the same shape (`over_the_limit`) until the wait OpenBot gave is over (`rate_limited`).
 */
 
 use super::sign_in::Session;
@@ -532,7 +537,7 @@ async fn answer(mut request: Request<Incoming>, shared: Arc<Shared>) -> Response
     let access = if signed_in {
         match token(&shared, None).await {
             Ok(access) => Some(access),
-            Err((status, said)) => return plain(status, said),
+            Err(answer) => return *answer,
         }
     } else {
         None
@@ -586,7 +591,7 @@ async fn answer(mut request: Request<Incoming>, shared: Arc<Shared>) -> Response
                 };
             }
             Ok(_) => {}
-            Err((status, said)) => return plain(status, said),
+            Err(answer) => return *answer,
         }
     }
 
@@ -749,28 +754,65 @@ fn closed_unanswered(error: &reqwest::Error) -> bool {
 }
 
 /// An access token, off the async threads: a refresh is a blocking request. On a sign-in that has
-/// ended, the relay says so and stops; the page is answered 401.
+/// ended, the relay says so and stops; the page is answered 401. Over its limit, the OpenBot
+/// answered the refresh 429: the page is answered 429 as the OpenBot answers one (`over_the_limit`),
+/// and nothing is said to the shell, because the connection is fine.
 async fn token(
     shared: &Arc<Shared>,
     refused: Option<String>,
-) -> Result<String, (StatusCode, &'static str)> {
+) -> Result<String, Box<Response<Body>>> {
     let session = shared.session.clone();
     let got = tokio::task::spawn_blocking(move || match refused {
         Some(used) => session.after_refused(&used),
         None => session.access(),
     })
     .await;
-    match got {
-        Ok(Ok(access)) => Ok(access),
+    let answer = match got {
+        Ok(Ok(access)) => return Ok(access),
         Ok(Err(problem)) if kind_of(&problem) == Some(Kind::SessionEnded) => {
             end_session(shared);
-            Err((StatusCode::UNAUTHORIZED, "The sign-in has ended."))
+            plain(StatusCode::UNAUTHORIZED, "The sign-in has ended.")
+        }
+        Ok(Err(problem)) if kind_of(&problem) == Some(Kind::Busy) => {
+            over_the_limit(shared.session.busy_for())
         }
         Ok(Err(_)) | Err(_) => {
             say_unreachable(shared);
-            Err((StatusCode::BAD_GATEWAY, "OpenBot could not be reached."))
+            plain(StatusCode::BAD_GATEWAY, "OpenBot could not be reached.")
         }
-    }
+    };
+    Err(Box::new(answer))
+}
+
+/// The page's answer when the OpenBot is over its limit for the refresh its request needed: a 429
+/// shaped as the OpenBot's own (`application/problem+json`, `code: RATE_LIMITED`, `Retry-After` in
+/// whole seconds), so the page waits and asks again exactly as it does for one the OpenBot sent.
+fn over_the_limit(left: Option<Duration>) -> Response<Body> {
+    let seconds = left
+        .map_or(crate::rate_limited::UNSAID, |left| {
+            // Whole seconds, rounded up: never sooner than the OpenBot said.
+            Duration::from_secs(left.as_secs() + u64::from(left.subsec_nanos() > 0))
+        })
+        .clamp(crate::rate_limited::AT_LEAST, crate::rate_limited::AT_MOST)
+        .as_secs();
+    let problem = serde_json::json!({
+        "type": "https://open.bot/errors/rate-limited",
+        "title": "Too Many Requests",
+        "status": 429,
+        "code": "RATE_LIMITED",
+        "detail": "OpenBot is getting a lot of requests right now. Try again in a moment.",
+    });
+    Response::builder()
+        .status(StatusCode::TOO_MANY_REQUESTS)
+        .header(header::CONTENT_TYPE, "application/problem+json")
+        .header(header::CACHE_CONTROL, "no-store")
+        .header(header::RETRY_AFTER, seconds.to_string())
+        .body(
+            Full::new(Bytes::from(problem.to_string()))
+                .map_err(|never| match never {})
+                .boxed(),
+        )
+        .expect("a 429 response")
 }
 
 fn end_session(shared: &Arc<Shared>) {
@@ -1392,6 +1434,105 @@ mod tests {
         );
     }
 
+    /// OpenBot over its limit answers 429. That is an answer: the page gets it as it came (status,
+    /// `Retry-After`, the problem), the shell is not told the connection was lost, and the sign-in
+    /// is untouched.
+    #[test]
+    fn a_429_from_openbot_reaches_the_page_as_it_came_and_is_not_a_lost_connection() {
+        let rig = rig();
+        let window = rig.window();
+        rig.openbot.rate_limit(ECHO, 7);
+
+        let answered = window.get(ECHO).send().unwrap();
+        assert_eq!(answered.status(), 429);
+        assert_eq!(answered.headers()["retry-after"], "7");
+        assert_eq!(
+            answered.headers()["content-type"],
+            "application/problem+json"
+        );
+        let problem: serde_json::Value = answered.json().unwrap();
+        assert_eq!(problem["code"], "RATE_LIMITED");
+        assert_eq!(
+            problem["detail"],
+            "Too many call attempts. Try again in a moment."
+        );
+
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(rig.ended.lock().unwrap().is_empty());
+        assert!(rig.store.get(&rig.openbot.address()).unwrap().is_some());
+        rig.openbot.lift_rate_limit(ECHO);
+        window.echo(window.get(ECHO));
+    }
+
+    /*
+     * A refresh answered 429 ended the sign-in: anything but a 5xx from the token endpoint read as
+     * "signed out elsewhere", so the saved sign-in was forgotten and the person had to sign in
+     * again because OpenBot was busy for a few seconds. It is now kept, the page is answered 429
+     * as OpenBot answers one, and the refresh is not asked again before the wait OpenBot gave.
+     */
+    #[test]
+    fn a_refresh_over_the_limit_keeps_the_sign_in_and_the_page_waits_as_openbot_said() {
+        const TOKEN: &str = "/api/auth/oauth2/token";
+        let rig = rig();
+        let window = rig.window();
+        let refreshes = || {
+            rig.openbot
+                .token_requests()
+                .iter()
+                .filter(|request| request["grant_type"] == "refresh_token")
+                .count()
+        };
+        // The sign-in's own code exchange went there before.
+        let asked = || rig.openbot.seen_at(TOKEN).len() - 1;
+        rig.openbot.expire_access_tokens();
+        rig.openbot.rate_limit(TOKEN, 2);
+
+        let answered = window.get(ECHO).send().unwrap();
+        assert_eq!(answered.status(), 429);
+        let wait: u64 = answered.headers()["retry-after"]
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!((1..=2).contains(&wait), "{wait}");
+        assert_eq!(
+            answered.headers()["content-type"],
+            "application/problem+json"
+        );
+        let problem: serde_json::Value = answered.json().unwrap();
+        assert_eq!(problem["code"], "RATE_LIMITED");
+        assert_eq!(problem["status"], 429);
+        assert_eq!(asked(), 1);
+
+        // Asked again at once: answered the same, and the refresh is not asked for again.
+        let again = window.get(ECHO).send().unwrap();
+        assert_eq!(again.status(), 429);
+        assert_eq!(asked(), 1);
+
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(
+            rig.ended.lock().unwrap().is_empty(),
+            "the shell was told {:?}",
+            rig.ended.lock().unwrap()
+        );
+        assert!(
+            rig.store.get(&rig.openbot.address()).unwrap().is_some(),
+            "the saved sign-in was forgotten"
+        );
+
+        // Once the wait is over, the refresh goes through and the page's request with it.
+        rig.openbot.lift_rate_limit(TOKEN);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while rig.session.busy_for().is_some() {
+            assert!(Instant::now() < deadline, "the wait never ended");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        window.echo(window.get(ECHO));
+        assert_eq!(asked(), 2);
+        assert_eq!(refreshes(), 1, "the refresh OpenBot answered");
+        assert!(rig.ended.lock().unwrap().is_empty());
+    }
+
     /// A page in the person's own browser, or another program on this computer, can send a
     /// request to `127.0.0.1:<port>` with the right `Host`. It does not have the run's secret,
     /// so it is refused and OpenBot never hears of it.
@@ -1534,11 +1675,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(config);
     }
 
-    /// Signed out while working in another organisation, then signed in again at the same address:
-    /// the new sign-in's relay names that organisation from its first request, because the app is
-    /// what remembers it (a token remembers nothing). At another address it names none.
+    /// Signed out while working in one organisation, then signed in again at the same address,
+    /// picking another as they sign in: the new sign-in's relay names no organisation from its
+    /// first request, so OpenBot answers in the one they picked, which the token keeps. Naming the
+    /// one from before put them back where they were, whatever they picked. Nor at another address.
     #[test]
-    fn a_new_sign_in_at_the_same_address_names_the_organisation_kept_through_sign_out() {
+    fn a_new_sign_in_names_no_organisation_so_it_works_where_the_person_signed_in() {
         use super::super::choice;
         let openbot = FakeOpenBot::start(Shape::Current);
         let store = in_memory();
@@ -1554,17 +1696,20 @@ mod tests {
         first.sign_out(no_browser).unwrap();
 
         let again = Arc::new(openbot.sign_in(store.clone()));
-        let next = choice::signed_in_at(&choice::read(&config), &openbot.address());
-        assert_eq!(next.organization_id.as_deref(), Some("org_kai"));
+        let next = choice::signed_in_at(&openbot.address());
+        assert_eq!(next.organization_id, None);
+        // Kept as it is told back to the page: the earlier organisation is gone from the record.
+        choice::write(&config, &next).unwrap();
+        assert_eq!(choice::read(&config).organization_id, None);
         let relay = Relay::start(again.clone(), next.organization_id.as_deref(), |_| {}).unwrap();
         let window = enter(&relay);
         let sent = window.echo(window.get(ECHO));
         assert_eq!(
             sent["headers"].get(ORGANIZATION_HEADER.to_ascii_lowercase()),
-            Some(&serde_json::Value::from("org_kai"))
+            None
         );
 
-        let elsewhere = choice::signed_in_at(&choice::read(&config), "https://another.example.com");
+        let elsewhere = choice::signed_in_at("https://another.example.com");
         assert_eq!(elsewhere.organization_id, None);
         let _ = std::fs::remove_dir_all(config);
     }

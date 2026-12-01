@@ -1,0 +1,71 @@
+import { describe, expect, test } from "bun:test";
+import { contrast, hexToRgb, oklchToRgb, over, type Rgb } from "../src/color";
+import { type Mode, scheme, type Token } from "../src/scheme";
+
+/*
+ * Every text color can be read on the surfaces it is set on, and the focus ring can be seen, in
+ * light and in dark (docs/design-system.md, "Check contrast before you choose a color"): 4.5:1 for
+ * text, 3:1 for the ring. A color that fails here is changed in the scheme, never answered with a
+ * second token for "the same color, as text".
+ *
+ * WCAG 2's relative luminance and contrast ratio (tokens/src/color.ts), on the scheme's sRGB
+ * values. A translucent color (the selected sidebar row's tint) is laid over the surface it sits
+ * on first.
+ */
+
+const TEXT = 4.5;
+const NON_TEXT = 3;
+
+/** [what is read, the surfaces it is read on (a translucent one over the one after it), minimum] */
+const PAIRS: [Token, Token[], number][] = [
+  ["foreground", ["background"], TEXT],
+  ["card-foreground", ["card"], TEXT],
+  ["popover-foreground", ["popover"], TEXT],
+  ["primary-foreground", ["primary"], TEXT],
+  ["secondary-foreground", ["secondary"], TEXT],
+  ["accent-foreground", ["accent"], TEXT],
+  ["muted-foreground", ["background"], TEXT],
+  ["muted-foreground", ["card"], TEXT],
+  ["muted-foreground", ["muted"], TEXT],
+  ["destructive", ["background"], TEXT],
+  ["destructive", ["card"], TEXT],
+  ["success", ["background"], TEXT],
+  ["success", ["card"], TEXT],
+  ["warning", ["background"], TEXT],
+  ["warning", ["card"], TEXT],
+  ["sidebar-foreground", ["sidebar"], TEXT],
+  ["sidebar-primary-foreground", ["sidebar-primary"], TEXT],
+  ["sidebar-accent-foreground", ["sidebar-accent", "sidebar"], TEXT],
+  ["ring", ["background"], NON_TEXT],
+  ["ring", ["card"], NON_TEXT],
+  ["sidebar-ring", ["sidebar"], NON_TEXT],
+];
+
+function surface(mode: Mode, layers: Token[]): Rgb {
+  const colors = layers.map((token) => oklchToRgb(scheme[mode][token]));
+  return colors.reduceRight((under, top) => over(top, under));
+}
+
+describe("the scheme's contrast", () => {
+  test("the measure agrees with WCAG's own examples", () => {
+    expect(contrast(hexToRgb("#000000"), hexToRgb("#ffffff"))).toBeCloseTo(
+      21,
+      5,
+    );
+    expect(contrast(hexToRgb("#767676"), hexToRgb("#ffffff"))).toBeCloseTo(
+      4.54,
+      2,
+    );
+  });
+
+  for (const mode of ["light", "dark"] as const) {
+    test.each(PAIRS)(
+      `${mode}: %s on %p reaches %d:1`,
+      (text, layers, minimum) => {
+        const ground = surface(mode, layers);
+        const ink = over(oklchToRgb(scheme[mode][text]), ground);
+        expect(contrast(ink, ground)).toBeGreaterThanOrEqual(minimum);
+      },
+    );
+  }
+});

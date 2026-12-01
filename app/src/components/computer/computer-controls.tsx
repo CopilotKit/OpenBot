@@ -1,7 +1,8 @@
-import { IconDeviceDesktop } from "@tabler/icons-react";
+import { IconDeviceDesktop } from "@/components/icons";
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { useComputerControl } from "@/lib/computers/use-control";
+import { useComputerInUse } from "./use-computer-in-use";
 
 /** The same ownership action appears in chat, the computer sidebar, and the full-size viewer. */
 export function ComputerControlButton({
@@ -49,7 +50,9 @@ export function ComputerControlButton({
 
 /**
  * The header's way into the Computer: an icon that opens and closes it, with a dot when the
- * Computer wants the person. Taking and handing back control happen inside the Computer, where the
+ * Computer wants the person, and a green one, pulsing, while the Bot is using it
+ * (`useComputerInUse`). Using it never opens the Computer: that took the conversation away from
+ * the person reading it, during the first task too. The live dot is the browser narration's own. Taking and handing back control happen inside the Computer, where the
  * person can see what they are taking over; the Computer opens itself once for each new prompt.
  *
  * NOT OVER THE CARD ASKING. Where the Computer has no room beside the conversation (`fitsBeside`, a
@@ -90,6 +93,7 @@ export function ComputerChatControls({
         control.recoveryRequired ||
         control.secretWanted !== undefined),
   );
+  const inUse = useComputerInUse(noComputers ? undefined : computerId);
   const promptKey = needsYou
     ? `${computerId}:${control?.secretWanted ?? control?.request?.id ?? "human"}`
     : null;
@@ -119,6 +123,12 @@ export function ComputerChatControls({
         <span
           aria-label="Needs you"
           className="absolute top-1 right-1 size-2 rounded-full bg-warning ring-2 ring-background"
+          role="img"
+        />
+      ) : inUse && !open ? (
+        <span
+          aria-label="In use"
+          className="absolute top-1 right-1 size-2 rounded-full bg-success ring-2 ring-background motion-safe:animate-pulse"
           role="img"
         />
       ) : null}

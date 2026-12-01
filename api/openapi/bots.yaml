@@ -68,6 +68,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -146,6 +148,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -188,6 +192,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -250,6 +256,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -285,6 +293,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -349,6 +359,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -401,6 +413,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -448,6 +462,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/BotAssigned'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -494,6 +510,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -540,6 +558,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -586,6 +606,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -635,6 +657,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -683,6 +707,59 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/remove-key:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    post:
+      tags: [Bots]
+      operationId: removeBotKey
+      summary: Remove a Bot's key
+      description: >-
+        Stop sending a key to the address a Bot runs at, and retire the key so
+        it can't be read or used again. Its runs then reach the address with no
+        key. Setting or replacing a key is updateBot's auth. Only whoever may
+        manage the Bot may remove it. Removing a key that is not there changes
+        nothing.
+      security:
+        - webSession: []
+        - appOAuth: [bots:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The Bot, with no key.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotResponse'
+              examples:
+                removed:
+                  $ref: '#/components/examples/CreatedBot'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotForbidden'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -735,6 +812,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -780,6 +859,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -824,6 +905,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -872,6 +955,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -918,6 +1003,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -983,6 +1070,8 @@ paths:
           $ref: '#/components/responses/BotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1029,6 +1118,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1078,6 +1169,8 @@ paths:
           $ref: '#/components/responses/HandoffNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1129,6 +1222,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1179,6 +1274,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1221,6 +1318,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/TeamBotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1287,6 +1386,8 @@ paths:
           $ref: '#/components/responses/TeamBotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1322,6 +1423,8 @@ paths:
           $ref: '#/components/responses/TeamBotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1372,6 +1475,8 @@ paths:
           $ref: '#/components/responses/TeamBotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1405,6 +1510,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1458,6 +1565,8 @@ paths:
           $ref: '#/components/responses/TeamBotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1496,6 +1605,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1587,6 +1698,14 @@ components:
         systemOwned:
           type: boolean
           description: Whether it comes with OpenBot rather than belonging to a person.
+        ownerless:
+          type: boolean
+          readOnly: true
+          description: >-
+            Whether nobody owns it, as with a Bot OpenBot made for everyone in
+            the organization. Only an admin can give such a Bot apps. Absent
+            or false for a Bot a person owns. Never accepted when a Bot is
+            created or changed.
         packageBotId:
           type: [string, 'null']
           readOnly: true
@@ -1607,7 +1726,11 @@ components:
             states no format.
         hasAuth:
           type: boolean
-          description: Whether a key is set for its address. Never the key.
+          description: >-
+            Whether a key is set for its address. Never the key. Set or replace
+            it with updateBot's auth, and remove it with removeBotKey. A run
+            its address refuses with 401 or 403 ends in a RUN_ERROR whose code
+            is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.
         hasCallbackToken:
           type: boolean
           description: >-
@@ -1618,6 +1741,14 @@ components:
           description: >-
             Whether its owner asked for it to have a computer of its own.
             isolationActive says whether it has one now.
+        computer:
+          type: string
+          x-extensible-enum: [browser, windows]
+          description: >-
+            The computer it works on: browser, the Bot's own browser computer,
+            which every Bot has unless told otherwise; or windows, the Windows
+            computer of the person it works for: in a conversation, theirs; in a
+            routine, its owner's. One at a time. Experimental.
         instructions:
           type: string
           description: >-
@@ -1803,6 +1934,13 @@ components:
       description: >-
         Whether it gets a computer of its own. Absent leaves it as it is. True
         needs the owner's Isolated Bots switch.
+    BotComputer:
+      type: string
+      enum: [browser, windows]
+      description: >-
+        The computer it works on. browser unless set; windows, the Windows
+        computer of the person it works for, wherever Windows computers are on.
+        Absent leaves it as it is. Experimental.
     BotInstructions:
       type: string
       minLength: 1
@@ -1829,36 +1967,43 @@ components:
           $ref: '#/components/schemas/BotKey'
         isolated:
           $ref: '#/components/schemas/BotIsolated'
+        computer:
+          $ref: '#/components/schemas/BotComputer'
         instructions:
           $ref: '#/components/schemas/BotInstructions'
         defaultModel:
-          type: [object, 'null']
-          additionalProperties: false
+          $ref: '#/components/schemas/BotDefaultModelInput'
           description: >-
             A model from the connected provider and its thinking level. Null resets
             to the deployment default. Omit to keep the current setting.
-          required: [model, effort]
-          properties:
-            model:
-              type: string
-              minLength: 1
-              maxLength: 500
-              pattern: \S
-            effort:
-              type: [string, 'null']
-              minLength: 1
-              maxLength: 40
-              pattern: \S
-            source:
-              type: string
-              minLength: 1
-              maxLength: 40
-              pattern: ^[a-z][a-z0-9-]*$
-              description: >-
-                Who serves the model, as the catalogue's connections name it
-                (ModelCatalogueConnection source). The default applies for a
-                person with a connection of that kind that can run. Omit for
-                the default connection's.
+    BotDefaultModelInput:
+      type: [object, 'null']
+      additionalProperties: false
+      description: >-
+        A model from the connected provider, as the model catalogue names it,
+        and its thinking level.
+      required: [model, effort]
+      properties:
+        model:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: \S
+        effort:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 40
+          pattern: \S
+        source:
+          type: string
+          minLength: 1
+          maxLength: 40
+          pattern: ^[a-z][a-z0-9-]*$
+          description: >-
+            Who serves the model, as the catalogue's connections name it
+            (ModelCatalogueConnection source). The default applies for a
+            person with a connection of that kind that can run. Omit for
+            the default connection's.
     CreateBotRequest:
       description: >-
         A new Bot: a Bot's fields, and the framework it is built on. One closed
@@ -1884,6 +2029,11 @@ components:
           $ref: '#/components/schemas/BotIsolated'
         instructions:
           $ref: '#/components/schemas/BotInstructions'
+        defaultModel:
+          $ref: '#/components/schemas/BotDefaultModelInput'
+          description: >-
+            The Bot's default model and thinking level, checked as updateBot
+            checks it. Omit, or send null, for the deployment default.
         harness:
           type: string
           description: >-

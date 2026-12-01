@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { marksPlugin } from "./marks-plugin";
+import { test } from "./renderer-crash";
 
 /**
  * A conversation's finished reply carries the Bot chat page's own toolbar, drawn as it is there.
@@ -138,12 +139,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, path.split("/").pop() ?? "");
+    const font = join(figtree, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) return route.fulfill({ status: 404 });
@@ -193,8 +194,13 @@ async function style(page: Page) {
 /** Where the Copy button sits against the reply's words, and how it is drawn. */
 function measured(page: Page) {
   return page.evaluate(() => {
-    const copy = document.querySelector(
-      "[data-testid=copilot-copy-button]",
+    // The reply's Copy, not the one beside the person's own message.
+    const copy = [
+      ...document.querySelectorAll<HTMLElement>(
+        "[data-testid=copilot-copy-button]",
+      ),
+    ].find(
+      (button) => !button.closest('[data-slot="own-message-copy"]'),
     ) as HTMLElement;
     const icon = copy.querySelector("svg") as SVGElement;
     const words = [...document.querySelectorAll("p, li")].filter((element) =>
@@ -249,10 +255,11 @@ describe.skipIf(!asked)("a conversation's finished reply", () => {
             const theirs = await measured(bot);
             expect(ours.inside).toBe(true);
             expect(ours.sideways).toBe(false);
-            // Under the reply's last words, as far below them as on the Bot chat page.
-            expect(
-              Math.abs((ours.below ?? -99) - (theirs.below ?? 99)),
-            ).toBeLessThanOrEqual(2);
+            // Copy stays below the reply and sits a little closer than on the Bot chat page.
+            expect(ours.below ?? -1).toBeGreaterThanOrEqual(0);
+            const closer = (theirs.below ?? -99) - (ours.below ?? 99);
+            expect(closer).toBeGreaterThanOrEqual(4);
+            expect(closer).toBeLessThanOrEqual(12);
             // Lined up with the words as it is there, to the pixel the two layouts round to.
             expect(
               Math.abs((ours.indent ?? -99) - (theirs.indent ?? 99)),

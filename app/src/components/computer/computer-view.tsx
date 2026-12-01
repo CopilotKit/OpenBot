@@ -1,7 +1,7 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import type { BotBrowserApiState } from "@openbot/shared/bot-browser";
 import { COMPUTER_START_WAIT_MS } from "@openbot/shared/computer-start";
-import { IconLock, IconWorld, IconX } from "@tabler/icons-react";
+import { IconLock, IconWorld, IconX } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import {
   type CSSProperties,
@@ -42,6 +42,7 @@ import { ChannelAvatar } from "../channels/avatar";
 import { BotBrowserBar, BotRecordPanel } from "./bot-browser";
 import { ComputerBlocked } from "./computer-blocked";
 import { ComputerControlButton } from "./computer-controls";
+import { ComputerStarting, ComputerTrouble } from "./computer-starting";
 import { LiveScreen, type LiveScreenHandle } from "./live-screen";
 import { useElementVisible, usePageVisible } from "./preview-visibility";
 
@@ -140,6 +141,9 @@ function capitalise(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** A problem worth showing: what is wrong, as a heading, and the sentence that says why. */
+type ShownProblem = { title: string; said: string };
+
 /**
  * How long a computer may go without a frame before that is worth telling anybody.
  *
@@ -180,8 +184,15 @@ function NothingToSee({
   page,
   waiting,
   owner = "the Bot's",
+  onRetry,
+  retrying = false,
 }: {
-  problem: string | null;
+  /** What is wrong, as a heading and the sentence that says why. Drawn with Try again (`ComputerTrouble`). */
+  problem: ShownProblem | null;
+  /** Try again, from the problem's own button. */
+  onRetry: () => void;
+  /** A Try again is on its way. */
+  retrying?: boolean;
   /**
    * Starting the computer was refused for good (the organization is at its computer limit, say). It stays off, and
    * the screen says why in the server's sentence, rather than that it starts when the Bot next uses it.
@@ -216,6 +227,25 @@ function NothingToSee({
         title={`Can't start ${owner} computer`}
       />
     );
+  /*
+   * A problem, and a computer on its way up, are drawn over the tile beside its button, not in it: the
+   * problem has buttons of its own, and the start's status and bar are lost to a screen reader inside
+   * a button, whose contents are only its name (`ComputerView`).
+   */
+  if (!settled && problem)
+    return inButton ? null : (
+      <ComputerTrouble
+        className="absolute inset-0"
+        onRetry={onRetry}
+        retrying={retrying}
+        said={problem.said}
+        title={problem.title}
+      />
+    );
+  if (!settled && waiting === "starting")
+    return inButton ? null : (
+      <ComputerStarting className="absolute inset-0" owner={owner} />
+    );
   return (
     <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 p-4 text-center text-muted-foreground text-sm">
       {settled ? (
@@ -244,19 +274,6 @@ function NothingToSee({
             </>
           ) : null}
         </>
-      ) : problem ? (
-        <>
-          <span className="font-medium">Can't show the screen right now</span>
-          <span>{problem}</span>
-          <span>
-            The Bot may still be working. If this keeps happening, ask an admin
-            to check its Computer.
-          </span>
-        </>
-      ) : waiting === "starting" ? (
-        <span role="status">
-          Starting {owner} computer. The first start takes about a minute.
-        </span>
       ) : waiting === "asleep" ? (
         <span role="status">
           {capitalise(owner)} computer is off. It starts when the Bot next uses
@@ -689,6 +706,10 @@ export function ComputerView({
   /** Waiting for a first frame, for a reason that can end. A computer that is off waits for the Bot. */
   const waitingForFrame = !settled && visualVisible && shot === null && !asleep;
 
+  /** Each Try again starts the wait for a first frame over. */
+  const [attempt, setAttempt] = useState(0);
+  const [retrying, setRetrying] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` restarts the wait.
   useEffect(() => {
     if (!waitingForFrame) {
       setStalled(false);
@@ -696,7 +717,25 @@ export function ComputerView({
     }
     const timer = setTimeout(() => setStalled(true), startupGraceMs);
     return () => clearTimeout(timer);
-  }, [waitingForFrame, startupGraceMs]);
+  }, [waitingForFrame, startupGraceMs, attempt]);
+  /*
+   * TRY AGAIN, from a computer that can't be reached or has gone past the wait. The person pressed
+   * it, so the computer is asked for once more (`startComputer`): one that is off starts, and one that
+   * is up or on its way is left as it is and answers with where it is. The wait starts over, and what
+   * the server answers is the state until the next poll says otherwise.
+   */
+  const retry = () => {
+    setRetrying(true);
+    setProblem(null);
+    setStalled(false);
+    setAttempt((n) => n + 1);
+    void startComputer(computerId).then(({ state, refused }) => {
+      setRetrying(false);
+      if (state === "starting" || state === "ready") setStartAsked(true);
+      if (state) setPolledState(state);
+      if (refused) setStartBlocked(refused);
+    });
+  };
 
   /*
    * Input forwarding lives in LiveScreen on the socket. The full-size view is a Base UI dialog, so
@@ -761,11 +800,17 @@ export function ComputerView({
    * shown only once the wait has run past what a start can take, because before then a failed
    * screenshot is far more often a browser still launching than a broken computer.
    */
-  const shownProblem =
+  const shownProblem: ShownProblem | null =
     computerState === "unreachable"
-      ? `${capitalise(owner)} computer can't be reached right now.`
+      ? {
+          title: `Can't reach ${owner} computer`,
+          said: "It isn't answering right now.",
+        }
       : stalled
-        ? (problem ?? "It's taking longer than usual to start.")
+        ? {
+            title: "Can't show the screen right now",
+            said: problem ?? "It's taking longer than usual to start.",
+          }
         : null;
   /**
    * The calm sentence, when there is no picture and nothing wrong.
@@ -811,6 +856,19 @@ export function ComputerView({
    * about the page and a placeholder over it would be the view arguing with them.
    */
   const showLiveScreen = !settled && (showScreen || driving);
+  /** A computer that can't be reached, or has gone past the wait, said over the tile in place of its screen. */
+  const troubleShown =
+    !showScreen && !settled && !startBlocked && shownProblem !== null;
+  /**
+   * The wheel's strip at the tile's foot: who has control, and Take control. Not on a record, nor for a computer
+   * refused a start or one that can't be reached, which have no screen to drive, nor for the person driving, who
+   * has the full-size view's own.
+   */
+  const stripShown =
+    !settled &&
+    !startBlocked &&
+    !troubleShown &&
+    !(driving && !control?.transitioning);
   /**
    * Whether the wheel in somebody's hands is the wheel THIS tile is showing.
    *
@@ -940,6 +998,7 @@ export function ComputerView({
                 blankBrowser={blankBrowser}
                 blocked={startBlocked}
                 inButton
+                onRetry={retry}
                 owner={owner}
                 page={knownPage}
                 problem={shownProblem}
@@ -948,6 +1007,34 @@ export function ComputerView({
               />
             )}
           </button>
+          {/*
+            A computer on its way up: said over the tile, beside its button, so its status and bar reach a screen reader.
+            It lets a press through to the button under it, which opens the full-size view, and sits clear of the wheel's
+            strip at the tile's foot.
+          */}
+          {!showScreen &&
+          !settled &&
+          !startBlocked &&
+          !shownProblem &&
+          waiting === "starting" ? (
+            <ComputerStarting
+              className={`pointer-events-none absolute inset-0 ${stripShown ? "pb-14" : ""}`}
+              owner={owner}
+            />
+          ) : null}
+          {/*
+            A computer that can't be reached, or has gone past the wait: said over the tile with Try again, a button of its
+            own, so beside the tile's button rather than in it. There is no screen to drive, so no wheel under it either.
+          */}
+          {troubleShown && shownProblem ? (
+            <ComputerTrouble
+              className="absolute inset-0"
+              onRetry={retry}
+              retrying={retrying}
+              said={shownProblem.said}
+              title={shownProblem.title}
+            />
+          ) : null}
           {/*
             A computer refused a start: said over the tile, beside its button rather than in it, so the admin's way to
             Computers is a link that can be pressed. Compact, so the whole sentence and the link fit the tile.
@@ -960,10 +1047,8 @@ export function ComputerView({
               title={`Can't start ${owner} computer`}
             />
           ) : null}
-          {/* Nothing to take on a computer that was refused a start: there is no screen to drive. */}
-          {!settled &&
-          !startBlocked &&
-          !(driving && !control?.transitioning) ? (
+          {/* Nothing to take on a computer that was refused a start, or can't be reached: there is no screen to drive. */}
+          {stripShown ? (
             // Solid, not frosted: a blur over a screen that keeps changing is redrawn with every frame of it.
             <div
               className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-2 rounded-xl border bg-popover py-1.5 pr-1.5 pl-3 text-popover-foreground shadow-lg"
@@ -1284,11 +1369,17 @@ export function ComputerView({
                       ) : null}
                     </div>
                   ) : (
-                    <div className="relative w-full" style={{ aspectRatio }}>
+                    // A container, so a start or a problem drawn here is laid out for the room it has.
+                    <div
+                      className="@container relative w-full"
+                      style={{ aspectRatio }}
+                    >
                       <NothingToSee
                         blankBrowser={blankBrowser}
                         blocked={startBlocked}
+                        onRetry={retry}
                         owner={owner}
+                        retrying={retrying}
                         page={knownPage}
                         problem={shownProblem}
                         settled={settled}

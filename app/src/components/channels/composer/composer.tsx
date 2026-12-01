@@ -5,9 +5,10 @@ import {
 } from "@copilotkit/react-core/v2";
 import {
   IconArrowUp,
+  IconLoader2,
   IconPlayerStopFilled,
   IconPlus,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { PromptArea, type PromptAreaHandle } from "prompt-area";
 import {
   isSegmentsEmpty,
@@ -29,7 +30,6 @@ import {
 } from "react";
 import { attachmentModality } from "@/components/channels/chat-messages";
 import { IconWaveform } from "@/components/icons/waveform";
-import { RoutineComposerButton } from "@/components/routines/new-routine-button";
 import { useTouchTyping } from "@/hooks/use-touch-typing";
 import {
   attachmentAddress,
@@ -162,6 +162,11 @@ const MAX_HEIGHT_PX = 220;
  * Two 24px lines: the compact composer's message box opens two lines tall and grows from there.
  */
 const COMPACT_MIN_HEIGHT_PX = 48;
+/**
+ * One 24px line: a one-line box opens at this height. Given to PromptArea itself, whose own
+ * minimum (80px) is an inline style no class can beat.
+ */
+const ONE_LINE_HEIGHT_PX = 24;
 const COMPACT_MAX_HEIGHT_PX = 160;
 
 export type ComposerProps = {
@@ -320,18 +325,26 @@ export type ComposerProps = {
    */
   queuedAttachmentCount?: number;
   /**
-   * The Bot this box sends to and the conversation it is in, for the clock beside `+` that sets up
-   * a routine for them. Absent draws no clock: a box with no conversation yet has nowhere for a
-   * routine to post. Drawn by the compact layout, the one a conversation uses.
-   */
-  routine?: { agentId: string; channelId: string };
-  /**
    * Which conversation's unsent message this box holds, so it is kept in this browser and put back
    * when the box opens again (`saved-draft.ts`): after switching conversations and back, or a
    * reload. A conversation's id, or a name for a screen with no conversation yet. Absent keeps
    * nothing, as before.
    */
   draftKey?: string;
+  /** What the empty box says. "Ask anything" unless a screen asks something else of it. */
+  placeholder?: string;
+  /** False leaves the microphone out, for a box whose words are not a message (Routines). */
+  dictates?: boolean;
+  /**
+   * True turns the send arrow into a spinner while `onSubmit` is out, for a box with no Stop to
+   * show that it is working (Routines). A conversation has Stop, so it leaves this off.
+   */
+  spinsWhileSending?: boolean;
+  /**
+   * True draws the words and the controls in one row, so the empty box is one line tall and grows
+   * as the words wrap (Routines). Only the full-size box has it; a compact box keeps its two rows.
+   */
+  oneLine?: boolean;
 };
 
 /**
@@ -410,6 +423,10 @@ const LAPSED_REASON =
   "was removed after a day without being sent. Attach it again.";
 
 export function Composer({
+  placeholder: emptyPlaceholder = "Ask anything",
+  dictates = true,
+  spinsWhileSending = false,
+  oneLine = false,
   className,
   editorClassName,
   compact = false,
@@ -433,7 +450,6 @@ export function Composer({
   droppedAttachments,
   // Nothing parked is the right answer for every caller without a queue, which is most of them.
   queuedAttachmentCount = 0,
-  routine,
   draftKey,
 }: ComposerProps) {
   /*
@@ -1489,6 +1505,21 @@ export function Composer({
   );
 
   /**
+   * RETURN ON A TOUCH KEYBOARD STARTS A NEW LINE, AND ONLY THE SEND BUTTON SENDS.
+   *
+   * On a phone, Return sits under Backspace and is pressed for a new line as often as for anything
+   * else, so a message went half-written. On a touch keyboard `submitOnEnter` is off, so Return
+   * types a line break and Send is the one way to send. A computer keeps Enter to send and
+   * Shift+Enter for a new line.
+   *
+   * AND A SENT MESSAGE DROPS THE KEYBOARD. On a phone the keyboard covers half the screen, and the
+   * answer is what the person wants to see next, so once a message goes the box lets go of the
+   * caret, the one thing a page can do to put a phone's keyboard away. A computer keeps the caret
+   * in the box, to type the next message straight away. Asked of the same pointer as Return.
+   */
+  const touchTyping = useTouchTyping();
+
+  /**
    * The single submit path for Enter, the send button, and the form.
    *
    * `submitInFlight` is a ref rather than `isSubmitting` because a second Enter can land before
@@ -1527,6 +1558,27 @@ export function Composer({
       if (onSendHeld) {
         onSendHeld();
         return;
+      }
+
+      // The message is going, sent or parked: on a touch keyboard the box lets go of the caret, so
+      // the keyboard drops and the answer has the screen. See `touchTyping` above.
+      if (touchTyping) {
+        promptAreaRef.current?.blur();
+        /*
+         * The selection goes too, or the box takes the caret straight back. Tapping Send moves
+         * focus but leaves the selection in the box, and when the box empties, prompt-area puts the
+         * caret back where that selection was. In Chromium a selection placed inside an editable
+         * element focuses it, and the keyboard comes back up.
+         */
+        const selection = window.getSelection();
+        if (
+          selection?.anchorNode &&
+          containerRef.current?.contains(selection.anchorNode)
+        ) {
+          selection.removeAllRanges();
+        }
+        // A caret owed from dictation, whose words this is sending, is owed no longer.
+        wantsFocus.current = false;
       }
 
       /*
@@ -1648,7 +1700,8 @@ export function Composer({
         setIsSubmitting(false);
         // Asked for here, performed in the effect below, which runs after the commit that clears
         // `isSubmitting` and so after the render the caret would otherwise be placed against.
-        wantsFocus.current = true;
+        // Not on a touch keyboard: the caret back would bring the keyboard back over the answer.
+        if (!touchTyping) wantsFocus.current = true;
       }
     },
     [
@@ -1663,6 +1716,7 @@ export function Composer({
       releaseStagedRows,
       removeAttachment,
       staged,
+      touchTyping,
     ],
   );
 
@@ -1690,6 +1744,12 @@ export function Composer({
   useEffect(() => {
     if (wasDictating.current && !dictation.busy) wantsFocus.current = true;
     wasDictating.current = dictation.busy;
+    // Dictation that ended by sending its words, on a touch keyboard: the send let go of the caret
+    // to drop the keyboard, and taking it back here would raise it again over the answer.
+    if (touchTyping && submitInFlight.current) {
+      wantsFocus.current = false;
+      return;
+    }
     if (disabled || isBusy || dictation.busy) {
       return;
     }
@@ -1700,22 +1760,12 @@ export function Composer({
     wantsFocus.current = false;
     claimedAutoFocus.current = true;
     promptAreaRef.current?.focus();
-  }, [autoFocus, disabled, isBusy, dictation.busy]);
+  }, [autoFocus, disabled, isBusy, dictation.busy, touchTyping]);
 
   const handleFormSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     void submitDraft(value);
   };
-
-  /**
-   * RETURN ON A TOUCH KEYBOARD STARTS A NEW LINE, AND ONLY THE SEND BUTTON SENDS.
-   *
-   * On a phone, Return sits under Backspace and is pressed for a new line as often as for anything
-   * else, so a message went half-written. On a touch keyboard `submitOnEnter` is off, so Return
-   * types a line break and Send is the one way to send. A computer keeps Enter to send and
-   * Shift+Enter for a new line.
-   */
-  const touchTyping = useTouchTyping();
 
   /**
    * Runs before prompt-area's own keys, which skip any key this prevents.
@@ -1769,7 +1819,9 @@ export function Composer({
     promptAreaRef.current?.setCursorToEnd();
   }, []);
   const placeholder =
-    dictation.live.state.phase === "listening" ? "Listening…" : "Ask anything";
+    dictation.live.state.phase === "listening"
+      ? "Listening…"
+      : emptyPlaceholder;
   const canSendRecording =
     !disabled &&
     !tooManyStaged &&
@@ -1843,7 +1895,14 @@ export function Composer({
       size="icon"
       type="submit"
     >
-      <IconArrowUp className="size-3.5" />
+      {spinsWhileSending && isSubmitting ? (
+        <IconLoader2
+          className="size-3.5 animate-spin motion-reduce:animate-none"
+          data-testid="composer-sending"
+        />
+      ) : (
+        <IconArrowUp className="size-3.5" />
+      )}
     </Button>
   );
 
@@ -2018,15 +2077,16 @@ export function Composer({
                 ) : null}
                 {/* No attachments and nothing else behind a plus, so no plus: a disabled one that
                     explained nothing read as broken. */}
-                {routine ? <RoutineComposerButton {...routine} /> : null}
                 {modelPicker}
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                <DictationButton
-                  dictation={dictation}
-                  disabled={disabled || voiceCall?.active === true}
-                  onStarted={focusForDictation}
-                />
+                {dictates ? (
+                  <DictationButton
+                    dictation={dictation}
+                    disabled={disabled || voiceCall?.active === true}
+                    onStarted={focusForDictation}
+                  />
+                ) : null}
                 {primaryAction}
               </div>
             </div>
@@ -2069,57 +2129,64 @@ export function Composer({
         >
           {filePicker}
 
-          <div className="grow pb-2">
-            <AttachmentStrip
-              files={files}
-              images={images}
-              onRemove={discardAttachment}
-            />
-            <div data-slot="composer-input">
-              <PromptArea
-                aria-label="Message"
-                autoGrow
-                className={inputClassName}
-                disabled={disabled}
-                maxHeight={MAX_HEIGHT_PX}
-                onChange={handleChange}
-                onImagePaste={canAttach ? stagePastedImage : undefined}
-                onKeyDown={handleEditorKeyDown}
-                onSubmit={submitDraft}
-                placeholder={placeholder}
-                ref={promptAreaRef}
-                submitOnEnter={!touchTyping}
-                triggers={triggers}
-                value={value}
+          {/* One row for a one-line box: the words grow to the left of the controls. Otherwise
+              this wrapper draws nothing, and the controls sit in their own row under the words. */}
+          <div className={oneLine ? "flex items-end gap-2" : "contents"}>
+            <div className={oneLine ? "min-w-0 grow py-0.5" : "grow pb-2"}>
+              <AttachmentStrip
+                files={files}
+                images={images}
+                onRemove={discardAttachment}
               />
+              <div data-slot="composer-input">
+                <PromptArea
+                  aria-label="Message"
+                  autoGrow
+                  className={inputClassName}
+                  disabled={disabled}
+                  maxHeight={MAX_HEIGHT_PX}
+                  minHeight={oneLine ? ONE_LINE_HEIGHT_PX : undefined}
+                  onChange={handleChange}
+                  onImagePaste={canAttach ? stagePastedImage : undefined}
+                  onKeyDown={handleEditorKeyDown}
+                  onSubmit={submitDraft}
+                  placeholder={placeholder}
+                  ref={promptAreaRef}
+                  submitOnEnter={!touchTyping}
+                  triggers={triggers}
+                  value={value}
+                />
+              </div>
             </div>
-          </div>
 
-          <div className="flex items-center justify-between">
-            {attachmentsEnabled ? (
-              <Button
-                aria-label="Attach a file"
-                className="size-7 rounded-full p-0"
-                data-slot="composer-attach"
-                disabled={disabled}
-                onClick={() => fileInputRef.current?.click()}
-                type="button"
-                variant="ghost"
-              >
-                <IconPlus className="size-4" />
-              </Button>
-            ) : (
-              <div />
-            )}
+            <div className="flex items-center justify-between">
+              {attachmentsEnabled ? (
+                <Button
+                  aria-label="Attach a file"
+                  className="size-7 rounded-full p-0"
+                  data-slot="composer-attach"
+                  disabled={disabled}
+                  onClick={() => fileInputRef.current?.click()}
+                  type="button"
+                  variant="ghost"
+                >
+                  <IconPlus className="size-4" />
+                </Button>
+              ) : (
+                <div />
+              )}
 
-            <div className="flex items-center gap-1">
-              {modelPicker}
-              <DictationButton
-                dictation={dictation}
-                disabled={disabled || voiceCall?.active === true}
-                onStarted={focusForDictation}
-              />
-              {primaryAction}
+              <div className="flex items-center gap-1">
+                {modelPicker}
+                {dictates ? (
+                  <DictationButton
+                    dictation={dictation}
+                    disabled={disabled || voiceCall?.active === true}
+                    onStarted={focusForDictation}
+                  />
+                ) : null}
+                {primaryAction}
+              </div>
             </div>
           </div>
         </DictationSurface>
