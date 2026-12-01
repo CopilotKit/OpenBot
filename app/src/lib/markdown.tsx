@@ -1,9 +1,4 @@
-import {
-  IconFile,
-  IconFileText,
-  IconPresentation,
-  IconTable,
-} from "@/components/icons";
+import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import { useRouter } from "@tanstack/react-router";
 import {
   type ComponentProps,
@@ -22,7 +17,12 @@ import {
   Streamdown,
   type StreamdownProps,
 } from "streamdown";
-import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
+import {
+  IconFile,
+  IconFileText,
+  IconPresentation,
+  IconTable,
+} from "@/components/icons";
 import { attachmentAddress } from "@/lib/channels/attachments";
 import { MarkdownTable, TABLE_EXPORT_SKIP } from "@/lib/markdown-table";
 import { hasMaths, withMathDelimiters } from "@/lib/maths";
@@ -385,6 +385,8 @@ export const markdownComponents = {
            * into a ragged block.
            */
           className="inline-flex max-w-full items-center gap-1.5 rounded-md border bg-muted/40 px-1.5 py-0.5 align-middle text-xs leading-tight no-underline transition-colors hover:bg-muted"
+          // A component, so a reply's typeset leaves it alone (`replyMarkdownComponents`).
+          data-slot="document-chip"
           href={href}
           rel="noreferrer noopener"
           target="_blank"
@@ -419,6 +421,66 @@ export const markdownComponents = {
     );
   },
 };
+
+/** A block or inline element of the markdown, with only what the markdown itself gave it. */
+function bare<
+  Tag extends
+    | "h1"
+    | "h2"
+    | "h3"
+    | "h4"
+    | "h5"
+    | "h6"
+    | "ul"
+    | "ol"
+    | "li"
+    | "blockquote"
+    | "hr"
+    | "strong",
+>(Tag: Tag, slot: string) {
+  return function Bare({
+    node: _node,
+    ...props
+  }: ComponentProps<Tag> & { node?: unknown }) {
+    const Element = Tag as "div";
+    return (
+      <Element {...(props as ComponentProps<"div">)} data-streamdown={slot} />
+    );
+  };
+}
+
+/**
+ * A Bot's reply in a conversation, set by shadcn/typeset (`typeset.css`, tuned by `.typeset-reply`
+ * in styles.css). Pass both to `BotMarkdown`.
+ *
+ * WHY THE BARE ELEMENTS. Streamdown dresses its headings, lists, list items, quotes and rules in
+ * Tailwind utilities (`mt-6 mb-2 text-2xl`, `list-inside`, `py-1 [&>p]:inline`, an italic muted
+ * quote), and utilities outrank typeset, which keeps to the components layer so a component can
+ * always win. Drawn bare, they take typeset's spacing and type instead. Each keeps the
+ * `data-streamdown` name Streamdown gives it, and its own class from the markdown (a task list's
+ * `contains-task-list`), which typeset reads. Links, tables and code are the app's or Streamdown's
+ * components and keep their own styles: typeset leaves anything with `data-slot` alone.
+ *
+ * Streamdown spaces its blocks with `space-y-4`, a utility too; `.typeset-reply` in styles.css
+ * hands that spacing back to typeset.
+ */
+export const replyMarkdownComponents = {
+  ...markdownComponents,
+  h1: bare("h1", "heading-1"),
+  h2: bare("h2", "heading-2"),
+  h3: bare("h3", "heading-3"),
+  h4: bare("h4", "heading-4"),
+  h5: bare("h5", "heading-5"),
+  h6: bare("h6", "heading-6"),
+  ul: bare("ul", "unordered-list"),
+  ol: bare("ol", "ordered-list"),
+  li: bare("li", "list-item"),
+  blockquote: bare("blockquote", "blockquote"),
+  hr: bare("hr", "horizontal-rule"),
+  strong: bare("strong", "strong"),
+};
+
+export const REPLY_TYPESET_CLASS = "typeset typeset-reply";
 
 type Highlighted = Parameters<
   NonNullable<Parameters<CodeHighlighterPlugin["highlight"]>[1]>

@@ -12,7 +12,8 @@
       "!app/src/routeTree.gen.ts",
       "!desktop/src-tauri/gen",
       "!**/target",
-      "!app/tests/fixtures/arcade-catalogue.json"
+      "!app/tests/fixtures/arcade-catalogue.json",
+      "!app/src/typeset.css"
     ]
   },
   "formatter": {

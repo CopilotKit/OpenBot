@@ -136,6 +136,8 @@ import {
   type LinkedFile,
   markdownComponents,
   markdownPlugins,
+  REPLY_TYPESET_CLASS,
+  replyMarkdownComponents,
   replyRemarkPluginsFor,
   SentFilesContext,
 } from "@/lib/markdown";
@@ -1301,7 +1303,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
                       words={text}
                     >
                       <BotMarkdown
-                        components={markdownComponents}
+                        className={REPLY_TYPESET_CLASS}
+                        components={replyMarkdownComponents}
                         mode={mode}
                         plugins={markdownPlugins}
                         remarkPlugins={replyRemarkPluginsFor(slackNames)}
@@ -1311,7 +1314,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
                     </TaskReport>
                   ) : (
                     <BotMarkdown
-                      components={markdownComponents}
+                      className={REPLY_TYPESET_CLASS}
+                      components={replyMarkdownComponents}
                       mode={mode}
                       plugins={markdownPlugins}
                       remarkPlugins={replyRemarkPluginsFor(slackNames)}
