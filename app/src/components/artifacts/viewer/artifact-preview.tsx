@@ -52,7 +52,10 @@ export function ArtifactPreview({
     if (!parsed.ok) return <SourceView files={files} />;
     const org = organizationId();
     return (
-      <div className="min-w-0" data-slot={`artifact-${typed}`}>
+      <div
+        className={mode === "thumbnail" ? "h-full min-w-0" : "min-w-0"}
+        data-slot={`artifact-${typed}`}
+      >
         <ArtifactKindView
           {...({
             kind: typed,
