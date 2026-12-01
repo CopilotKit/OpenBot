@@ -602,6 +602,21 @@ async fn answer(mut request: Request<Incoming>, shared: Arc<Shared>) -> Response
             Err(answer) => return *answer,
         }
     }
+    // A good token that lacks a scope OpenBot now needs: a refresh can't add one, so the sign-in
+    // ends and the person signs in again. The page gets the 403 as it came.
+    if signed_in && answered.status() == StatusCode::FORBIDDEN {
+        let body;
+        (answered, body) = match held(answered).await {
+            Ok(held) => held,
+            Err(error) => return unreachable(&shared, error),
+        };
+        if super::sign_in::says_insufficient_scope(answered.headers(), &body) {
+            let session = shared.session.clone();
+            let what = format!("{} {}", forward.method, forward.destination.path());
+            let _ = tokio::task::spawn_blocking(move || session.lacks_scope(&what)).await;
+            end_session(&shared);
+        }
+    }
 
     let status = answered.status();
     let mut response = Response::builder().status(status);
@@ -656,6 +671,20 @@ async fn answer(mut request: Request<Incoming>, shared: Arc<Shared>) -> Response
                 "OpenBot's answer could not be passed on.",
             )
         })
+}
+
+/// OpenBot's answer with its body read whole, to look into a refusal (they are small) before it is
+/// passed on: the answer as it came, and its body.
+async fn held(answered: reqwest::Response) -> reqwest::Result<(reqwest::Response, Bytes)> {
+    let status = answered.status();
+    let version = answered.version();
+    let headers = answered.headers().clone();
+    let body = answered.bytes().await?;
+    let mut again = hyper::Response::new(body.clone());
+    *again.status_mut() = status;
+    *again.version_mut() = version;
+    *again.headers_mut() = headers;
+    Ok((reqwest::Response::from(again), body))
 }
 
 /// The body of the page's request, as it is passed on.
@@ -1447,6 +1476,69 @@ mod tests {
         assert_eq!(answered.status(), 401);
         assert_eq!(rig.openbot.seen_at(ECHO).len(), 3, "sent once");
         assert!(rig.ended.lock().unwrap().is_empty());
+    }
+
+    /**
+    OpenBot answers a page's request 403 `insufficient_scope`: the token is good, and lacks a scope
+    OpenBot now needs, which a refresh can't add. The sign-in kept the scopes OpenBot granted. The
+    page gets the 403 as it came, and the sign-in ends as one OpenBot refused does: the tokens are
+    revoked, the saved sign-in forgotten, and the shell told once, so the person signs in again.
+    Said in the `WWW-Authenticate` header or only in the JSON body, the same.
+
+    Before: the 403 went back to the page and nothing changed, so every request kept failing.
+    */
+    #[test]
+    fn a_request_refused_for_its_scope_ends_the_sign_in_so_the_person_signs_in_again() {
+        use super::super::fake_openbot::ScopeRefusal;
+        for how in [ScopeRefusal::Header, ScopeRefusal::Body] {
+            let rig = rig();
+            assert_eq!(
+                rig.session.scope().as_deref(),
+                Some("openid profile offline_access openbot"),
+                "the granted scopes are kept"
+            );
+            let window = rig.window();
+            assert_eq!(window.get(ECHO).send().unwrap().status(), 200);
+
+            rig.openbot.echo_wants_more_scope(Some(how));
+            let answered = window.get(ECHO).send().unwrap();
+            assert_eq!(answered.status(), 403, "{how:?}");
+            let body: serde_json::Value = answered.json().unwrap();
+            assert_eq!(body["error"], "insufficient_scope", "{how:?}");
+
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while rig.ended.lock().unwrap().is_empty() {
+                assert!(
+                    Instant::now() < deadline,
+                    "{how:?}: the shell was never told"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert_eq!(*rig.ended.lock().unwrap(), [Ended::SessionEnded], "{how:?}");
+            assert_eq!(
+                rig.store.get(&rig.openbot.address()).unwrap(),
+                None,
+                "{how:?}"
+            );
+            assert_eq!(rig.openbot.live_tokens(), 0, "{how:?}: revoked");
+            let problem = rig.session.access().expect_err("ended");
+            assert_eq!(kind_of(&problem), Some(Kind::SessionEnded), "{how:?}");
+        }
+    }
+
+    /// Any other 403 is the person not being allowed something: handed back, and the sign-in kept.
+    #[test]
+    fn another_403_is_handed_back_and_keeps_the_sign_in() {
+        let rig = rig();
+        let window = rig.window();
+        let answered = window
+            .get("/api/v2/organizations/x/people/me/sign-in-requests/not-yours")
+            .send()
+            .unwrap();
+        assert_eq!(answered.status(), 403);
+        assert!(rig.ended.lock().unwrap().is_empty());
+        assert!(rig.store.get(&rig.openbot.address()).unwrap().is_some());
+        assert_eq!(window.get(ECHO).send().unwrap().status(), 200);
     }
 
     /// Signed out elsewhere, or removed. The refresh is refused: the shell is told once that the

@@ -193,6 +193,11 @@ struct State {
     /// How `/api/copilotkit/info` says a token it takes lacks a scope it now needs, if it does
     /// (`info_wants_more_scope`).
     info_scope: Option<ScopeRefusal>,
+    /// The same, for `/api/v2/echo` (`echo_wants_more_scope`).
+    echo_scope: Option<ScopeRefusal>,
+    /// What `/api/v2/echo` answers a token it takes instead of echoing, if anything
+    /// (`echo_refuses`): a status, and headers and a JSON body.
+    echo_forced: Option<(u16, Vec<(String, String)>, serde_json::Value)>,
 }
 
 /// How OpenBot says a token it takes lacks a scope the address needs: 403 `insufficient_scope`,
@@ -396,6 +401,11 @@ impl FakeOpenBot {
     /// as an OpenBot that needs a scope this sign-in was never given. `None` brings it back.
     pub fn info_wants_more_scope(&self, how: Option<ScopeRefusal>) {
         self.state.lock().unwrap().info_scope = how;
+    }
+
+    /// The same for `/api/v2/echo`, an address the window's page asks.
+    pub fn echo_wants_more_scope(&self, how: Option<ScopeRefusal>) {
+        self.state.lock().unwrap().echo_scope = how;
     }
 
     /// How long a rotated refresh token, used again, gets the same answer back. Zero is an OpenBot
@@ -915,6 +925,23 @@ async fn answer(
         (_, "/api/v2/echo") => {
             if authorized.is_none() {
                 return Ok(refused());
+            }
+            let (scope, forced) = {
+                let state = state.lock().unwrap();
+                (state.echo_scope, state.echo_forced.clone())
+            };
+            if let Some(how) = scope {
+                return Ok(insufficient_scope(how));
+            }
+            if let Some((status, headers, body)) = forced {
+                let mut answer = json(StatusCode::from_u16(status).unwrap(), body);
+                for (name, value) in headers {
+                    answer.headers_mut().insert(
+                        hyper::header::HeaderName::from_bytes(name.as_bytes()).unwrap(),
+                        value.parse().unwrap(),
+                    );
+                }
+                return Ok(answer);
             }
             let body = request.into_body().collect().await.unwrap().to_bytes();
             json(

@@ -229,6 +229,8 @@ struct Live {
     unanswered_since: Option<Instant>,
     /// A thread is sending it again now (`Refresher::claim`).
     claiming: bool,
+    /// The scopes OpenBot last said it granted, space-separated. None until it says.
+    scope: Option<String>,
     /// How long the computer has slept since, in a test: the wall clock moved on that much and
     /// `Instant` did not, as on a Mac whose monotonic clock stops while it sleeps.
     #[cfg(test)]
@@ -246,6 +248,7 @@ impl Live {
             ended: false,
             unanswered_since: None,
             claiming: false,
+            scope: None,
             #[cfg(test)]
             slept: Duration::ZERO,
         }
@@ -273,6 +276,8 @@ struct Granted {
     access: String,
     refresh: Option<String>,
     expires_in: u64,
+    /// The scopes OpenBot granted, as its answer lists them (RFC 6749 §5.1), when it does.
+    scope: Option<String>,
 }
 
 enum Refused {
@@ -410,6 +415,7 @@ fn finish(
         ))),
         refreshing: Arc::default(),
     };
+    session.live.lock().unwrap().scope = granted.scope;
     // The app's screens start here. An OpenBot that refuses its own new token there does not
     // let the app in (`serves_the_app`).
     if let Err(problem) = session.serves_the_app() {
@@ -601,6 +607,26 @@ impl Session {
         self.refresher().busy_for()
     }
 
+    /// The scopes OpenBot said it granted this sign-in, space-separated, when it said.
+    pub fn scope(&self) -> Option<String> {
+        self.live.lock().unwrap().scope.clone()
+    }
+
+    /**
+    OpenBot refused a request this sign-in made with 403 `insufficient_scope`: the token is good,
+    and lacks a scope OpenBot now needs. A refresh keeps the scopes the sign-in was given, so it is
+    ended (`session-ended`) and the person signs in again, asked for the scopes OpenBot lists now.
+    Its tokens are revoked first.
+    */
+    pub fn lacks_scope(&self, what: &str) -> Problem {
+        let _one_at_a_time = self.refreshing.hold(None);
+        let had = self.scope().unwrap_or_else(|| "unsaid".into());
+        self.revoke();
+        self.refresher().end(format!(
+            "{what} answered 403 insufficient_scope; the sign-in has the scopes: {had}"
+        ))
+    }
+
     /**
     OpenBot's page was refused (401) on a request the relay signed: whether this sign-in has really
     ended, decided here. The page holds no token and cannot tell.
@@ -650,10 +676,7 @@ impl Session {
             // The token is good and lacks a scope OpenBot now needs. A refresh keeps the scopes
             // the sign-in was given, so only signing in again can get it.
             403 if insufficient_scope(answered) => {
-                self.revoke();
-                let detail = "GET /api/copilotkit/info answered 403 insufficient_scope to a \
-                              token it had just issued";
-                Err(self.refresher().end(detail))
+                Err(self.lacks_scope("GET /api/copilotkit/info, with a token it had just issued,"))
             }
             429 => Err(Kind::Busy.problem(
                 &self.host,
@@ -887,6 +910,9 @@ impl Refresher {
         live.expires = live.now() + Duration::from_secs(granted.expires_in);
         live.busy_until = None;
         live.unanswered_since = None;
+        if granted.scope.is_some() {
+            live.scope = granted.scope;
+        }
         if after_refusal {
             live.refreshed_after_refusal = Some(Instant::now());
         }
@@ -1119,17 +1145,26 @@ in the `WWW-Authenticate` header, or as the `error` of a JSON body. The body is 
 for that code, and none of it is kept.
 */
 pub fn insufficient_scope(answered: reqwest::blocking::Response) -> bool {
-    let said_in_header = answered
-        .headers()
-        .get_all(reqwest::header::WWW_AUTHENTICATE)
-        .iter()
-        .any(|value| challenge_error(value.to_str().unwrap_or("")) == Some("insufficient_scope"));
-    said_in_header
-        || answered
-            .json::<serde_json::Value>()
+    let headers = answered.headers().clone();
+    let body = answered.bytes().unwrap_or_default();
+    says_insufficient_scope(&headers, &body)
+}
+
+/// `insufficient_scope`, read from an answer's headers and its body, held whole.
+pub fn says_insufficient_scope(headers: &reqwest::header::HeaderMap, body: &[u8]) -> bool {
+    challenges(headers).any(|error| error == "insufficient_scope")
+        || serde_json::from_slice::<serde_json::Value>(body)
             .ok()
             .and_then(|body| body.get("error")?.as_str().map(str::to_owned))
             .is_some_and(|error| error == "insufficient_scope")
+}
+
+/// The `error` of each Bearer challenge in an answer's `WWW-Authenticate` headers.
+pub fn challenges(headers: &reqwest::header::HeaderMap) -> impl Iterator<Item = String> + '_ {
+    headers
+        .get_all(reqwest::header::WWW_AUTHENTICATE)
+        .iter()
+        .filter_map(|value| challenge_error(value.to_str().ok()?).map(str::to_owned))
 }
 
 /// The `error` a Bearer challenge names (`Bearer error="invalid_token", ...`), when it names one.
@@ -1202,6 +1237,7 @@ fn token_request(endpoint: &str, form: &[(&str, &str)]) -> Result<Granted, Refus
     Ok(Granted {
         access,
         refresh: text("refresh_token"),
+        scope: text("scope"),
         expires_in: body
             .get("expires_in")
             .and_then(serde_json::Value::as_u64)
