@@ -279,7 +279,7 @@ function mounting() {
 }
 
 const STOP = '[data-testid="composer-stop"]';
-const WORKING = ".tool-line-running";
+const WORKING = '.tool-line-running, [data-slot="live-connector-step"]';
 
 test("after Allow once, the conversation shows the Bot working until the server's turn ends", async () => {
   const view = mounting();
@@ -292,7 +292,7 @@ test("after Allow once, the conversation shows the Bot working until the server'
   await user.click(allow);
   expect(decisions).toEqual(["allow_once"]);
 
-  // The server has the turn: the step it is running shimmers.
+  // The server has the turn, so the step displays its running indicator.
   await waitFor(() =>
     expect(view.container.querySelector(WORKING)).not.toBeNull(),
   );

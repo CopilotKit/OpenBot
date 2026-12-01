@@ -346,7 +346,7 @@ function ThreadRow({
             {unread ? (
               <span
                 aria-label="Unread"
-                className="size-1.5 shrink-0 rounded-full bg-(--opendots-teal)"
+                className="size-1.5 shrink-0 rounded-full bg-(--opendots-accent)"
                 role="img"
               />
             ) : null}
@@ -531,7 +531,7 @@ function WorkspaceLinks({
   // No Memories row where memory isn't offered (see `offersMemory`).
   const memory = useOffersMemory();
   const memories = useQuery({ ...memoriesQueryOptions(), enabled: memory });
-  // OpenDots keeps these rows in the chrome's olive ink; the row you are on only gains the tint.
+  // OpenDots keeps these rows in the sidebar's ink; the row you are on only gains the tint.
   const row = (section: string) =>
     cn(
       navItem,

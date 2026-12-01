@@ -350,7 +350,12 @@ describe("the artifacts kit", () => {
     const dark = /\.dark\s*{([^}]*)}/.exec(css)?.[1] ?? "";
     expect(light).toContain("color-scheme: light;");
     expect(dark).toContain("color-scheme: dark;");
-    expect(light).toContain("--radius: 0.5rem;");
+    // The web app's own corner radius (app/src/theme.css), so a page's corners match the app's.
+    const radius = /:root\s*{[^}]*?--radius:\s*([^;]+);/
+      .exec(readFileSync(join(APP, "src/theme.css"), "utf8"))?.[1]
+      ?.trim();
+    expect(radius).toBeDefined();
+    expect(light).toContain(`--radius: ${radius};`);
     for (const name of TOKENS) {
       expect(light).toContain(`--${name}: ${scheme.light[name]};`);
       expect(dark).toContain(`--${name}: ${scheme.dark[name]};`);
