@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.2.4
+
 **Before upgrading.**
 
 - **Migrations run at start: six, and all are expands.** The database moves from
