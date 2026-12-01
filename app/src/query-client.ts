@@ -9,6 +9,8 @@ import {
   QueryClient,
   type QueryKey,
   type QueryObserverOptions,
+  type RefetchOptions,
+  type RefetchQueryFilters,
 } from "@tanstack/react-query";
 import {
   beingDeletedRefusal,
@@ -24,7 +26,7 @@ import {
   holdReadsWhileConnectionLost,
   retryWhileConnectionLost,
 } from "@/lib/desktop/connection-lost";
-import { askAgainAfterMs } from "@/lib/load-failure";
+import { askAgainAfterMs, tooManyRequests } from "@/lib/load-failure";
 import {
   currentOrganizationId,
   onOrganizationChange,
@@ -88,6 +90,76 @@ focusManager.setEventListener((handleFocus) => {
   };
 });
 
+/** Any read in the cache, as its events hand it over. */
+type AnyQuery = Query<unknown, unknown, unknown>;
+
+/**
+ * The soonest a held read is asked again, whatever Retry-After said: never in a tight loop. The page
+ * standing in for a held app waits it too (components/layout/unavailable-page.tsx).
+ */
+export const SOONEST_ASK_AGAIN_MS = 1_000;
+/** The longest a held read waits before it is asked again, whatever Retry-After said. */
+const LONGEST_ASK_AGAIN_MS = 60_000;
+
+/**
+ * How long a read with nothing to show yet is asked again quietly after its first 429, before the
+ * screen may say, calmly, that OpenBot is busy. A read that has something to show keeps showing it,
+ * and is asked again quietly for as long as it is refused.
+ */
+export const QUIET_WHILE_BUSY_MS = 30_000;
+
+/** One read's run of 429s since it was last answered: when it began, how many, and the wait after the last. */
+type Refusals = { since: number; times: number; waitMs: number };
+
+/** Each read refused 429 since it was last answered. Dropped when it is answered. */
+const refusedAsTooMany = new WeakMap<AnyQuery, Refusals>();
+/** The 429s already counted, so one refusal is counted once wherever it is seen first. */
+const counted = new WeakSet<object>();
+
+/**
+ * The wait after the `times`th 429 in a row: the Retry-After it gave (a second at the soonest), doubled
+ * for each refusal after the first, a minute at the most. Up to a tenth more is added at random, so the
+ * many reads one page makes, refused together, are not all asked again in the same moment. Never less
+ * than Retry-After: the server is never asked before the time it gave.
+ */
+export function busyWaitMs(
+  retryAfterMs: number | undefined,
+  times: number,
+  spread: number = Math.random(),
+): number {
+  const said = Math.max(
+    retryAfterMs ?? SOONEST_ASK_AGAIN_MS,
+    SOONEST_ASK_AGAIN_MS,
+  );
+  const grown = Math.min(
+    said * 2 ** Math.max(times - 1, 0),
+    LONGEST_ASK_AGAIN_MS,
+  );
+  return Math.min(Math.round(grown * (1 + spread / 10)), LONGEST_ASK_AGAIN_MS);
+}
+
+/** Counts `error`, a 429 `query` was answered with, once, and gives the read's run of refusals. */
+function refusedTooMany(query: AnyQuery, error: unknown): Refusals {
+  const before = refusedAsTooMany.get(query);
+  if (
+    before &&
+    (typeof error !== "object" || error === null || counted.has(error))
+  )
+    return before;
+  if (typeof error === "object" && error !== null) counted.add(error);
+  const times = (before?.times ?? 0) + 1;
+  const refusals = {
+    since: before?.since ?? Date.now(),
+    times,
+    waitMs: busyWaitMs(
+      tooManyRequests(error) ? error.retryAfterMs : undefined,
+      times,
+    ),
+  };
+  refusedAsTooMany.set(query, refusals);
+  return refusals;
+}
+
 /**
  * The app's client. Every query's retry rule is its own, wrapped once here so that a read failing
  * while OpenBot Desktop can't reach the OpenBot it is connected to waits for it instead of failing
@@ -104,6 +176,18 @@ focusManager.setEventListener((handleFocus) => {
  * the last try (TanStack Query hands it over as `failureReason`, not `error`), and the screen would
  * say nothing about the hold while it waits. Said here rather than in one query's options, where it
  * would replace the retry rule this client was given.
+ *
+ * A 429 (too many requests from this person for now) is the opposite case: nothing is said about it.
+ * Before this, a read refused 429 drew its "Couldn't load" in red, and a polling read asked again on
+ * its own interval, however often it was refused, which kept the person over the limit. Now it is
+ * retried through `retry` and `retryDelay`, which keeps the refusal to itself (`failureReason`): a
+ * read with something to show keeps showing it, and one loading for the first time keeps loading. Each
+ * try waits the Retry-After the last refusal gave, doubled for each refusal in a row, up to a minute
+ * (`busyWaitMs`). TanStack Query asks nothing else of a read while its retry waits, so a polling read's
+ * own interval waits too, and the interval is lengthened the same way while the read is refused
+ * (`refetchInterval` below). Once answered, it polls as before. A read with nothing to show that is
+ * still refused after {@link QUIET_WHILE_BUSY_MS} fails with the 429, which screens draw as the calm
+ * sentence (lib/load-failure.tsx), and is asked again after each wait until it is answered.
  */
 class OpenBotQueryClient extends QueryClient {
   override defaultQueryOptions<
@@ -147,11 +231,29 @@ class OpenBotQueryClient extends QueryClient {
       >;
     const resolved = super.defaultQueryOptions(options);
     const retry = resolved.retry ?? false;
+    const retryDelay = resolved.retryDelay;
+    const interval = resolved.refetchInterval;
+    // The read these options are for, looked up when it is refused: the cache makes it after this.
+    const cache = this.getQueryCache();
+    const queryHash = resolved.queryHash;
+    const read = (): AnyQuery | undefined =>
+      queryHash === undefined
+        ? undefined
+        : (cache.get(queryHash) as AnyQuery | undefined);
     return {
       ...resolved,
       ...retryWhileConnectionLost<TError>(
         this,
         (failureCount, error) => {
+          if (tooManyRequests(error)) {
+            const query = read();
+            if (!query) return false;
+            const { since } = refusedTooMany(query, error);
+            return (
+              query.state.data !== undefined ||
+              Date.now() - since < QUIET_WHILE_BUSY_MS
+            );
+          }
           if (
             inNoOrganization(error) ||
             heldOutBySso(error) ||
@@ -164,10 +266,85 @@ class OpenBotQueryClient extends QueryClient {
           if (typeof retry === "number") return failureCount < retry;
           return retry;
         },
-        resolved.retryDelay,
+        (failureCount, error) => {
+          if (tooManyRequests(error)) {
+            const query = read();
+            return query
+              ? refusedTooMany(query, error).waitMs
+              : busyWaitMs(error.retryAfterMs, 1);
+          }
+          if (typeof retryDelay === "function")
+            return retryDelay(failureCount, error);
+          if (typeof retryDelay === "number") return retryDelay;
+          // Query's own default.
+          return Math.min(1000 * 2 ** failureCount, 30_000);
+        },
       ),
+      ...(interval === undefined || interval === false
+        ? {}
+        : {
+            refetchInterval: (
+              query: Query<TQueryFnData, TError, TQueryData, TQueryKey>,
+            ) => {
+              const every =
+                typeof interval === "function" ? interval(query) : interval;
+              const refused = refusedAsTooMany.get(
+                query as unknown as AnyQuery,
+              );
+              return refused === undefined ||
+                every === undefined ||
+                every === false
+                ? every
+                : Math.max(every, refused.waitMs);
+            },
+          }),
     };
   }
+
+  /**
+   * A refresh is over for whoever waits on it (a save's `onSuccess`, through `invalidateQueries`) once
+   * each read it asked for has answered, failed, or been refused 429. A refused read goes on being
+   * asked again by itself, quietly, as any read refused 429 is (`retry` above).
+   *
+   * A save that worked used to wait on that. Its `onSuccess` returns the refresh, a mutation stays
+   * pending until its `onSuccess` is done, and a read refused 429 is retried after each Retry-After,
+   * doubled, up to a minute: the button said "Saving…" all that time about a save that was done.
+   * TanStack Query already lets go of a read that is paused (offline) the same way.
+   */
+  override refetchQueries<TTaggedQueryKey extends QueryKey = QueryKey>(
+    filters?: RefetchQueryFilters<TTaggedQueryKey>,
+    options?: RefetchOptions,
+  ): Promise<void> {
+    const refetched = super.refetchQueries(filters, options);
+    const cache = this.getQueryCache();
+    const reads = cache
+      .findAll(filters)
+      .filter((query) => !query.isDisabled() && !query.isStatic());
+    return Promise.race([
+      refetched,
+      Promise.all(
+        reads.map((query) => answeredOrRefusedTooMany(cache, query)),
+      ).then(() => undefined),
+    ]);
+  }
+}
+
+/** Settles once `query` is no longer being fetched, or its fetch has been refused 429. */
+function answeredOrRefusedTooMany(
+  cache: QueryCache,
+  query: Query,
+): Promise<void> {
+  const done = () =>
+    query.state.fetchStatus !== "fetching" ||
+    tooManyRequests(query.state.fetchFailureReason);
+  if (done()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const unsubscribe = cache.subscribe((event) => {
+      if (event.query !== query || !done()) return;
+      unsubscribe();
+      resolve();
+    });
+  });
 }
 
 /**
@@ -187,19 +364,8 @@ function showBeingDeletedWhenRefusedForIt(error: unknown): void {
   if (beingDeletedRefusal(error)) showBeingDeleted();
 }
 
-/** Any read in the cache, as its events hand it over. */
-type AnyQuery = Query<unknown, unknown, unknown>;
-
-/** The reads waiting to be asked again after a 503's Retry-After: one wait each, never two. */
+/** The reads waiting to be asked again after a 503's or a 429's Retry-After: one wait each, never two. */
 const askingAgain = new WeakSet<AnyQuery>();
-
-/**
- * The soonest a held read is asked again, whatever Retry-After said: never in a tight loop. The page
- * standing in for a held app waits it too (components/layout/unavailable-page.tsx).
- */
-export const SOONEST_ASK_AGAIN_MS = 1_000;
-/** The longest a held read waits before it is asked again, whatever Retry-After said. */
-const LONGEST_ASK_AGAIN_MS = 60_000;
 
 /**
  * A read refused 503 with a Retry-After (an organization being moved, or its database out of reach,
@@ -213,9 +379,14 @@ const LONGEST_ASK_AGAIN_MS = 60_000;
  *
  * One read, one wait: a read refused again while its wait runs (a second screen asking for it)
  * waits the same wait, and the server is asked about it once per Retry-After at most.
+ *
+ * A read that failed with a 429 (refused for longer than {@link QUIET_WHILE_BUSY_MS} with nothing to
+ * show) waits its run of refusals' wait, which grows with each one (`busyWaitMs`).
  */
 function askAgainWhenTold(error: unknown, query: AnyQuery): void {
-  const wait = askAgainAfterMs(error);
+  const wait = tooManyRequests(error)
+    ? refusedTooMany(query, error).waitMs
+    : askAgainAfterMs(error);
   if (wait === undefined || askingAgain.has(query)) return;
   askingAgain.add(query);
   setTimeout(
@@ -252,6 +423,10 @@ export const queryClient = new OpenBotQueryClient({
       showBeingDeletedWhenRefusedForIt(error);
       askAgainWhenTold(error, query);
       askWhetherStillMemberWhenRefused(error, query.queryKey);
+    },
+    // Answered: a later 429 starts a new run of refusals, waited from its own Retry-After.
+    onSuccess: (_data, query) => {
+      refusedAsTooMany.delete(query);
     },
   }),
   mutationCache: new MutationCache({

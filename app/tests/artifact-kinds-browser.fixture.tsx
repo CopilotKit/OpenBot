@@ -26,6 +26,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
  *   ?kind=slides|document|dashboard|sheet|diagram|svg   the kind, drawn from shared/artifacts/examples
  *   ?kind=thumbnails                                     every kind's thumbnail
  *   ?kind=themed                                         the dashboard and deck with a person's theme
+ *   ?kind=cream                                          the deck and dashboard on a cream theme
  *   ?kind=hostile                                        HTML and SVG that try to run script
  *   ?kind=reference                                      the app's own gallery cards, to compare with
  *   ?theme=dark                                          the dark theme
@@ -44,6 +45,15 @@ const BRAND: ThemeOverride = {
   dark: { primary: "#6ea8ff", chart: ["#6ea8ff", "#ffa64d", "#3ddc97"] },
   fontFamily: "Georgia, serif",
   radius: 1,
+};
+
+/**
+ * The theme a Bot wrote for "a serif font and dark green" in the end-to-end test: a cream page, a
+ * dark green brand and accent, and no text colour, which left white text on cream in dark mode.
+ */
+const CREAM: ThemeOverride = {
+  fontFamily: "Georgia, serif",
+  colors: { primary: "#173d2a", background: "#f7f6ef", accent: "#597b61" },
 };
 
 const HOSTILE_DECK: SlidesContent = {
@@ -173,6 +183,21 @@ function Surface() {
             kind="slides"
             mode="view"
             theme={BRAND}
+          />
+        </div>
+      );
+    case "cream":
+      return (
+        <div className="flex flex-col gap-6">
+          <ArtifactKindView
+            content={{ ...EXAMPLE_DECK, theme: CREAM } as SlidesContent}
+            kind="slides"
+            mode="view"
+          />
+          <ArtifactKindView
+            content={{ ...EXAMPLE_DASHBOARD, theme: CREAM } as DashboardContent}
+            kind="dashboard"
+            mode="view"
           />
         </div>
       );

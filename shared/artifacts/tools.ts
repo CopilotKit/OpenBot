@@ -28,6 +28,7 @@ export const ARTIFACT_CREATE_TOOL = "artifact_create";
 export const ARTIFACT_EDIT_TOOL = "artifact_edit";
 export const ARTIFACT_REWRITE_TOOL = "artifact_rewrite";
 export const ARTIFACT_PATCH_TOOL = "artifact_patch";
+export const ARTIFACT_RENAME_TOOL = "artifact_rename";
 export const ARTIFACT_READ_TOOL = "artifact_read";
 export const ARTIFACT_LIST_TOOL = "artifact_list";
 export const ARTIFACT_VERSIONS_TOOL = "artifact_versions";
@@ -41,6 +42,7 @@ export const ARTIFACT_TOOLS = [
   ARTIFACT_EDIT_TOOL,
   ARTIFACT_REWRITE_TOOL,
   ARTIFACT_PATCH_TOOL,
+  ARTIFACT_RENAME_TOOL,
   ARTIFACT_READ_TOOL,
   ARTIFACT_LIST_TOOL,
   ARTIFACT_VERSIONS_TOOL,
@@ -58,7 +60,11 @@ export function isArtifactTool(name: string): name is ArtifactToolName {
   return ARTIFACT_TOOL_NAMES.has(name);
 }
 
-/** The tools that write a new version, each of which names the version it was made on. */
+/**
+ * The tools that write a new version, each of which names the version it was made on. A rename is
+ * not one: it changes the artifact's record, not its content, and makes no version (the API's
+ * `updateArtifact`), so it takes no `if_version`.
+ */
 export const ARTIFACT_WRITE_TOOLS: ReadonlySet<ArtifactToolName> = new Set([
   ARTIFACT_EDIT_TOOL,
   ARTIFACT_REWRITE_TOOL,
@@ -179,7 +185,9 @@ export const artifactEditParameters = z.object({
     .min(1)
     .max(500)
     .optional()
-    .describe("For a page, which file to edit. The page's entry when absent."),
+    .describe(
+      "Only for a page: which of its files to edit, the page's entry when absent. Leave it out for every other kind.",
+    ),
   note,
 });
 
@@ -220,6 +228,15 @@ export const artifactPatchParameters = z.object({
       "JSON Patch (RFC 6902) operations, applied in order, all or none.",
     ),
   note,
+});
+
+export const artifactRenameParameters = z.object({
+  id: artifactId,
+  title: z
+    .string()
+    .min(1)
+    .max(200)
+    .describe("Its new name, as the person will see it."),
 });
 
 export const artifactReadParameters = z.object({
@@ -408,6 +425,8 @@ export const ARTIFACT_TOOL_DESCRIPTIONS: Record<ArtifactToolName, string> = {
     "Replace an artifact's whole content with new content of the same kind, as a new version. Use it only when most of the artifact changes; for a small change use artifact_edit or artifact_patch. Answers with the new version and the link.",
   [ARTIFACT_PATCH_TOOL]:
     "Change values inside a deck, dashboard or sheet with JSON Patch, without sending the rest: retitle a slide, add a row, change a widget's chart type. Applies all or none; an operation that can't apply changes nothing and you are told which one. Answers with the new version and the link.",
+  [ARTIFACT_RENAME_TOOL]:
+    "Rename an artifact: change the name it is listed and shared under. Its content and versions stay as they are, and no new version is made, so it needs no version from you. Use it when the person asks for a new name, or when what the artifact is about has changed. Answers with the artifact under its new name and the name it had.",
   [ARTIFACT_READ_TOOL]:
     "Read an artifact's content and its current version, or an earlier version's content. Read before you change an artifact you did not just write, and again whenever you are told it has moved on.",
   [ARTIFACT_LIST_TOOL]:
@@ -428,6 +447,7 @@ export const ARTIFACT_TOOL_PARAMETERS = {
   [ARTIFACT_EDIT_TOOL]: artifactEditParameters,
   [ARTIFACT_REWRITE_TOOL]: artifactRewriteParameters,
   [ARTIFACT_PATCH_TOOL]: artifactPatchParameters,
+  [ARTIFACT_RENAME_TOOL]: artifactRenameParameters,
   [ARTIFACT_READ_TOOL]: artifactReadParameters,
   [ARTIFACT_LIST_TOOL]: artifactListParameters,
   [ARTIFACT_VERSIONS_TOOL]: artifactVersionsParameters,
@@ -482,9 +502,32 @@ export type ArtifactShareEntry = {
   kind: "member" | "team" | "invited";
 };
 
+/**
+ * Something a page's build warned about: saved and working, but probably a mistake the Bot should
+ * fix (a key written twice in one object, a comparison that is always false). The API's
+ * `ArtifactContentIssue` in `ArtifactWriteResult.warnings`: `message` says where and what, and
+ * `file`, `line` and `column` say where again, for the card.
+ */
+export type ArtifactBuildWarning = {
+  message: string;
+  file?: string;
+  line?: number;
+  column?: number;
+};
+
 export type ArtifactAnswer =
-  /** create, edit, rewrite, patch, restore: the artifact and the version written. */
-  | { ok: true; artifact: ArtifactRef; restoredFrom?: number }
+  /**
+   * create, edit, rewrite, patch, restore: the artifact and the version written, and, for a page,
+   * what its build warned about.
+   */
+  | {
+      ok: true;
+      artifact: ArtifactRef;
+      restoredFrom?: number;
+      warnings?: ArtifactBuildWarning[];
+    }
+  /** rename: the artifact under its new name, at the version it was already at, and the old name. */
+  | { ok: true; artifact: ArtifactRef; renamed: { from: string } }
   /** read: the artifact, the version read and its content. */
   | {
       ok: true;
@@ -708,11 +751,42 @@ export function readArtifactAnswer(text: unknown): ArtifactAnswer | null {
       currentVersion: answer.currentVersion,
       content: answer.content,
     };
+  const renamed = parsedObject(answer.renamed);
+  if (renamed) {
+    if (typeof renamed.from !== "string") return null;
+    return { ok: true, artifact, renamed: { from: renamed.from } };
+  }
+  const warnings = readBuildWarnings(answer.warnings);
   return {
     ok: true,
     artifact,
     ...(typeof answer.restoredFrom === "number"
       ? { restoredFrom: answer.restoredFrom }
       : {}),
+    ...(warnings.length > 0 ? { warnings } : {}),
   };
+}
+
+/** A write's build warnings, each one that has a message; anything else in the list is left out. */
+export function readBuildWarnings(value: unknown): ArtifactBuildWarning[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry): ArtifactBuildWarning[] => {
+    const warning = parsedObject(entry);
+    if (!warning || typeof warning.message !== "string" || !warning.message)
+      return [];
+    const whole = (key: string) =>
+      typeof warning[key] === "number" && Number.isInteger(warning[key])
+        ? { [key]: warning[key] as number }
+        : {};
+    return [
+      {
+        message: warning.message,
+        ...(typeof warning.file === "string" && warning.file
+          ? { file: warning.file }
+          : {}),
+        ...whole("line"),
+        ...whole("column"),
+      },
+    ];
+  });
 }

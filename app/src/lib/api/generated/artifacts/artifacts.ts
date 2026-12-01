@@ -718,7 +718,7 @@ export const getUpdateArtifactUrl = (
 };
 
 /**
- * Change an artifact's title, or pin or unpin it for the caller. A field that is absent stays as it is. Renaming needs the right to edit it and makes no new version; pinning is the caller's own and needs only the right to open it.
+ * Change an artifact's title, or pin or unpin it for the caller. A field that is absent stays as it is. Renaming needs the right to edit it and makes no new version, so it takes no If-Match; its open viewers are told on the artifact's events socket and read it again. Pinning is the caller's own and needs only the right to open it.
  * @summary Rename an artifact, or pin it
  */
 export const updateArtifact = async (

@@ -7,6 +7,13 @@ import {
 import { Component, type ReactNode, useEffect, useMemo, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import {
+  ArtifactAssetsContext,
+  ArtifactMediumContext,
+  ArtifactThemeScope,
+  DirectiveView,
+  themeVariables,
+} from "@/components/artifacts/kinds";
+import {
   type ArtifactPrintJob,
   type HtmlBlockPrintJob,
   PRINTABLE_KINDS,
@@ -23,11 +30,11 @@ import {
   type Readiness,
   ReadinessContext,
 } from "./readiness";
-import { Directive } from "./renderers/document";
 import { HtmlBlock } from "./renderers/html";
-import { AssetsContext } from "./renderers/image";
 import { PRINT_RENDERERS } from "./renderers/registry";
-import { chartPalette, PaletteContext, themeStyle } from "./theme";
+
+/** A stored picture the page may draw: an inline raster or SVG image, never an address. */
+const STORED_PICTURE = /^data:image\/(?:png|jpeg|gif|webp|svg\+xml);base64,/;
 
 /** What each kind is called in a sentence about it. */
 const NOUN: Record<PrintableKind | "html-block" | "figure", string> = {
@@ -71,9 +78,11 @@ export function mountPrint(
       : checked.target === "figure"
         ? "Figure"
         : "Block";
-  // The theme goes on <html> before anything draws, so everything reads it from the first render:
-  // the body's ground and what Mermaid is themed from included.
-  const style = themeStyle(themeOf(checked)) as Record<string, string>;
+  // The theme's colours, resolved as the app resolves them (in light, readable), go on <html> too,
+  // so the page's own ground (a document's margins, the space round a diagram) is the artifact's.
+  // The renderers set them again on what they draw.
+  const theme = themeOf(checked);
+  const style = themeVariables(theme, false);
   // Paper is the card's white unless the theme names a background of its own.
   if (
     checked.target === "artifact" &&
@@ -83,9 +92,9 @@ export function mountPrint(
     style["--background"] = "var(--card)";
   }
   for (const [name, value] of Object.entries(style)) {
-    if (name.startsWith("--")) html.style.setProperty(name, value);
+    html.style.setProperty(name, value);
   }
-  if (style.fontFamily) html.style.fontFamily = style.fontFamily;
+  if (theme?.fontFamily) html.style.fontFamily = theme.fontFamily;
   root.render(
     <ReadinessContext.Provider value={readiness}>
       <PrintPage job={checked} readiness={readiness} />
@@ -149,7 +158,14 @@ function PrintPage({
 }) {
   const box = useRef<HTMLDivElement>(null);
   const theme = themeOf(job);
-  const palette = useMemo(() => chartPalette(theme), [theme]);
+  const assets = job.target === "artifact" ? job.assets : undefined;
+  const resolveAsset = useMemo(
+    () => (sha256: string) => {
+      const stored = assets?.[sha256];
+      return stored && STORED_PICTURE.test(stored) ? stored : undefined;
+    },
+    [assets],
+  );
   const noun =
     job.target === "artifact"
       ? NOUN[job.kind]
@@ -182,10 +198,8 @@ function PrintPage({
   }, [noun, readiness]);
 
   return (
-    <PaletteContext.Provider value={palette}>
-      <AssetsContext.Provider
-        value={job.target === "artifact" ? job.assets : {}}
-      >
+    <ArtifactMediumContext.Provider value="print">
+      <ArtifactAssetsContext.Provider value={resolveAsset}>
         <div
           className={
             job.target === "artifact" && job.kind === "diagram"
@@ -206,15 +220,17 @@ function PrintPage({
               <HtmlBlockJob job={job} />
             ) : job.target === "figure" ? (
               <div data-print-figure="" style={{ width: job.width }}>
-                <Directive body={job.body} name={job.fence} />
+                <ArtifactThemeScope theme={theme}>
+                  <DirectiveView body={job.body} line={1} name={job.fence} />
+                </ArtifactThemeScope>
               </div>
             ) : (
               <ArtifactJob job={job} />
             )}
           </Boundary>
         </div>
-      </AssetsContext.Provider>
-    </PaletteContext.Provider>
+      </ArtifactAssetsContext.Provider>
+    </ArtifactMediumContext.Provider>
   );
 }
 

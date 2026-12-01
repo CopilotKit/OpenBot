@@ -3,7 +3,7 @@ import type {
   DiagramContent,
   TypedArtifactKind,
 } from "@openbot/shared/artifacts/kinds";
-import { IconAlertTriangle } from "@tabler/icons-react";
+import { IconAlertTriangle } from "@/components/icons";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { DashboardView } from "./dashboard";
 import { Diagram } from "./diagram";
@@ -22,7 +22,12 @@ import type { KindViewProps } from "./types";
 export { ArtifactChart } from "./chart";
 export { DashboardView } from "./dashboard";
 export { Diagram, MermaidDiagram, SvgDiagram } from "./diagram";
-export { DocumentView } from "./document";
+export { DirectiveView, DocumentView } from "./document";
+export {
+  type ArtifactMedium,
+  ArtifactMediumContext,
+  useArtifactMedium,
+} from "./medium";
 export { MetricFigure } from "./metric";
 export { SheetView } from "./sheet";
 export { SLIDE_HEIGHT, SLIDE_WIDTH, SlideCanvas, SlidesView } from "./slides";
@@ -62,7 +67,7 @@ export function DiagramView({
         data-kind="diagram"
         data-mode="view"
       >
-        <Diagram content={content} />
+        <Diagram content={content} failExport />
       </section>
     </ArtifactThemeScope>
   );

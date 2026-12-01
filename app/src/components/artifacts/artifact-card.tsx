@@ -1,7 +1,7 @@
-import { IconAlertTriangle, IconArrowUpRight } from "@tabler/icons-react";
+import { IconAlertTriangle, IconArrowUpRight } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { ArtifactSnapshot } from "@/lib/artifacts/card";
@@ -31,10 +31,13 @@ import { KindIcon } from "./kind-icon";
 export function ArtifactCard({
   artifact,
   onOpen,
+  children,
 }: {
   artifact: ArtifactSnapshot;
   /** What Open does. By default, the viewer opens in the panel beside the conversation. */
   onOpen?: (artifact: ArtifactSnapshot) => void;
+  /** Drawn inside the card, under its name: what a page's build warned about. */
+  children?: ReactNode;
 }) {
   const navigate = useNavigate();
   const record = useQuery(artifactQueryOptions(artifact.id));
@@ -112,7 +115,7 @@ export function ArtifactCard({
           </p>
           <p className="truncate text-muted-foreground text-xs">
             {kindName(artifact.kind)} · v{artifact.version}
-            {artifact.restoredFrom
+            {artifact.restoredFrom && !artifact.note
               ? ` · Restored v${artifact.restoredFrom}`
               : null}
           </p>
@@ -142,6 +145,7 @@ export function ArtifactCard({
           <IconArrowUpRight data-icon="inline-end" />
         </Button>
       </div>
+      {children}
     </Card>
   );
 }

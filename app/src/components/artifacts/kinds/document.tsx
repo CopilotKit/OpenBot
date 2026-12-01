@@ -5,19 +5,14 @@ import {
   type DocumentDirective,
   splitDocument,
 } from "@openbot/shared/artifacts/kinds";
-import { IconAlertTriangle } from "@tabler/icons-react";
+import { IconAlertTriangle } from "@/components/icons";
 import type { ReactNode } from "react";
 import { MetricsCard, NoticeCard } from "@/components/gallery/cards";
 import { QuoteCard } from "@/components/gallery/quote";
-import {
-  BotMarkdown,
-  markdownComponents,
-  markdownPlugins,
-  replyRemarkPlugins,
-} from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 import { ArtifactChart } from "./chart";
 import { MermaidDiagram } from "./diagram";
+import { ArtifactMarkdown } from "./markdown";
 import { changeTone, metricText } from "./metric";
 import { ArtifactTable } from "./table";
 import { ArtifactThemeScope, mergeThemes } from "./theme";
@@ -32,17 +27,7 @@ import type { KindViewProps } from "./types";
  */
 
 function Prose({ children }: { children: string }) {
-  return (
-    <BotMarkdown
-      className="break-words"
-      components={markdownComponents}
-      mode="static"
-      plugins={markdownPlugins}
-      remarkPlugins={replyRemarkPlugins}
-    >
-      {children}
-    </BotMarkdown>
-  );
+  return <ArtifactMarkdown>{children}</ArtifactMarkdown>;
 }
 
 function Unreadable({ name, line }: { name: string; line: number }) {
@@ -72,7 +57,7 @@ export function DirectiveView({
 }): ReactNode {
   if (name === "mermaid") {
     return (
-      <div className="my-4 rounded-lg border border-border p-4">
+      <div className="print-avoid-break my-4 rounded-lg border border-border p-4">
         <MermaidDiagram source={body} />
       </div>
     );
@@ -184,7 +169,10 @@ export function DocumentView({
     );
   }
   return (
-    <ArtifactThemeScope theme={merged}>
+    <ArtifactThemeScope
+      surfaceClassName="rounded-xl bg-background px-6 py-6"
+      theme={merged}
+    >
       <article
         className={cn(
           "mx-auto w-full max-w-3xl text-sm leading-relaxed",

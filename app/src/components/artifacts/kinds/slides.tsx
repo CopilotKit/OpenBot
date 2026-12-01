@@ -2,6 +2,7 @@ import type {
   Slide,
   SlideBlock,
   SlidesContent,
+  ThemeOverride,
 } from "@openbot/shared/artifacts/kinds";
 import {
   IconChevronLeft,
@@ -10,7 +11,7 @@ import {
   IconMinimize,
   IconNotes,
   IconPresentation,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -23,6 +24,7 @@ import useMeasure from "react-use-measure";
 import { byPosition } from "@/components/gallery/positions";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { usePrintHold } from "./medium";
 import { MetricFigure } from "./metric";
 import {
   ImageView,
@@ -221,39 +223,111 @@ function SlideLayoutView({ slide }: { slide: Slide }) {
   }
 }
 
-/** One slide at its own size: background, layout, footer and number. */
+/** The least a slide's content is drawn at to fit, before it is left to be cut off. */
+const FIT_FLOOR = 0.55;
+
+/**
+ * A slide's content, drawn smaller when it runs past the slide's bottom edge, never cut off. It is
+ * measured once the fonts are in (a fallback face lays out differently), down to 55%. On paper the
+ * print page waits for it.
+ */
+function Fitted({ children, slide }: { children: ReactNode; slide: Slide }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [fitting, setFitting] = useState(true);
+  usePrintHold(fitting);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another slide is fitted afresh.
+  useEffect(() => {
+    let alive = true;
+    const element = box.current;
+    if (!element) return;
+    // A new slide starts at its own size.
+    delete element.dataset.fit;
+    element.style.transform = "";
+    element.style.width = "";
+    element.style.height = "";
+    setFitting(true);
+    const frame = () =>
+      new Promise<void>((done) =>
+        typeof requestAnimationFrame === "function"
+          ? requestAnimationFrame(() => requestAnimationFrame(() => done()))
+          : setTimeout(done, 0),
+      );
+    void (async () => {
+      await document.fonts?.ready;
+      await frame();
+      for (let attempt = 0; alive && attempt < 3; attempt += 1) {
+        const overflow =
+          element.scrollHeight / Math.max(element.clientHeight, 1);
+        if (overflow <= 1.005) break;
+        const current = Number(element.dataset.fit ?? 1);
+        const scale = Math.max(current / overflow, FIT_FLOOR);
+        element.dataset.fit = String(scale);
+        element.style.transform = `scale(${scale})`;
+        element.style.width = `${100 / scale}%`;
+        element.style.height = `${100 / scale}%`;
+        await frame();
+        if (scale === FIT_FLOOR) break;
+      }
+      if (alive) setFitting(false);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [slide]);
+  return (
+    <div
+      className="size-full origin-top-left overflow-hidden"
+      data-slot="slide-fit"
+      ref={box}
+    >
+      {children}
+    </div>
+  );
+}
+
+/**
+ * One slide at its own size: background, layout, footer and number, in the deck's theme. The theme
+ * is the slide's alone: nothing around it (the rail, the stepper, Notes, Present, the presenter's
+ * bar) takes it.
+ */
 export function SlideCanvas({
   slide,
   index,
   content,
+  theme,
 }: {
   slide: Slide;
   index: number;
   content: SlidesContent;
+  theme?: ThemeOverride;
 }) {
   const showNumber = content.slideNumbers !== false && index > 0;
   // Not over a picture that runs to the slide's edge.
   const showFooter = !!content.footer && index > 0 && slide.layout !== "image";
   return (
-    <div
-      className={cn(
-        "relative overflow-hidden",
-        BACKGROUND[slide.background ?? "default"],
-      )}
-      data-layout={slide.layout}
-      data-slot="slide"
-      style={{ width: SLIDE_WIDTH, height: SLIDE_HEIGHT }}
-    >
-      <SlideLayoutView slide={slide} />
-      {showFooter || showNumber ? (
-        <div className="pointer-events-none absolute inset-x-16 bottom-5 flex items-center justify-between gap-6 text-sm text-muted-foreground">
-          <span className="truncate">{showFooter ? content.footer : ""}</span>
-          {showNumber ? (
-            <span className="tabular-nums">{index + 1}</span>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
+    <ArtifactThemeScope theme={theme}>
+      <div
+        className={cn(
+          "relative overflow-hidden",
+          BACKGROUND[slide.background ?? "default"],
+        )}
+        data-layout={slide.layout}
+        data-slot="slide"
+        style={{ width: SLIDE_WIDTH, height: SLIDE_HEIGHT }}
+      >
+        <Fitted slide={slide}>
+          <SlideLayoutView slide={slide} />
+        </Fitted>
+        {showFooter || showNumber ? (
+          <footer className="pointer-events-none absolute inset-x-16 bottom-5 flex items-center justify-between gap-6 text-sm text-muted-foreground">
+            <span className="truncate">{showFooter ? content.footer : ""}</span>
+            {showNumber ? (
+              <span className="tabular-nums">{index + 1}</span>
+            ) : null}
+          </footer>
+        ) : null}
+      </div>
+    </ArtifactThemeScope>
   );
 }
 
@@ -314,11 +388,13 @@ const PREVIOUS_KEYS = new Set(["ArrowLeft", "ArrowUp", "PageUp"]);
 
 function Thumbnails({
   content,
+  theme,
   current,
   onPick,
   vertical,
 }: {
   content: SlidesContent;
+  theme: ThemeOverride | undefined;
   current: number;
   onPick: (index: number) => void;
   vertical: boolean;
@@ -377,7 +453,12 @@ function Thumbnails({
             )}
           >
             <ScaledSlide>
-              <SlideCanvas content={content} index={index} slide={slide} />
+              <SlideCanvas
+                content={content}
+                index={index}
+                slide={slide}
+                theme={theme}
+              />
             </ScaledSlide>
           </span>
         </button>
@@ -389,11 +470,13 @@ function Thumbnails({
 /** The deck shown full screen, to present: the slide as large as the screen allows. */
 function Presenting({
   content,
+  theme,
   current,
   go,
   onExit,
 }: {
   content: SlidesContent;
+  theme: ThemeOverride | undefined;
   current: number;
   go: (index: number) => void;
   onExit: () => void;
@@ -448,7 +531,12 @@ function Presenting({
         type="button"
       >
         <ScaledSlide fitHeight>
-          <SlideCanvas content={content} index={current} slide={slide} />
+          <SlideCanvas
+            content={content}
+            index={current}
+            slide={slide}
+            theme={theme}
+          />
         </ScaledSlide>
       </button>
       {notes && slide.notes ? (
@@ -538,17 +626,20 @@ export function SlidesView({
   if (mode === "thumbnail") {
     const first = content.slides[0] as Slide;
     return (
-      <ArtifactThemeScope theme={merged}>
-        <div
-          className="overflow-hidden rounded-md ring-1 ring-border"
-          data-kind="slides"
-          data-mode="thumbnail"
-        >
-          <ScaledSlide>
-            <SlideCanvas content={content} index={0} slide={first} />
-          </ScaledSlide>
-        </div>
-      </ArtifactThemeScope>
+      <div
+        className="overflow-hidden rounded-md ring-1 ring-border"
+        data-kind="slides"
+        data-mode="thumbnail"
+      >
+        <ScaledSlide>
+          <SlideCanvas
+            content={content}
+            index={0}
+            slide={first}
+            theme={merged}
+          />
+        </ScaledSlide>
+      </div>
     );
   }
 
@@ -565,7 +656,7 @@ export function SlidesView({
   };
 
   return (
-    <ArtifactThemeScope theme={merged}>
+    <>
       <section
         aria-label="Slides"
         aria-roledescription="slide deck"
@@ -587,6 +678,7 @@ export function SlidesView({
                   content={content}
                   current={current}
                   onPick={go}
+                  theme={merged}
                   vertical
                 />
               </div>
@@ -599,7 +691,12 @@ export function SlidesView({
               className="overflow-hidden rounded-lg ring-1 ring-border"
             >
               <ScaledSlide>
-                <SlideCanvas content={content} index={current} slide={slide} />
+                <SlideCanvas
+                  content={content}
+                  index={current}
+                  slide={slide}
+                  theme={merged}
+                />
               </ScaledSlide>
             </section>
             <div className="flex items-center justify-between gap-2">
@@ -674,20 +771,20 @@ export function SlidesView({
             content={content}
             current={current}
             onPick={go}
+            theme={merged}
             vertical={false}
           />
         ) : null}
       </section>
       {presenting ? (
-        <ArtifactThemeScope theme={merged}>
-          <Presenting
-            content={content}
-            current={current}
-            go={go}
-            onExit={exit}
-          />
-        </ArtifactThemeScope>
+        <Presenting
+          content={content}
+          current={current}
+          go={go}
+          onExit={exit}
+          theme={merged}
+        />
       ) : null}
-    </ArtifactThemeScope>
+    </>
   );
 }

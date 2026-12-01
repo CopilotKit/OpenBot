@@ -1,4 +1,5 @@
 import type {
+  ArtifactBuildWarning,
   ArtifactExportedFile,
   ArtifactRef,
   ArtifactShareEntry,
@@ -6,6 +7,7 @@ import type {
 } from "@openbot/shared/artifacts/tools";
 import {
   IconAlertTriangle,
+  IconArrowRight,
   IconArrowUpRight,
   IconBan,
   IconBuilding,
@@ -19,11 +21,11 @@ import {
   IconUsersGroup,
   IconWorld,
   IconX,
-  type TablerIcon,
-} from "@tabler/icons-react";
+  type Icon,
+} from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Fragment, type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { SentFileCard } from "@/components/channels/sent-file-card";
 import { ToolLine } from "@/components/channels/tool-line";
 import { copyText } from "@/components/settings/linked-accounts";
@@ -38,14 +40,18 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import type {
-  ArtifactNoticeTone,
-  ArtifactToolView,
+import { noteArtifactRenamed } from "@/lib/artifacts/live";
+import {
+  type ArtifactNoticeTone,
+  type ArtifactToolView,
+  warningMessage,
+  warningPlace,
 } from "@/lib/artifacts/tool-view";
 import { kindName } from "@/lib/artifacts/words";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
+import { queryClient } from "@/query-client";
 import { ArtifactCard } from "./artifact-card";
 import { KindIcon } from "./kind-icon";
 
@@ -395,7 +401,7 @@ export function ArtifactVersionsCard({
 
 const AUDIENCE: Record<
   string,
-  { icon: TablerIcon; title: string; description: string }
+  { icon: Icon; title: string; description: string }
 > = {
   private: {
     icon: IconLock,
@@ -416,7 +422,7 @@ const AUDIENCE: Record<
 
 const PERSON: Record<
   ArtifactShareEntry["kind"],
-  { icon: TablerIcon; description?: string }
+  { icon: Icon; description?: string }
 > = {
   member: { icon: IconUser },
   team: { icon: IconUsersGroup, description: "Team" },
@@ -521,6 +527,132 @@ export function ArtifactShareCard({
 
 /* ---------------------------------------------------------------------------------------------- */
 
+/**
+ * An artifact renamed: the artifact under its new name, and the name it had struck through beside
+ * the new one. Pinned to the answer, so a conversation opened again says what this turn did; the
+ * artifact's other cards and an open viewer read the new name at once (`noteArtifactRenamed`).
+ */
+export function ArtifactRenameCard({
+  artifact,
+  from,
+}: {
+  artifact: ArtifactRef;
+  from: string;
+}) {
+  const open = useOpenArtifact();
+  useEffect(() => {
+    noteArtifactRenamed(queryClient, {
+      artifactId: artifact.id,
+      title: artifact.title,
+    });
+  }, [artifact.id, artifact.title]);
+  return (
+    <ArtifactFrame
+      label={`Renamed ${from} to ${artifact.title}`}
+      slot="artifact-rename"
+    >
+      <ArtifactHeader
+        action={
+          <OpenButton onOpen={() => open(artifact.id)} title={artifact.title} />
+        }
+        icon={<KindIcon className="size-4" kind={artifact.kind} />}
+        subtitle={`${kindName(artifact.kind)} · v${artifact.version} · Renamed`}
+        title={artifact.title}
+      />
+      {/* Wraps onto two lines in a phone's column rather than cutting either name off. */}
+      <p
+        className="flex flex-wrap items-center gap-x-2 gap-y-1 border-border border-t px-4 py-3 text-sm"
+        data-slot="artifact-rename-names"
+      >
+        <span className="sr-only">Renamed from </span>
+        <del
+          className="min-w-0 break-words text-muted-foreground decoration-muted-foreground/70"
+          data-slot="artifact-rename-from"
+        >
+          {from}
+        </del>
+        <IconArrowRight
+          aria-hidden
+          className="size-3.5 shrink-0 text-muted-foreground"
+        />
+        <span className="sr-only"> to </span>
+        <ins
+          className="min-w-0 break-words font-medium no-underline"
+          data-slot="artifact-rename-to"
+        >
+          {artifact.title}
+        </ins>
+      </p>
+    </ArtifactFrame>
+  );
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+
+/** How many build warnings show before "Show more". */
+const WARNINGS_SHOWN = 3;
+
+/**
+ * What a page's build warned about, inside the artifact's card: the page is saved and works, and
+ * each warning is a likely mistake the Bot is told to fix. Each names its place in the page's own
+ * file, then what is wrong, in the warning tone the app uses for something worth a look.
+ */
+export function ArtifactBuildWarnings({
+  warnings,
+}: {
+  warnings: ArtifactBuildWarning[];
+}) {
+  const [all, setAll] = useState(false);
+  const shown = all ? warnings : warnings.slice(0, WARNINGS_SHOWN);
+  const hidden = warnings.length - shown.length;
+  const count =
+    warnings.length === 1 ? "1 warning" : `${warnings.length} warnings`;
+  return (
+    <section
+      aria-label={`Built with ${count}`}
+      className="border-warning/30 border-t bg-warning/5 px-4 py-3"
+      data-slot="artifact-build-warnings"
+    >
+      <p className="flex items-center gap-1.5 font-medium text-warning text-xs">
+        <IconAlertTriangle aria-hidden className="size-3.5 shrink-0" />
+        Built with {count}
+      </p>
+      <ul className="mt-2 flex flex-col gap-2">
+        {shown.map((warning, index) => {
+          const place = warningPlace(warning);
+          return (
+            // Drawn from a stored answer that never reorders, so the index names a warning.
+            // biome-ignore lint/suspicious/noArrayIndexKey: see above
+            <li className="min-w-0" key={index}>
+              {place ? (
+                <code className="block break-all font-mono text-muted-foreground text-xs">
+                  {place}
+                </code>
+              ) : null}
+              <p className="break-words text-foreground text-xs">
+                {warningMessage(warning)}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+      {hidden > 0 ? (
+        <Button
+          className="mt-2 -ml-2"
+          onClick={() => setAll(true)}
+          size="sm"
+          variant="ghost"
+        >
+          Show {hidden} more
+          <IconChevronDown data-icon="inline-end" />
+        </Button>
+      ) : null}
+    </section>
+  );
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+
 /** The file an export made, as every file a Bot sends is drawn, with the artifact it came from. */
 export function ArtifactExportCard({
   artifact,
@@ -553,7 +685,7 @@ export function ArtifactExportCard({
  * The colors mean what they mean everywhere: muted for what is ordinary (the Bot reads it again; the
  * person said no), warning for what did not work, destructive for what was not allowed.
  */
-const NOTICE: Record<ArtifactNoticeTone, { icon: TablerIcon; tone: string }> = {
+const NOTICE: Record<ArtifactNoticeTone, { icon: Icon; tone: string }> = {
   reread: { icon: IconRefresh, tone: "text-muted-foreground" },
   declined: { icon: IconX, tone: "text-muted-foreground" },
   failed: { icon: IconAlertTriangle, tone: "text-warning" },
@@ -599,7 +731,15 @@ export function ArtifactToolCard({ view }: { view: ArtifactToolView }) {
         </ToolLine>
       );
     case "card":
-      return <ArtifactCard artifact={view.artifact} />;
+      return (
+        <ArtifactCard artifact={view.artifact}>
+          {view.warnings?.length ? (
+            <ArtifactBuildWarnings warnings={view.warnings} />
+          ) : null}
+        </ArtifactCard>
+      );
+    case "rename":
+      return <ArtifactRenameCard artifact={view.artifact} from={view.from} />;
     case "list":
       return (
         <ArtifactListCard artifacts={view.artifacts} search={view.search} />

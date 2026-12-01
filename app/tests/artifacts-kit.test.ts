@@ -20,7 +20,7 @@ import { scheme, TOKENS } from "../../tokens/src/scheme";
  * The artifacts kit: what a Bot's page is compiled against (app/scripts/build-artifacts-kit.ts).
  *
  * A page runs in a sandboxed frame with no network and none of the app's files, so everything it
- * draws with comes from the kit: OpenBot's primitives as `@openbot/ui`, one React, the Tabler icons,
+ * draws with comes from the kit: OpenBot's primitives as `@openbot/ui` with the app's own icons, one React,
  * the tokens, and the Tailwind stylesheet that maps them. These build a real kit into a temporary
  * directory with the real script, and then use it the way the page compiler does: esbuild bundles a
  * page from the kit's node_modules alone, and Tailwind compiles its classes from the kit's
@@ -132,8 +132,7 @@ async function kitStylesheet(classes: string[]) {
 }
 
 const PAGE = `
-import { IconCheck } from "@tabler/icons-react";
-import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@openbot/ui";
+import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, IconCheck } from "@openbot/ui";
 import { createRoot } from "react-dom/client";
 
 function Page() {
@@ -174,7 +173,6 @@ describe("the artifacts kit", () => {
     expect(kitJson.provided).toEqual(found);
     expect(Object.keys(found).sort()).toEqual([
       "@openbot/ui",
-      "@tabler/icons-react",
       "react",
       "react-dom",
       "scheduler",
@@ -221,10 +219,14 @@ describe("the artifacts kit", () => {
     );
     const js = files.map((file) => readFileSync(join(ui, file), "utf8"));
     const all = js.join("\n");
-    // React, React DOM and the icons are bare imports the page's bundle resolves to the kit's copy.
+    // React and React DOM are bare imports the page's bundle resolves to the kit's copy. The icons
+    // are the app's own, inside it (icons.js), with no icon set for a page to import around them.
     expect(all).toMatch(/^import .* from "react";$/m);
     expect(all).toMatch(/^import .* from "react\/jsx-runtime";$/m);
-    expect(all).toMatch(/^import .* from "@tabler\/icons-react";$/m);
+    expect(all).not.toMatch(/from "@(tabler|hugeicons)\//);
+    expect(read("node_modules/@openbot/ui/index.js")).toContain(
+      'export * from "./icons.js";',
+    );
     // No copy of React or React DOM is inside it, no require an ES module can't make, and no
     // CommonJS wrapper whose call at load would have to be kept by every page that reaches it.
     for (const inside of [
@@ -254,7 +256,7 @@ describe("the artifacts kit", () => {
       metafile: true,
       format: "esm",
       outdir: join(scratch, "exports"),
-      external: ["react", "react-dom", "@tabler/icons-react"],
+      external: ["react", "react-dom"],
       logLevel: "silent",
     });
     const exported = Object.values(result.metafile.outputs)[0]?.exports ?? [];
@@ -286,6 +288,10 @@ describe("the artifacts kit", () => {
       "Tooltip",
       "cn",
       "toast",
+      // The app's icons, by the names its screens use.
+      "IconCheck",
+      "IconPlus",
+      "IconLayoutDashboard",
     ]) {
       expect(exported).toContain(name);
     }
@@ -297,7 +303,10 @@ describe("the artifacts kit", () => {
   test("theme.css is the app's theme for Tailwind, with Figtree inlined", () => {
     const css = read("theme.css");
     const appTheme = readFileSync(join(APP, "src/theme.css"), "utf8");
-    expect(css).toContain("@custom-variant dark (&:is(.dark *));");
+    expect(css).toContain(
+      /^@custom-variant dark .*;$/m.exec(appTheme)?.[0] ?? "no dark variant",
+    );
+    expect(css).toContain("@custom-variant dark (&:is(.dark *");
     expect(css).toContain('@import "./tokens.css";');
     expect(/@import\s+["']tailwindcss/.test(css)).toBe(false);
     // Every mapping the app's @theme makes: colors, radius steps, text sizes, the font.
@@ -319,20 +328,30 @@ describe("the artifacts kit", () => {
     expect(css).toContain("@custom-variant data-open");
     expect(css).toContain("--animate-in");
 
-    const fontFace = /@font-face\s*{[^}]*}/.exec(css)?.[0] ?? "";
-    expect(fontFace).toContain('font-family: "Figtree Variable"');
-    expect(fontFace).toContain("font-display: swap");
-    const data = /url\("data:font\/woff2;base64,([A-Za-z0-9+/=]+)"\)/.exec(
-      fontFace,
-    )?.[1];
-    expect(data).toBeDefined();
+    // The face, under the app's name for it and under the font's own name, which is what a Bot
+    // writes in a page ("font-family: Figtree"). Both from the same bytes.
     const face = readFileSync(
       join(
         APP,
         "node_modules/@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2",
       ),
     );
-    expect(Buffer.from(data as string, "base64").equals(face)).toBe(true);
+    const faces = [...css.matchAll(/@font-face\s*{[^}]*}/g)].map(
+      (match) => match[0],
+    );
+    const families = faces.map(
+      (rule) => /font-family:\s*"([^"]+)"/.exec(rule)?.[1],
+    );
+    expect(families).toEqual(["Figtree Variable", "Figtree"]);
+    for (const rule of faces) {
+      expect(rule).toContain("font-display: swap");
+      expect(rule).toContain("font-weight: 300 900");
+      const data = /url\("data:font\/woff2;base64,([A-Za-z0-9+/=]+)"\)/.exec(
+        rule,
+      )?.[1];
+      expect(data).toBeDefined();
+      expect(Buffer.from(data as string, "base64").equals(face)).toBe(true);
+    }
   });
 
   test("tokens.css holds every token, light and dark", () => {
@@ -374,7 +393,8 @@ describe("the artifacts kit", () => {
       // The tokens, and the utilities that read them.
       /--primary: oklch\(/,
       /\.bg-primary\s*{\s*background-color: var\(--primary\);/,
-      /\.dark\\:bg-card:is\(\.dark \*\)\s*{\s*background-color: var\(--card\);/,
+      // Dark under `.dark`, and not inside an artifact drawn in its own light scheme.
+      /\.dark\\:bg-card:is\(\.dark \*, \[data-color-scheme="dark"\], \[data-color-scheme="dark"\] \*\):not\(\[data-color-scheme="light"\], \[data-color-scheme="light"\] \*\)\s*{\s*background-color: var\(--card\);/,
       /\.rounded-lg\s*{\s*border-radius: var\(--radius\);/,
       // The app's type scale: 15/16 of Tailwind's.
       /\.text-sm\s*{\s*font-size: 0\.8203125rem;/,
@@ -410,13 +430,13 @@ describe("the artifacts kit", () => {
     expect(inputs.some((input) => input.includes("development"))).toBe(false);
     // React's own `Children` export, defined once in the whole bundle.
     expect(code.split("exports.Children = ").length - 1).toBe(1);
-    // The one icon the page uses, not all of Tabler.
-    const icons = used.filter((input) =>
-      /@tabler\/icons-react\/dist\/esm\/icons\//.test(input),
-    );
-    expect(icons.map((input) => input.split("/").pop())).toEqual([
-      "IconCheck.mjs",
-    ]);
+    // The one icon the page uses, not the app's whole set.
+    expect(
+      used.some((input) => input.includes("node_modules/@openbot/ui/")),
+    ).toBe(true);
+    expect(code).toContain('"check"');
+    for (const other of ['"trash"', '"brand-github"', '"layout-dashboard"'])
+      expect(`${other}: ${code.includes(other)}`).toBe(`${other}: false`);
   });
 
   /*
@@ -430,7 +450,7 @@ describe("the artifacts kit", () => {
    * file instead, which a page's bundler could not shake, cost 353 KB for Button alone.
    */
   test("a page pays only for the primitives it imports", async () => {
-    const external = ["react", "react-dom", "@tabler/icons-react"];
+    const external = ["react", "react-dom"];
     const define = { "process.env.NODE_ENV": '"production"' };
     const fromKit = async (imports: string) => {
       const dir = join(scratch, `size-${crypto.randomUUID()}`);
@@ -633,6 +653,45 @@ describe.if(browserAsked)("a page built from the kit, in a browser", () => {
     },
     60_000,
   );
+
+  // A Bot that names the font writes "Figtree", not the app's "Figtree Variable". The text must
+  // draw in Figtree either way, never in a fallback system face.
+  test("a page that names Figtree draws in Figtree", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 900, height: 300 },
+    });
+    try {
+      const sample = "Quarterly plan, ready for review: 1,234 items";
+      await page.setContent(
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${await kitStylesheet([])}</style></head><body>` +
+          `<span id="named" style="font: 400 32px Figtree, monospace">${sample}</span><br>` +
+          `<span id="app" style="font: 400 32px 'Figtree Variable', monospace">${sample}</span><br>` +
+          `<span id="fallback" style="font: 400 32px monospace">${sample}</span>` +
+          "</body></html>",
+      );
+      const result = await page.evaluate(async () => {
+        const named = await document.fonts.load("400 32px Figtree");
+        await document.fonts.ready;
+        const width = (id: string) =>
+          document.getElementById(id)?.getBoundingClientRect().width ?? 0;
+        return {
+          facesNamedFigtree: named.length,
+          named: width("named"),
+          app: width("app"),
+          fallback: width("fallback"),
+        };
+      });
+      expect(result.facesNamedFigtree).toBeGreaterThan(0);
+      expect(result.named).toBeCloseTo(result.app, 1);
+      expect(Math.abs(result.named - result.fallback)).toBeGreaterThan(20);
+      if (shots) {
+        mkdirSync(shots, { recursive: true });
+        await page.screenshot({ path: join(shots, "kit-page-figtree.png") });
+      }
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 
   // Dialog runs on Base UI's store, which reads use-sync-external-store: the kit's ES module of it.
   test("a Dialog from the kit opens and closes", async () => {

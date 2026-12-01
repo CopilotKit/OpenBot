@@ -1,7 +1,7 @@
-import { IconInbox } from "@tabler/icons-react";
+import { IconInbox } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Fragment } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,6 +31,7 @@ import {
   personLabel,
 } from "@/lib/people/deleted-user";
 import { relativeTime } from "@/lib/relative-time";
+import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
 /**
@@ -61,10 +62,36 @@ import { queryClient } from "@/query-client";
  * Nothing at all while the read is open or when nothing is waiting: an empty section on every app's
  * page would teach an administrator to scroll past the heading.
  */
-export function AccessRequestsSection({ app }: { app?: string }) {
+export function AccessRequestsSection({
+  app,
+  focus,
+}: {
+  app?: string;
+  /**
+   * The request a notice about it opened (`?request=` on Admin, Apps): its row is scrolled to,
+   * marked and focused. One no longer waiting says so in a line of its own.
+   */
+  focus?: string;
+}) {
   const inbox = useQuery(appAccessInboxQueryOptions(true, app));
   // Read before a row draws, so a grant's row says what approving gives here and never changes it.
   const open = useAppsOpen();
+  /*
+   * Whether the request was waiting, decided once on arrival: one answered here goes from the list
+   * a moment later, and that is no reason to tell the admin it was gone.
+   */
+  const [arrival, setArrival] = useState<{
+    focus: string;
+    waiting: boolean;
+  } | null>(null);
+  const requests = inbox.data?.requests;
+  useEffect(() => {
+    if (!focus || !requests || arrival?.focus === focus) return;
+    setArrival({
+      focus,
+      waiting: requests.some((request) => request.id === focus),
+    });
+  }, [focus, requests, arrival]);
   if (inbox.isPending || open === undefined) return null;
   if (inbox.error)
     return (
@@ -77,27 +104,52 @@ export function AccessRequestsSection({ app }: { app?: string }) {
         </p>
       </PageSection>
     );
-  const requests = inbox.data?.requests ?? [];
-  if (requests.length === 0) return null;
+  const waiting = requests ?? [];
+  const gone = focus !== undefined &&
+    arrival?.focus === focus &&
+    !arrival.waiting && (
+      <p className="mt-4 text-muted-foreground text-sm" role="status">
+        That request isn't waiting anymore. It was approved, dismissed, or
+        closed.
+      </p>
+    );
+  if (waiting.length === 0) return gone || null;
   return (
-    <PageSection
-      description={
-        app
-          ? "People asking for this app. Approve does what they asked, right away."
-          : "People asking for an app to be turned on, given to a Bot, or connected. Approve does what they asked, right away."
-      }
-      title="Requests"
-    >
-      <PageRows>
-        {requests.map((request, index) => (
-          <Fragment key={request.id}>
-            {index > 0 ? <Separator /> : null}
-            <AccessRequestRow open={open} request={request} />
-          </Fragment>
-        ))}
-      </PageRows>
-    </PageSection>
+    <>
+      {gone}
+      <PageSection
+        description={
+          app
+            ? "People asking for this app. Approve does what they asked, right away."
+            : "People asking for an app to be turned on, given to a Bot, or connected. Approve does what they asked, right away."
+        }
+        title="Requests"
+      >
+        <PageRows>
+          {waiting.map((request, index) => (
+            <Fragment key={request.id}>
+              {index > 0 ? <Separator /> : null}
+              <AccessRequestRow
+                marked={request.id === focus}
+                open={open}
+                request={request}
+              />
+            </Fragment>
+          ))}
+        </PageRows>
+      </PageSection>
+    </>
   );
+}
+
+/** Who asked, by name or address. Named by a pseudonym, or by neither: they deleted their account. */
+export function requesterLabel(request: AppAccessRequest): string {
+  return isDeletedUser(request.requestedBy)
+    ? DELETED_USER
+    : personLabel({
+        name: request.requesterName,
+        email: request.requesterEmail,
+      });
 }
 
 /** What the request asks for, as the thing an administrator would do. */
@@ -124,10 +176,21 @@ export function askedFor(request: AppAccessRequest): string {
 function AccessRequestRow({
   request,
   open,
+  marked,
 }: {
   request: AppAccessRequest;
   open: boolean;
+  /** The request a notice opened: scrolled to, filled as a muted row is, and focused. */
+  marked: boolean;
 }) {
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!marked) return;
+    const element = row.current;
+    element?.scrollIntoView?.({ block: "center" });
+    // Focus too, so the keyboard starts from it and a screen reader reads it.
+    element?.focus({ preventScroll: true });
+  }, [marked]);
   // One pair per row, so a refusal is drawn under the request it is about and nowhere else.
   const approve = useMutation(
     approveAppAccessRequestMutationOptions(queryClient),
@@ -137,15 +200,24 @@ function AccessRequestRow({
   );
   const busy = approve.isPending || dismiss.isPending;
   const error = approve.error ?? dismiss.error;
-  // Named by a pseudonym, or with neither a name nor an address: they deleted their account.
-  const who = isDeletedUser(request.requestedBy)
-    ? DELETED_USER
-    : personLabel({
-        name: request.requesterName,
-        email: request.requesterEmail,
-      });
+  const who = requesterLabel(request);
   return (
-    <Item data-request={request.id} size="sm">
+    <Item
+      aria-current={marked ? "true" : undefined}
+      /*
+       * The fill is the mark, and the focus's sign too: the row is focused only by arriving, never by
+       * Tab, so the keyboard ring drawn round it on arrival read as a second, louder highlight.
+       */
+      className={cn(
+        marked &&
+          "bg-muted focus-visible:border-transparent focus-visible:ring-0",
+      )}
+      data-marked={marked || undefined}
+      data-request={request.id}
+      ref={row}
+      size="sm"
+      tabIndex={marked ? -1 : undefined}
+    >
       <ItemMedia variant="icon">
         <IconInbox />
       </ItemMedia>

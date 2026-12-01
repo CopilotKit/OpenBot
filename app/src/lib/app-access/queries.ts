@@ -379,3 +379,21 @@ export function appAccessInboxQueryOptions(enabled: boolean, app?: string) {
     enabled,
   });
 }
+
+/** How often an admin's open OpenBot asks whether a request has arrived. */
+export const INBOX_POLL_MS = 30_000;
+
+/**
+ * Every waiting request, kept fresh for as long as OpenBot is open: read again on a timer, out of
+ * sight too, and when the window comes back to the front. The same key as the whole inbox, so the
+ * Admin sidebar's count, the Requests on Admin, Apps, and the notice for a new request read one
+ * answer. One watcher holds it (`AccessRequestWatch`); everything else reads what it keeps.
+ */
+export function liveAppAccessInboxQueryOptions(enabled: boolean) {
+  return queryOptions({
+    ...appAccessInboxQueryOptions(enabled),
+    refetchInterval: INBOX_POLL_MS,
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: true,
+  });
+}

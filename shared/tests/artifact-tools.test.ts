@@ -44,6 +44,16 @@ describe("the artifact tools", () => {
     }
   });
 
+  test("a rename takes a new title and no version: it changes the record, not the content", () => {
+    const rename = ARTIFACT_TOOL_PARAMETERS.artifact_rename;
+    const schema = z.toJSONSchema(rename) as { required?: string[] };
+    expect(schema.required).toEqual(["id", "title"]);
+    expect(rename.safeParse({ id: REF.id, title: "" }).success).toBe(false);
+    expect(
+      rename.safeParse({ id: REF.id, title: "Q4 launch plan, final" }).success,
+    ).toBe(true);
+  });
+
   test("an edit needs at least one exact pair of old and new text", () => {
     const edit = ARTIFACT_TOOL_PARAMETERS.artifact_edit;
     expect(
@@ -162,6 +172,60 @@ describe("reading an answer back", () => {
         },
       }),
     ).toMatchObject({ shared: { visibility: "organization" } });
+  });
+
+  test("a rename: the artifact under its new name, and the name it had", () => {
+    expect(
+      readArtifactAnswer({
+        ok: true,
+        artifact: { ...REF, title: "Q4 launch plan, final" },
+        renamed: { from: "Q4 launch plan" },
+      }),
+    ).toEqual({
+      ok: true,
+      artifact: { ...REF, title: "Q4 launch plan, final" },
+      renamed: { from: "Q4 launch plan" },
+    });
+    expect(
+      readArtifactAnswer({ ok: true, artifact: REF, renamed: { from: 3 } }),
+    ).toBeNull();
+  });
+
+  test("a page's write carries what its build warned about, each with its place when it has one", () => {
+    expect(
+      readArtifactAnswer({
+        ok: true,
+        artifact: { ...REF, kind: "page" },
+        warnings: [
+          {
+            file: "src/App.tsx",
+            line: 3,
+            column: 12,
+            message: 'src/App.tsx:3:12: Duplicate key "a" in object literal',
+            path: 'files["src/App.tsx"]',
+          },
+          { message: "No place" },
+          { file: "src/App.tsx" },
+          "not a warning",
+        ],
+      }),
+    ).toEqual({
+      ok: true,
+      artifact: { ...REF, kind: "page" },
+      warnings: [
+        {
+          file: "src/App.tsx",
+          line: 3,
+          column: 12,
+          message: 'src/App.tsx:3:12: Duplicate key "a" in object literal',
+        },
+        { message: "No place" },
+      ],
+    });
+    // No warnings, no list.
+    expect(
+      readArtifactAnswer({ ok: true, artifact: REF, warnings: [] }),
+    ).toEqual({ ok: true, artifact: REF });
   });
 
   /*
