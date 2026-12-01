@@ -284,13 +284,14 @@ test("an answer about a run that spoke while the runtime was being asked is not 
  * and woke with the watch's time long up: the server was asked at once, before the socket could
  * connect again and bring the rest, and the turn ended as if the Bot had stopped.
  */
-test("a page shown again starts the quiet over, and an answer about the time it slept is not taken", async () => {
+test("a page shown again gives its socket a moment, and an answer about the time it slept is not taken", async () => {
   let wake: () => void = () => {};
   let release: (answer: RunLiveness) => void = () => {};
   let asked = 0;
   let settled: string | undefined;
   const watch = watchQuietRun({
     quietMs: 40,
+    wakeMs: 30,
     onWake: (woke) => {
       wake = woke;
       return () => {
@@ -307,23 +308,84 @@ test("a page shown again starts the quiet over, and an answer about the time it 
   void watch.over.then((outcome) => {
     settled = outcome;
   });
-  // Shown again before the quiet ran out: it starts over, so nothing is asked yet.
-  await later(30);
-  wake();
+  // Shown again before the quiet ran out: the socket is given its moment, so nothing is asked yet.
   await later(25);
+  wake();
+  await later(20);
   expect(asked).toBe(0);
-  // Asked once the quiet runs out, and shown again while the answer is on its way.
-  await later(40);
+  // Asked once that moment is up, and shown again while the answer is on its way.
+  await later(30);
   expect(asked).toBe(1);
   wake();
   release("over");
   await later(10);
   expect(settled).toBeUndefined();
-  // The next quiet asks again, and that answer is taken.
-  await later(60);
+  // Asked again a moment later, and that answer is taken.
+  await later(40);
   expect(asked).toBe(2);
   release("over");
   expect(await watch.over).toBe("over");
+});
+
+/*
+ * FOUND ON OPENBOT CLOUD, in Safari on a phone. A person sent a message and went to another app for
+ * a few seconds; the run finished on the server in 39 seconds, and nothing more of it reached the
+ * page. Shown again four minutes later, the watch's time was long up, so it asked the moment the page
+ * woke, and the page being shown while that answer was on its way threw the answer away. It then
+ * waited a whole quiet period (45 seconds) before asking again, with two of five steps, "Thinking"
+ * and Stop on the screen all that time. A page shown again now asks a moment later instead.
+ */
+test("a page that slept through the end of its run asks the server a moment after it is shown, not a whole quiet period later", async () => {
+  let wake: () => void = () => {};
+  const asks: number[] = [];
+  const answers: Array<(answer: RunLiveness) => void> = [];
+  const watch = watchQuietRun({
+    quietMs: 400,
+    wakeMs: 20,
+    onWake: (woke) => {
+      wake = woke;
+      return () => {
+        wake = () => {};
+      };
+    },
+    ask: () => {
+      asks.push(Date.now());
+      return new Promise<RunLiveness>((resolve) => answers.push(resolve));
+    },
+  });
+  // Asleep past the quiet period: the watch's own time runs out and it asks.
+  await later(410);
+  expect(asks).toHaveLength(1);
+  // The page is shown while that ask is out, and its answer comes back: about the time asleep.
+  const shown = Date.now();
+  wake();
+  answers[0]?.("over");
+  // The server is asked again within moments of the page being shown, and its answer ends the watch.
+  await later(60);
+  expect(asks).toHaveLength(2);
+  expect((asks[1] ?? Number.POSITIVE_INFINITY) - shown).toBeLessThan(200);
+  answers[1]?.("over");
+  expect(await watch.over).toBe("over");
+
+  // Shown again with no ask out: asked a moment later too, not a whole quiet period later.
+  let wakeAgain: () => void = () => {};
+  const asked: number[] = [];
+  const next = watchQuietRun({
+    quietMs: 400,
+    wakeMs: 20,
+    onWake: (woke) => {
+      wakeAgain = woke;
+      return () => {};
+    },
+    ask: async () => {
+      asked.push(Date.now());
+      return "over";
+    },
+  });
+  const shownAgain = Date.now();
+  wakeAgain();
+  expect(await next.over).toBe("over");
+  expect((asked[0] ?? Number.POSITIVE_INFINITY) - shownAgain).toBeLessThan(200);
 });
 
 test("how a run ended is read from the server, and only a run that finished counts as finished", async () => {

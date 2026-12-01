@@ -195,6 +195,23 @@ export type RunEnding = "finished" | "stopped" | "going" | "unknown";
 export const RUN_ENDING_RETRY_MS = 2_000;
 
 /**
+ * A PAGE SHOWN AGAIN ASKS SOON, NOT A WHOLE QUIET PERIOD LATER. Found on OpenBot Cloud, in Safari on a
+ * phone: a person sent a message and went to another app for a few seconds while the run went on. The
+ * run finished on the server in 39 seconds, but its socket had dropped while the page was hidden and
+ * nothing more of it reached the page. Shown again, the page waited out a whole quiet period from the
+ * moment it was shown, and threw away an answer that was already on its way because the page was
+ * shown while it was asked. So the conversation sat on "Thinking" with two of its five steps and Stop
+ * up for most of a minute after it was in front of the person, then everything appeared at once.
+ *
+ * Shown again, the page waits this long for its socket to connect again and bring what it missed,
+ * then asks the server. Anything that arrives meanwhile is heard as usual and starts the full quiet
+ * over. A run that finished is then read back whole and shown as finished; one still going that
+ * nothing reaches is joined again (`SILENT_AFTER_ASKS`). Five seconds covers the socket's own
+ * reconnect, with a fresh join token, several times over.
+ */
+export const WAKE_ASK_MS = 5_000;
+
+/**
  * The times the asks here wait, read as each is asked. Always the values above in the app; a test of
  * the whole screen shortens them with the quiet period (`quietRunPeriod`), at the same scale.
  */
@@ -202,6 +219,7 @@ export const askTimes = {
   answerMs: LIVENESS_ANSWER_MS,
   retryMs: UNANSWERED_RETRY_MS,
   endingRetryMs: RUN_ENDING_RETRY_MS,
+  wakeMs: WAKE_ASK_MS,
 };
 
 /**
@@ -319,8 +337,10 @@ export async function askRunEnding(
  * comes to the front) and drops its socket, and the run's events go on without it. Shown again, the
  * page's socket connects again and is sent what it missed, but the watch's time had run out while
  * it slept, so the server was asked at once, said the run was over, and the turn ended before the
- * rest of the reply could arrive. So a page shown again starts the quiet over (`onWake`), and an
- * answer already on its way is about the time asleep, so it is not taken.
+ * rest of the reply could arrive. So a page shown again (`onWake`) gives its socket a moment
+ * ({@link WAKE_ASK_MS}) before it asks, and an answer already on its way is about the time asleep,
+ * so it is not taken: the server is asked again that moment later. Not a whole quiet period: see
+ * {@link WAKE_ASK_MS}.
  */
 export function watchQuietRun(options: {
   ask: () => Promise<RunLiveness>;
@@ -340,6 +360,8 @@ export function watchQuietRun(options: {
    * The page's own visibility unless a test gives its own.
    */
   onWake?: (wake: () => void) => () => void;
+  /** How long after the page is shown again the server is asked ({@link WAKE_ASK_MS}). */
+  wakeMs?: number;
 }): {
   heard: () => void;
   /**
@@ -355,10 +377,14 @@ export function watchQuietRun(options: {
   const retryMs = options.retryMs ?? askTimes.retryMs;
   const unansweredTries = options.unansweredTries ?? UNANSWERED_TRIES;
   const silentAfter = options.silentAfter;
+  const wakeMs = () => options.wakeMs ?? askTimes.wakeMs;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   let asking = false;
   let resting = false;
+  // Whether the page was shown again while the server was being asked: its answer is about the
+  // time asleep, so the server is asked again soon rather than a whole quiet period later.
+  let wokeSince = false;
   // The asks in a row the server could not answer.
   let unanswered = 0;
   // The asks in a row that said the run is going, with nothing of it heard here in between.
@@ -376,6 +402,7 @@ export function watchQuietRun(options: {
     timer = setTimeout(() => {
       asking = true;
       heardSince = false;
+      wokeSince = false;
       const askedResting = resting;
       void options
         .ask()
@@ -387,6 +414,10 @@ export function watchQuietRun(options: {
             unanswered = 0;
             goingUnheard = 0;
             return wait();
+          }
+          if (wokeSince) {
+            unanswered = 0;
+            return wait(wakeMs());
           }
           // While resting no run is expected: a server that answers at all is still taking the step.
           if (askedResting && (answer === "live" || answer === "over")) {
@@ -417,8 +448,8 @@ export function watchQuietRun(options: {
   const forgetWakes = (options.onWake ?? pageWakes)(() => {
     if (stopped) return;
     unanswered = 0;
-    if (asking) heardSince = true;
-    else wait();
+    if (asking) wokeSince = true;
+    else wait(wakeMs());
   });
   return {
     // Something arrived: the quiet starts again, and an answer on its way is about a run that
@@ -445,12 +476,23 @@ export function watchQuietRun(options: {
   };
 }
 
-/** Calls `wake` each time the page is shown again. Nothing where there is no page. */
+/**
+ * Calls `wake` each time the page is shown again: visible once more, or brought back from the
+ * browser's page cache (Safari's back and forward, where no visibility change is said). Nothing where
+ * there is no page.
+ */
 function pageWakes(wake: () => void): () => void {
   if (typeof document === "undefined") return () => {};
   const shown = () => {
     if (document.visibilityState === "visible") wake();
   };
+  const restored = (event: Event) => {
+    if ((event as PageTransitionEvent).persisted) wake();
+  };
   document.addEventListener("visibilitychange", shown);
-  return () => document.removeEventListener("visibilitychange", shown);
+  window.addEventListener("pageshow", restored);
+  return () => {
+    document.removeEventListener("visibilitychange", shown);
+    window.removeEventListener("pageshow", restored);
+  };
 }
