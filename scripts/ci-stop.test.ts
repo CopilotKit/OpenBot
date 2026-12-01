@@ -33,7 +33,7 @@ type Workflow = {
   jobs: Record<string, Job>;
 };
 
-const STOP = "./.github/actions/stop-on-failure";
+const STOP = "$/.github/actions/stop-on-failure";
 const watcher = yaml<Workflow>(".github/workflows/ci-stop.yml");
 const watchStep = watcher.jobs.watch.steps?.find((step) =>
   step.run?.includes("scripts/ci-stop.ts"),
