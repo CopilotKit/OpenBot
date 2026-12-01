@@ -61,6 +61,10 @@ import {
   artifactVersionQueryOptions,
   artifactVersionsQueryOptions,
 } from "@/lib/artifacts/queries";
+import {
+  artifactReadRefused,
+  SIGN_IN_CANT_SEE_ARTIFACTS,
+} from "@/lib/artifacts/refusal";
 import { sourceFiles } from "@/lib/artifacts/source";
 import { kindName, sourceTabName, visibilityName } from "@/lib/artifacts/words";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
@@ -119,6 +123,9 @@ export const NOT_THERE =
  * hasn't been shared with them. Only a failure to reach the server says something else.
  */
 export function viewerFailure(error: unknown): string {
+  // A sign-in that may not see artifacts at all is told so: the artifact may well be there.
+  if (artifactReadRefused(error) === SIGN_IN_CANT_SEE_ARTIFACTS)
+    return SIGN_IN_CANT_SEE_ARTIFACTS;
   if (
     error instanceof ClientError &&
     (error.status === 404 || error.status === 403 || error.status === 401)
