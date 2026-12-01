@@ -1608,7 +1608,7 @@ mod tests {
             let rig = rig();
             assert_eq!(
                 rig.session.scope().as_deref(),
-                Some("openid profile offline_access openbot"),
+                Some(super::super::fake_openbot::GRANTED_SCOPE),
                 "the granted scopes are kept"
             );
             let window = rig.window();
