@@ -8,6 +8,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **The management agent's heartbeat stops fetching the same release manifest every minute.** Each
+  reply carried the desired release's manifest twice. The agent now names the manifest it holds, and
+  replies leave it out until it changes. An agent from an earlier release gets it every time, as
+  before.
+
 ## 1.2.7
 
 **Before upgrading.**

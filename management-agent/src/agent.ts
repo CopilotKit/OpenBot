@@ -29,6 +29,7 @@ import {
   type Command,
   type CommandResult,
   type DesiredState,
+  type HeldManifest,
   type MaintenanceWindow,
   ROLLBACK_REFUSED_REASON,
   readCommands,
@@ -123,6 +124,9 @@ export class ManagementAgent {
   private message: string | null = null;
   /** Why the last reply's desired state was refused, if it was; logged when it changes. */
   private refusal: string | null = null;
+  /** The release manifest of the last signed desired state accepted, named in each heartbeat so
+   * the reply can leave its text out. In memory only: after a restart the next reply carries it. */
+  private held: HeldManifest | null = null;
   private stateLock: Promise<unknown> = Promise.resolve();
   /** The release whose last attempt was undone, and when. */
   private lastFailure: { digest: string; at: number; error: string } | null =
@@ -228,7 +232,10 @@ export class ManagementAgent {
       upgrade: await this.upgradeStatus(state, journal),
       acceptedVersion: state.accepted?.version ?? null,
     });
-    const reply = await this.client.heartbeat(heartbeat);
+    const reply = await this.client.heartbeat(
+      heartbeat,
+      this.held?.sha256 ?? null,
+    );
     // The window and the pause come from the signed desired state too; with none, nothing moves.
     const signed = await this.signedDesired(reply.commands);
     this.serviceWindow = signed?.window ?? null;
@@ -250,8 +257,20 @@ export class ManagementAgent {
         publicKey: this.config.commandPublicKey,
         installId: this.config.installId,
         last: await this.store.readDesired(),
+        held: this.held,
         now: this.clock(),
       });
+      // Held only from a desired state that was accepted, its manifest checked against the signed
+      // digest; a refused one names none, so the next reply carries the manifest again.
+      this.held =
+        reading.ok && reading.signed.desired
+          ? {
+              sha256: reading.signed.desired.releaseManifestSha256,
+              manifest: reading.signed.desired.releaseManifest,
+            }
+          : reading.ok
+            ? this.held
+            : null;
       if (reading.ok) {
         if (reading.newer)
           await this.store.saveDesired({
@@ -264,6 +283,7 @@ export class ManagementAgent {
       }
       reason = reading.reason;
     } catch (error) {
+      this.held = null;
       reason = `the last one accepted could not be read or kept: ${error instanceof Error ? error.message : error}`;
     }
     if (reason !== this.refusal) this.log("desired state refused", { reason });
