@@ -557,7 +557,13 @@ function RouteComponent() {
                     }
                   >
                     <EmptyHeader>
-                      <EmptyTitle className="text-destructive">
+                      <EmptyTitle
+                        className={
+                          unavailableSaid(agentsError)
+                            ? "text-muted-foreground"
+                            : "text-destructive"
+                        }
+                      >
                         {loadFailure(
                           agentsError,
                           "Couldn't load the Bots shared with you.",
