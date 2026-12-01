@@ -5,7 +5,6 @@
  * person's AI, and `onConnected` is told. An API key is the other way in, a tap away.
  */
 import * as WebBrowser from "expo-web-browser";
-import { Button } from "heroui-native/button";
 import { Input } from "heroui-native/input";
 import { TextField } from "heroui-native/text-field";
 import { useEffect, useRef, useState } from "react";
@@ -21,7 +20,8 @@ import {
 } from "./ai-sign-in";
 import { ApiError } from "./api";
 import type { AiSignIn } from "./api/generated/model";
-import { Notice, Text } from "./components";
+import { Notice, PrimaryButton, Text } from "./components";
+import { TextLink } from "./connect-ai";
 import {
   connectAi,
   finishAiSignIn,
@@ -141,15 +141,16 @@ export function AiSignInPanel({
     <View className="gap-4">
       {begun && !pasting ? (
         // The provider's page is open: the code it asks for, and the wait.
-        <View className="items-center gap-3 py-2">
+        <View className="items-center gap-2 py-2">
           {begun.userCode ? (
             <>
-              <Text tone="muted" className="text-center text-sm">
-                Enter this code when asked
+              <Text tone="muted" className="text-center">
+                Enter this code on {provider === "openai" ? "OpenAI" : "xAI"}'s
+                page
               </Text>
               <Text
                 selectable
-                className="text-center font-semibold text-3xl leading-[40px] tracking-widest"
+                className="py-1 text-center font-semibold text-3xl leading-[40px] tracking-widest"
               >
                 {begun.userCode}
               </Text>
@@ -157,55 +158,54 @@ export function AiSignInPanel({
           ) : null}
           <View className="flex-row items-center gap-2">
             <ActivityIndicator color={muted} />
-            <Text tone="muted" className="text-sm">
-              Waiting for you to approve
-            </Text>
+            <Text tone="muted">Waiting for you to approve</Text>
           </View>
         </View>
       ) : null}
       {pasting ? (
-        <TextField>
-          <Input
-            value={code}
-            onChangeText={(next) => {
-              setError("");
-              setCode(next);
-            }}
-            placeholder="Paste the code Claude shows you"
-            accessibilityLabel="Code from Claude"
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={!busy}
-            returnKeyType="done"
-            onSubmitEditing={() => void finish()}
-          />
-        </TextField>
+        <>
+          <Text tone="muted" className="text-center">
+            Approve on Claude's page, then paste the code it shows.
+          </Text>
+          <TextField>
+            <Input
+              value={code}
+              onChangeText={(next) => {
+                setError("");
+                setCode(next);
+              }}
+              placeholder="Code from Claude"
+              accessibilityLabel="Code from Claude"
+              autoCapitalize="none"
+              autoCorrect={false}
+              editable={!busy}
+              returnKeyType="done"
+              onSubmitEditing={() => void finish()}
+            />
+          </TextField>
+        </>
       ) : null}
       <Notice message={error} />
       {pasting && begun ? (
         <>
-          <Button
-            isDisabled={busy || !code.trim()}
+          <PrimaryButton
+            disabled={busy || !code.trim()}
             onPress={() => void finish()}
           >
             {busy ? "Connecting…" : "Connect"}
-          </Button>
-          <Button variant="outline" onPress={() => open(begun.url)}>
-            Open Claude again
-          </Button>
+          </PrimaryButton>
+          <TextLink onPress={() => open(begun.url)}>Open Claude again</TextLink>
         </>
       ) : begun ? (
-        <Button variant="outline" onPress={() => open(begun.url)}>
-          Open the page again
-        </Button>
+        <TextLink onPress={() => open(begun.url)}>Open the page again</TextLink>
       ) : (
-        <Button isDisabled={busy} onPress={() => void start()}>
-          {busy ? "Opening…" : signInLabel(provider)}
-        </Button>
+        <>
+          <PrimaryButton disabled={busy} onPress={() => void start()}>
+            {busy ? "Opening…" : signInLabel(provider)}
+          </PrimaryButton>
+          <TextLink onPress={onUseKey}>Use an API key instead</TextLink>
+        </>
       )}
-      <Button variant="ghost" isDisabled={busy} onPress={onUseKey}>
-        Use an API key instead
-      </Button>
     </View>
   );
 }

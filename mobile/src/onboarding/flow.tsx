@@ -111,6 +111,8 @@ export function OnboardingFlow({
     return steps.length > 0 ? steps : ["welcome"];
   });
   const [onboarded] = useState(() => !person || !needsOnboarding(person));
+  // A provider's page is open on Connect your AI: its own button is the one to press, and Continue waits.
+  const [choosing, setChoosing] = useState(false);
   const [aiConnected, setAiConnected] = useState(() =>
     personal ? personal.uses !== "none" : false,
   );
@@ -170,8 +172,14 @@ export function OnboardingFlow({
     ai: {
       title: "Connect your AI",
       body: "Bots need an AI to work.",
-      content: <ConnectAi framed onConnectedChange={setAiConnected} />,
-      ready: aiConnected,
+      content: (
+        <ConnectAi
+          framed
+          onConnectedChange={setAiConnected}
+          onChoosingChange={setChoosing}
+        />
+      ),
+      ready: aiConnected && !choosing,
     },
     name: {
       title: "What should we call you?",
