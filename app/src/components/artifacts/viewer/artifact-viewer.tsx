@@ -472,7 +472,7 @@ function Opened({
           className={cn("flex min-h-0 flex-1 flex-col", wide && "lg:flex-row")}
         >
           <Tabs
-            className="min-h-0 flex-1 gap-0"
+            className="min-h-0 min-w-0 flex-1 gap-0"
             onValueChange={(value) => setTab(value as Tab)}
             value={tab}
           >
