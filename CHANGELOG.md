@@ -8,6 +8,17 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **A Conversations page, and the web app inside a phone app.** `/conversations` lists every
+  conversation, pinned first, with search and New conversation, as the sidebar's Conversations
+  panel does. Nothing links to it from the sidebar. Inside a phone app that shows the web app in a
+  native shell (it names itself in its user agent) the web app draws only the page, without its
+  sidebar, and leaves sign-in and notifications to the shell. There its Chats and Bots tabs are the
+  sidebar's own Conversations and Bots panels, full width; every page under a tab has Back, which
+  returns to where it was opened inside that tab; and each tab keeps its place when another is
+  opened. A browser, and OpenBot Desktop, behave as before.
+
+## 1.2.4
+
 **Before upgrading.**
 
 - **Migrations run at start: six, and all are expands.** The database moves from
@@ -62,7 +73,7 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   stays `"false"`), and every new setting is optional.
 - **Deprecated.** Each still works, answers with `Deprecation` and `Sunset` headers, and is
   removed no earlier than its sunset, and only once nothing uses it.
-  - `POST /api/v2/people/me/account-deletion/cancel`: Sunset 2027-11-30. There is nothing to
+  - `POST /api/v2/people/me/account-deletion/cancel`: Sunset 2027-12-01. There is nothing to
     cancel: it always answers 409 `ACCOUNT_DELETION_UNDER_WAY`. Kept for apps from 1.2.1 to 1.2.3.
 
 **Pictures.**
@@ -181,14 +192,6 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   after Send, so the keyboard covered the answer. A computer keeps the caret in the box, as before.
 - **The notifications offer reads on a 400px phone.** Its sentence was one word to a line beside
   its buttons; the buttons now go under it.
-- **A Conversations page, and the web app inside a phone app.** `/conversations` lists every
-  conversation, pinned first, with search and New conversation, as the sidebar's Conversations
-  panel does. Nothing links to it from the sidebar. Inside a phone app that shows the web app in a
-  native shell (it names itself in its user agent) the web app draws only the page, without its
-  sidebar, and leaves sign-in and notifications to the shell. There its Chats and Bots tabs are the
-  sidebar's own Conversations and Bots panels, full width; every page under a tab has Back, which
-  returns to where it was opened inside that tab; and each tab keeps its place when another is
-  opened. A browser, and OpenBot Desktop, behave as before.
 
 **Bots.**
 
@@ -242,7 +245,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   answer the app already gave, so the app is not asked again; a later run asks the app again,
   through the same permissions, approvals and audit trail as any call. A change's answer is
   still cut at 20,000 characters, since reading the rest would make the change again. One answer
-  is kept up to 2,000,000 characters.
+  is kept up to 2,000,000 characters. In the conversation, each part's step shows the app's own
+  words and never the note to the Bot, and a step that read on says which answer and which part,
+  "Get transcript on Fireflies, part 2 of 3", counted with the app's steps.
 - **An app that needs an admin says why, and who to ask.** On a Bot nobody owns, such as the
   assistant an organization shares with everyone in it, the card in a conversation and the Bot's
   Apps page now say "This is a shared Bot. Apps given to it reach everyone who uses it, so an admin

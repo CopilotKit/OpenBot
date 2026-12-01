@@ -1,3 +1,5 @@
+// First, before anything else runs: Trusted Types' policies (lib/trusted-types.ts).
+import "./lib/trusted-types";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
@@ -27,10 +29,26 @@ if (!rootElement) {
   throw new Error("OpenBot could not find the application root element.");
 }
 
-createRoot(rootElement).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} context={{ queryClient }} />
-    </QueryClientProvider>
-  </StrictMode>,
+/*
+ * The artifacts host (`artifacts.open.bot/<id>`) serves this same page marked
+ * `<meta name="openbot:surface" content="artifact-viewer" data-organization="…">`: it boots the
+ * artifact's own page, in a chunk of its own, not the app (artifacts-host/boot.tsx).
+ */
+const artifactsHost = document.querySelector(
+  'meta[name="openbot:surface"][content="artifact-viewer"]',
 );
+
+if (artifactsHost) {
+  const organization = artifactsHost.getAttribute("data-organization")?.trim();
+  void import("./artifacts-host/boot").then(({ bootArtifactsHost }) =>
+    bootArtifactsHost(rootElement, organization ? organization : null),
+  );
+} else {
+  createRoot(rootElement).render(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} context={{ queryClient }} />
+      </QueryClientProvider>
+    </StrictMode>,
+  );
+}

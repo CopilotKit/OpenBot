@@ -6,6 +6,12 @@ import { type ReactNode, useState } from "react";
 import { z } from "zod";
 import { AgentProfile } from "@/components/agents/agent-profile";
 import { ConversationApprovals } from "@/components/approvals/inline-approval";
+import {
+  ARTIFACT_PANEL_WIDTH,
+  ArtifactPanelViewer,
+  artifactPanelSearch,
+} from "@/components/artifacts/artifact-panel";
+import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewer";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { ChannelChat } from "@/components/channels/channel-chat";
@@ -45,6 +51,7 @@ const chatSearchSchema = z.object({
   watch: z.boolean().optional(),
   /** Opens a task's details (who ran it, what it read and made) in the shared detail pane. */
   details: z.boolean().optional(),
+  ...artifactPanelSearch,
 });
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
@@ -72,7 +79,8 @@ export const Route = createFileRoute("/_authed/_app/channel/$channelId")({
 
 function RouteComponent() {
   const { channelId } = Route.useParams();
-  const { settings, watch, details } = Route.useSearch();
+  const { settings, watch, details, artifact, artifactVersion } =
+    Route.useSearch();
   const channel = useQuery(channelQueryOptions(channelId));
   /*
    * While the conversation's own read is on its way, it is named from the sidebar's list when the
@@ -133,7 +141,10 @@ function RouteComponent() {
   // A command in the chat clicked opens the Computer on its terminal.
   useOpenComputerOnRequest(agentId, () => show("watch"));
 
-  // Settings, watch and a task's details share one pane; opening one clears the others' URL flags.
+  // An artifact opened from a card in the conversation, in the same pane.
+  const isShowingArtifact = artifact !== undefined;
+
+  // Settings, watch, a task's details and an artifact share one pane; opening one clears the others' URL flags.
   const show = (next: "settings" | "watch" | "details" | null) => {
     return navigate({
       search: (previous) => ({
@@ -141,6 +152,8 @@ function RouteComponent() {
         settings: next === "settings" ? true : undefined,
         watch: next === "watch" ? true : undefined,
         details: next === "details" ? true : undefined,
+        artifact: undefined,
+        artifactVersion: undefined,
       }),
     });
   };
@@ -149,15 +162,28 @@ function RouteComponent() {
     <DetailPanel
       onClose={() => show(null)}
       open={
-        (isSettingsOpen || isWatching || isShowingDetails) &&
-        agentId !== undefined
+        isShowingArtifact ||
+        ((isSettingsOpen || isWatching || isShowingDetails) &&
+          agentId !== undefined)
       }
-      detailWidth={isWatching ? SCREEN_PANEL_WIDTH : undefined}
+      detailWidth={
+        isShowingArtifact
+          ? ARTIFACT_PANEL_WIDTH
+          : isWatching
+            ? SCREEN_PANEL_WIDTH
+            : undefined
+      }
       onRoomChange={(room) =>
         setComputerFits(detailFitsBeside(room, SCREEN_PANEL_WIDTH))
       }
       title={
-        isWatching ? "Computer" : isShowingDetails ? "Task details" : undefined
+        isShowingArtifact ? (
+          <ArtifactPanelTitle artifactId={artifact} />
+        ) : isWatching ? (
+          "Computer"
+        ) : isShowingDetails ? (
+          "Task details"
+        ) : undefined
       }
       waiting={
         channel.data ? (
@@ -165,7 +191,18 @@ function RouteComponent() {
         ) : null
       }
       detail={
-        agentId === undefined ? null : isShowingDetails && task ? (
+        isShowingArtifact ? (
+          <ArtifactPanelViewer
+            artifactId={artifact}
+            onVersionChange={(next) =>
+              navigate({
+                search: (previous) => ({ ...previous, artifactVersion: next }),
+                replace: true,
+              })
+            }
+            version={artifactVersion}
+          />
+        ) : agentId === undefined ? null : isShowingDetails && task ? (
           <TaskDetails task={task} />
         ) : isWatching ? (
           // Manual watch remains active even when there is no current browser action.

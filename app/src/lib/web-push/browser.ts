@@ -2,6 +2,7 @@ import type { SaveWebPushSubscriptionRequest } from "@/lib/api/generated/model";
 import { desktopShell } from "@/lib/desktop/shell";
 import { nativeShell } from "@/lib/native-shell/shell";
 import { newId } from "@/lib/new-id";
+import { scriptURL } from "@/lib/trusted-types";
 
 /**
  * Web push in this browser: what it supports, its service worker, and the subscription it holds.
@@ -154,7 +155,8 @@ export async function workerRegistration(): Promise<
  * at once.
  */
 export async function registerWorker(): Promise<ServiceWorkerRegistration> {
-  await navigator.serviceWorker.register(WEB_PUSH_WORKER, {
+  // A script URL, which Trusted Types takes only from OpenBot's own policy.
+  await navigator.serviceWorker.register(scriptURL(WEB_PUSH_WORKER), {
     scope: "/",
     updateViaCache: "none",
   });

@@ -31,7 +31,7 @@ export const GetExportEstimateResponse = zod.object({
       kind: zod
         .string()
         .describe(
-          "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. A later OpenBot may add a kind; count one you don't know like any other.",
+          "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. artifacts: the person's artifacts, each with every version and the files it uses (bytes counts every version). A later OpenBot may add a kind; count one you don't know like any other.",
         ),
       count: zod.int().min(getExportEstimateResponseCountsItemCountMin),
       bytes: zod
@@ -240,7 +240,7 @@ export const CreateExportResponse = zod.object({
         kind: zod
           .string()
           .describe(
-            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. A later OpenBot may add a kind; count one you don't know like any other.",
+            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. artifacts: the person's artifacts, each with every version and the files it uses (bytes counts every version). A later OpenBot may add a kind; count one you don't know like any other.",
           ),
         count: zod.int().min(createExportResponseCountsItemCountMin),
         bytes: zod
@@ -415,7 +415,7 @@ export const GetExportResponse = zod.object({
         kind: zod
           .string()
           .describe(
-            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. A later OpenBot may add a kind; count one you don't know like any other.",
+            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. artifacts: the person's artifacts, each with every version and the files it uses (bytes counts every version). A later OpenBot may add a kind; count one you don't know like any other.",
           ),
         count: zod.int().min(getExportResponseCountsItemCountMin),
         bytes: zod
@@ -732,7 +732,7 @@ export const CreateImportResponse = zod.object({
         kind: zod
           .string()
           .describe(
-            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. A later OpenBot may add a kind; count one you don't know like any other.",
+            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. artifacts: the person's artifacts, each with every version and the files it uses (bytes counts every version). A later OpenBot may add a kind; count one you don't know like any other.",
           ),
         count: zod.int().min(createImportResponseExpectedItemCountMin),
         bytes: zod
@@ -752,7 +752,7 @@ export const CreateImportResponse = zod.object({
         kind: zod
           .string()
           .describe(
-            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. A later OpenBot may add a kind; count one you don't know like any other.",
+            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. artifacts: the person's artifacts, each with every version and the files it uses (bytes counts every version). A later OpenBot may add a kind; count one you don't know like any other.",
           ),
         count: zod.int().min(createImportResponseImportedItemCountMin),
         bytes: zod
@@ -779,7 +779,7 @@ export const CreateImportResponse = zod.object({
             .string()
             .optional()
             .describe(
-              "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. A later OpenBot may add a kind; count one you don't know like any other.",
+              "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. artifacts: the person's artifacts, each with every version and the files it uses (bytes counts every version). A later OpenBot may add a kind; count one you don't know like any other.",
             ),
           count: zod
             .int()
@@ -1018,7 +1018,7 @@ export const ListImportsResponse = zod.object({
             kind: zod
               .string()
               .describe(
-                "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. A later OpenBot may add a kind; count one you don't know like any other.",
+                "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. artifacts: the person's artifacts, each with every version and the files it uses (bytes counts every version). A later OpenBot may add a kind; count one you don't know like any other.",
               ),
             count: zod
               .int()
@@ -1040,7 +1040,7 @@ export const ListImportsResponse = zod.object({
             kind: zod
               .string()
               .describe(
-                "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. A later OpenBot may add a kind; count one you don't know like any other.",
+                "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. artifacts: the person's artifacts, each with every version and the files it uses (bytes counts every version). A later OpenBot may add a kind; count one you don't know like any other.",
               ),
             count: zod
               .int()
@@ -1069,7 +1069,7 @@ export const ListImportsResponse = zod.object({
                 .string()
                 .optional()
                 .describe(
-                  "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. A later OpenBot may add a kind; count one you don't know like any other.",
+                  "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. artifacts: the person's artifacts, each with every version and the files it uses (bytes counts every version). A later OpenBot may add a kind; count one you don't know like any other.",
                 ),
               count: zod
                 .int()
@@ -1286,7 +1286,7 @@ export const GetImportResponse = zod.object({
         kind: zod
           .string()
           .describe(
-            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. A later OpenBot may add a kind; count one you don't know like any other.",
+            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. artifacts: the person's artifacts, each with every version and the files it uses (bytes counts every version). A later OpenBot may add a kind; count one you don't know like any other.",
           ),
         count: zod.int().min(getImportResponseExpectedItemCountMin),
         bytes: zod
@@ -1306,7 +1306,7 @@ export const GetImportResponse = zod.object({
         kind: zod
           .string()
           .describe(
-            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. A later OpenBot may add a kind; count one you don't know like any other.",
+            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. artifacts: the person's artifacts, each with every version and the files it uses (bytes counts every version). A later OpenBot may add a kind; count one you don't know like any other.",
           ),
         count: zod.int().min(getImportResponseImportedItemCountMin),
         bytes: zod
@@ -1333,7 +1333,7 @@ export const GetImportResponse = zod.object({
             .string()
             .optional()
             .describe(
-              "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. A later OpenBot may add a kind; count one you don't know like any other.",
+              "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. artifacts: the person's artifacts, each with every version and the files it uses (bytes counts every version). A later OpenBot may add a kind; count one you don't know like any other.",
             ),
           count: zod
             .int()
@@ -1565,7 +1565,7 @@ export const UploadImportPartResponse = zod.object({
         kind: zod
           .string()
           .describe(
-            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. A later OpenBot may add a kind; count one you don't know like any other.",
+            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. artifacts: the person's artifacts, each with every version and the files it uses (bytes counts every version). A later OpenBot may add a kind; count one you don't know like any other.",
           ),
         count: zod.int().min(uploadImportPartResponseExpectedItemCountMin),
         bytes: zod
@@ -1585,7 +1585,7 @@ export const UploadImportPartResponse = zod.object({
         kind: zod
           .string()
           .describe(
-            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. A later OpenBot may add a kind; count one you don't know like any other.",
+            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. artifacts: the person's artifacts, each with every version and the files it uses (bytes counts every version). A later OpenBot may add a kind; count one you don't know like any other.",
           ),
         count: zod.int().min(uploadImportPartResponseImportedItemCountMin),
         bytes: zod
@@ -1612,7 +1612,7 @@ export const UploadImportPartResponse = zod.object({
             .string()
             .optional()
             .describe(
-              "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. A later OpenBot may add a kind; count one you don't know like any other.",
+              "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. artifacts: the person's artifacts, each with every version and the files it uses (bytes counts every version). A later OpenBot may add a kind; count one you don't know like any other.",
             ),
           count: zod
             .int()
@@ -1840,7 +1840,7 @@ export const ApplyImportResponse = zod.object({
         kind: zod
           .string()
           .describe(
-            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. A later OpenBot may add a kind; count one you don't know like any other.",
+            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. artifacts: the person's artifacts, each with every version and the files it uses (bytes counts every version). A later OpenBot may add a kind; count one you don't know like any other.",
           ),
         count: zod.int().min(applyImportResponseExpectedItemCountMin),
         bytes: zod
@@ -1860,7 +1860,7 @@ export const ApplyImportResponse = zod.object({
         kind: zod
           .string()
           .describe(
-            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. A later OpenBot may add a kind; count one you don't know like any other.",
+            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. artifacts: the person's artifacts, each with every version and the files it uses (bytes counts every version). A later OpenBot may add a kind; count one you don't know like any other.",
           ),
         count: zod.int().min(applyImportResponseImportedItemCountMin),
         bytes: zod
@@ -1887,7 +1887,7 @@ export const ApplyImportResponse = zod.object({
             .string()
             .optional()
             .describe(
-              "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. A later OpenBot may add a kind; count one you don't know like any other.",
+              "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. artifacts: the person's artifacts, each with every version and the files it uses (bytes counts every version). A later OpenBot may add a kind; count one you don't know like any other.",
             ),
           count: zod
             .int()
@@ -2055,7 +2055,7 @@ export const GetImportVerificationResponse = zod.object({
       kind: zod
         .string()
         .describe(
-          "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. A later OpenBot may add a kind; count one you don't know like any other.",
+          "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. artifacts: the person's artifacts, each with every version and the files it uses (bytes counts every version). A later OpenBot may add a kind; count one you don't know like any other.",
         ),
       expected: zod
         .int()
@@ -2097,7 +2097,7 @@ export const GetImportVerificationResponse = zod.object({
           .string()
           .optional()
           .describe(
-            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. A later OpenBot may add a kind; count one you don't know like any other.",
+            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. artifacts: the person's artifacts, each with every version and the files it uses (bytes counts every version). A later OpenBot may add a kind; count one you don't know like any other.",
           ),
         count: zod
           .int()

@@ -41,7 +41,10 @@ export function sectionForPath(
     pathname === "/" ||
     pathname === "/conversations" ||
     pathname === "/channel" ||
-    pathname.startsWith("/channel/")
+    pathname.startsWith("/channel/") ||
+    // What Bots made in conversations: its page is in the Conversations panel.
+    pathname === "/artifacts" ||
+    pathname.startsWith("/artifacts/")
   ) {
     return CONVERSATIONS;
   }
