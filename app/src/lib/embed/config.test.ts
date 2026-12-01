@@ -74,3 +74,23 @@ test("an invalid window global keeps refusing instead of falling back to standal
   configureEmbed(valid);
   expect(embedConfig()).toBe(valid);
 });
+
+test("an http base is allowed only on a loopback address", () => {
+  for (const apiBaseUrl of [
+    "http://localhost:4000",
+    "http://127.0.0.1:4000",
+    "http://[::1]:4000",
+  ]) {
+    configureEmbed({ apiBaseUrl, getAssertion });
+    expect(embedConfig()?.apiBaseUrl).toBe(apiBaseUrl);
+  }
+  for (const apiBaseUrl of [
+    "http://openbot.example.com",
+    "http://192.168.1.10:4000",
+    "http://localhost.example.com",
+  ]) {
+    expect(() => configureEmbed({ apiBaseUrl, getAssertion })).toThrow(
+      /loopback/,
+    );
+  }
+});

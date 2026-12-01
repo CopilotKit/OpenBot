@@ -725,7 +725,7 @@ test("the personal edition asks for no organizations and shows none", async () =
 test("embedded, the account menu offers no other organization, no invitations and no new one", async () => {
   server.canCreate = true;
   configureEmbed({
-    apiBaseUrl: "http://openbot.invalid",
+    apiBaseUrl: "https://openbot.invalid",
     getAssertion: async () => "assertion",
   });
   const app = await open();

@@ -5,6 +5,8 @@
  * host either calls `configureEmbed` or announces its settings on `window.__OPENBOT_EMBED__` before
  * the app starts; the global is read once, lazily, the first time anything asks.
  */
+import { isLoopbackHost } from "@openbot/shared/this-machine";
+
 export type EmbedConfig = {
   apiBaseUrl: string;
   /** A stable function reference: a new one is a new configuration (`configureEmbed`). */
@@ -31,11 +33,15 @@ function assertOrigin(apiBaseUrl: string): void {
   } catch {
     throw new Error(`apiBaseUrl is not a valid URL: ${apiBaseUrl}`);
   }
-  const httpOrigin = url.protocol === "http:" || url.protocol === "https:";
+  // http only to this machine, as the server holds its embed origins and JWKS to: anywhere else the
+  // host's assertion would cross the network in clear.
+  const httpOrigin =
+    url.protocol === "https:" ||
+    (url.protocol === "http:" && isLoopbackHost(url.hostname));
   const bare = url.pathname === "/" && !url.search && !url.hash;
   if (!httpOrigin || !bare) {
     throw new Error(
-      `apiBaseUrl must be an http(s) origin with no path, query or hash: ${apiBaseUrl}`,
+      `apiBaseUrl must be an https origin (http only on a loopback address) with no path, query or hash: ${apiBaseUrl}`,
     );
   }
 }
