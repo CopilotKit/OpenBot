@@ -234,7 +234,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   answer the app already gave, so the app is not asked again; a later run asks the app again,
   through the same permissions, approvals and audit trail as any call. A change's answer is
   still cut at 20,000 characters, since reading the rest would make the change again. One answer
-  is kept up to 2,000,000 characters.
+  is kept up to 2,000,000 characters. In the conversation, each part's step shows the app's own
+  words and never the note to the Bot, and a step that read on says which answer and which part,
+  "Get transcript on Fireflies, part 2 of 3", counted with the app's steps.
 - **An app that needs an admin says why, and who to ask.** On a Bot nobody owns, such as the
   assistant an organization shares with everyone in it, the card in a conversation and the Bot's
   Apps page now say "This is a shared Bot. Apps given to it reach everyone who uses it, so an admin
