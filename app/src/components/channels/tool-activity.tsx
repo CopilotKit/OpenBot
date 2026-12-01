@@ -30,7 +30,7 @@ import {
   IconTerminal2,
   IconTool,
   IconWorld,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import {
   type ReactNode,
   useCallback,
@@ -47,6 +47,7 @@ import {
   STILL_STARTING_DETAIL,
   TerminalBlock,
 } from "@/components/computer/terminal-block";
+import { TurnInFlightContext } from "@/components/gallery/streaming";
 import { settingsToolCardFor } from "@/components/settings-tools/settings-tool-card";
 import { useOverflows } from "@/hooks/use-overflows";
 import { readOutcome } from "@/lib/computers/activity";
@@ -374,6 +375,11 @@ export type StepDetails = {
    * running: it is named as it was while under way, and counted apart from what the run did.
    */
   interrupted?: boolean;
+  /**
+   * Its turn was stopped before it answered, which the runtime may have answered for it since: not
+   * completed, as a step with no answer reads once its turn is over. Only a command says so.
+   */
+  stopped?: boolean;
   reason?: string;
   /** Pages a browser step opened, or a fetch read; zero for anything else. */
   pages: number;
@@ -470,14 +476,22 @@ export function stepDetails(step: ToolItem): StepDetails {
   return detailsOf(step, new Map());
 }
 
-/** `stepDetails`, naming a folder step's folder from the conversation's folder names. */
+/**
+ * `stepDetails`, naming a folder step's folder from the conversation's folder names. `live`: the
+ * steps' turn is still going. Once it is over, a command with no answer was stopped under way.
+ */
 export function stepDetailsIn(
   folders: FolderNames,
+  live = true,
 ): (step: ToolItem) => StepDetails {
-  return (step) => detailsOf(step, folders);
+  return (step) => detailsOf(step, folders, live);
 }
 
-function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
+function detailsOf(
+  step: ToolItem,
+  folders: FolderNames,
+  live = true,
+): StepDetails {
   if (cutOffStep(step.result)) {
     // Read as the step it was while under way, then marked: what the Bot was told is not shown.
     const { result: _told, ...underWay } = step;
@@ -518,7 +532,8 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
 
   const name = step.toolCall.function.name;
   if (name === SUBAGENT_TOOL) return subtaskDetails(step, args);
-  if (COMPUTER_WORK.has(name)) return computerStepDetails(step, name, args);
+  if (COMPUTER_WORK.has(name))
+    return computerStepDetails(step, name, args, live);
   const look = codingLook(name, step.toolCall.function.arguments);
   if (look !== null) {
     // Running whenever it has no result: whether the turn still is, the step's status says.
@@ -690,18 +705,21 @@ function computerStepDetails(
   step: ToolItem,
   name: string,
   args: Record<string, unknown>,
+  live: boolean,
 ): StepDetails {
   // No answer yet, or only the placeholder of a step held for the person.
   const outcome = readOutcome(step.result);
   const pending = outcome === null;
   if (name === "computer_run_command") {
-    const terminal = commandCall(args.command, step.result, pending);
+    const terminal = commandCall(args.command, step.result, live);
     return {
       id: step.id,
       kind: "command",
       ...commandStepWords(terminal.status),
       ...(terminal.command ? { detail: terminal.command } : {}),
       pending,
+      // "Not completed" beside it, as a step with no answer reads once its turn is over.
+      ...(terminal.status.state === "stopped" ? { stopped: true } : {}),
       pages: 0,
       inputs: [],
       terminal,
@@ -973,10 +991,10 @@ export function StepStatus({
   step: StepDetails;
   active: boolean;
 }) {
-  if (step.pending)
+  if (step.pending || step.stopped)
     return (
       <span className="shrink-0 text-muted-foreground">
-        {active ? "In progress" : "Not completed"}
+        {active && step.pending ? "In progress" : "Not completed"}
       </span>
     );
   if (step.interrupted)
@@ -1243,7 +1261,9 @@ export function ToolActivity({
   active: boolean;
 }) {
   const folders = useContext(FolderNamesContext);
-  const steps = group.steps.map(stepDetailsIn(folders));
+  // A command with no answer runs while its turn does, whichever row it is in.
+  const inFlight = useContext(TurnInFlightContext);
+  const steps = group.steps.map(stepDetailsIn(folders, active || inFlight));
   // What the line opens to: a run of rereads is one row. See `foldRereads`.
   const rows = foldRereads(steps);
   const running = active && steps.some((step) => step.pending);

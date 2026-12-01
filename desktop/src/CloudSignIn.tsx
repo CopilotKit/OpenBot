@@ -1,7 +1,7 @@
-import { IconBolt, IconMoon, IconRobot, IconWorld } from "@tabler/icons-react";
 import { useEffect } from "react";
 import type { Connecting } from "./ConnectToOpenBot";
 import { ExternalLink } from "./ExternalLink";
+import { IconBolt, IconMoon, IconRobot, IconWorld } from "./icons";
 import { Orb } from "./Sections";
 import { StatusLine } from "./SetupProgress";
 import { UpdateOpenBot } from "./UpdateOpenBot";

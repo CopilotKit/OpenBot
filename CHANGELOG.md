@@ -8,6 +8,118 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **Going back to a conversation shows it at once.** Each click between conversations drew an
+  empty transcript, then every message sliding in again, while the conversation joined its thread
+  and read its history. The app now keeps what the conversations opened most recently showed (up
+  to 20, up to about 50 MB each and 100 MB in all), in memory only, and draws that while the
+  history is read behind it; what is new since comes in when it arrives. A conversation opened for
+  the first time since the page loaded, or left while its Bot was still working, loads as before.
+  Nothing kept is stored on the computer, and signing out or switching organization lets it go.
+- **OpenBot Desktop counts a connection from its first screen, and the engine setup measured.**
+  While you share usage data, signing in to OpenBot Cloud or connecting to your company's OpenBot
+  from the first screen says it started, then completed, failed or was cancelled, with how long it
+  took, and never the address. Quitting after such a connection no longer counts as setup
+  abandoned. Setup on this computer says once what it measured of the engine it
+  runs on (CPUs, memory and free disk against what setup needs), not only when the engine is too
+  small ([desktop/TELEMETRY.md](desktop/TELEMETRY.md)).
+- **New Bot lets you choose its default model.** A Bot that runs here can start on the model you
+  pick when you make it, such as a design Bot on Claude Opus. Leave it alone and the Bot uses your
+  default, as before. You can still change it later in the Bot's Setup.
+- **Connect more providers from the model picker.** The plus beside the model search opens
+  Settings → AI providers. It shows only to people who can connect one there.
+- **The Theme menu shows Light, Dark and System in a short window.** With little room above and
+  below the Theme setting, as in a small or zoomed-in window, the menu cut off Dark. It now moves
+  up or down to show all three, and scrolls when the window is too short for them.
+- **Text in Figtree, in every app.** The web app, OpenBot Desktop and the browser extension set
+  their text in Figtree instead of Inter, at the same sizes. Figtree has Latin letters only:
+  Cyrillic, Greek and other scripts are drawn in the computer's own face.
+- **Deleting your account deletes it straight away.** There is no 14-day wait and nothing to cancel.
+  An app from 1.2.1 to 1.2.3 can still delete an account with Delete now. Its Delete in 14 days is
+  refused with "Update OpenBot to delete your account. Deleting is now immediate." and deletes
+  nothing.
+- **Deprecated.** Each still works, answers with `Deprecation` and `Sunset` headers, and is
+  removed no earlier than its sunset, and only once nothing uses it.
+  - `POST /api/v2/people/me/account-deletion/cancel`: Sunset 2027-11-30. There is nothing to
+    cancel: it always answers 409 `ACCOUNT_DELETION_UNDER_WAY`. Kept for apps from 1.2.1 to 1.2.3.
+- **OpenBot Desktop's restart screens look like the rest of setup.** Starting OpenBot, an update
+  this computer has no room for, OpenBot stopped, and OpenBot needing a newer version of the app
+  were one column, so the window changed shape when an update stopped. Now each has the sidebar:
+  what OpenBot is doing (Updating OpenBot or Starting OpenBot) over its steps, and the page beside
+  it. A running update starts at the top of the page, not partway down, and a screen that stopped
+  leads with what to do.
+- **Home's background now reaches the top of the page.** The soft glow and rings of dots behind
+  the message box stopped about 80px down, with a hard edge under a plain band. Now they run to the
+  top, behind the sidebar button.
+- **Moving your Bots into the organization you work in starts one move, however often you press
+  it.** The bar that says your Bots are in another of your organizations offered Move them to it
+  again after a reload while a move was still running, and a quick second press could start another
+  move too. Each move brought every Bot in, so they showed up twice. Now Move can't be pressed again
+  while a move runs. A move that is still running when the page opens shows as moving, with a
+  spinner, until it finishes, and nothing new starts. Once the Bots are here the bar goes, and it
+  stays gone after a reload.
+- **An app that needs an admin says why, and who to ask.** On a Bot nobody owns, such as the
+  assistant an organization shares with everyone in it, the card in a conversation and the Bot's
+  Apps page now say "This is a shared Bot. Apps given to it reach everyone who uses it, so an admin
+  gives them.", name the admins, and point to your own Bot where that's the way on. The other
+  reasons a step is an admin's (somebody else's Bot, an app kept to admins, apps locked down, an
+  admin's rule on giving apps to your own Bots) each get their own sentence, and a refusal that
+  says the step is an admin's names them too. Admins are named on Connections, Browse apps and Add
+  custom MCP wherever they send you to one. With apps open, a request still waiting no longer hides
+  adding the app yourself: Connect stays beside Requested. Request access now opens a short note
+  and how urgent it is for the admin, who reads both on the request in Admin, Apps, Requests. The
+  Bots list and a Bot's page say which Bot is yours and which is shared with everyone in the
+  organization. The shared-account sentences spell "organization" as the rest of OpenBot does.
+- **The Computer no longer opens by itself while a Bot browses.** It opened beside the
+  conversation, or over it on a narrow window, as soon as a Bot used its browser, during the first
+  task too, and took the conversation away from whoever was reading it. Now the Computer button
+  shows a green dot while the Bot is using it; open it to watch. It still opens when a Bot needs
+  you there, to take over or type a password.
+- **The scroll-to-latest arrow no longer sits on text.** While you're scrolled up, the conversation
+  fades out under it.
+- **Copy, where you need it.** The latest reply's Copy is always shown, an earlier reply's shows
+  when you point at it, and your own messages have a Copy beside them on hover. On a touch screen
+  they're all shown.
+- **A new Bot answers on OpenBot Desktop's Claude plan.** Since 1.2.1, a Bot made from New Bot on a
+  Claude plan failed its first message with "... can't run because OpenBot's LangGraph engine isn't
+  answering." On a Claude plan Desktop runs the plan's own engine, the Claude Agent SDK, and no
+  LangGraph engine, but new Bots were still sent to a LangGraph engine nothing was running. A new
+  Bot on a Claude plan now runs on the Claude Agent SDK, as one on a ChatGPT plan runs on the OpenAI
+  Agents SDK, and says so in the Bot API's `framework`. With an agent of the person's own picked in
+  setup, a new Bot now says "... isn't running here" rather than "isn't answering", since there is
+  no LangGraph engine to wait for. Where a harness was picked in setup, the server no longer looks
+  for Compose's `agent-langgraph-ts` service.
+- **Clearer words in a few places.** Deleting a conversation says that it and its messages go, the
+  Bot stays, and it can't be undone. When Privatemode, TrustedRouter, OpenAI or Anthropic doesn't
+  answer while you connect it, OpenBot names the provider and says to try again, not "Check the
+  address" for an address you can't see or change; an address you typed still says to check it.
+  OpenBot Desktop says on its Starting screen that everything OpenBot needs runs on your computer,
+  and on its Shutting down screen that it is stopping everything it runs there. Star on GitHub is a
+  button beside Settings → General's title, not the list's last row. The clock beside a
+  conversation's message box that opened New routine is gone; a Bot's Routines page and the
+  Routines page still open it.
+- **A dropdown with less room than its options scrolls to all of them.** Zoomed in, or near the
+  window's edge, a dropdown such as a Bot's Notifications showed a scroll arrow that didn't scroll,
+  so its last option ("Nothing") couldn't be reached. Its arrow, the wheel, a trackpad and the
+  keyboard now reach every option.
+- **Apps can keep up with approvals, tasks, Bots, routines and computers without asking on a
+  timer.** The conversation events socket, which said only what happened in a person's
+  conversations, now also tells an app that asks for it when something else they see changed:
+  their approvals and questions, what needs them, the Bots, what a Bot is doing for them, the
+  routines, or who has control of a Bot's computer and whether it is awake. An app reads that again
+  when it hears so, rather than every few seconds. API: a socket opened on `conversationEvents` with
+  the capability `data-changed` is sent `dataChanged`, which names what changed in `changed`
+  (`approvals`, `needsYou`, `bots`, `activity`, `routines`, `computers`, an `x-extensible-enum`: an
+  app ignores a kind it doesn't know), the organization, and the Bot when it is about one, at most
+  once a second. It is a hint to read again, never the data, and a `resync` covers a missed one. A
+  socket opened without the capability is sent nothing new.
+- **A long conversation opens with its history.** Its history takes the server several
+  seconds to read, and the app gave each read 1.5 seconds before asking again, up to five times on
+  one opening. None could answer in time, so a long conversation opened empty with "Couldn't load
+  earlier messages" unless one read happened to be quick, and each of those reads still made the
+  server build the whole history. Now a conversation asks once as it opens, shows that it is loading
+  until the history arrives, and draws it then. The message box works meanwhile, as before. Only a
+  read that the server refuses, or that gets no answer in 15 seconds, says the history couldn't be
+  loaded.
 - **A Bot on Gemini 3 or later finishes what it started with a tool, on every engine.** 1.2.2 fixed
   this on the LangGraph engines. On Google ADK, AG2, CrewAI, Langroid, Mastra and Strands, a Bot on a
   Gemini key saved in Settings or OpenBot Desktop, or on OpenBot Cloud's AI connection, still stopped
@@ -1945,6 +2057,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   with rings of dots that brighten as you type, and the page rises in on the first Home of a visit.
   Nothing moves when your system asks for less motion. Skins keep their own look. OpenBot
   Desktop's setup window and the phone app take the same grays.
+- **New icons, the same in every app.** The web app, the browser extension and OpenBot Desktop draw
+  their icons from Hugeicons' free set instead of Tabler: rounder, with a slightly lighter line, at
+  the same sizes and in the same places. Each icon keeps its meaning, and the skins take them too.
 - **Product telemetry says which kind of install sent it.** An event's `environment` was read from
   `NODE_ENV`, which a Compose install and OpenBot Desktop leave empty, so every event said
   `unknown`. It now comes from the build: a release, a release candidate or an internal build says

@@ -8,7 +8,7 @@ import {
   IconLoader2,
   IconPlayerStopFilled,
   IconPlus,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { PromptArea, type PromptAreaHandle } from "prompt-area";
 import {
   isSegmentsEmpty,
@@ -30,7 +30,6 @@ import {
 } from "react";
 import { attachmentModality } from "@/components/channels/chat-messages";
 import { IconWaveform } from "@/components/icons/waveform";
-import { RoutineComposerButton } from "@/components/routines/new-routine-button";
 import { useTouchTyping } from "@/hooks/use-touch-typing";
 import {
   attachmentAddress,
@@ -326,12 +325,6 @@ export type ComposerProps = {
    */
   queuedAttachmentCount?: number;
   /**
-   * The Bot this box sends to and the conversation it is in, for the clock beside `+` that sets up
-   * a routine for them. Absent draws no clock: a box with no conversation yet has nowhere for a
-   * routine to post. Drawn by the compact layout, the one a conversation uses.
-   */
-  routine?: { agentId: string; channelId: string };
-  /**
    * Which conversation's unsent message this box holds, so it is kept in this browser and put back
    * when the box opens again (`saved-draft.ts`): after switching conversations and back, or a
    * reload. A conversation's id, or a name for a screen with no conversation yet. Absent keeps
@@ -457,7 +450,6 @@ export function Composer({
   droppedAttachments,
   // Nothing parked is the right answer for every caller without a queue, which is most of them.
   queuedAttachmentCount = 0,
-  routine,
   draftKey,
 }: ComposerProps) {
   /*
@@ -2051,7 +2043,6 @@ export function Composer({
                 ) : null}
                 {/* No attachments and nothing else behind a plus, so no plus: a disabled one that
                     explained nothing read as broken. */}
-                {routine ? <RoutineComposerButton {...routine} /> : null}
                 {modelPicker}
               </div>
               <div className="flex shrink-0 items-center gap-1">

@@ -1,23 +1,4 @@
 import {
-  type Icon,
-  IconAdjustments,
-  IconArrowUpRight,
-  IconChecks,
-  IconCloudComputing,
-  IconCode,
-  IconDeviceDesktop,
-  IconHistory,
-  IconListCheck,
-  IconLogin2,
-  IconMessages,
-  IconPlugConnected,
-  IconSchool,
-  IconSparkles,
-  IconTerminal2,
-  IconUsers,
-  IconUsersGroup,
-} from "@tabler/icons-react";
-import {
   type ReactNode,
   type Ref,
   useEffect,
@@ -39,6 +20,25 @@ import {
 } from "../../shared/openbot-for-business";
 import { CloudMarks } from "./CloudMarks";
 import { ExternalLink } from "./ExternalLink";
+import {
+  type Icon,
+  IconAdjustments,
+  IconArrowUpRight,
+  IconChecks,
+  IconCloudComputing,
+  IconCode,
+  IconDeviceDesktop,
+  IconHistory,
+  IconListCheck,
+  IconLogin2,
+  IconMessages,
+  IconPlug,
+  IconSchool,
+  IconSparkles,
+  IconTerminal2,
+  IconUsers,
+  IconUsersGroup,
+} from "./icons";
 import { recordSetupEvent } from "./telemetry";
 
 /** The same icons the app's OpenBot for Business dialog draws each feature with. */
@@ -144,7 +144,7 @@ export function BusinessBooker({
           {onConnect && (
             <section className="business-path" aria-labelledby="path-connect">
               <span className="business-path-icon" aria-hidden="true">
-                <IconPlugConnected stroke={1.75} />
+                <IconPlug stroke={1.75} />
               </span>
               <h3 id="path-connect">Already have OpenBot at work?</h3>
               <p>

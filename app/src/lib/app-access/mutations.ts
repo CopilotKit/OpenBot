@@ -41,7 +41,8 @@ function approvalOf(approval: AppAccessApproval): {
 
 /**
  * Ask an administrator for access to one app on one Bot. The server decides what is asked for from
- * the app's state; a second press answers with the request already pending.
+ * the app's state; a second press answers with the request already pending, with its note and
+ * urgency set again.
  */
 export function requestAppAccessMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
@@ -50,6 +51,10 @@ export function requestAppAccessMutationOptions(queryClient: QueryClient) {
       app: string;
       /** The actions asked for, for a Bot that holds the app and needs these too. */
       actions?: string[];
+      /** What the person needs it for, for the admin who answers. Blank is no note. */
+      note?: string;
+      /** The person needs it soon. */
+      urgent?: boolean;
     }): Promise<{ request: AppAccessRequest }> => ({
       request: accessRequestOf(
         await createAppAccessRequest(
@@ -58,6 +63,12 @@ export function requestAppAccessMutationOptions(queryClient: QueryClient) {
             botId: variables.agentId,
             appId: variables.app,
             ...actionsBody(variables.actions),
+            ...(variables.note !== undefined
+              ? { note: variables.note.trim() }
+              : {}),
+            ...(variables.urgent !== undefined
+              ? { urgent: variables.urgent }
+              : {}),
           },
           { "Idempotency-Key": idempotencyKey() },
           { fallback: FALLBACK },

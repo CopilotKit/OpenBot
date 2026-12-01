@@ -17,6 +17,7 @@ import {
 } from "@/lib/channels/queries";
 import { applyChannelEvent } from "@/lib/channels/use-channel-events";
 import { generativeUiProviderOptions, OPENBOT_UI } from "@/lib/copilot/a2ui";
+import { forgetTranscripts } from "@/lib/copilot/kept-transcripts";
 import { queryClient } from "@/query-client";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
@@ -995,15 +996,21 @@ test.each([false, true])(
 );
 
 /*
- * A STALL RELEASES THE SEND GATE AT ONCE, AND IS SAID ONLY ONCE ASKING AGAIN HAS FAILED TOO. The
- * read on opening gives up after its deadline, and the message waiting behind it goes then, as it
- * always has. What changed is the notice: a read that was only slow (seen on a link busy with a
- * 95MB picture) used to say "Couldn't load earlier messages" on its first deadline. It is asked
- * again the way a refresh is, and the notice comes only when every try has failed.
+ * A STALL RELEASES THE SEND GATE AT ONCE, AND IS WAITED FOR RATHER THAN ASKED AGAIN. The read on
+ * opening stops holding the message after its deadline, and the message goes then, as it always
+ * has. The read itself goes on. A read that was only slow (a link busy with a 95MB picture, a long
+ * conversation the store takes seconds to build) used to be cut off there and asked again, four
+ * times more, each cut off the same way: a long conversation opened empty and said "Couldn't load
+ * earlier messages", and the store built its history once for every ask. Now the one read is waited
+ * for, and what it brings is merged when it lands.
  */
-test("a stalled mount history read releases the send gate at once, and says so only after its retries fail", async () => {
+test("a stalled mount history read releases the send gate at once, and is waited for rather than asked again", async () => {
   const pending = delayedResponse();
-  const view = mounting((_threadId) => pending.promise, [initial]);
+  // Each request its own answer, as a server gives: one body can be read only once.
+  const view = mounting(
+    (_threadId) => pending.promise.then((response) => response.clone()),
+    [initial],
+  );
   await waitFor(() => expect(historyReads).toHaveLength(1));
   const user = userEvent.setup({ document: view.container.ownerDocument });
   await user.type(
@@ -1012,12 +1019,9 @@ test("a stalled mount history read releases the send gate at once, and says so o
   );
   await user.click(view.getByRole("button", { name: "Send message" }));
 
-  // Released by the first read's deadline, as before, and no notice yet: it is being asked again.
+  // Released by the first read's deadline, as before, and no notice: the read is still on its way.
   await waitFor(() => expect(runRequests).toHaveLength(1), { timeout: 4000 });
   expect(view.queryByText(unavailable)).toBeNull();
-
-  await view.findByText(unavailable, {}, { timeout: 12_000 });
-  expect(historyReads.length).toBeGreaterThanOrEqual(4);
   expect(runRequests[0]?.path).toBe("/api/copilotkit/agent/refresh-bot/run");
   expect(runRequests[0]?.input.threadId).toBe(channel.threadId);
   expect(runRequests[0]?.input.messages.slice(0, -1)).toEqual([initial]);
@@ -1026,10 +1030,24 @@ test("a stalled mount history read releases the send gate at once, and says so o
     content: "Send while history stalls",
   });
 
-  await act(async () => pending.resolve(stored([initial, fresh])));
-  expect(view.queryByText(fresh.content)).toBeNull();
-  expect(currentAgent().messages.map((message) => message.id)).not.toContain(
-    fresh.id,
+  /*
+   * Past every retry a read cut off at its deadline used to make. Two reads: the opening's, still
+   * on its way, and one once the turn sent meanwhile was over, for what that turn stored. None
+   * asked again because a read was slow.
+   */
+  await act(() => new Promise((resolve) => setTimeout(resolve, 5000)));
+  expect(historyReads).toHaveLength(2);
+  expect(view.queryByText(unavailable)).toBeNull();
+
+  // The store answers at last, with the history and the message sent meanwhile: it is merged.
+  const sent = runRequests[0]?.input.messages.at(-1);
+  if (sent?.role !== "user") throw new Error("Missing UI user message");
+  await act(async () => pending.resolve(stored([initial, fresh, sent])));
+  await view.findByText(fresh.content);
+  expect(view.queryByText(unavailable)).toBeNull();
+  const transcript = view.container.textContent ?? "";
+  expect(transcript.indexOf(fresh.content)).toBeLessThan(
+    transcript.indexOf("Send while history stalls"),
   );
 }, 20_000);
 
@@ -1458,3 +1476,86 @@ test.each(["mount", "refresh"])(
     expect(currentAgent().messages).toEqual([initial, local, fresh]);
   },
 );
+
+/** Whether a click on `element` is held back, as the transcript's read-only rows hold it. */
+function pressHeld(element: Element): boolean {
+  const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+  element.dispatchEvent(click);
+  return click.defaultPrevented;
+}
+
+/**
+ * Going back to a conversation shows it at once. It used to be drawn from nothing each time: an empty
+ * transcript while the join and the history read ran one after the other, then every message sliding
+ * in again. What it showed the last time stays on screen while that happens, and the history read,
+ * which still runs, brings in what is new.
+ */
+test("a conversation opened again shows what it showed last time before its history answers", async () => {
+  const first = await mounted();
+  first.unmount();
+
+  let answer: (response: Response) => void = () => {};
+  const view = mounting(
+    () =>
+      new Promise<Response>((resolve) => {
+        answer = resolve;
+      }),
+  );
+
+  // The history read has not answered: this is what was kept.
+  const kept = await view.findByText("Stored opening");
+  // Seen, not used: a press on it would act on a conversation the agent has not restored yet.
+  expect(pressHeld(kept)).toBe(true);
+  // Already the conversation on screen, so it does not slide in as a conversation opened afresh does.
+  expect(kept.closest(".history-arrive")).toBeNull();
+
+  await act(async () => answer(stored([initial, fresh])));
+  expect(await view.findByText("Fresh stored reply")).toBeTruthy();
+  expect(pressHeld(view.getByText("Stored opening"))).toBe(false);
+});
+
+test("a conversation never opened shows nothing of its history before the history answers", async () => {
+  let answer: (response: Response) => void = () => {};
+  const view = mounting(
+    () =>
+      new Promise<Response>((resolve) => {
+        answer = resolve;
+      }),
+  );
+  await waitFor(() => expect(historyReads).toEqual([channel.threadId]));
+
+  expect(view.queryByText("Stored opening")).toBeNull();
+
+  await act(async () => answer(stored([initial])));
+  const opened = await view.findByText("Stored opening");
+  // Opened afresh, its history slides in (the contrast to the test above).
+  expect(opened.closest(".history-arrive")).not.toBeNull();
+});
+
+/*
+ * THE CONVERSATION OPEN AT SIGN-OUT IS NOT KEPT EITHER. Signing out lets every kept conversation go
+ * (`signOutMutationOptions`), and only then goes to the sign-in screen, which is what closes the
+ * conversation on screen. It was kept as it closed, after the store had been emptied, so the next
+ * person in this page found it drawn on opening it. Switching organization goes the same way: the
+ * store is emptied as the organization changes, and the conversation closes after.
+ */
+test("a conversation open while everything kept is let go is not kept as it closes", async () => {
+  const first = await mounted();
+  // As signing out, or a change of organization, does while the conversation is still on screen.
+  forgetTranscripts();
+  first.unmount();
+
+  let answer: (response: Response) => void = () => {};
+  const view = mounting(
+    () =>
+      new Promise<Response>((resolve) => {
+        answer = resolve;
+      }),
+  );
+  await waitFor(() => expect(historyReads).toEqual([channel.threadId]));
+
+  expect(view.queryByText("Stored opening")).toBeNull();
+
+  await act(async () => answer(stored([initial])));
+  expect(await view.findByText("Stored opening")).toBeTruthy();
+});

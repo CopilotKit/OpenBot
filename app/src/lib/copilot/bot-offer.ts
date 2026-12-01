@@ -10,7 +10,7 @@ import {
   type CapabilityKey,
   myCapabilitiesQueryOptions,
 } from "@/lib/enterprise/queries";
-import { agentPluginsQueryOptions } from "@/lib/plugins/queries";
+import { agentSkillsQueryOptions } from "@/lib/plugins/queries";
 
 /**
  * What a conversation's run is offered: the tools of ITS Bot, never those of the Bot on screen.
@@ -121,7 +121,7 @@ export function offerFor(
   });
 }
 
-/** How long a fact is fresh enough not to be fetched again behind a step, as the screen's own poll. */
+/** How long a fact is fresh enough not to be fetched again behind a step. */
 const FRESH_MS = 5_000;
 
 /**
@@ -157,7 +157,8 @@ export async function factsFor(
   const components = agentComponentsQueryOptions(botId);
   const profile = agentQueryOptions(botId);
   const mine = myCapabilitiesQueryOptions();
-  const plugins = agentPluginsQueryOptions(botId);
+  // Its skills alone: the offer asks which skills it holds, never every action it was given.
+  const skills = agentSkillsQueryOptions(botId);
   const [held, owner, allowed, granted] = await Promise.all([
     fact(
       queries.getQueryData(components.queryKey),
@@ -175,9 +176,9 @@ export async function factsFor(
       () => queries.fetchQuery(mine),
     ),
     fact(
-      queries.getQueryData(plugins.queryKey),
-      () => queries.prefetchQuery({ ...plugins, staleTime: FRESH_MS }),
-      () => queries.fetchQuery(plugins),
+      queries.getQueryData(skills.queryKey),
+      () => queries.prefetchQuery({ ...skills, staleTime: FRESH_MS }),
+      () => queries.fetchQuery(skills),
     ),
   ]);
   return {
@@ -188,7 +189,7 @@ export async function factsFor(
       : undefined,
     profile: owner,
     capabilities: allowed?.capabilities,
-    skills: new Set((granted?.skills ?? []).map((skill) => skill.slug)),
+    skills: new Set((granted ?? []).map((skill) => skill.slug)),
   };
 }
 

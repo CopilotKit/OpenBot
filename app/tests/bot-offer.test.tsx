@@ -17,12 +17,12 @@ import {
 } from "@/lib/copilot/bot-offer";
 import { computerToolsOffered } from "@/lib/copilot/computer-available";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
-import { agentPluginsQueryOptions } from "@/lib/plugins/queries";
+import { agentSkillsQueryOptions } from "@/lib/plugins/queries";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { botPath } from "./bots-api";
-import { settleReactWork } from "./settle-react-work";
 import { botComponentsPath } from "./components-api";
+import { settleReactWork } from "./settle-react-work";
 
 /**
  * What one run of a Bot is offered, and how its facts are read: the rules in `bot-offer.ts` against
@@ -139,11 +139,7 @@ test("facts already read are served at once, and fetched again in the background
     { capabilities: {}, enforced: false },
     long,
   );
-  queries.setQueryData(
-    agentPluginsQueryOptions(BOT).queryKey,
-    { skills: [], tools: [] },
-    long,
-  );
+  queries.setQueryData(agentSkillsQueryOptions(BOT).queryKey, [], long);
 
   const bot = await Promise.race([
     factsFor(queries, BOT),

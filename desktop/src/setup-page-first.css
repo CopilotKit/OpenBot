@@ -156,7 +156,7 @@ main.with-progress-rail {
 
 /* Progress tasks use the same inset card as the other setup steps. */
 main.with-progress-rail
-> .sheet:is(.update-layout, .quit-layout, .launch-layout) {
+> .sheet:is(.update-layout, .quit-layout, .launch-layout, .restart-layout) {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -181,6 +181,26 @@ main.with-progress-rail
 
 .update-layout > .setup-body > .setup-content {
   height: 100%;
+}
+
+/* A restart that stopped: what stopped and what to do lead the page, the stages stay in the rail. */
+.restart-layout > .setup-header-block {
+  flex: none;
+  max-width: 600px;
+}
+
+.restart-layout > .setup-header-block > .lede {
+  margin-bottom: 0;
+}
+
+main > .rail + .sheet.restart-layout:not(.update-layout) > .setup-body {
+  justify-content: flex-start;
+  padding-block: 24px 0;
+}
+
+/* While it runs, the operation starts where a stopped screen's heading does. */
+main > .rail + .sheet.restart-layout.update-layout > .setup-body {
+  padding-top: 0;
 }
 
 .update-history > header {
@@ -241,9 +261,10 @@ main.with-progress-rail
   flex-direction: column;
 }
 
+/* At the top of the page, level with a stopped screen's heading, so a stop does not jump. */
 .update-progress > .journey {
   flex: none;
-  margin: 160px 0 0;
+  margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -317,7 +338,7 @@ main.with-progress-rail
   }
 
   main.with-progress-rail
-    > .sheet:is(.update-layout, .quit-layout, .launch-layout) {
+    > .sheet:is(.update-layout, .quit-layout, .launch-layout, .restart-layout) {
     padding: 32px 26px 24px;
   }
 }
@@ -433,12 +454,12 @@ main:has(> .sheet.welcome.page-first) .rail .tile.with-marks > .cloud-marks {
   }
 
   .update-progress > .journey {
-    margin-top: 24px;
     gap: 16px;
   }
 
+  /* Room for the full Docker directions: four lines in Figtree at the smallest window, 720x560. */
   .update-progress .journey.handing-off .journey-said {
-    min-height: 5lh;
+    min-height: 4lh;
   }
 
   .update-progress > .update-data-reassurance {

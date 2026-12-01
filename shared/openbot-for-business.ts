@@ -103,7 +103,7 @@ export function bookingCalendarSrc(
 export const BOOK_A_DEMO_LINE =
   "Pick a time to see a demo or scope a proof of concept with us.";
 
-/** Which icon a feature is drawn with. Each app maps these to its own Tabler icon. */
+/** Which icon a feature is drawn with. Each app maps these to an icon from its own icons module. */
 export type BusinessFeatureIcon =
   | "deploy"
   | "agents"

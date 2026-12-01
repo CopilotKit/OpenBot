@@ -1,12 +1,3 @@
-import {
-  IconBuilding,
-  IconCloud,
-  IconCpu,
-  IconDatabase,
-  IconDeviceLaptop,
-  IconServer2,
-  IconStack2,
-} from "@tabler/icons-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { BusinessBooker, type BusinessWay } from "./BusinessBooker";
 import { CloudMarks } from "./CloudMarks";
@@ -17,6 +8,15 @@ import {
   earlyDownloadsMeasured,
   useEarlyDownloads,
 } from "./EarlyDownloads";
+import {
+  IconBuilding,
+  IconCloud,
+  IconCpu,
+  IconDatabase,
+  IconDeviceLaptop,
+  IconServer2,
+  IconStack2,
+} from "./icons";
 import type { Problem } from "./Problem";
 import { SetupRail } from "./Sections";
 
@@ -177,11 +177,13 @@ export function Welcome({
   const connecting = useConnectToOpenBot({
     ...(savedIsCloud ? {} : saved),
     onThisComputer,
+    screen: "connect_openbot",
   });
   const signingIn = useConnectToOpenBot({
     address: cloud,
     ...(savedIsCloud ? { problem: saved?.problem, reopen: saved?.reopen } : {}),
     onThisComputer,
+    screen: "cloud",
   });
   // OpenBot Cloud or OpenBot for Business picked: shown whatever the app holds as the choice. With
   // Cloud on, Cloud is picked to begin with, unless setup on this computer failed and says so.

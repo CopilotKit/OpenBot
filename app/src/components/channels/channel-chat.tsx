@@ -42,6 +42,7 @@ import {
 } from "@/components/channels/stopped-connection-notice";
 import {
   seedMessage,
+  shownTranscript,
   takeFirstMessage,
   transcriptMessages,
 } from "@/components/channels/transcript-messages";
@@ -84,7 +85,11 @@ import {
 } from "@/lib/channels/turns-finished-away";
 import { publishedPlaygroundQueryOptions } from "@/lib/components/queries";
 import { useConversationActivity } from "@/lib/computers/activity";
-import { channelAgentId, useActiveBot } from "@/lib/copilot/active-bot";
+import {
+  channelAgentId,
+  useActiveBot,
+  useActiveBotIs,
+} from "@/lib/copilot/active-bot";
 import {
   observeApprovalAgent,
   whileObserved,
@@ -104,6 +109,11 @@ import {
 } from "@/lib/copilot/carried-turn";
 import { ConversationProvider } from "@/lib/copilot/conversation";
 import { afterMs, joinWithin } from "@/lib/copilot/join-thread";
+import {
+  keepTranscript,
+  keptTranscript,
+  transcriptEra,
+} from "@/lib/copilot/kept-transcripts";
 import {
   askRunEnding,
   askRunGoing,
@@ -136,6 +146,8 @@ import {
   TURN_CUT_OFF,
 } from "@/lib/copilot/stopped-turn";
 import {
+  HISTORY_READ_CEILING_MS,
+  readShare,
   readThreadMessages,
   withCurrentA2uiVersions,
 } from "@/lib/copilot/thread-messages";
@@ -752,6 +764,15 @@ export function ChannelChat({
   const fresh = first !== null;
   const firstOfFresh = useRef(fresh);
 
+  /**
+   * What this conversation showed the last time it was open, drawn while its history is read again
+   * (`lib/copilot/kept-transcripts.ts`). Taken once per mount. None for a conversation just started
+   * from the compose screen: it has no history, and its first message is already drawn.
+   */
+  const [kept] = useState(() =>
+    seed === null ? keptTranscript(channel.threadId) : null,
+  );
+
   /** Cleared by the send-on-mount effect without restarting it. */
   const seedRef = useRef(first);
 
@@ -803,6 +824,11 @@ export function ChannelChat({
    * swaps in, so no read of the store adds it back (`snapshot-removed.ts`).
    */
   const snapshotRemoved = useRef(new Set<string>());
+  /**
+   * The reads of this conversation's history that share one request while it is on its way: the
+   * opening's, the one after a slow join and the refreshes (`HISTORY_READ_CEILING_MS`).
+   */
+  const [historyShare] = useState(readShare);
   useEffect(
     () => watchSnapshotRemovals(agent, snapshotRemoved.current),
     [agent],
@@ -932,7 +958,10 @@ export function ChannelChat({
     let answering = false;
     // This run's stored copy is on screen, so the cleanup has it to take down.
     let earlyUp = false;
-    const early = readThreadMessages(channel.threadId, runtimeAgentId);
+    // Shared, so every read of this opening is this one request: see `HISTORY_READ_CEILING_MS`.
+    const early = readThreadMessages(channel.threadId, runtimeAgentId, {
+      share: historyShare,
+    });
     void early.then((stored) => {
       if (
         current &&
@@ -1124,7 +1153,11 @@ export function ChannelChat({
         const fresh =
           joined === "connected" && usable !== null
             ? usable
-            : await readThreadMessages(channel.threadId, runtimeAgentId);
+            : // The opening's read, if it is still on its way: asked again, a long history is
+              // built again from the start.
+              await readThreadMessages(channel.threadId, runtimeAgentId, {
+                share: historyShare,
+              });
         // A read that worked counts: one failing after it does not say the history is lost.
         const stored =
           fresh.availability === "unavailable" && usable !== null
@@ -1174,15 +1207,18 @@ export function ChannelChat({
       } finally {
         // Cleared on failure too: placeholders over an empty transcript promise messages that are
         // never coming. The stored copy goes in the same commit as the history takes its place.
+        // EXCEPT A READ STILL ON ITS WAY, which the refresh below waits for: the history of a long
+        // conversation is coming, and the placeholder says so until it is here or every try has
+        // failed (`pull`). Taken down here, the conversation showed as empty in the meantime.
         if (current) {
           earlyUp = false;
-          setRestoring(false);
+          if (!(askAgain && pullHistoryRef.current)) setRestoring(false);
           setEarlyHistory(null);
         }
         // Release even on join/restore failure; the gate orders messages, not withholds them.
         openJoinGate.current();
       }
-      if (askAgain && current) pullHistoryRef.current?.();
+      if (askAgain && current) pullHistoryRef.current?.({ opening: true });
       /*
        * A TURN THE SERVER IS STILL CARRYING ON IS FOLLOWED FROM HERE. The join above streams the run
        * going when the conversation opened, and ends with it; the server then carries the turn on in
@@ -1253,6 +1289,7 @@ export function ChannelChat({
     runtimeAgentId,
     joins,
     fresh,
+    historyShare,
   ]);
 
   /*
@@ -1273,7 +1310,9 @@ export function ChannelChat({
    * the platform's read of the thread can be a beat behind it.
    */
   /* The read below, for a turn that ends without the roster saying so: see `carryingOn`. */
-  const pullHistoryRef = useRef<(() => void) | null>(null);
+  const pullHistoryRef = useRef<
+    ((asked?: { opening?: boolean }) => void) | null
+  >(null);
   /*
    * NOT WHILE THIS TAB'S OWN TURN IS GOING. A Bot's line said here from elsewhere can land while a
    * turn of this tab's is still reaching it: a task the Bot handed off finishes and its result is
@@ -1312,11 +1351,16 @@ export function ChannelChat({
     let lastSeen = initialActivity;
     let cancelled = false;
 
-    const pull = () => {
+    /*
+     * `opening`: read for the opening, whose own read may still be on its way and is joined. Any
+     * other read is for news (a Bot's turn, a turn finished away, OpenBot answering again), which a
+     * read begun before it may not hold, so it asks the store again.
+     */
+    const pull = ({ opening = false }: { opening?: boolean } = {}) => {
       const version = ++historyReadVersion.current;
       const isCurrent = () =>
         !cancelled && version === historyReadVersion.current;
-      void (async () => {
+      const refresh = async () => {
         /*
          * NOT BEFORE THE JOIN HAS REPLAYED THE THREAD. The join (above) rebuilds the transcript by
          * replaying the thread's events onto the messages the agent holds when it starts, and a Bot's
@@ -1343,21 +1387,34 @@ export function ChannelChat({
             await new Promise((resolve) => setTimeout(resolve, delayMs));
           }
           if (!isCurrent()) return;
+          /*
+           * WAITED FOR, HOWEVER LONG A LONG HISTORY TAKES, and the opening's read joined rather than
+           * asked again: nothing here holds a message back, so a read that is only slow is not a
+           * failure. "Unavailable" is now the store refusing, or not answering in all that time.
+           */
           const stored = await readThreadMessages(
             channel.threadId,
             runtimeAgentId,
+            {
+              share: historyShare,
+              fresh: !opening,
+              deadlineMs: HISTORY_READ_CEILING_MS,
+            },
           );
           if (!isCurrent()) return;
           // A turn of this tab's began while the read was out: it is read again once that ends.
           if (ownTurnGoing()) return;
           if (stored.availability === "unavailable") {
             // Only an exhausted refresh with no successful read is a failure to announce. Keep the
-            // last known ready notice when the store already answered this refresh cycle.
-            if (delayMs === 1500 && !sawReady) {
+            // last known ready notice when the store already answered this refresh cycle. A store
+            // that gave no answer in all that time is not asked again at once: it would only build
+            // the same history again, behind the one it is still building.
+            if ((delayMs === 1500 || stored.noAnswer) && !sawReady) {
               setHistoryAvailability("unavailable");
               setHistoryReadFailed(true);
               unanswered.current = true;
             }
+            if (stored.noAnswer) return;
             continue;
           }
           sawReady = true;
@@ -1375,6 +1432,15 @@ export function ChannelChat({
           current.setMessages(messages);
           return;
         }
+      };
+      void (async () => {
+        try {
+          await refresh();
+        } finally {
+          // The placeholder an opening left up for this read (see the join's `finally`) comes
+          // down with it, whatever it found. A later read that took over takes it down itself.
+          if (isCurrent()) setRestoring(false);
+        }
       })();
     };
 
@@ -1390,7 +1456,7 @@ export function ChannelChat({
      * A turn of this channel that outlived the chat it was started in, finished now. Its reply was stored and never
      * streamed here, so it is read: see `turns-finished-away.ts`.
      */
-    const offFinishedAway = onTurnFinishedAway(channel.id, pull);
+    const offFinishedAway = onTurnFinishedAway(channel.id, () => pull());
     /*
      * A Bot's line in this conversation that the list has no row to carry: a task's thread, kept
      * out of the list. Read as a listed conversation's is, and not when it is this tab's own
@@ -1428,7 +1494,7 @@ export function ChannelChat({
         !sameActivity(selfReportedBotActivity.current, initialActivity) &&
         !openedWith(initialActivity)
       ) {
-        pull();
+        pull({ opening: true });
       }
     })();
     return () => {
@@ -1444,6 +1510,7 @@ export function ChannelChat({
     joinGatePromise,
     joinedPromise,
     runtimeAgentId,
+    historyShare,
   ]);
 
   /*
@@ -1480,6 +1547,8 @@ export function ChannelChat({
 
   // Tool calls from this conversation act on this coworker's own computer.
   useActiveBot(runtimeAgentId);
+  // The calls in what was kept are drawn for this Bot only once it is the one declared (`useActiveBotIs`).
+  const declared = useActiveBotIs(runtimeAgentId);
   // And what they did there is what the Activity pane beside its screen lists, whichever way they ran.
   useConversationActivity(runtimeAgentId, agent.messages);
 
@@ -1518,6 +1587,36 @@ export function ChannelChat({
     voicePending: voiceArchive.pending,
     voiceWaitedOut,
   });
+
+  /*
+   * Kept on leaving, for the next time it is opened: what the agent holds once its history is in.
+   * Not when the history never came in (still loading, unavailable, or only the stored copy drawn over
+   * a replay still going): what the agent holds then is part of the conversation, and the picture
+   * kept before is the better one.
+   */
+  const historyInRef = useRef(false);
+  historyInRef.current =
+    !historyLoading && earlyHistory === null && historyAvailability === "ready";
+  /*
+   * NOT WHILE ITS BOT IS WORKING. What is on screen of a turn still going is part way, and drawn
+   * again from memory nothing would be running on that screen yet: a command still running on the
+   * computer read "Run a command, interrupted" until the join caught up with the turn. Such a
+   * conversation loads as one never kept, and what was kept before it is let go.
+   */
+  const workingRef = useRef(false);
+  useEffect(() => {
+    const threadId = channel.threadId;
+    // Into the store it opened in: signing out empties it before this conversation closes.
+    const openedIn = transcriptEra();
+    return () => {
+      if (!historyInRef.current) return;
+      keepTranscript(
+        threadId,
+        workingRef.current ? [] : agentRef.current.messages,
+        openedIn,
+      );
+    };
+  }, [channel.threadId]);
   // While the connection line shows, it says why the history is missing; this does not repeat it.
   const historyNotice = connection.lost
     ? null
@@ -1819,6 +1918,9 @@ export function ChannelChat({
     if (isReadyRef.current) {
       await joinGatePromise;
     }
+    // Sent while a long history is still on its way (`pull`): the turn shows rather than waiting
+    // behind the placeholder, and the history is read again once the turn is over.
+    setRestoring(false);
 
     // Every wait is behind us, so this is the agent the screen is actually rendering. Read once and
     // used throughout, so the message, the repair and the run cannot land on two different agents.
@@ -2697,10 +2799,30 @@ export function ChannelChat({
    * running, so what is typed meanwhile is queued, and a turn waits for the join gate.
    */
   const earlyShown = earlyHistory !== null;
-  // Every render, as the transcript's messages always were: the agent's list changes in place.
+  /*
+   * Every render, as the transcript's messages always were: the agent's list changes in place. The
+   * stored history while the join replays it, which empties the agent (see `earlyHistory`), and
+   * before even that read is in, what was kept from the last time this conversation was open.
+   */
+  const shown = shownTranscript({
+    live: earlyShown ? earlyHistory : agent.messages,
+    kept: declared ? kept : null,
+    loading: historyLoading,
+  });
+  /**
+   * A copy is on screen, not the agent's messages: the stored history the join is replaying, or what
+   * was kept from last time. Either is drawn as described above, with nothing in it that adds a turn.
+   */
+  const copyShown = earlyShown || shown.fromKept;
+  // A turn going, as `pending` below counts one: what is on screen is not kept on leaving.
+  workingRef.current =
+    agent.isRunning ||
+    turnsInFlight > 0 ||
+    turnsAway > 0 ||
+    carryingOn ||
+    carriedByServer;
   const refused = withRefusedTurns(
-    // The stored history while the join replays it, which empties the agent: see `earlyHistory`.
-    transcriptMessages(earlyShown ? earlyHistory : agent.messages, seed),
+    transcriptMessages(shown.messages, seed),
     storedRefusals ?? [],
   );
   for (const [messageId, sentence] of refusals)
@@ -2713,7 +2835,7 @@ export function ChannelChat({
       agentId={localAgentId}
       threadId={channel.threadId}
     >
-      <ConversationProvider ask={earlyShown ? null : askFromComponent}>
+      <ConversationProvider ask={copyShown ? null : askFromComponent}>
         <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
           <VoiceCallWidget
             call={call}
@@ -2731,12 +2853,6 @@ export function ChannelChat({
             // Remounted per conversation, so opening one puts the caret in its composer once.
             autoFocus
             threadId={channel.threadId}
-            // The clock beside `+`: a routine for the Bot this conversation talks to, posting here.
-            routine={
-              channel.active
-                ? { agentId: runtimeAgentId, channelId: channel.id }
-                : undefined
-            }
             voiceCall={
               call.available
                 ? {
@@ -2818,7 +2934,7 @@ export function ChannelChat({
                 <QuestionNotice
                   avatarSeed={botSeed}
                   botName={botName}
-                  disabled={earlyShown}
+                  disabled={copyShown}
                   onAnswered={answerTo}
                   question={question}
                 />
@@ -2837,7 +2953,7 @@ export function ChannelChat({
                 <HandoffResumeNotice
                   botId={runtimeAgentId}
                   agent={agent}
-                  ready={isReady && !restoring && !earlyShown && channel.active}
+                  ready={isReady && !restoring && !copyShown && channel.active}
                   run={async () => {
                     setRunsInFlight((count) => count + 1);
                     try {
@@ -2942,7 +3058,9 @@ export function ChannelChat({
              * above.
              */
             queueWhileBusy
-            restoring={historyLoading}
+            // Not while what was kept from last time is up: that is a transcript, drawn as one.
+            restoring={historyLoading && !shown.fromKept}
+            kept={shown.fromKept}
             /*
              * Read-only, because one place that stops every renderer from acting on the stored copy
              * is safer than guarding each one: an A2UI surface's button sends its press straight to
@@ -2950,7 +3068,7 @@ export function ChannelChat({
              * has not confirmed. Only the stored copy's rows: what is queued meanwhile can still be
              * taken back. This lasts at most until the join ends or a live turn takes the screen.
              */
-            readOnly={earlyShown}
+            readOnly={copyShown}
             /*
              * The run, not the turn. Stop reaches a run through the core's abort controller, and that
              * controller does not exist until `say` has finished waiting for the runtime agent — so

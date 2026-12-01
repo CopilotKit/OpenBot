@@ -63,6 +63,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/ManagementUnavailable'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -127,6 +129,8 @@ paths:
           $ref: '#/components/responses/ManagementUnavailable'
         '409':
           $ref: '#/components/responses/ManagementConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -185,6 +189,8 @@ paths:
           $ref: '#/components/responses/ManagementUnavailable'
         '409':
           $ref: '#/components/responses/ManagementConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':

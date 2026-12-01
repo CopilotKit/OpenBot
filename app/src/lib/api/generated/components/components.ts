@@ -54,6 +54,7 @@ import type {
   ReplaceComponentDraftHeaders,
   RevokeComponentFunctionHeaders,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UnpublishComponentHeaders,
@@ -140,6 +141,7 @@ export const getListComponentsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -181,6 +183,7 @@ export type ListComponentsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -191,6 +194,7 @@ export function useListComponents<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -221,6 +225,7 @@ export function useListComponents<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -251,6 +256,7 @@ export function useListComponents<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -277,6 +283,7 @@ export function useListComponents<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -366,6 +373,7 @@ export const getAnnounceComponentsMutationOptions = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -414,6 +422,7 @@ export type AnnounceComponentsMutationError =
   | ForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type AnnounceComponentsMutationVariables = {
@@ -432,6 +441,7 @@ export const useAnnounceComponents = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -498,6 +508,7 @@ export const getGetComponentQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComponentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -545,6 +556,7 @@ export type GetComponentQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ComponentNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -555,6 +567,7 @@ export function useGetComponent<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComponentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -585,6 +598,7 @@ export function useGetComponent<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComponentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -615,6 +629,7 @@ export function useGetComponent<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComponentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -641,6 +656,7 @@ export function useGetComponent<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComponentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -724,6 +740,7 @@ export const getDeleteComponentMutationOptions = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | ComponentConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -777,6 +794,7 @@ export type DeleteComponentMutationError =
   | AdminOnlyResponse
   | ComponentNotFoundResponse
   | ComponentConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteComponentMutationVariables = {
@@ -795,6 +813,7 @@ export const useDeleteComponent = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | ComponentConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -881,6 +900,7 @@ export const getReplaceComponentDraftMutationOptions = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | ComponentConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -935,6 +955,7 @@ export type ReplaceComponentDraftMutationError =
   | AdminOnlyResponse
   | ComponentNotFoundResponse
   | ComponentConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplaceComponentDraftMutationVariables = {
@@ -954,6 +975,7 @@ export const useReplaceComponentDraft = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | ComponentConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1037,6 +1059,7 @@ export const getPublishComponentMutationOptions = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | ComponentConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1090,6 +1113,7 @@ export type PublishComponentMutationError =
   | AdminOnlyResponse
   | ComponentNotFoundResponse
   | ComponentConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type PublishComponentMutationVariables = {
@@ -1108,6 +1132,7 @@ export const usePublishComponent = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | ComponentConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1188,6 +1213,7 @@ export const getUnpublishComponentMutationOptions = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | ComponentConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1241,6 +1267,7 @@ export type UnpublishComponentMutationError =
   | AdminOnlyResponse
   | ComponentNotFoundResponse
   | ComponentConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UnpublishComponentMutationVariables = {
@@ -1259,6 +1286,7 @@ export const useUnpublishComponent = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | ComponentConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1341,6 +1369,7 @@ export const getListComponentFunctionsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComponentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1396,6 +1425,7 @@ export type ListComponentFunctionsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ComponentNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1406,6 +1436,7 @@ export function useListComponentFunctions<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComponentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1441,6 +1472,7 @@ export function useListComponentFunctions<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComponentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1476,6 +1508,7 @@ export function useListComponentFunctions<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComponentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1507,6 +1540,7 @@ export function useListComponentFunctions<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComponentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1602,6 +1636,7 @@ export const getGrantComponentFunctionMutationOptions = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1656,6 +1691,7 @@ export type GrantComponentFunctionMutationError =
   | AdminOnlyResponse
   | ComponentNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type GrantComponentFunctionMutationVariables = {
@@ -1675,6 +1711,7 @@ export const useGrantComponentFunction = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1760,6 +1797,7 @@ export const getRevokeComponentFunctionMutationOptions = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1814,6 +1852,7 @@ export type RevokeComponentFunctionMutationError =
   | AdminOnlyResponse
   | ComponentNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RevokeComponentFunctionMutationVariables = {
@@ -1833,6 +1872,7 @@ export const useRevokeComponentFunction = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1915,6 +1955,7 @@ export const getListBotComponentsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1970,6 +2011,7 @@ export type ListBotComponentsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | BotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1980,6 +2022,7 @@ export function useListBotComponents<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2015,6 +2058,7 @@ export function useListBotComponents<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2050,6 +2094,7 @@ export function useListBotComponents<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2081,6 +2126,7 @@ export function useListBotComponents<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2176,6 +2222,7 @@ export const getAllowBotComponentMutationOptions = <
     | AdminOnlyResponse
     | BotComponentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2230,6 +2277,7 @@ export type AllowBotComponentMutationError =
   | AdminOnlyResponse
   | BotComponentNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type AllowBotComponentMutationVariables = {
@@ -2249,6 +2297,7 @@ export const useAllowBotComponent = <
     | AdminOnlyResponse
     | BotComponentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2331,6 +2380,7 @@ export const getWithholdBotComponentMutationOptions = <
     | AdminOnlyResponse
     | BotComponentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2385,6 +2435,7 @@ export type WithholdBotComponentMutationError =
   | AdminOnlyResponse
   | BotComponentNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type WithholdBotComponentMutationVariables = {
@@ -2404,6 +2455,7 @@ export const useWithholdBotComponent = <
     | AdminOnlyResponse
     | BotComponentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2495,6 +2547,7 @@ export const getCheckBotComponentMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2550,6 +2603,7 @@ export type CheckBotComponentMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CheckBotComponentMutationVariables = {
@@ -2570,6 +2624,7 @@ export const useCheckBotComponent = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2658,6 +2713,7 @@ export const getCallComponentFunctionMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | DataReadFailedResponse
     | UnexpectedErrorResponse,
@@ -2714,6 +2770,7 @@ export type CallComponentFunctionMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | DataReadFailedResponse
   | UnexpectedErrorResponse;
@@ -2735,6 +2792,7 @@ export const useCallComponentFunction = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | DataReadFailedResponse
     | UnexpectedErrorResponse,
