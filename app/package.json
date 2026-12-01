@@ -44,7 +44,6 @@
     "dompurify": "3.5.0",
     "embla-carousel-react": "^8.6.0",
     "katex": "0.16.47",
-    "lru-cache": "11.5.3",
     "mermaid": "12.3.0",
     "motion": "^13.1.0",
     "prompt-area": "^0.6.3",

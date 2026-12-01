@@ -544,18 +544,73 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
           registrationId: registrations.get(`${origin}/`) as string,
           data: JSON.stringify(data),
         });
-      const shown = () =>
-        page.evaluate(async () =>
-          (await (await navigator.serviceWorker.ready).getNotifications()).map(
-            (one) => ({
-              title: one.title,
-              body: one.body,
-              tag: one.tag,
-              icon: one.icon,
-              data: one.data,
-            }),
-          ),
-        );
+
+      // WHAT A PUSH SHOWED, READ ONCE IT IS SHOWN. `deliverPushMessage` answers before the worker
+      // has the push. Chromium's `getNotifications()` drops for good any notification it has saved
+      // that its display doesn't list yet, so a call made while a push's `showNotification` is still
+      // on its way to the screen deletes that notification, which then never comes back. Asking the
+      // page for them until one came did exactly that under load: the worker showed the push, and
+      // every read after found nothing. So the worker's own `showNotification` reads what the
+      // browser holds for the tag once it has shown it, and the test waits for that.
+      const worker =
+        context.serviceWorkers()[0] ??
+        (await context.waitForEvent("serviceworker"));
+      expect(worker.url()).toBe(`${origin}/sw.js`);
+      await worker.evaluate(() => {
+        // The worker's own global; the app's types describe a page's.
+        const self = globalThis as unknown as {
+          registration: ServiceWorkerRegistration;
+          testShown: (tag: string) => Promise<Notification[]>;
+        };
+        const registration = self.registration;
+        const show = registration.showNotification.bind(registration);
+        const shown = new Map<string, Promise<Notification[]>>();
+        const settle = new Map<
+          string,
+          {
+            resolve: (all: Notification[]) => void;
+            reject: (e: unknown) => void;
+          }
+        >();
+        const forTag = (tag: string) => {
+          if (!shown.has(tag))
+            shown.set(
+              tag,
+              new Promise((resolve, reject) =>
+                settle.set(tag, { resolve, reject }),
+              ),
+            );
+          return shown.get(tag) as Promise<Notification[]>;
+        };
+        registration.showNotification = async (title, options) => {
+          const tag = options?.tag ?? "";
+          forTag(tag);
+          try {
+            await show(title, options);
+            settle
+              .get(tag)
+              ?.resolve(await registration.getNotifications({ tag }));
+          } catch (error) {
+            settle.get(tag)?.reject(error);
+            throw error;
+          }
+        };
+        self.testShown = forTag;
+      });
+      /** The notifications the browser held for `tag` once the worker showed a push's. */
+      const shown = (tag: string) =>
+        worker.evaluate(async (tag) => {
+          const self = globalThis as unknown as {
+            testShown: (tag: string) => Promise<Notification[]>;
+          };
+          return (await self.testShown(tag)).map((one) => ({
+            title: one.title,
+            body: one.body,
+            tag: one.tag,
+            icon: one.icon,
+            data: one.data,
+          }));
+        }, tag);
 
       // A reply, as the server sends it.
       await push({
@@ -570,13 +625,7 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
           silent: false,
         },
       });
-      let notifications: Awaited<ReturnType<typeof shown>> = [];
-      const deadline = Date.now() + 10_000;
-      while (notifications.length === 0 && Date.now() < deadline) {
-        notifications = await shown();
-        if (notifications.length === 0) await Bun.sleep(100);
-      }
-      expect(notifications).toEqual([
+      expect(await shown("openbot-c-1")).toEqual([
         {
           title: "Research",
           body: "Here are last quarter's freight costs by lane.",
@@ -596,29 +645,19 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
           tag: "elsewhere",
         },
       });
-      const elsewhereDeadline = Date.now() + 10_000;
-      let elsewhere: Awaited<ReturnType<typeof shown>>[number] | undefined;
-      while (!elsewhere && Date.now() < elsewhereDeadline) {
-        elsewhere = (await shown()).find((one) => one.tag === "elsewhere");
-        if (!elsewhere) await Bun.sleep(100);
-      }
+      const [elsewhere] = await shown("elsewhere");
       expect(elsewhere?.data).toEqual({ navigate: `${origin}/` });
 
       // A click: headless, the notification can't be clicked, so the worker's own click handler
       // is called on the notification it showed.
-      const [worker] = context.serviceWorkers();
-      expect(worker?.url()).toBe(`${origin}/sw.js`);
-      await worker?.evaluate(async () => {
-        // The worker's own global; the app's types describe a page's.
+      await worker.evaluate(async () => {
         const self = globalThis as unknown as {
-          registration: ServiceWorkerRegistration;
+          testShown: (tag: string) => Promise<Notification[]>;
           openbotNotifications: {
             openFrom: (notification: Notification) => Promise<void>;
           };
         };
-        const [notification] = await self.registration.getNotifications({
-          tag: "openbot-c-1",
-        });
+        const [notification] = await self.testShown("openbot-c-1");
         if (!notification) throw new Error("no notification");
         await self.openbotNotifications.openFrom(notification);
       });

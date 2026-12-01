@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.2.4
+
 **Before upgrading.**
 
 - **Migrations run at start: six, and all are expands.** The database moves from
@@ -62,7 +64,7 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   stays `"false"`), and every new setting is optional.
 - **Deprecated.** Each still works, answers with `Deprecation` and `Sunset` headers, and is
   removed no earlier than its sunset, and only once nothing uses it.
-  - `POST /api/v2/people/me/account-deletion/cancel`: Sunset 2027-11-30. There is nothing to
+  - `POST /api/v2/people/me/account-deletion/cancel`: Sunset 2027-12-01. There is nothing to
     cancel: it always answers 409 `ACCOUNT_DELETION_UNDER_WAY`. Kept for apps from 1.2.1 to 1.2.3.
 
 **Pictures.**
@@ -103,15 +105,6 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   history is read behind it; what is new since comes in when it arrives. A conversation opened for
   the first time since the page loaded, or left while its Bot was still working, loads as before.
   Nothing kept is stored on the computer, and signing out or switching organization lets it go.
-- **Going back to a conversation replays only what is new.** Each visit to a conversation joined
-  its thread with nothing to go on, and the gateway replayed every run of it from the start, about
-  42 KB a run. The app now keeps each conversation's agent while you are elsewhere (the 20 opened
-  most recently, in memory only), and going back joins the thread from where it left off, so only
-  what happened since is sent. A conversation whose Bot was still answering when you left is shown
-  as it is, still going: a command it is running reads as running, never "interrupted" while the
-  conversation catches up. One whose turn you started was still going joins as before. When the
-  gateway can't find where a conversation left off, it is loaded again from the start, never left
-  out of date. Signing out or switching organization lets every kept agent go.
 - **A conversation opened again reads only what is new.** It used to read its whole history on
   every visit. It now asks for what follows the turns it already has, from the start of its newest
   turn, and keeps the rest. This needs a CopilotKit Intelligence and a CopilotKit runtime that
@@ -243,7 +236,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   answer the app already gave, so the app is not asked again; a later run asks the app again,
   through the same permissions, approvals and audit trail as any call. A change's answer is
   still cut at 20,000 characters, since reading the rest would make the change again. One answer
-  is kept up to 2,000,000 characters.
+  is kept up to 2,000,000 characters. In the conversation, each part's step shows the app's own
+  words and never the note to the Bot, and a step that read on says which answer and which part,
+  "Get transcript on Fireflies, part 2 of 3", counted with the app's steps.
 - **An app that needs an admin says why, and who to ask.** On a Bot nobody owns, such as the
   assistant an organization shares with everyone in it, the card in a conversation and the Bot's
   Apps page now say "This is a shared Bot. Apps given to it reach everyone who uses it, so an admin

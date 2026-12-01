@@ -13765,7 +13765,7 @@ paths:
       summary: Cancel deleting the caller's account (deprecated)
       deprecated: true
       x-deprecation-date: '2026-11-30'
-      x-sunset: '2027-11-30'
+      x-sunset: '2027-12-01'
       description: 'Deprecated: deleting an account is immediate, so there is nothing to cancel. Kept for apps from 1.2.1 to 1.2.3, whose page for a deletion still finishing offers Cancel deletion. It always answers 409 with the code ACCOUNT_DELETION_UNDER_WAY and changes nothing; such an app shows the answer''s words. Use requestAccountDeletion to finish a deletion that stopped partway. Only the person themselves may call it, signed in to OpenBot or its app, never with an API key.'
       security:
         - webSession: []
