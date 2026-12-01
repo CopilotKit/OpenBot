@@ -313,6 +313,7 @@ function SignScreen() {
                     </div>
                   ) : null}
                   <Input
+                    aria-label="Work email"
                     autoComplete="email"
                     onChange={(event) => setEmail(event.target.value)}
                     placeholder="you@company.com"
