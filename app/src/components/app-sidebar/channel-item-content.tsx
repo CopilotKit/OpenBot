@@ -58,7 +58,7 @@ export function ChannelItemContent({
   ) : null;
   const pin = pinned ? (
     <IconPinFilled
-      className="size-3 shrink-0 text-muted-foreground/70"
+      className="size-3 shrink-0 text-muted-foreground"
       data-slot="pinned"
     />
   ) : null;
@@ -88,7 +88,7 @@ export function ChannelItemContent({
     </>
   ) : lastMessageAt ? (
     <span
-      className="sr-only shrink-0 whitespace-nowrap text-[12px] leading-4 text-muted-foreground/70 group-hover/row:not-sr-only group-focus-visible/row:not-sr-only pointer-coarse:not-sr-only max-md:not-sr-only"
+      className="sr-only shrink-0 whitespace-nowrap text-[12px] tabular-nums leading-4 text-muted-foreground group-hover/row:not-sr-only group-focus-visible/row:not-sr-only pointer-coarse:not-sr-only max-md:not-sr-only"
       data-slot="last-used"
     >
       {lastMessageAt}

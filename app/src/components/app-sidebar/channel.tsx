@@ -112,13 +112,13 @@ export const Channel = memo(function Channel({
             type="button"
             className={cn(
               // `group/row`: with a mouse, the row's age shows while the pointer or the keyboard is on it.
-              "group/row flex flex-row px-2.5 gap-2 items-center w-full hover:bg-foreground/5 rounded-lg [content-visibility:auto]",
+              "group/row flex flex-row px-2.5 gap-2 items-center w-full not-data-[status=active]:hover:bg-foreground/5 rounded-lg [content-visibility:auto]",
               view === "compact"
                 ? "py-1.5 [contain-intrinsic-size:auto_2rem]"
                 : "py-2 [contain-intrinsic-size:auto_3.25rem]",
             )}
             activeProps={{
-              className: "bg-foreground/5",
+              className: "bg-sidebar-accent text-sidebar-accent-foreground",
             }}
           >
             <ChannelItemContent
