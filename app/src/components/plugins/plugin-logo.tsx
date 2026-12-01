@@ -1,10 +1,7 @@
 import { appKey } from "@openbot/shared/audit-filters";
 import { useState } from "react";
-import {
-  IconBrandGoogleDrive,
-  IconBrandNotion,
-  IconPlug,
-} from "@/components/icons";
+import notionLogo from "@/assets/brands/notion.svg";
+import { IconBrandGoogleDrive, IconPlug } from "@/components/icons";
 import { cn } from "@/lib/utils";
 
 /**
@@ -15,13 +12,14 @@ import { cn } from "@/lib/utils";
  */
 export const LOGO_TILE = "rounded-sm dark:bg-white dark:p-0.5";
 
-const vendorMarks = new Map([
-  ["googledrive", IconBrandGoogleDrive],
-  ["notion", IconBrandNotion],
-]);
+const vendorMarks = new Map([["googledrive", IconBrandGoogleDrive]]);
 
 export function appVendorMark(id: string) {
   return vendorMarks.get(appKey(id));
+}
+
+export function appVendorLogo(id: string): string | undefined {
+  return appKey(id) === "notion" ? notionLogo : undefined;
 }
 
 /**

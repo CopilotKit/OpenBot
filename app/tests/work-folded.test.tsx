@@ -186,7 +186,7 @@ test("regular chat folds finished app calls and keeps all answer text outside", 
   ];
   const view = render(transcript([ask, ...steps.slice(0, 1)], true));
   expect(view.container.querySelector('[data-slot="worked-for"]')).toBeNull();
-  expect(view.container.querySelector(".icon-brand-notion")).not.toBeNull();
+  expect(view.container.querySelector('img[src*="notion.svg"]')).not.toBeNull();
   expect(view.getByText("Notion")).toBeTruthy();
   expect(view.getByText("Search pages")).toBeTruthy();
   expect(view.getByText("In progress")).toBeTruthy();
@@ -204,6 +204,7 @@ test("regular chat folds finished app calls and keeps all answer text outside", 
   expect(fold?.querySelector("summary")?.textContent).toContain(
     "Worked through 2 steps",
   );
+  expect(fold?.querySelector('summary img[src*="notion.svg"]')).not.toBeNull();
   fireEvent.click(fold?.querySelector("summary") as HTMLElement);
   const completedSteps = view.getByRole("list", { name: "Tool steps" });
   expect(completedSteps.textContent).toContain("Search pages");

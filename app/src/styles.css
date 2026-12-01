@@ -55,8 +55,20 @@
   padding: 0;
 }
 
-[data-reply-prose] [data-streamdown="code-block-header"] {
+[data-reply-prose] [data-streamdown="code-block-header"],
+[data-reply-prose]
+  [data-streamdown="code-block"]
+  > div:has(> [data-streamdown="code-block-actions"]) {
+  height: 2.5rem;
   padding-inline: 0.75rem;
+}
+
+/* Streamdown positions its sticky toolbar over a padded header. Match the header
+ * height here so the toolbar stays centered when the outer padding is removed. */
+[data-reply-prose]
+  [data-streamdown="code-block"]
+  > div:has(> [data-streamdown="code-block-actions"]) {
+  margin-block-start: -2.5rem;
 }
 
 [data-reply-prose] [data-streamdown="code-block-body"] {
@@ -66,13 +78,15 @@
 
 [data-reply-prose] [data-streamdown="code-block-actions"] {
   background: var(--card);
-  border-color: transparent;
+  border: 0;
+  gap: 0.25rem;
+  padding: 0;
   backdrop-filter: none;
 }
 
 [data-reply-prose] [data-streamdown="table-wrapper"] {
   min-width: 0;
-  gap: 0.25rem;
+  gap: 0;
   border: 0;
   background: transparent;
   padding: 0;
@@ -86,6 +100,22 @@
 
 [data-reply-prose] [data-streamdown="table-header"] {
   background: transparent;
+}
+
+[data-reply-prose] [data-slot="markdown-table-actions"] + div th {
+  padding-block-start: 0.125rem;
+}
+
+[data-reply-prose]
+  :is(
+    [data-streamdown="code-block-actions"],
+    [data-slot="markdown-table-actions"]
+  )
+  button:has(> svg) {
+  display: inline-grid;
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  place-items: center;
 }
 
 [data-reply-prose] [data-streamdown="table"] :is(th, td):first-child {
