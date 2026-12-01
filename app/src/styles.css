@@ -534,7 +534,7 @@
   }
 }
 .home-intro [data-intro] {
-  animation: home-rise 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: home-rise 700ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 .home-intro [data-intro="heading"] {
   animation-delay: 150ms;
