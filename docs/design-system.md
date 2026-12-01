@@ -95,8 +95,8 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   `--spacing-menu-item-x`, not `--radius-card`. A stock shadcn theme doesn't set them, so they stay
   at our values while everything else changes, and the theme is broken. A state is made from the
   tokens there are, as shadcn does it: hover is `hover:bg-primary/80` or `hover:bg-muted`, disabled
-  is `disabled:opacity-50`, focus is a solid ring in `ring`, invalid is `destructive`. The ring is
-  never faded (`ring-ring/50` is under 3:1 on the page) and never takes a variant's color.
+  is `disabled:opacity-50`, focus is a ring in `ring` (a button's is solid: see
+  [Primitives](#primitives)), invalid is `destructive`.
 - **A token is a token wherever it is declared.** `:root`, `.dark`, `@theme` or a component's own
   stylesheet: the rules above hold for all of them. The test reads only `:root` and `.dark`; the
   rule is wider than the test.
