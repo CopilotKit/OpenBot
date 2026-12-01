@@ -946,11 +946,13 @@ pub fn end_page_for(ending: Ending) -> String {
 
 /**
 The styles of the tab's page, inline: it is served by this app from 127.0.0.1 and loads nothing.
-OpenBot's own tokens (written here from `tokens/src/scheme.ts` by `bun run tokens:generate`):
-the frame's lavender ground with a card on it, its type, its 10px radius, and the orb, OpenBot's
-mark, as the setup window draws it. Light and dark follow the system, as the setup window does.
-Figtree when the computer has it, the system's own face otherwise: a font is a file, and this page
-fetches none.
+OpenBot's own tokens (written here from `tokens/src/scheme.ts` by `bun run tokens:generate`), in
+the sign-in pages' look: the page's background with a soft, still orb glow behind a card with 20px
+corners and a lavender shadow, the orb at 76px with its glow at the card's top, OpenBot's name at
+the top left, and the card rising in (still when less motion is asked for). The glow stands in for
+Home's animated orb field, which needs a script this page does not run. Light and dark follow the
+system. Figtree when the computer has it, the system's own face otherwise: a font is a file, and
+this page fetches none.
 */
 const END_PAGE_STYLE: &str = r#"
 :root {
