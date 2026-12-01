@@ -284,6 +284,13 @@ function Layout() {
 
 const SecuredLayout = withSecurityFloor(Layout);
 
+/**
+ * The tabs are always under whatever else is open. A screen a link opens with nothing under it (a notification, an
+ * app's sign-in coming back, any openbotmobile:// address on a cold start) would otherwise be the only screen in the
+ * stack, with no way back: Expo Router puts the tabs under it first, so the header's back goes to them.
+ */
+export const unstable_settings = { anchor: "(tabs)" };
+
 export default function RootLayout() {
   // Inter, the web app's face, at the four weights the type scale uses (global.css names them).
   const [fontsLoaded, fontError] = useFonts({
