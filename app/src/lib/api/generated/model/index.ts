@@ -1487,6 +1487,7 @@ export * from "./recordingTitlesRecordingsItem";
 export * from "./recordInPersonBrowserHeaders";
 export * from "./recordNudgeEventHeaders";
 export * from "./recordProductEventHeaders";
+export * from "./recordSignedOutAppErrorHeaders";
 export * from "./redeemArtifactInviteHeaders";
 export * from "./redeemArtifactInviteRequest";
 export * from "./redeemedArtifactInvite";
