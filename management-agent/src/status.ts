@@ -7,8 +7,8 @@ import {
   lastMigrationName,
   type ReleaseIdentity,
 } from "../../shared/kubernetes-promotion";
-import type { AgentCluster } from "./cluster";
 import type { Heartbeat, UpgradeState } from "../../shared/management-contract";
+import type { AgentCluster } from "./cluster";
 import { type AgentConfig, type ReadyAgent, upgradesOn } from "./config";
 import { type HelmRelease, ready } from "./flux";
 import { DEPLOYMENT, type Kube, POD, STATEFUL_SET } from "./kube";

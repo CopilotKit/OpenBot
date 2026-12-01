@@ -26,8 +26,8 @@ import {
   test,
 } from "bun:test";
 import { rmSync } from "node:fs";
-import { releaseManifestDigest } from "../../shared/management-contract";
 import published from "../../shared/fixtures/releases/published-v1.1.0.json";
+import { releaseManifestDigest } from "../../shared/management-contract";
 import { ManagementAgent } from "../src/agent";
 import { ManagementClient } from "../src/client";
 import { AgentConfig, type ReadyAgent } from "../src/config";

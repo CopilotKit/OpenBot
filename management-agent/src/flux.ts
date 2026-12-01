@@ -17,7 +17,8 @@
  * `spec.ref.digest` or `spec.suspend` there: those move only by a pin, a pause or a person.
  */
 import type { AgentConfig } from "./config";
-import { HELM_RELEASE, type Kube, OCI_REPOSITORY } from "./kube";
+import { HELM_RELEASE, OCI_REPOSITORY } from "./kinds";
+import type { Kube } from "./kube";
 
 export const PLACEHOLDER_DIGEST = `sha256:${"0".repeat(64)}`;
 
