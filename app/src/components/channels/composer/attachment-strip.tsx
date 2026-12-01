@@ -262,8 +262,8 @@ function Staged({
     <motion.li
       animate={{ opacity: 1, scale: 1 }}
       className={className ? `relative ${className}` : "relative"}
-      initial={{ opacity: 0, scale: shouldReduceMotion ? 1 : 0.85 }}
-      layout
+      initial={{ opacity: 0, scale: shouldReduceMotion ? 1 : 0.95 }}
+      layout={!shouldReduceMotion}
       transition={{ duration: ENTRANCE_SECONDS, ease: EASE_OUT }}
     >
       {children}
