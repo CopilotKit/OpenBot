@@ -8,6 +8,17 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **A Conversations page, and the web app inside a phone app.** `/conversations` lists every
+  conversation, pinned first, with search and New conversation, as the sidebar's Conversations
+  panel does. Nothing links to it from the sidebar. Inside a phone app that shows the web app in a
+  native shell (it names itself in its user agent) the web app draws only the page, without its
+  sidebar, and leaves sign-in and notifications to the shell. There its Chats and Bots tabs are the
+  sidebar's own Conversations and Bots panels, full width; every page under a tab has Back, which
+  returns to where it was opened inside that tab; and each tab keeps its place when another is
+  opened. A browser, and OpenBot Desktop, behave as before.
+
+## 1.2.5
+
 **Before upgrading.**
 
 - **Migrations run at start: three, and all are expands.** The database moves from
@@ -102,16 +113,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **The web app turns on Trusted Types** (`require-trusted-types-for 'script'`), so the browser
   refuses to put script into the page except through OpenBot's own policies.
 
-**On a phone.**
+**Conversations.**
 
-- **A Conversations page, and the web app inside a phone app.** `/conversations` lists every
-  conversation, pinned first, with search and New conversation, as the sidebar's Conversations
-  panel does. Nothing links to it from the sidebar. Inside a phone app that shows the web app in a
-  native shell (it names itself in its user agent) the web app draws only the page, without its
-  sidebar, and leaves sign-in and notifications to the shell. There its Chats and Bots tabs are the
-  sidebar's own Conversations and Bots panels, full width; every page under a tab has Back, which
-  returns to where it was opened inside that tab; and each tab keeps its place when another is
-  opened. A browser, and OpenBot Desktop, behave as before.
+- **A long conversation opens at its newest message.** Opened again, it could show its history
+  partway up, with the scroll-to-end button showing, when its newest turn arrived a moment after
+  the rest: a read of its history a moment behind, or a turn asked from another device while it was
+  closed. That turn was taken for one just sent and lifted to the top of the view, its answer below
+  the fold. Only a message sent in the open conversation is lifted now.
 
 ## 1.2.4
 
