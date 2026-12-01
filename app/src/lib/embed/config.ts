@@ -39,13 +39,31 @@ function assertOrigin(apiBaseUrl: string): void {
   }
 }
 
-export function configureEmbed(c: EmbedConfig): void {
-  assertOrigin(c.apiBaseUrl);
-  configured = c;
-  generation++;
+/**
+ * Whether `next` reaches another OpenBot or asks the host another way: a different server, or a
+ * different `getAssertion`. A host that only repeats itself, or changes `onSignedOut`, configures the
+ * same thing again.
+ */
+function changes(next: EmbedConfig): boolean {
+  return (
+    !configured ||
+    new URL(configured.apiBaseUrl).origin !== new URL(next.apiBaseUrl).origin ||
+    configured.getAssertion !== next.getAssertion
+  );
 }
 
-/** Which configuration is in force: a different number each time the host configures the app again. */
+export function configureEmbed(c: EmbedConfig): void {
+  assertOrigin(c.apiBaseUrl);
+  const changed = changes(c);
+  configured = c;
+  // Only a change is a new configuration: a host repeating itself must not undo a sign-out.
+  if (changed) generation++;
+}
+
+/**
+ * Which configuration is in force: a different number each time the host configures the app with a
+ * different server or a different `getAssertion`.
+ */
 export function embedConfigGeneration(): number {
   return generation;
 }

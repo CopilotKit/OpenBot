@@ -124,7 +124,7 @@ describe("staying signed out inside the host's page", () => {
     expect(addresses.some((a) => a.endsWith(EMBED_SESSION_PATH))).toBe(false);
   });
 
-  test("the host configuring the app again lets it renew", async () => {
+  test("the host configuring the app again with a new getAssertion lets it renew", async () => {
     embed(() => undefined);
     await signOut();
     embed(() => undefined);
@@ -174,6 +174,38 @@ describe("staying signed out inside the host's page", () => {
     expect(
       addresses.filter((a) => a.endsWith("/api/auth/sign-out")),
     ).toHaveLength(2);
+  });
+
+  test("the host repeating the same configuration keeps the person signed out", async () => {
+    const getAssertion = async () => "assertion";
+    const same = () =>
+      configureEmbed({
+        apiBaseUrl: "https://openbot.example.com",
+        getAssertion,
+        onSignedOut: () => undefined,
+      });
+    same();
+    await signOut();
+    same();
+    // The same server with a trailing slash is the same server.
+    configureEmbed({
+      apiBaseUrl: "https://openbot.example.com/",
+      getAssertion,
+    });
+    expect(embeddedSignedOut()).toBe(true);
+    addresses = [];
+    expect(await renewEmbedSession()).toMatchObject({
+      code: EMBED_SIGNED_OUT,
+    });
+    expect(addresses).toEqual([]);
+  });
+
+  test("the host configuring another server lets it renew", async () => {
+    const getAssertion = async () => "assertion";
+    configureEmbed({ apiBaseUrl: "https://openbot.example.com", getAssertion });
+    await signOut();
+    configureEmbed({ apiBaseUrl: "https://other.example.com", getAssertion });
+    expect(embeddedSignedOut()).toBe(false);
   });
 
   test("a failed sign-out does not stop renewing", async () => {
