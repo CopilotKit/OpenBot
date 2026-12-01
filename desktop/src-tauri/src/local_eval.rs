@@ -46,7 +46,7 @@
 use std::io::{Read, Seek};
 use std::path::PathBuf;
 use std::process::{Child, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -5691,6 +5691,9 @@ pub(crate) fn setup_with(
     cancel: &Cancel,
     images_limits: crate::local_images::Limits,
 ) -> Result<Report, Failure> {
+    // The setup's own end, from the time it was given: the image the CLI measures
+    // the engine with is loaded inside it, and the CLI runs with what is left.
+    let deadline = Instant::now() + limits.1.timeout;
     // The engine is checked around it, as around `local start` (`checked_call`).
     checked_call("local setup", None, || {
         setup_downloading(
@@ -5701,6 +5704,7 @@ pub(crate) fn setup_with(
             limits,
             cancel,
             images_limits,
+            deadline,
         )
     })
 }
@@ -5712,11 +5716,84 @@ fn probe_image_to_load(source: &str, present: impl Fn(&str) -> bool) -> Option<S
     (!present(&image)).then_some(image)
 }
 
-struct ProbeProgress<'a>(&'a Cancel);
+/// What the probe download says to the setup screen, and when it is to stop.
+struct ProbeProgress<'a> {
+    cancel: &'a Cancel,
+    /// The setup's own end, so a slow mirror cannot hold the setup past it.
+    deadline: Instant,
+    /// The screen the setup shows its download on, when the setup has one.
+    showing: Option<&'a crate::local_images::Showing>,
+    /// How much the probe holds, once its manifest is read.
+    total: AtomicU64,
+}
 
 impl crate::early_downloads::Progress for ProbeProgress<'_> {
+    fn size(&self, size: u64) {
+        self.total.store(size, Ordering::Relaxed);
+    }
+
+    fn bytes(&self, bytes: u64) {
+        if let Some(showing) = self.showing {
+            showing.show(crate::local_images::Download {
+                done: bytes,
+                total: self.total.load(Ordering::Relaxed),
+            });
+        }
+    }
+
     fn cancelled(&self) -> bool {
-        self.0.requested()
+        self.cancel.requested() || Instant::now() >= self.deadline
+    }
+}
+
+/// The engine the probe image is loaded into: the one the CLI will look in.
+///
+/// The CLI is told the machine's rootful connection by name on Windows, because the API it is
+/// given there is a named pipe that `podman` cannot open (`CliEngine::of`). An OpenBot whose
+/// database still lives in the rootless storage of a rootful machine keeps its own address on
+/// the bare connection, so a probe loaded there is an image the CLI does not see.
+fn probe_engine(
+    address: &crate::engine::Address,
+    cli: Option<&CliEngine>,
+) -> crate::engine::Address {
+    match cli.and_then(|engine| engine.connection.clone()) {
+        Some(connection) => crate::engine::Address::new(address.engine, Some(connection)),
+        None => address.clone(),
+    }
+}
+
+/// Inspecting the image must not hold up cancellation or the setup deadline.
+fn probe_image_present(
+    engine: &crate::engine::Address,
+    image: &str,
+    cancel: &Cancel,
+    deadline: Instant,
+) -> bool {
+    let Ok(mut child) = engine
+        .command()
+        .args(["image", "inspect", image])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    loop {
+        if cancel.requested() || Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return false;
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
     }
 }
 
@@ -5734,18 +5811,24 @@ Windows Podman is the only engine changed here. Docker and Podman on other platf
 the CLI, as they were. A download or load that fails is left to the CLI too: the setup says what
 the CLI said.
 */
-fn prepare_probe_image(source: &str, cancel: &Cancel) {
-    let Some(engine) = cli_engine() else {
+fn prepare_probe_image(
+    source: &str,
+    cancel: &Cancel,
+    showing: Option<&crate::local_images::Showing>,
+    deadline: Instant,
+) {
+    let Some(address) = cli_engine() else {
         return;
     };
-    if !cfg!(windows) || engine.engine != crate::engine::Engine::Podman {
+    if !cfg!(windows) || address.engine != crate::engine::Engine::Podman {
         return;
     }
-    if cancel.requested() {
+    if cancel.requested() || Instant::now() >= deadline {
         return;
     }
+    let engine = probe_engine(&address, recorded_engine().as_ref());
     let Some(image) = probe_image_to_load(source, |image| {
-        crate::preparation::image_present(&engine, image).unwrap_or(false)
+        probe_image_present(&engine, image, cancel, deadline)
     }) else {
         return;
     };
@@ -5756,12 +5839,17 @@ fn prepare_probe_image(source: &str, cancel: &Cancel) {
         &crate::early_images::Registries::openbot(),
         crate::registry::host_architecture(),
         &folder,
-        &ProbeProgress(cancel),
+        &ProbeProgress {
+            cancel,
+            deadline,
+            showing,
+            total: AtomicU64::new(0),
+        },
     );
     let records = match downloaded {
         Ok(records) => records,
         Err(error) => {
-            if !cancel.requested() {
+            if !cancel.requested() && Instant::now() < deadline {
                 log::warn!(
                     "[local setup] {image} could not be downloaded, so the CLI pulls it: {error}"
                 );
@@ -5770,19 +5858,23 @@ fn prepare_probe_image(source: &str, cancel: &Cancel) {
         }
     };
     for record in records {
-        if cancel.requested() {
+        if cancel.requested() || Instant::now() >= deadline {
             return;
         }
         if let Err(error) =
             crate::early_images::load_named(&engine, &record, &folder, &image, &|| {
-                cancel.requested()
+                cancel.requested() || Instant::now() >= deadline
             })
         {
-            log::warn!("[local setup] {image} could not be loaded, so the CLI pulls it: {error}");
+            if !cancel.requested() && Instant::now() < deadline {
+                log::warn!(
+                    "[local setup] {image} could not be loaded, so the CLI pulls it: {error}"
+                );
+            }
             return;
         }
     }
-    if crate::preparation::image_present(&engine, &image).unwrap_or(false) {
+    if probe_image_present(&engine, &image, cancel, deadline) {
         if let Err(error) = std::fs::remove_dir_all(&folder) {
             if error.kind() != std::io::ErrorKind::NotFound {
                 log::warn!(
@@ -5791,12 +5883,13 @@ fn prepare_probe_image(source: &str, cancel: &Cancel) {
                 );
             }
         }
-    } else {
+    } else if !cancel.requested() && Instant::now() < deadline {
         log::warn!("[local setup] {image} did not load under the name the CLI uses");
     }
 }
 
 /// `setup_with`, without the engine check.
+#[allow(clippy::too_many_arguments)]
 fn setup_downloading(
     cli: &PinnedCli,
     attempt: &str,
@@ -5805,6 +5898,7 @@ fn setup_downloading(
     limits: (Limits, Limits),
     cancel: &Cancel,
     images_limits: crate::local_images::Limits,
+    deadline: Instant,
 ) -> Result<Report, Failure> {
     let source = cli_source(cli);
     let downloaded = match source.as_deref().and_then(crate::local_images::cli_images) {
@@ -5822,15 +5916,39 @@ fn setup_downloading(
             // followed while the CLI pulls (`local_images::follow_new_stack`).
             None => {
                 // The CLI measures the engine with an image before it makes anything. On Podman,
-                // load it from the mirror under the exact digest name the CLI and k3d use.
-                if let Some(source) = source.as_deref() {
-                    prepare_probe_image(source, cancel);
+                // load it from the mirror under the exact digest name the CLI and k3d use. Where
+                // the CLI would refuse to run, nothing is loaded for it either.
+                let refused =
+                    refuse_rootless(&setup_arguments(accepted), recorded_engine().as_ref())
+                        .is_err();
+                if !refused {
+                    if cancel.requested() {
+                        return Err(Failure::Cancelled);
+                    }
+                    if Instant::now() >= deadline {
+                        return Err(Failure::Timeout);
+                    }
+                    if let Some(source) = source.as_deref() {
+                        let showing = crate::local_images::Showing::new(attempt);
+                        prepare_probe_image(source, cancel, Some(&showing), deadline);
+                    }
                 }
+                if cancel.requested() {
+                    return Err(Failure::Cancelled);
+                }
+                if Instant::now() >= deadline {
+                    return Err(Failure::Timeout);
+                }
+                // The CLI runs with what is left of the setup's own time.
+                let left = Limits {
+                    timeout: deadline.saturating_duration_since(Instant::now()),
+                    ..limits.1
+                };
                 let first = setup_followed(
                     cli,
                     installation,
                     accepted,
-                    limits.1,
+                    left,
                     cancel,
                     &images,
                     attempt,
@@ -5842,6 +5960,7 @@ fn setup_downloading(
                     installation,
                     accepted,
                     limits,
+                    deadline,
                     cancel,
                     &images,
                     attempt,
@@ -5881,6 +6000,7 @@ fn resumed_once_if_download_stopped(
     installation: &std::path::Path,
     accepted: Option<&EulaVersion>,
     limits: (Limits, Limits),
+    deadline: Instant,
     cancel: &Cancel,
     images: &crate::local_images::CliImages,
     attempt: &str,
@@ -5907,7 +6027,21 @@ fn resumed_once_if_download_stopped(
         cancel,
         images_limits,
     )?;
-    let limits = if downloaded { limits.0 } else { limits.1 };
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Err(Failure::Timeout);
+    }
+    let limits = if downloaded {
+        Limits {
+            timeout: remaining,
+            ..limits.0
+        }
+    } else {
+        Limits {
+            timeout: remaining,
+            ..limits.1
+        }
+    };
     setup(cli, installation, accepted, limits, cancel)
 }
 
@@ -9913,9 +10047,73 @@ fn main() {
 
         use crate::early_downloads::Progress;
         let cancel = Cancel::default();
-        assert!(!ProbeProgress(&cancel).cancelled());
+        let soon = Instant::now() + Duration::from_secs(60);
+        let running = ProbeProgress {
+            cancel: &cancel,
+            deadline: soon,
+            showing: None,
+            total: AtomicU64::new(0),
+        };
+        assert!(!running.cancelled());
         cancel.cancel();
-        assert!(ProbeProgress(&cancel).cancelled());
+        let cancelled = ProbeProgress {
+            cancel: &cancel,
+            deadline: soon,
+            showing: None,
+            total: AtomicU64::new(0),
+        };
+        assert!(cancelled.cancelled());
+        // The setup's own end stops the probe too: a slow mirror cannot hold it.
+        let ended = ProbeProgress {
+            cancel: &Cancel::default(),
+            deadline: Instant::now(),
+            showing: None,
+            total: AtomicU64::new(0),
+        };
+        assert!(ended.cancelled());
+    }
+
+    /// The probe is loaded where the CLI looks for it: the CLI is told the machine's rootful
+    /// connection by name on Windows, and an OpenBot whose database still lives in the rootless
+    /// storage of that machine keeps its own address on the bare connection.
+    #[test]
+    fn a_probe_is_loaded_where_the_cli_looks_for_it() {
+        let address =
+            crate::engine::Address::new(crate::engine::Engine::Podman, Some("openbot".to_string()));
+        let cli = CliEngine {
+            engine: crate::engine::Engine::Podman,
+            api: Some("npipe:////./pipe/podman-machine-openbot".to_string()),
+            connection: Some("openbot-root".to_string()),
+            rootless: false,
+        };
+        assert_eq!(
+            probe_engine(&address, Some(&cli)).connection.as_deref(),
+            Some("openbot-root")
+        );
+        // Without a connection of the CLI's own, the address OpenBot has is the one.
+        assert_eq!(
+            probe_engine(&address, None).connection.as_deref(),
+            Some("openbot")
+        );
+    }
+
+    /// The probe's download is shown on the setup screen, so the row the person waits on moves.
+    #[test]
+    fn a_probe_download_shows_how_far_it_has_got() {
+        let showing = crate::local_images::Showing::new("probe-progress");
+        let progress = ProbeProgress {
+            cancel: &Cancel::default(),
+            deadline: Instant::now() + Duration::from_secs(60),
+            showing: Some(&showing),
+            total: AtomicU64::new(0),
+        };
+        use crate::early_downloads::Progress;
+        progress.size(100);
+        progress.bytes(40);
+        let shown =
+            crate::local_images::downloading("probe-progress").expect("the download is shown");
+        assert_eq!(shown.done, 40);
+        assert_eq!(shown.total, 100);
     }
 
     /**
