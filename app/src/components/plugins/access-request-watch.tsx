@@ -52,7 +52,10 @@ export function requestNotice(
  *
  * A NOTICE ONLY FOR NEWS. The first answer is what was waiting when OpenBot opened, which the badge
  * already says. A request the admin filed themselves is not news to them. A request is announced
- * once, however often it is read again.
+ * once at each step it reaches, however often it is read again: one that moves to a different step
+ * (the app added, so turning it on for a Bot becomes giving it) is announced again, as the server
+ * tells the admin again, under the same tag so the new notice replaces the old. Asking again with
+ * only a new note or urgency is the same step, and says nothing.
  *
  * ONLY WHERE THEY ASKED FOR IT. The admin's own choice for requests (Settings, Notifications) has to
  * be every way or include push, read fresh at the moment, since it may have changed in another tab;
@@ -65,18 +68,24 @@ export function AccessRequestWatch() {
   const admin = isOrganizationAdmin(user?.role);
   const inbox = useQuery(liveAppAccessInboxQueryOptions(admin));
   const router = useRouter();
-  const seen = useRef<Set<string> | null>(null);
+  // Each request read so far, by its id, at the step it was at.
+  const seen = useRef<Map<string, string> | null>(null);
   const announces = admin && edition !== undefined && edition !== "personal";
   const requests = inbox.data?.requests;
   const me = user?.id;
   useEffect(() => {
     if (!requests) return;
     const previous = seen.current;
-    seen.current = new Set([...(previous ?? []), ...requests.map((r) => r.id)]);
+    seen.current = new Map([
+      ...(previous ?? []),
+      ...requests.map((r) => [r.id, requestStep(r)] as const),
+    ]);
     // The first answer is the state on arrival, not news.
     if (!previous || !announces) return;
     const fresh = requests.filter(
-      (request) => !previous.has(request.id) && request.requestedBy !== me,
+      (request) =>
+        previous.get(request.id) !== requestStep(request) &&
+        request.requestedBy !== me,
     );
     if (fresh.length === 0) return;
     void announce(fresh, (requestId) => {
@@ -87,6 +96,15 @@ export function AccessRequestWatch() {
     });
   }, [requests, announces, me, router]);
   return null;
+}
+
+/** The step a request is at: what it asks for, for which Bot, and which actions, in any order. */
+export function requestStep(request: AppAccessRequest): string {
+  return JSON.stringify([
+    request.kind,
+    request.agentId,
+    [...request.actions].sort(),
+  ]);
 }
 
 async function announce(

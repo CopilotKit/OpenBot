@@ -367,6 +367,68 @@ test("a new request while OpenBot is out of sight raises one notice, never for w
   }
 });
 
+/*
+ * Found on a real stack: a waiting request that moved to a different step (the app added, so
+ * turning it on for a Bot became giving it to the Bot, under the same id) was told again by email
+ * and web push, and the open tab said nothing. Asking again with a new note is the same step.
+ */
+test("a waiting request that moves to a different step is announced once more; a new note alone is not", async () => {
+  const notices = outOfSight();
+  try {
+    signedIn("admin");
+    let waiting = [request({ id: "req_5", kind: "enable" })];
+    const sent = serving({ appAccessRequestChannels: CHANNELS }, () => waiting);
+    draw(<AccessRequestWatch />);
+    await waitFor(() =>
+      expect(
+        sent.some((each) =>
+          each.request.startsWith(`GET ${APP_ACCESS_REQUESTS_PATH}`),
+        ),
+      ).toBe(true),
+    );
+    await settleReactWork();
+    expect(notices.shown).toEqual([]);
+    // Asked again with a note and urgent: the same step, nothing to say.
+    waiting = [
+      request({ id: "req_5", kind: "enable", note: "Today", urgent: true }),
+    ];
+    await readAgain();
+    expect(notices.shown).toEqual([]);
+    // The app was added: the same request now asks to give it to the Bot.
+    waiting = [
+      request({ id: "req_5", kind: "grant", note: "Today", urgent: true }),
+    ];
+    await readAgain();
+    await waitFor(() => expect(notices.shown).toHaveLength(1));
+    expect(notices.shown[0]).toEqual({
+      title: "Urgent: Ada asked for Gmail",
+      body: "Give Gmail to Expenses. “Today”",
+      tag: "openbot-request-req_5",
+    });
+    // The same actions in another order are the same step.
+    waiting = [
+      request({
+        id: "req_5",
+        kind: "grant",
+        actions: ["composio-gmail/B", "composio-gmail/A"],
+      }),
+    ];
+    await readAgain();
+    await waitFor(() => expect(notices.shown).toHaveLength(2));
+    waiting = [
+      request({
+        id: "req_5",
+        kind: "grant",
+        actions: ["composio-gmail/A", "composio-gmail/B"],
+      }),
+    ];
+    await readAgain();
+    expect(notices.shown).toHaveLength(2);
+  } finally {
+    notices.restore();
+  }
+});
+
 test("an admin who turned push off for requests gets no notice from OpenBot", async () => {
   const notices = outOfSight();
   try {
