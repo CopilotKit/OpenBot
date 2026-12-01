@@ -29,6 +29,8 @@ const OUTSIDE_AN_ORGANIZATION = [
   "/api/v2/people/me/invitations/{invitationId}/decline",
   "/api/v2/people/me/account-deletion",
   "/api/v2/people/me/account-deletion/cancel",
+  // An outside person opening an artifact with an invitation's code: they belong to no organization.
+  "/api/v2/artifact-invites/redeem",
 ];
 const WRITE_METHODS = ["post", "put", "patch", "delete"];
 const METHODS = ["get", "head", "options", "trace", ...WRITE_METHODS];

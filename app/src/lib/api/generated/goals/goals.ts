@@ -59,6 +59,7 @@ import type {
   ResumeGoalHeaders,
   RunGoalHeaders,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UpdateGoalHeaders,
@@ -144,6 +145,7 @@ export const getListGoalsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -183,6 +185,7 @@ export type ListGoalsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -193,6 +196,7 @@ export function useListGoals<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -223,6 +227,7 @@ export function useListGoals<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -253,6 +258,7 @@ export function useListGoals<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -279,6 +285,7 @@ export function useListGoals<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -364,6 +371,7 @@ export const getCreateGoalMutationOptions = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -412,6 +420,7 @@ export type CreateGoalMutationError =
   | ForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateGoalMutationVariables = {
@@ -430,6 +439,7 @@ export const useCreateGoal = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -509,6 +519,7 @@ export const getUpdateGoalMutationOptions = <
     | ForbiddenResponse
     | GoalNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -557,6 +568,7 @@ export type UpdateGoalMutationError =
   | ForbiddenResponse
   | GoalNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateGoalMutationVariables = {
@@ -576,6 +588,7 @@ export const useUpdateGoal = <
     | ForbiddenResponse
     | GoalNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -649,6 +662,7 @@ export const getDeleteGoalMutationOptions = <
     | ForbiddenResponse
     | GoalNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -697,6 +711,7 @@ export type DeleteGoalMutationError =
   | ForbiddenResponse
   | GoalNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteGoalMutationVariables = {
@@ -715,6 +730,7 @@ export const useDeleteGoal = <
     | ForbiddenResponse
     | GoalNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -788,6 +804,7 @@ export const getPauseGoalMutationOptions = <
     | ForbiddenResponse
     | GoalNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -836,6 +853,7 @@ export type PauseGoalMutationError =
   | ForbiddenResponse
   | GoalNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type PauseGoalMutationVariables = {
@@ -854,6 +872,7 @@ export const usePauseGoal = <
     | ForbiddenResponse
     | GoalNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -927,6 +946,7 @@ export const getResumeGoalMutationOptions = <
     | ForbiddenResponse
     | GoalNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -975,6 +995,7 @@ export type ResumeGoalMutationError =
   | ForbiddenResponse
   | GoalNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ResumeGoalMutationVariables = {
@@ -993,6 +1014,7 @@ export const useResumeGoal = <
     | ForbiddenResponse
     | GoalNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1066,6 +1088,7 @@ export const getCompleteGoalMutationOptions = <
     | ForbiddenResponse
     | GoalNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1114,6 +1137,7 @@ export type CompleteGoalMutationError =
   | ForbiddenResponse
   | GoalNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CompleteGoalMutationVariables = {
@@ -1132,6 +1156,7 @@ export const useCompleteGoal = <
     | ForbiddenResponse
     | GoalNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1206,6 +1231,7 @@ export const getRunGoalMutationOptions = <
     | ForbiddenResponse
     | GoalNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1255,6 +1281,7 @@ export type RunGoalMutationError =
   | ForbiddenResponse
   | GoalNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RunGoalMutationVariables = {
@@ -1274,6 +1301,7 @@ export const useRunGoal = <
     | ForbiddenResponse
     | GoalNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1353,6 +1381,7 @@ export const getListGoalRunsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | GoalNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1401,6 +1430,7 @@ export type ListGoalRunsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | GoalNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1411,6 +1441,7 @@ export function useListGoalRuns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | GoalNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1442,6 +1473,7 @@ export function useListGoalRuns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | GoalNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1473,6 +1505,7 @@ export function useListGoalRuns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | GoalNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1500,6 +1533,7 @@ export function useListGoalRuns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | GoalNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1588,6 +1622,7 @@ export const getListGoalTriggersQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | GoalNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1643,6 +1678,7 @@ export type ListGoalTriggersQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | GoalNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1653,6 +1689,7 @@ export function useListGoalTriggers<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | GoalNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1688,6 +1725,7 @@ export function useListGoalTriggers<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | GoalNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1723,6 +1761,7 @@ export function useListGoalTriggers<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | GoalNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1754,6 +1793,7 @@ export function useListGoalTriggers<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | GoalNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1853,6 +1893,7 @@ export const getCreateGoalTriggerMutationOptions = <
     | ForbiddenResponse
     | GoalNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1907,6 +1948,7 @@ export type CreateGoalTriggerMutationError =
   | ForbiddenResponse
   | GoalNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateGoalTriggerMutationVariables = {
@@ -1926,6 +1968,7 @@ export const useCreateGoalTrigger = <
     | ForbiddenResponse
     | GoalNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2014,6 +2057,7 @@ export const getUpdateGoalTriggerMutationOptions = <
     | ForbiddenResponse
     | GoalTriggerNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2070,6 +2114,7 @@ export type UpdateGoalTriggerMutationError =
   | ForbiddenResponse
   | GoalTriggerNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateGoalTriggerMutationVariables = {
@@ -2090,6 +2135,7 @@ export const useUpdateGoalTrigger = <
     | ForbiddenResponse
     | GoalTriggerNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2172,6 +2218,7 @@ export const getDeleteGoalTriggerMutationOptions = <
     | ForbiddenResponse
     | GoalTriggerNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2226,6 +2273,7 @@ export type DeleteGoalTriggerMutationError =
   | ForbiddenResponse
   | GoalTriggerNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteGoalTriggerMutationVariables = {
@@ -2245,6 +2293,7 @@ export const useDeleteGoalTrigger = <
     | ForbiddenResponse
     | GoalTriggerNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2327,6 +2376,7 @@ export const getEnableGoalTriggerMutationOptions = <
     | ForbiddenResponse
     | GoalTriggerNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2381,6 +2431,7 @@ export type EnableGoalTriggerMutationError =
   | ForbiddenResponse
   | GoalTriggerNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type EnableGoalTriggerMutationVariables = {
@@ -2400,6 +2451,7 @@ export const useEnableGoalTrigger = <
     | ForbiddenResponse
     | GoalTriggerNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2482,6 +2534,7 @@ export const getDisableGoalTriggerMutationOptions = <
     | ForbiddenResponse
     | GoalTriggerNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2536,6 +2589,7 @@ export type DisableGoalTriggerMutationError =
   | ForbiddenResponse
   | GoalTriggerNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DisableGoalTriggerMutationVariables = {
@@ -2555,6 +2609,7 @@ export const useDisableGoalTrigger = <
     | ForbiddenResponse
     | GoalTriggerNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2624,6 +2679,7 @@ export const getGetGoalTriggerSecretQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | GoalTriggerNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2681,6 +2737,7 @@ export type GetGoalTriggerSecretQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | GoalTriggerNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2691,6 +2748,7 @@ export function useGetGoalTriggerSecret<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | GoalTriggerNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2726,6 +2784,7 @@ export function useGetGoalTriggerSecret<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | GoalTriggerNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2761,6 +2820,7 @@ export function useGetGoalTriggerSecret<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | GoalTriggerNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2792,6 +2852,7 @@ export function useGetGoalTriggerSecret<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | GoalTriggerNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2893,6 +2954,7 @@ export const getReplaceGoalTriggerSecretMutationOptions = <
     | ForbiddenResponse
     | GoalTriggerNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2951,6 +3013,7 @@ export type ReplaceGoalTriggerSecretMutationError =
   | ForbiddenResponse
   | GoalTriggerNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplaceGoalTriggerSecretMutationVariables = {
@@ -2971,6 +3034,7 @@ export const useReplaceGoalTriggerSecret = <
     | ForbiddenResponse
     | GoalTriggerNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3050,6 +3114,7 @@ export const getListGithubEventSourcesQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3100,6 +3165,7 @@ export type ListGithubEventSourcesQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -3110,6 +3176,7 @@ export function useListGithubEventSources<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3144,6 +3211,7 @@ export function useListGithubEventSources<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3178,6 +3246,7 @@ export function useListGithubEventSources<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3208,6 +3277,7 @@ export function useListGithubEventSources<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3301,6 +3371,7 @@ export const getCreateGithubEventSourceMutationOptions = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3355,6 +3426,7 @@ export type CreateGithubEventSourceMutationError =
   | ForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateGithubEventSourceMutationVariables = {
@@ -3373,6 +3445,7 @@ export const useCreateGithubEventSource = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3456,6 +3529,7 @@ export const getDeleteGithubEventSourceMutationOptions = <
     | ForbiddenResponse
     | GithubEventSourceNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3509,6 +3583,7 @@ export type DeleteGithubEventSourceMutationError =
   | ForbiddenResponse
   | GithubEventSourceNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteGithubEventSourceMutationVariables = {
@@ -3527,6 +3602,7 @@ export const useDeleteGithubEventSource = <
     | ForbiddenResponse
     | GithubEventSourceNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

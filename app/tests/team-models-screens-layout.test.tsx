@@ -80,6 +80,10 @@ const LISTING: ModelCatalogue = {
   default: "gpt-5.6-terra",
   listed: true,
   choosable: true,
+  imageModels: [
+    { id: "gpt-image-2", label: "GPT Image 2", vendor: "openai", edits: true },
+  ],
+  imageModel: "gpt-image-2",
   models: [
     { id: "gpt-6-sol", label: "GPT-6 Sol", vendor: "openai" },
     { id: "gpt-5.6-terra", label: "GPT-5.6 Terra", vendor: "openai" },
@@ -471,12 +475,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const pathname = new URL(route.request().url()).pathname;
     if (pathname === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, pathname.split("/").pop() ?? "");
+    const font = join(figtree, pathname.split("/").pop() ?? "");
     if (pathname.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (pathname.startsWith("/api/")) {
@@ -751,9 +755,7 @@ describe.skipIf(!asked)("a team's models", () => {
               await modelsRow(page).evaluate((row) => row.tagName),
             ).not.toBe("BUTTON");
             expect(
-              await modelsRow(page)
-                .locator("svg.tabler-icon-chevron-right")
-                .count(),
+              await modelsRow(page).locator("svg.icon-chevron-right").count(),
             ).toBe(0);
             await look(page, `team-page-member-${tag}`);
           } finally {

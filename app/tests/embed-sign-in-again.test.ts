@@ -8,7 +8,7 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { pendingPageDeps } from "../src/lib/account-deletion/pending";
+import { accountDeletionDeps } from "../src/lib/account-deletion/being-deleted";
 import { renewHostedSignIn, renewalDeps } from "../src/lib/auth/renewal";
 import { configureEmbed, resetEmbedForTests } from "../src/lib/embed/config";
 import { EMBED_SIGNED_OUT } from "../src/lib/embed/session";
@@ -56,7 +56,7 @@ function embed() {
 describe("signing in again after deleting an account", () => {
   test("embedded, it lands on the signed-out page and never moves the host page", async () => {
     embed();
-    pendingPageDeps.openSignIn(navigate);
+    accountDeletionDeps.openSignIn(navigate);
     await Bun.sleep(20);
     expect(assigned).toEqual([]);
     expect(navigated).toEqual([
@@ -65,7 +65,7 @@ describe("signing in again after deleting an account", () => {
   });
 
   test("not embedded, the page loads the sign-in screen as before", async () => {
-    pendingPageDeps.openSignIn(navigate);
+    accountDeletionDeps.openSignIn(navigate);
     await Bun.sleep(20);
     expect(assigned).toEqual(["/sign"]);
     expect(navigated).toEqual([]);

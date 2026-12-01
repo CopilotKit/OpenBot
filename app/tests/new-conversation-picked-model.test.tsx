@@ -104,8 +104,23 @@ type Pick = { model: string | null; effort: string | null };
 
 /** The Bot OpenBot picks for the next message. */
 let routeTo = TERRA;
-/** Every routing, start, save and run, in the order the server took them. */
+/**
+ * The header each page sends with every request, naming the page. The server is shared by every
+ * test in the file, and a page closed at the end of one test can still have a request on its way
+ * (its first message's run, sent as the conversation opened): it lands in the next test. Each step
+ * is written to the trail of the page that asked for it, so a test reads only its own page's.
+ */
+const PAGE_HEADER = "x-openbot-test-page";
+/** Every page's routings, starts, saves and runs, in the order the server took them, by page. */
+const trails = new Map<string, string[]>();
+let pages = 0;
+/** The trail of the page the current test opened. */
 let trail: string[] = [];
+
+/** Write `step` to the trail of the page `request` came from. */
+function note(request: Request, step: string) {
+  trails.get(request.headers.get(PAGE_HEADER) ?? "")?.push(step);
+}
 let made = 0;
 /** The conversations made, by id: their Bot, their thread and the model pick saved for them. */
 const conversations = new Map<
@@ -163,13 +178,13 @@ async function answer(request: Request, path: string): Promise<Response> {
     });
   if (/\/agent\/[^/]+\/run$/.test(path)) {
     const body = (await request.json()) as { threadId: string; runId: string };
-    trail.push("run");
+    note(request, "run");
     return run(body.threadId, body.runId);
   }
   if (path === ROUTE_PATH && request.method === "POST") {
     const body = (await request.json()) as { botId?: string };
     // Recorded for a Bot the person named; picked by OpenBot for a message nobody was named for.
-    if (!body.botId) trail.push("route");
+    if (!body.botId) note(request, "route");
     const to = ROSTER.find((one) => one.id === body.botId) ?? routeTo;
     return json({
       botId: to.id,
@@ -188,7 +203,7 @@ async function answer(request: Request, path: string): Promise<Response> {
       threadId: `thread-${made}`,
       pick: { model: null, effort: null },
     });
-    trail.push("create");
+    note(request, "create");
     return json({ conversation: conversationBody(id) }, 201);
   }
   const chosen = modelChoiceConversation(path);
@@ -204,7 +219,7 @@ async function answer(request: Request, path: string): Promise<Response> {
       );
     if (request.method === "PUT") {
       const pick = (await request.json()) as Pick;
-      trail.push(`save ${pick.model} ${pick.effort}`);
+      note(request, `save ${pick.model} ${pick.effort}`);
       conversation.pick = { model: pick.model, effort: pick.effort };
     }
     return json(conversation.pick);
@@ -387,7 +402,7 @@ async function reply(request: Request): Promise<Response> {
     });
   if (path.startsWith("/files/")) {
     const font = join(
-      packageDir("@fontsource-variable/inter"),
+      packageDir("@fontsource-variable/figtree"),
       "files",
       path.split("/").pop() ?? "",
     );
@@ -435,11 +450,15 @@ async function open(
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
+  pages += 1;
+  const id = `page-${pages}`;
   trail = [];
+  trails.set(id, trail);
   routeTo = TERRA;
   const page = await browser.newPage({
     viewport: { width, height: width < 768 ? 844 : 900 },
     colorScheme: theme,
+    extraHTTPHeaders: { [PAGE_HEADER]: id },
   });
   page.on("pageerror", (error) => console.error(error));
   const [pathname, search = ""] = path.split("?");

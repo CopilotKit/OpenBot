@@ -4,14 +4,14 @@ import {
   type GenerativeUITheme,
   standardUI,
 } from "@copilotkit/react-core/v2/generative-ui";
-import { SERIES_COLOURS } from "@/components/gallery/palette";
+import { SERIES_COLOURS, seriesColour } from "@/components/gallery/palette";
 import {
   A2UIBreakdown,
   BREAKDOWN_DESCRIPTION,
   breakdownProps,
 } from "./a2ui-breakdown";
-import { A2UITextField } from "./a2ui-text-field";
 import { A2UICode, A2UIMarkdown } from "./a2ui-markdown";
+import { A2UITextField } from "./a2ui-text-field";
 
 /**
  * The standard components a Bot is not given.
@@ -74,7 +74,7 @@ const radius = (scale: number) => `calc(var(--radius) * ${scale})`;
  */
 export const OPENBOT_UI_THEME: GenerativeUITheme = {
   "--a2ui-font-family":
-    '"Inter Variable", Inter, ui-sans-serif, system-ui, sans-serif',
+    '"Figtree Variable", ui-sans-serif, system-ui, sans-serif',
   "--a2ui-color-text-default": "var(--foreground)",
   "--a2ui-color-text-prose": "var(--foreground)",
   "--a2ui-color-text-primary": "var(--foreground)",
@@ -117,7 +117,7 @@ export const OPENBOT_UI_THEME: GenerativeUITheme = {
   "--a2ui-chart-3": SERIES_COLOURS[2],
   "--a2ui-chart-4": SERIES_COLOURS[3],
   "--a2ui-chart-5": SERIES_COLOURS[4],
-  "--a2ui-chart-6": SERIES_COLOURS[5],
+  "--a2ui-chart-6": seriesColour(5),
 };
 
 const GENERATIVE_UI = {

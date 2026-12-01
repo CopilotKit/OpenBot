@@ -1,3 +1,7 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createFileRoute, useParams } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+import { IdentityConnectionPage } from "@/components/connections/identity-connection-page";
 import {
   IconAppsOff,
   IconArrowUpRight,
@@ -5,11 +9,7 @@ import {
   IconPlug,
   IconPlugOff,
   IconUsers,
-} from "@tabler/icons-react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, useParams } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
-import { IdentityConnectionPage } from "@/components/connections/identity-connection-page";
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,

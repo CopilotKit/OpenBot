@@ -560,7 +560,10 @@ export function MarkdownTable({
       data-streamdown="table-wrapper"
     >
       {showCopy || showDownload || showFullscreen ? (
-        <div className="flex items-center justify-end gap-1">
+        <div
+          className="flex items-center justify-end gap-1"
+          data-slot="markdown-table-actions"
+        >
           {showCopy ? <CopyMenu /> : null}
           {showDownload ? <DownloadMenu /> : null}
           {showFullscreen ? (

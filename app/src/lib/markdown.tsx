@@ -3,7 +3,7 @@ import {
   IconFileText,
   IconPresentation,
   IconTable,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { useRouter } from "@tanstack/react-router";
 import {
   type ComponentProps,
@@ -117,6 +117,15 @@ export function inAppPath(
   } catch {
     return null;
   }
+}
+
+/**
+ * The page of the app a link names, as a path, or null for a link that leaves the app or names the
+ * server: any address under /api is the server's, not a page, and the router has nothing to open.
+ */
+export function appPagePath(href: string | undefined): string | null {
+  const path = inAppPath(href);
+  return path !== null && !path.startsWith("/api/") ? path : null;
 }
 
 /**
@@ -357,9 +366,10 @@ export const markdownComponents = {
         </FileLink>
       );
     // Any other address under /api is the server's, not a page: the router has nothing to open.
-    if (path !== null && !path.startsWith("/api/"))
+    const page = appPagePath(href);
+    if (page !== null)
       return (
-        <AppLink {...rest} path={path}>
+        <AppLink {...rest} path={page}>
           {children}
         </AppLink>
       );

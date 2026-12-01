@@ -1,11 +1,11 @@
+import type { ReactNode } from "react";
+import { Badge, type Tone } from "@/components/gallery/frame";
 import {
+  type Icon,
   IconArrowDown,
   IconSettings,
   IconUsers,
-  type TablerIcon,
-} from "@tabler/icons-react";
-import type { ReactNode } from "react";
-import { Badge, type Tone } from "@/components/gallery/frame";
+} from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { ScreenLink, type SettingsScreenLink } from "./screen-link";
 
@@ -305,7 +305,7 @@ export function SettingsChangeCard({
    * "Added", not "Changed". Each state left out keeps the shared word.
    */
   stateLabels?: Partial<Record<SettingsChangeState, string>>;
-  icon?: TablerIcon;
+  icon?: Icon;
   /** What the rows are about, drawn over them: the app a Bot's actions are in. */
   lead?: ReactNode;
   /** Null while it runs, or when it was refused before a change was worked out. */
