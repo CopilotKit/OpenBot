@@ -13,9 +13,20 @@
  * account signed out there): the person is offered "Sign in again" to that address instead of
  * being sent round in a loop.
  *
- * Imports nothing of the app but the hosted sign-in's address, so the transport (`lib/client.ts`)
- * can call it.
+ * INSIDE OPENBOT DESKTOP'S WINDOW ON THE OPENBOT'S OWN ADDRESS the window never leaves for the
+ * hosted sign-in: Google and the hosted sign-in belong in the person's own browser. The renewal is
+ * opened there instead, and the window stays where it is, offering "Try again". The proof is kept
+ * for the person on the server, so a renewal finished in the browser serves the window too. Back in
+ * the window (it has the focus again, or Try again), the page asks again and sends the kept write
+ * once (`components/auth/renewal-notices.tsx`).
+ *
+ * Imports nothing of the app but the hosted sign-in's address and the window's own way to the
+ * browser, so the transport (`lib/client.ts`) can call it.
  */
+import {
+  inDesktopCookieMode,
+  openInPersonsBrowser,
+} from "@/lib/desktop/window-sign-in";
 import { HOSTED_SIGN_IN_PATH } from "./hosted";
 import { fittedReturn } from "./return-address";
 
@@ -76,7 +87,19 @@ export const renewalDeps = {
       return null;
     }
   },
+  /** Whether this is OpenBot Desktop's window on the OpenBot's own address (cookie mode). */
+  inWindow: () => inDesktopCookieMode(),
+  /** Open `address` in the person's own browser. False from a desktop app that can't. */
+  openInBrowser: (address: string) => openInPersonsBrowser(address),
 };
+
+/** How many renewals were asked for since the page loaded, so a caller can tell whether one was. */
+let renewalsAskedFor = 0;
+
+/** How many renewals were asked for since the page loaded. */
+export function renewalsAsked(): number {
+  return renewalsAskedFor;
+}
 
 /** Where the write a renewal interrupted waits, to be sent again once the page is back. */
 const PENDING = "openbot-renewal-pending";
@@ -263,6 +286,7 @@ export function renewHostedSignIn(
   signIn: string | null,
   write: PendingWrite | null = null,
 ): "sent" | "offered" {
+  renewalsAskedFor += 1;
   const address = renewalAddress(signIn, window.location.href);
   const storage = renewalDeps.storage();
   if (write)
@@ -280,6 +304,17 @@ export function renewHostedSignIn(
     storage?.setItem(STARTED, String(renewalDeps.now()));
   } catch {
     // Nowhere to keep it: the next refusal renews again, which is what it would do anyway.
+  }
+  if (renewalDeps.inWindow()) {
+    // In the person's browser, and the window offers Try again. A desktop app that can't open it there renews here.
+    void renewalDeps.openInBrowser(address).then(
+      (opened) => {
+        if (!opened) renewalDeps.navigate(address);
+      },
+      () => undefined,
+    );
+    for (const listener of [...listeners]) listener(address);
+    return "offered";
   }
   renewalDeps.navigate(address);
   return "sent";

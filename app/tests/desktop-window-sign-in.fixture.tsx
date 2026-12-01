@@ -8,8 +8,11 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
+import { RenewalNotices } from "@/components/auth/renewal-notices";
 import { ThemeProvider } from "@/components/theme-provider";
+import { Toaster } from "@/components/ui/toast";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
+import { clientRequest } from "@/lib/client";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { parseSearchText } from "@/lib/search-text";
 import { queryClient } from "@/query-client";
@@ -28,7 +31,14 @@ import { Route as SignRoute } from "@/routes/sign";
 setCurrentOrganization("default");
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
-  component: () => <Outlet />,
+  // The toasts and the renewal's notices, as `__root.tsx` mounts them.
+  component: () => (
+    <>
+      <Outlet />
+      <Toaster />
+      <RenewalNotices />
+    </>
+  ),
 });
 
 const authedRoute = createRoute({
@@ -51,12 +61,30 @@ const own = <T,>(route: T, path: string) =>
     getParentRoute: () => rootRoute,
   });
 
+/** A write an admin makes, through the app's one transport, with its Idempotency-Key. */
+const saveName = () =>
+  clientRequest(
+    "/api/v2/organizations/default/people/me",
+    {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        "Idempotency-Key": "key-1",
+      },
+      body: JSON.stringify({ name: "Travis R." }),
+    },
+    "Your name could not be saved",
+  ).catch(() => undefined);
+
 function SignOutPage() {
   const signOut = useMutation(signOutMutationOptions(queryClient));
   return (
-    <main className="flex h-dvh items-center justify-center">
+    <main className="flex h-dvh flex-col items-center justify-center gap-4">
       <button onClick={() => signOut.mutate()} type="button">
         Sign out
+      </button>
+      <button onClick={() => void saveName()} type="button">
+        Save name
       </button>
     </main>
   );

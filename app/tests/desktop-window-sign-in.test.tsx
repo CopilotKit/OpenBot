@@ -66,6 +66,7 @@ const NEW_DESKTOP = [
   "sign_out",
   "sign_in_with_browser",
   "window_sign_in_failed",
+  "open_in_browser",
 ];
 /** A Desktop from before cookie mode. */
 const OLDER_DESKTOP = ["connection", "sign_out"];
@@ -86,6 +87,10 @@ class FakeOpenBot {
   /** OpenBot's requests and Desktop's commands (`desktop:<name>`), in the order they came. */
   order: string[] = [];
   signedIn = false;
+  /** Whether the hosted sign-in's proof was renewed for the person (in their browser, say). */
+  renewed = false;
+  /** The Idempotency-Key of each admin write, as it arrived. */
+  writes: string[] = [];
   /** What the window's code is answered with, one per request; the last one answers the rest. */
   redeem: { status: number; body: unknown }[] = [
     { status: 200, body: { ok: true } },
@@ -197,6 +202,23 @@ class FakeOpenBot {
           traceId: "trace_test",
         }),
       });
+    // An admin's write: refused until the hosted sign-in's proof is renewed, for the person, here.
+    if (path === ME && method === "PATCH") {
+      this.writes.push(headers["idempotency-key"] ?? "");
+      if (!this.renewed)
+        return route.fulfill({
+          status: 401,
+          contentType: "application/problem+json",
+          headers: { "OpenBot-Sign-In": "/api/auth/hosted/sign-in" },
+          body: JSON.stringify({
+            title: "Your sign-in needs renewing.",
+            status: 401,
+            detail: "Your sign-in needs renewing.",
+            code: "HOSTED_SIGN_IN_RENEWAL_REQUIRED",
+          }),
+        });
+      return json(200, { person: { id: "travis", name: "Travis R." } });
+    }
     if (path === ME && method === "GET")
       return json(200, {
         person: personBody({
@@ -348,6 +370,8 @@ async function inWindow(
     path: string;
     /** The desktop app's commands, or null for the person's own browser, with no desktop app. */
     commands?: string[] | null;
+    /** Commands the desktop app has but refuses, with what it says (`<kind>: <sentence>`). */
+    refusals?: Record<string, string>;
     signedIn?: boolean;
     prepare?: (openbot: FakeOpenBot) => void;
   },
@@ -376,7 +400,13 @@ async function inWindow(
     },
   );
   await context.addInitScript(
-    (commands: string[] | null) => {
+    ({
+      commands,
+      refusals,
+    }: {
+      commands: string[] | null;
+      refusals: Record<string, string>;
+    }) => {
       // How long the tab's history was when it first opened this OpenBot, kept across its pages.
       if (sessionStorage.getItem("test-history-start") === null)
         sessionStorage.setItem("test-history-start", String(history.length));
@@ -397,13 +427,19 @@ async function inWindow(
           // Tauri's own refusal of a command the app doesn't have (tauri/src/ipc/authority.rs).
           if (!commands.includes(name))
             throw `openbot-desktop.${name} not allowed. Command not found`;
+          // The command's own refusal, in Desktop's words.
+          const refusal = refusals[name];
+          if (refusal !== undefined) throw refusal;
           if (name === "connection")
             return { mode: "connected", address: "https://my.open.bot" };
           return null;
         },
       };
     },
-    options.commands === undefined ? NEW_DESKTOP : options.commands,
+    {
+      commands: options.commands === undefined ? NEW_DESKTOP : options.commands,
+      refusals: options.refusals ?? {},
+    },
   );
   openbot.keepCookie = () =>
     context.addCookies([{ name: SESSION_COOKIE, value: "s1", url: origin }]);
@@ -720,6 +756,53 @@ describe.skipIf(!asked)("Signing in inside Desktop in cookie mode", () => {
         },
       );
     }, 240_000);
+
+    test(`Desktop's reason a sign-in didn't go through shows where the screen says why, in ${engine}`, async () => {
+      const refusals = {
+        sign_in_with_browser:
+          "sign-in-cancelled: The sign-in was closed before it finished. Sign in again to keep going.",
+      };
+      await inWindow(
+        { engine, way: "hosted", path: "/sign", refusals },
+        async (page, openbot) => {
+          const button = page.getByRole("link", {
+            name: "Sign in or create an account",
+          });
+          await button.click();
+          await page
+            .getByRole("alert")
+            .getByText(
+              "The sign-in was closed before it finished. Sign in again to keep going.",
+            )
+            .waitFor();
+          // Only the sentence: never Desktop's kind, and never the window leaving.
+          await expect(
+            page.getByRole("alert").first().textContent(),
+          ).resolves.not.toContain("sign-in-cancelled");
+          expect(openbot.asked("/api/auth/hosted/sign-in")).toEqual([]);
+          await expect(button.textContent()).resolves.toBe(
+            "Sign in or create an account",
+          );
+          await shoot(page, `desktop-window-sign-in-refused-hosted-${engine}`);
+        },
+      );
+      await inWindow(
+        { engine, way: "better-auth", path: "/sign", refusals },
+        async (page, openbot) => {
+          await page
+            .getByRole("button", { name: "Continue with Google" })
+            .click();
+          await page
+            .getByRole("alert")
+            .getByText(
+              "The sign-in was closed before it finished. Sign in again to keep going.",
+            )
+            .waitFor();
+          expect(openbot.asked("/api/auth/sign-in/social")).toEqual([]);
+          await shoot(page, `desktop-window-sign-in-refused-google-${engine}`);
+        },
+      );
+    }, 240_000);
   }
 });
 
@@ -738,6 +821,8 @@ describe.skipIf(!asked)("OpenBot ending the window's session", () => {
             .waitFor();
           expect(named(calls, "sign_out")).toEqual([]);
           expect(named(calls, "sign_in_refused")).toEqual([]);
+          // Still asked at boot: Desktop tells a real OpenBot page from the webview's error page by it.
+          expect(named(calls, "connection").length).toBeGreaterThan(0);
         },
       );
     }, 240_000);
@@ -828,3 +913,99 @@ describe.skipIf(!asked)("Desktop's sign-in in the person's own browser", () => {
     }, 240_000);
   }
 });
+
+/** The offer's Try again, by the toast's own action slot. */
+const tryAgain = (page: Page) =>
+  page.locator('[data-slot="toast-action"]').getByText("Try again");
+/** The renewal's offer inside the window, once it shows. */
+const offer = (page: Page) =>
+  page
+    .locator('[data-slot="toast-description"]')
+    .getByText("Finish in your browser, then try again.");
+describe.skipIf(!asked)(
+  "A hosted sign-in renewal inside Desktop in cookie mode",
+  () => {
+    for (const engine of engines) {
+      test(`opens in the person's browser, keeps the window, and sends the write once when the window has the focus again, in ${engine}`, async () => {
+        await inWindow(
+          { engine, path: "/settings", signedIn: true },
+          async (page, openbot, calls) => {
+            await page.getByRole("button", { name: "Save name" }).click();
+            await offer(page).waitFor();
+            // Opened in the person's browser, at this OpenBot's renewal, coming back to this page.
+            const opened = named(calls, "open_in_browser");
+            expect(opened).toHaveLength(1);
+            const url = new URL(
+              (opened[0]?.args as { url?: string } | undefined)?.url ?? "",
+            );
+            expect(`${url.origin}${url.pathname}`).toBe(
+              `${ORIGIN}/api/auth/hosted/sign-in`,
+            );
+            expect(url.searchParams.get("returnTo")).toStartWith(
+              `${ORIGIN}/settings`,
+            );
+            // The window stayed: it never went to the hosted sign-in itself.
+            expect(landed(page)).toBe("/settings");
+            expect(openbot.asked("/api/auth/hosted/sign-in")).toEqual([]);
+            await shoot(page, `desktop-window-renewal-offered-${engine}`);
+
+            // Renewed in the browser; back in the window, it asks again.
+            openbot.renewed = true;
+            await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+            await page
+              .locator('[data-slot="toast-title"]')
+              .getByText("You're signed in again, and that's done.")
+              .waitFor();
+            // The write went out twice in all: refused once, then sent once more with its own key.
+            expect(openbot.writes).toEqual(["key-1", "key-1"]);
+            expect(named(calls, "open_in_browser")).toHaveLength(1);
+          },
+        );
+      }, 240_000);
+
+      test(`Try again before the browser is done keeps the offer and the write, then sends it once, in ${engine}`, async () => {
+        await inWindow(
+          { engine, path: "/settings", signedIn: true },
+          async (page, openbot, calls) => {
+            await page.getByRole("button", { name: "Save name" }).click();
+            await offer(page).waitFor();
+            await tryAgain(page).click();
+            await until(() => openbot.writes.length === 2);
+            await offer(page).waitFor();
+            // Not opened in the browser a second time so soon after the first.
+            expect(named(calls, "open_in_browser")).toHaveLength(1);
+            expect(landed(page)).toBe("/settings");
+
+            openbot.renewed = true;
+            await tryAgain(page).click();
+            await page
+              .locator('[data-slot="toast-title"]')
+              .getByText("You're signed in again, and that's done.")
+              .waitFor();
+            expect(openbot.writes).toEqual(["key-1", "key-1", "key-1"]);
+          },
+        );
+      }, 240_000);
+
+      test(`a desktop app that can't open the browser renews in the window, as before, in ${engine}`, async () => {
+        await inWindow(
+          {
+            engine,
+            path: "/settings",
+            signedIn: true,
+            commands: NEW_DESKTOP.filter(
+              (command) => command !== "open_in_browser",
+            ),
+          },
+          async (page, openbot) => {
+            await page.getByRole("button", { name: "Save name" }).click();
+            await page
+              .getByRole("heading", { name: "Sign in to CopilotKit" })
+              .waitFor();
+            expect(openbot.asked("/api/auth/hosted/sign-in")).toHaveLength(1);
+          },
+        );
+      }, 240_000);
+    }
+  },
+);

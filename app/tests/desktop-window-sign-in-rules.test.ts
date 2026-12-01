@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
+  desktopSaid,
   inDesktopCookieMode,
   olderDesktop,
   startsWindowSignIn,
@@ -83,6 +84,32 @@ describe("the sign-in screen opens as a page only Desktop's window sign-in", () 
       "https://evil.test/api/auth/window/sign-in",
     ])
       expect(startsWindowSignIn(next)).toBe(false);
+  });
+});
+
+describe("what Desktop says when a sign-in in the browser didn't go through", () => {
+  test("the sentence, without the kind before it", () => {
+    expect(
+      desktopSaid(
+        "sign-in-cancelled: The sign-in was closed before it finished. Sign in again to keep going.",
+      ),
+    ).toBe(
+      "The sign-in was closed before it finished. Sign in again to keep going.",
+    );
+    expect(desktopSaid("busy: OpenBot is busy. Try again in a moment.")).toBe(
+      "OpenBot is busy. Try again in a moment.",
+    );
+    expect(desktopSaid(new Error("unreachable: Couldn't reach OpenBot."))).toBe(
+      "Couldn't reach OpenBot.",
+    );
+  });
+
+  test("a sentence with no kind as it is, and nothing as nothing", () => {
+    expect(desktopSaid("Couldn't open your browser.")).toBe(
+      "Couldn't open your browser.",
+    );
+    expect(desktopSaid(undefined)).toBe("");
+    expect(desktopSaid({})).toBe("");
   });
 });
 

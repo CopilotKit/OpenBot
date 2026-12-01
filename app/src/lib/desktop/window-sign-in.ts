@@ -95,9 +95,10 @@ export function windowReturnPath(resumeUrl: string): string | undefined {
  * Sign in through the person's own browser, inside Desktop in cookie mode (`sign_in_with_browser`).
  * `next` is where the window goes once signed in, a path on this origin.
  *
- * `browser` when Desktop took it. `here` when this window should sign in itself as it always did: a
- * browser, the relay, or a desktop app from before the command. Throws when Desktop has the command
- * and couldn't start.
+ * `browser` when Desktop took it: the window is on its way to `/desktop/signed-in`. `here` when this
+ * window should sign in itself as it always did: a browser, the relay, or a desktop app from before
+ * the command. Throws when Desktop has the command and the sign-in didn't go through, with Desktop's
+ * own sentence for the person (`desktopSaid`).
  */
 export async function signInWithBrowser(
   next?: string,
@@ -108,6 +109,33 @@ export async function signInWithBrowser(
     return "browser";
   } catch (refusal) {
     if (olderDesktop(refusal)) return "here";
+    throw new Error(desktopSaid(refusal));
+  }
+}
+
+/**
+ * The sentence in a refusal of `sign_in_with_browser`, which Desktop words for the person as
+ * `<kind>: <sentence>` (`sign-in-cancelled: …`, `unreachable: …`). Empty when it said none, so the
+ * caller's own sentence shows instead.
+ */
+export function desktopSaid(refusal: unknown): string {
+  const said = refusalText(refusal).trim();
+  const kinded = /^[a-z][a-z-]*:\s+([\s\S]+)$/.exec(said);
+  return (kinded?.[1] ?? said).trim();
+}
+
+/**
+ * Open an address of this OpenBot's in the person's own browser (`open_in_browser`), where Google and
+ * the hosted sign-in work, as Desktop opens a site outside OpenBot. True when Desktop opened it,
+ * false from a desktop app without the command. Throws when Desktop has it and couldn't.
+ */
+export async function openInPersonsBrowser(address: string): Promise<boolean> {
+  const url = new URL(address, window.location.origin).href;
+  try {
+    await invokeDesktop("open_in_browser", { url });
+    return true;
+  } catch (refusal) {
+    if (olderDesktop(refusal)) return false;
     throw refusal;
   }
 }
