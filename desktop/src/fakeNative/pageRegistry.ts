@@ -29,6 +29,8 @@ export const PAGE_COMMANDS = [
   "plugin:openbot-desktop|intelligence",
   "plugin:openbot-desktop|move_to_cloud",
   "plugin:openbot-desktop|notify",
+  "plugin:openbot-desktop|onepassword_available",
+  "plugin:openbot-desktop|onepassword_fill",
   "plugin:openbot-desktop|open_logs",
   "plugin:openbot-desktop|prepare_ai_connection",
   "plugin:openbot-desktop|quit",

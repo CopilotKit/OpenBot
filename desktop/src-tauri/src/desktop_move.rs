@@ -376,7 +376,7 @@ pub async fn move_preview<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
 ) -> Result<MovePreview, Problem> {
     blocking(move || {
-        let mut local = local_api(&app)?;
+        let mut local = move_local_api(&app)?;
         let estimate = moving::Local::estimate(&mut local).map_err(|detail| {
             log::warn!("[move] could not read what would move: {detail}");
             Problem::with(
@@ -644,7 +644,7 @@ fn move_now<R: tauri::Runtime>(
             "the person's own"
         }
     );
-    let mut local = local_api(app).map_err(|problem| {
+    let mut local = move_local_api(app).map_err(|problem| {
         let mut problem = problem;
         problem.kind = Some("move-failed");
         problem
@@ -742,28 +742,65 @@ async fn blocking<T: Send + 'static>(
         .and_then(|done| done)
 }
 
-/// The OpenBot running on this computer, as the move asks it: its server, with the install's token.
-fn local_api<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<moving::Api, Problem> {
+/// Why the OpenBot on this computer can't be asked. Each caller says it in its own words.
+enum NotHere {
+    /// Its ports couldn't be read.
+    Ports(Problem),
+    /// It isn't running.
+    NotRunning,
+    /// Its API couldn't be opened; the reason is for the log.
+    Unopened(String),
+}
+
+/// The OpenBot running on this computer: its server, with the install's token.
+fn this_computers_api<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<moving::Api, NotHere> {
     let shell = app.state::<Shell>();
     let root = root(app);
-    let ports = crate::ports_for_shell(app)?;
-    let (_, address) = crate::owned_app(&shell, &root, &ports).ok_or_else(|| {
-        Problem::plain(
-            "OpenBot needs to be running on this computer to move. Start it, then try again.",
-        )
-    })?;
+    let ports = crate::ports_for_shell(app).map_err(NotHere::Ports)?;
+    let (_, address) = crate::owned_app(&shell, &root, &ports).ok_or(NotHere::NotRunning)?;
     let token = crate::install_token_for(&shell, &root, &address);
     moving::Api::at(
         &format!("http://127.0.0.1:{}", ports.server),
         Box::new(moving::InstallToken(token)),
         moving::THIS_COMPUTERS_ORGANIZATION,
     )
-    .map_err(|detail| {
-        log::warn!("[move] could not open the OpenBot here: {detail}");
-        Problem::with(
-            "OpenBot couldn't reach its server on this computer. Try again in a moment.",
+    .map_err(NotHere::Unopened)
+}
+
+/**
+The OpenBot running on this computer, for any caller but the move (a 1Password fill): its server,
+with the install's token. Its sentences name no purpose and it logs nothing, so the caller's own log
+line says what it was for.
+*/
+pub(crate) fn local_api<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<moving::Api, Problem> {
+    this_computers_api(app).map_err(|not_here| match not_here {
+        NotHere::Ports(problem) => problem,
+        NotHere::NotRunning => Problem::plain("OpenBot isn't running on this computer."),
+        NotHere::Unopened(detail) => Problem::with(
+            "OpenBot couldn't reach its server on this computer.",
             detail,
-        )
+        ),
+    })
+}
+
+/// The OpenBot running on this computer, as the move asks it, in the move's own words and log.
+fn move_local_api<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<moving::Api, Problem> {
+    this_computers_api(app).map_err(|not_here| match not_here {
+        NotHere::Ports(problem) => problem,
+        NotHere::NotRunning => Problem::plain(
+            "OpenBot needs to be running on this computer to move. Start it, then try again.",
+        ),
+        NotHere::Unopened(detail) => {
+            log::warn!("[move] could not open the OpenBot here: {detail}");
+            Problem::with(
+                "OpenBot couldn't reach its server on this computer. Try again in a moment.",
+                detail,
+            )
+        }
     })
 }
 
@@ -774,13 +811,22 @@ pub(crate) struct SessionCredentials(
 );
 
 impl moving::Credentials for SessionCredentials {
-    fn header(&self) -> Result<(&'static str, String), String> {
-        let token = self.0.access().map_err(|problem| problem.said)?;
+    fn header(&self) -> Result<(&'static str, String), moving::CredentialFailure> {
+        let token = self
+            .0
+            .access()
+            .map_err(moving::CredentialFailure::of_sign_in)?;
         Ok(("Authorization", format!("Bearer {token}")))
     }
-    fn after_refused(&self, used: &str) -> Result<(&'static str, String), String> {
+    fn after_refused(
+        &self,
+        used: &str,
+    ) -> Result<(&'static str, String), moving::CredentialFailure> {
         let used = used.strip_prefix("Bearer ").unwrap_or(used);
-        let token = self.0.after_refused(used).map_err(|problem| problem.said)?;
+        let token = self
+            .0
+            .after_refused(used)
+            .map_err(moving::CredentialFailure::of_sign_in)?;
         Ok(("Authorization", format!("Bearer {token}")))
     }
 }

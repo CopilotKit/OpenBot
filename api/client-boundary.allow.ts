@@ -271,7 +271,8 @@ export const ALLOWED: Allowed[] = [
   },
   {
     file: "app/src/lib/copilot/thread-messages.ts",
-    what: "/api/copilotkit/threads/{}/messages?agentId={}",
+    // The last slot is `&after=<id>` when the screen already has the history up to that message.
+    what: "/api/copilotkit/threads/{}/messages?agentId={}{}",
     rule: "runtime",
     why: "a conversation's stored runs, read back from the runtime to replay them",
   },
@@ -481,6 +482,12 @@ export const ALLOWED: Allowed[] = [
     what: "fetch()",
     rule: "third-party",
     why: "GitHub's API, for a CI job's log, never OpenBot's server",
+  },
+  {
+    file: "scripts/ci-stop.ts",
+    what: "fetch()",
+    rule: "third-party",
+    why: "GitHub's API, to read a pull request's runs and cancel them, never OpenBot's server",
   },
   {
     file: "scripts/model-compat.ts",

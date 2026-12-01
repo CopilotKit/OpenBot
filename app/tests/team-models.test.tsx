@@ -90,6 +90,10 @@ const LISTING: ModelCatalogue = {
     { id: "gpt-5.6-terra", label: "GPT-5.6 Terra", vendor: "openai" },
     { id: "gpt-4o", label: "GPT-4o", vendor: "openai" },
   ],
+  imageModels: [
+    { id: "gpt-image-2", label: "GPT Image 2", vendor: "openai", edits: true },
+  ],
+  imageModel: "gpt-image-2",
 };
 
 /** The organization's allowlist: two of the three listed. GPT-4o is not one it allows. */

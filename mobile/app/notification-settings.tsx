@@ -30,7 +30,11 @@ import {
 import { useAction } from "../src/use-action";
 import { useLoad } from "../src/use-load";
 
-type Kind = keyof NotificationSettings["routing"];
+/**
+ * The kinds of update this screen sets. An admin sets where they hear about requests for apps
+ * (`appAccessRequest`) in the web app. That route can also send email.
+ */
+type Kind = Exclude<keyof NotificationSettings["routing"], "appAccessRequest">;
 
 /** Each kind of update, in the web app's words (Settings, Notifications). */
 const KINDS: { kind: Kind; title: string; description: string }[] = [

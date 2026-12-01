@@ -223,7 +223,7 @@ test("apps locked down: an app only an admin can fix offers Request access, and 
   const slack = await row(view, "composio-slack");
   expect(
     slack.getByText(
-      "Your organisation's Slack account isn't connected yet. Only an admin can connect it.",
+      "Your organization's Slack account isn't connected yet. Only an admin can connect it.",
     ),
   ).toBeTruthy();
   expect(

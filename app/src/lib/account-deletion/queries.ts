@@ -12,9 +12,11 @@ import {
 
 /**
  * Where deleting the person's own account stands (getAccountDeletion, api/openapi/accounts.yaml):
- * whether a deletion is scheduled and when, and the organizations that stop it now (`blockers`,
- * the server's verdict). The account is the person's, not an organization's, so the answer is the
- * same whichever organization they work in (query-client.ts keeps it under no organization).
+ * the organizations that stop it now (`blockers`, the server's verdict), and whether a deletion they
+ * confirmed stopped partway and is still finishing (`status` deleting). Deleting is done in the one
+ * request that asks for it: there is no wait and nothing to cancel. The account is the person's,
+ * not an organization's, so the answer is the same whichever organization they work in
+ * (query-client.ts keeps it under no organization).
  */
 export type { AccountDeletion, AccountDeletionBlocker };
 
@@ -26,19 +28,36 @@ export const accountDeletionKeys = {
 /** The words the person types to confirm, as the API checks them. */
 export const DELETE_PHRASE = "delete my account";
 
-/** How many days a scheduled deletion waits, as the API schedules it. */
-export const DELETION_WAIT_DAYS = 14;
-
 export {
   ACCOUNT_PENDING_DELETION,
-  pendingDeletionRefusal,
-} from "./pending";
+  beingDeletedRefusal,
+} from "./being-deleted";
 
 /** The API's code for a session that has to sign in again before it may delete the account. */
 export const REAUTHENTICATE = "REAUTHENTICATE";
 
 /** The API's code for a deletion an organization blocks; the problem carries `blockers`. */
 export const ACCOUNT_DELETION_BLOCKED = "ACCOUNT_DELETION_BLOCKED";
+
+/** The API's code (503) for a deletion that stopped partway; sending it again finishes it. */
+export const ACCOUNT_DELETION_INCOMPLETE = "ACCOUNT_DELETION_INCOMPLETE";
+
+/** The API's code (409) while another request is deleting the account; send it again in a moment. */
+export const ACCOUNT_DELETION_UNDER_WAY = "ACCOUNT_DELETION_UNDER_WAY";
+
+/**
+ * What the delete dialog says for a refusal that the same button answers by trying again, in the
+ * app's words, since they name the button: a deletion that stopped partway, or one another request
+ * is making. Undefined for every other refusal, which is said in the server's own words.
+ */
+export function deleteAgainSaid(error: unknown): string | undefined {
+  if (!(error instanceof ClientError)) return undefined;
+  if (error.code === ACCOUNT_DELETION_INCOMPLETE)
+    return "Your account isn't fully deleted yet. Press Delete account again to finish.";
+  if (error.code === ACCOUNT_DELETION_UNDER_WAY)
+    return "Your account is already being deleted. Try again in a moment.";
+  return undefined;
+}
 
 /** Whether a refusal says the session has to sign in again first. */
 export function reauthenticationRequired(error: unknown): boolean {
@@ -86,37 +105,37 @@ export function accountDeletionQueryOptions() {
 }
 
 /**
- * The date a scheduled deletion happens, for the signed-in gate: undefined when nothing is
- * scheduled. A read that fails says nothing about a deletion (an OpenBot older than the question,
- * or one that couldn't answer), so it lets the person in: a session whose account is scheduled is
- * refused everywhere else anyway, and that refusal shows the pending page. In the personal edition
- * nothing is asked ({@link offersAccountDeletion}).
+ * Whether the account is still being deleted (`status` other than none: deleting, or a state this
+ * app doesn't know, which the API says to read as deleting), for the signed-in gate. A read that
+ * fails says nothing about a deletion (an OpenBot older than the question, or one that couldn't
+ * answer), so it lets the person in: a session whose account is being deleted is refused everywhere
+ * else anyway, and that refusal shows the being-deleted page. In the personal edition nothing is
+ * asked ({@link offersAccountDeletion}).
  */
-export async function scheduledDeletion(
+export async function deletionUnfinished(
   queryClient: QueryClient,
-): Promise<AccountDeletion | undefined> {
+): Promise<boolean> {
   const capabilities = await queryClient
     .ensureQueryData(deploymentCapabilitiesQueryOptions())
     .catch(() => undefined);
-  if (!offersAccountDeletion(capabilities)) return undefined;
+  if (!offersAccountDeletion(capabilities)) return false;
   try {
     // Asked once: the app waits on it, and a failure lets the person in anyway.
     const deletion = await queryClient.ensureQueryData({
       ...accountDeletionQueryOptions(),
       retry: false,
     });
-    return deletion.status === "scheduled" ? deletion : undefined;
+    return beingDeletedNow(deletion);
   } catch {
-    return undefined;
+    return false;
   }
 }
 
-const LONG_DATE = new Intl.DateTimeFormat(undefined, { dateStyle: "long" });
-
-/** The day a deletion happens, as a person reads a date: "December 9, 2026". */
-export function deletionDay(deleteAfter: string): string | undefined {
-  const at = new Date(deleteAfter);
-  return Number.isNaN(at.getTime()) ? undefined : LONG_DATE.format(at);
+/** Whether a read says the account is being deleted: anything but none, as the API says to read it. */
+export function beingDeletedNow(
+  deletion: AccountDeletion | undefined,
+): boolean {
+  return deletion !== undefined && deletion.status !== "none";
 }
 
 /** Whether what was typed is the person's email address, as the API matches it. */

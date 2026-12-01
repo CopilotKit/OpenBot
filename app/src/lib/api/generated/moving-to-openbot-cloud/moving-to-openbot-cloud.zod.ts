@@ -773,7 +773,7 @@ export const CreateImportResponse = zod.object({
           code: zod
             .string()
             .describe(
-              "isolated-bot-made-ordinary: OpenBot Cloud has no isolated computers, so a Bot that had one runs on an ordinary one. business-plan-feature-left-out: the feature needs the Business plan and this organization isn't on it. model-key-kept-existing: the person already had an AI connection here, which was kept. model-key-not-brought: the person chose not to bring a model key. item-skipped: one item couldn't be imported; message says which and why. A later OpenBot may add a code; show the message.",
+              "isolated-bot-made-ordinary: OpenBot Cloud has no isolated computers, so a Bot that had one runs on an ordinary one. business-plan-feature-left-out: the feature needs the Business plan and this organization isn't on it. model-key-kept-existing: the person already had an AI connection here, which was kept. model-key-not-brought: the person chose not to bring a model key. item-skipped: one item couldn't be imported; message says which and why. bot-key-not-brought: the key a Bot's address sits behind couldn't come across, so the Bot needs it set again here; bots names each one. A later OpenBot may add a code; show the message.",
             ),
           kind: zod
             .string()
@@ -792,6 +792,21 @@ export const CreateImportResponse = zod.object({
             .optional()
             .describe(
               "The names of the items, such as the Bots, when there are a few.",
+            ),
+          bots: zod
+            .array(
+              zod.object({
+                id: zod
+                  .string()
+                  .describe(
+                    "The Bot's id in the organization the move went into.",
+                  ),
+                name: zod.string().describe("The Bot's name."),
+              }),
+            )
+            .optional()
+            .describe(
+              "The Bots the note is about, by their id here, so a client can open each one. Only on a note about Bots that need something done (bot-key-not-brought); absent otherwise.",
             ),
         })
         .describe(
@@ -1048,7 +1063,7 @@ export const ListImportsResponse = zod.object({
               code: zod
                 .string()
                 .describe(
-                  "isolated-bot-made-ordinary: OpenBot Cloud has no isolated computers, so a Bot that had one runs on an ordinary one. business-plan-feature-left-out: the feature needs the Business plan and this organization isn't on it. model-key-kept-existing: the person already had an AI connection here, which was kept. model-key-not-brought: the person chose not to bring a model key. item-skipped: one item couldn't be imported; message says which and why. A later OpenBot may add a code; show the message.",
+                  "isolated-bot-made-ordinary: OpenBot Cloud has no isolated computers, so a Bot that had one runs on an ordinary one. business-plan-feature-left-out: the feature needs the Business plan and this organization isn't on it. model-key-kept-existing: the person already had an AI connection here, which was kept. model-key-not-brought: the person chose not to bring a model key. item-skipped: one item couldn't be imported; message says which and why. bot-key-not-brought: the key a Bot's address sits behind couldn't come across, so the Bot needs it set again here; bots names each one. A later OpenBot may add a code; show the message.",
                 ),
               kind: zod
                 .string()
@@ -1067,6 +1082,21 @@ export const ListImportsResponse = zod.object({
                 .optional()
                 .describe(
                   "The names of the items, such as the Bots, when there are a few.",
+                ),
+              bots: zod
+                .array(
+                  zod.object({
+                    id: zod
+                      .string()
+                      .describe(
+                        "The Bot's id in the organization the move went into.",
+                      ),
+                    name: zod.string().describe("The Bot's name."),
+                  }),
+                )
+                .optional()
+                .describe(
+                  "The Bots the note is about, by their id here, so a client can open each one. Only on a note about Bots that need something done (bot-key-not-brought); absent otherwise.",
                 ),
             })
             .describe(
@@ -1297,7 +1327,7 @@ export const GetImportResponse = zod.object({
           code: zod
             .string()
             .describe(
-              "isolated-bot-made-ordinary: OpenBot Cloud has no isolated computers, so a Bot that had one runs on an ordinary one. business-plan-feature-left-out: the feature needs the Business plan and this organization isn't on it. model-key-kept-existing: the person already had an AI connection here, which was kept. model-key-not-brought: the person chose not to bring a model key. item-skipped: one item couldn't be imported; message says which and why. A later OpenBot may add a code; show the message.",
+              "isolated-bot-made-ordinary: OpenBot Cloud has no isolated computers, so a Bot that had one runs on an ordinary one. business-plan-feature-left-out: the feature needs the Business plan and this organization isn't on it. model-key-kept-existing: the person already had an AI connection here, which was kept. model-key-not-brought: the person chose not to bring a model key. item-skipped: one item couldn't be imported; message says which and why. bot-key-not-brought: the key a Bot's address sits behind couldn't come across, so the Bot needs it set again here; bots names each one. A later OpenBot may add a code; show the message.",
             ),
           kind: zod
             .string()
@@ -1316,6 +1346,21 @@ export const GetImportResponse = zod.object({
             .optional()
             .describe(
               "The names of the items, such as the Bots, when there are a few.",
+            ),
+          bots: zod
+            .array(
+              zod.object({
+                id: zod
+                  .string()
+                  .describe(
+                    "The Bot's id in the organization the move went into.",
+                  ),
+                name: zod.string().describe("The Bot's name."),
+              }),
+            )
+            .optional()
+            .describe(
+              "The Bots the note is about, by their id here, so a client can open each one. Only on a note about Bots that need something done (bot-key-not-brought); absent otherwise.",
             ),
         })
         .describe(
@@ -1561,7 +1606,7 @@ export const UploadImportPartResponse = zod.object({
           code: zod
             .string()
             .describe(
-              "isolated-bot-made-ordinary: OpenBot Cloud has no isolated computers, so a Bot that had one runs on an ordinary one. business-plan-feature-left-out: the feature needs the Business plan and this organization isn't on it. model-key-kept-existing: the person already had an AI connection here, which was kept. model-key-not-brought: the person chose not to bring a model key. item-skipped: one item couldn't be imported; message says which and why. A later OpenBot may add a code; show the message.",
+              "isolated-bot-made-ordinary: OpenBot Cloud has no isolated computers, so a Bot that had one runs on an ordinary one. business-plan-feature-left-out: the feature needs the Business plan and this organization isn't on it. model-key-kept-existing: the person already had an AI connection here, which was kept. model-key-not-brought: the person chose not to bring a model key. item-skipped: one item couldn't be imported; message says which and why. bot-key-not-brought: the key a Bot's address sits behind couldn't come across, so the Bot needs it set again here; bots names each one. A later OpenBot may add a code; show the message.",
             ),
           kind: zod
             .string()
@@ -1580,6 +1625,21 @@ export const UploadImportPartResponse = zod.object({
             .optional()
             .describe(
               "The names of the items, such as the Bots, when there are a few.",
+            ),
+          bots: zod
+            .array(
+              zod.object({
+                id: zod
+                  .string()
+                  .describe(
+                    "The Bot's id in the organization the move went into.",
+                  ),
+                name: zod.string().describe("The Bot's name."),
+              }),
+            )
+            .optional()
+            .describe(
+              "The Bots the note is about, by their id here, so a client can open each one. Only on a note about Bots that need something done (bot-key-not-brought); absent otherwise.",
             ),
         })
         .describe(
@@ -1821,7 +1881,7 @@ export const ApplyImportResponse = zod.object({
           code: zod
             .string()
             .describe(
-              "isolated-bot-made-ordinary: OpenBot Cloud has no isolated computers, so a Bot that had one runs on an ordinary one. business-plan-feature-left-out: the feature needs the Business plan and this organization isn't on it. model-key-kept-existing: the person already had an AI connection here, which was kept. model-key-not-brought: the person chose not to bring a model key. item-skipped: one item couldn't be imported; message says which and why. A later OpenBot may add a code; show the message.",
+              "isolated-bot-made-ordinary: OpenBot Cloud has no isolated computers, so a Bot that had one runs on an ordinary one. business-plan-feature-left-out: the feature needs the Business plan and this organization isn't on it. model-key-kept-existing: the person already had an AI connection here, which was kept. model-key-not-brought: the person chose not to bring a model key. item-skipped: one item couldn't be imported; message says which and why. bot-key-not-brought: the key a Bot's address sits behind couldn't come across, so the Bot needs it set again here; bots names each one. A later OpenBot may add a code; show the message.",
             ),
           kind: zod
             .string()
@@ -1840,6 +1900,21 @@ export const ApplyImportResponse = zod.object({
             .optional()
             .describe(
               "The names of the items, such as the Bots, when there are a few.",
+            ),
+          bots: zod
+            .array(
+              zod.object({
+                id: zod
+                  .string()
+                  .describe(
+                    "The Bot's id in the organization the move went into.",
+                  ),
+                name: zod.string().describe("The Bot's name."),
+              }),
+            )
+            .optional()
+            .describe(
+              "The Bots the note is about, by their id here, so a client can open each one. Only on a note about Bots that need something done (bot-key-not-brought); absent otherwise.",
             ),
         })
         .describe(
@@ -2016,7 +2091,7 @@ export const GetImportVerificationResponse = zod.object({
         code: zod
           .string()
           .describe(
-            "isolated-bot-made-ordinary: OpenBot Cloud has no isolated computers, so a Bot that had one runs on an ordinary one. business-plan-feature-left-out: the feature needs the Business plan and this organization isn't on it. model-key-kept-existing: the person already had an AI connection here, which was kept. model-key-not-brought: the person chose not to bring a model key. item-skipped: one item couldn't be imported; message says which and why. A later OpenBot may add a code; show the message.",
+            "isolated-bot-made-ordinary: OpenBot Cloud has no isolated computers, so a Bot that had one runs on an ordinary one. business-plan-feature-left-out: the feature needs the Business plan and this organization isn't on it. model-key-kept-existing: the person already had an AI connection here, which was kept. model-key-not-brought: the person chose not to bring a model key. item-skipped: one item couldn't be imported; message says which and why. bot-key-not-brought: the key a Bot's address sits behind couldn't come across, so the Bot needs it set again here; bots names each one. A later OpenBot may add a code; show the message.",
           ),
         kind: zod
           .string()
@@ -2035,6 +2110,21 @@ export const GetImportVerificationResponse = zod.object({
           .optional()
           .describe(
             "The names of the items, such as the Bots, when there are a few.",
+          ),
+        bots: zod
+          .array(
+            zod.object({
+              id: zod
+                .string()
+                .describe(
+                  "The Bot's id in the organization the move went into.",
+                ),
+              name: zod.string().describe("The Bot's name."),
+            }),
+          )
+          .optional()
+          .describe(
+            "The Bots the note is about, by their id here, so a client can open each one. Only on a note about Bots that need something done (bot-key-not-brought); absent otherwise.",
           ),
       })
       .describe(

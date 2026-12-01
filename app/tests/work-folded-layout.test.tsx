@@ -130,12 +130,12 @@ async function open(
     reducedMotion: state === "running" ? "no-preference" : "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/work.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, path.split("/").pop() ?? "");
+    const font = join(figtree, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) return route.fulfill({ status: 404 });
@@ -191,7 +191,7 @@ const WINDOWS: Window[] = [
 ];
 
 /** The line that folds the whole run of the Bot's work, by what it says. */
-const WORK_LINE = "Browsed dev.to, ran 3 commands and used Gmail";
+const WORK_LINE = "Worked through 7 steps";
 
 describe.skipIf(!asked)("a Bot's work in a conversation", () => {
   for (const engine of engines)

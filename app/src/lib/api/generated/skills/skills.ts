@@ -37,6 +37,7 @@ import type {
   SkillPage,
   SkillTeamGrants,
   SkillTeamGrantsInput,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -118,6 +119,7 @@ export const getListSkillsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -159,6 +161,7 @@ export type ListSkillsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -169,6 +172,7 @@ export function useListSkills<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -199,6 +203,7 @@ export function useListSkills<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -229,6 +234,7 @@ export function useListSkills<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -255,6 +261,7 @@ export function useListSkills<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -317,6 +324,7 @@ export const getGetSkillQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -360,6 +368,7 @@ export type GetSkillQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | SkillNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -370,6 +379,7 @@ export function useGetSkill<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -400,6 +410,7 @@ export function useGetSkill<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -430,6 +441,7 @@ export function useGetSkill<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -456,6 +468,7 @@ export function useGetSkill<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -542,6 +555,7 @@ export const getReplaceSkillMutationOptions = <
     | SkillForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -590,6 +604,7 @@ export type ReplaceSkillMutationError =
   | SkillForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplaceSkillMutationVariables = {
@@ -609,6 +624,7 @@ export const useReplaceSkill = <
     | SkillForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -682,6 +698,7 @@ export const getDeleteSkillMutationOptions = <
     | SkillForbiddenResponse
     | SkillNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -730,6 +747,7 @@ export type DeleteSkillMutationError =
   | SkillForbiddenResponse
   | SkillNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteSkillMutationVariables = {
@@ -748,6 +766,7 @@ export const useDeleteSkill = <
     | SkillForbiddenResponse
     | SkillNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -811,6 +830,7 @@ export const getGetSkillTeamGrantsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | SkillOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -862,6 +882,7 @@ export type GetSkillTeamGrantsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | SkillOrTeamNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -872,6 +893,7 @@ export function useGetSkillTeamGrants<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | SkillOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -906,6 +928,7 @@ export function useGetSkillTeamGrants<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | SkillOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -940,6 +963,7 @@ export function useGetSkillTeamGrants<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | SkillOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -970,6 +994,7 @@ export function useGetSkillTeamGrants<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | SkillOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1067,6 +1092,7 @@ export const getReplaceSkillTeamGrantsMutationOptions = <
     | AdminOnlyResponse
     | SkillOrTeamNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1121,6 +1147,7 @@ export type ReplaceSkillTeamGrantsMutationError =
   | AdminOnlyResponse
   | SkillOrTeamNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplaceSkillTeamGrantsMutationVariables = {
@@ -1140,6 +1167,7 @@ export const useReplaceSkillTeamGrants = <
     | AdminOnlyResponse
     | SkillOrTeamNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

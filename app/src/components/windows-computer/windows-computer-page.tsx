@@ -1,4 +1,7 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { type ReactNode, useRef, useState } from "react";
+import { LiveScreen } from "@/components/computer/live-screen";
 import {
   IconDeviceDesktop,
   IconPlayerRecord,
@@ -6,10 +9,7 @@ import {
   IconPointer,
   IconRobot,
   IconX,
-} from "@tabler/icons-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { type ReactNode, useRef, useState } from "react";
-import { LiveScreen } from "@/components/computer/live-screen";
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,

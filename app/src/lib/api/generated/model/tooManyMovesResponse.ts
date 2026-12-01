@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * Too many exports, imports or parts at once for one person.
+ * Too many exports, imports or parts at once for one person. Or the caller is asking too fast for the limit every signed-in operation has (TooManyRequests).
  */
 export type TooManyMovesResponse = Problem;

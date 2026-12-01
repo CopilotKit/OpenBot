@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -17,9 +17,8 @@ import {
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
-import { SetupSections } from "@/components/bot-profile/setup";
 import { agentFormSchema } from "@/lib/agents/form";
-import { type AgentProfile, agentQueryOptions } from "@/lib/agents/queries";
+import type { AgentProfile } from "@/lib/agents/queries";
 import {
   getGetBotMockHandler,
   getUpdateBotMockHandler,
@@ -30,6 +29,7 @@ import {
 } from "@/lib/api/generated/bots/bots.zod";
 import type { UpdateBotRequest } from "@/lib/api/generated/model";
 import { queryClient } from "@/query-client";
+import { botSetupRoutes } from "./bot-setup-route";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -106,44 +106,48 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-function SetupOf({ botId }: { botId: string }) {
-  const bot = useQuery(agentQueryOptions(botId));
-  return bot.data ? <SetupSections agent={bot.data} /> : null;
-}
-
 function draw(bot: AgentProfile) {
   stored = bot;
+  const rootRoute = createRootRoute();
   const router = createRouter({
-    history: createMemoryHistory({ initialEntries: ["/"] }),
-    routeTree: createRootRoute({
-      component: () => <SetupOf botId={bot.id} />,
+    history: createMemoryHistory({
+      initialEntries: [`/bots/${bot.id}/setup`],
     }),
+    routeTree: rootRoute.addChildren(botSetupRoutes(rootRoute)),
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
 }
 
-/** Open a row's dialog, type `value` in place of what its field holds, and press Save. */
+/**
+ * Open a row's own screen from Setup (or stay on it, with `row` null), type `value` in place of what
+ * its field holds, and press Save.
+ */
 async function save(
   view: ReturnType<typeof draw>,
-  row: RegExp,
+  row: RegExp | null,
   label: string,
   value: string,
 ) {
-  fireEvent.click(await view.findByRole("button", { name: row }));
-  const dialog = await view.findByRole("dialog");
-  const field = within(dialog).getByLabelText(label);
+  if (row) {
+    const link = await view.findByRole("link", { name: row });
+    await act(async () => {
+      fireEvent.click(link);
+    });
+  }
+  const field = await view.findByLabelText(label);
+  const form = field.closest("form") as HTMLElement;
   const user = userEvent.setup({ document: field.ownerDocument, delay: null });
   await user.clear(field);
   await user.type(field, value);
   await act(async () => {
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
   });
   await settleReactWork();
-  return dialog;
+  return form;
 }
 
 test("the form holds a Bot's instructions to the API's limit", () => {
@@ -174,11 +178,9 @@ test(
       "What it does must be 5000 characters or fewer.",
     );
     expect(patches).toEqual([]);
-    fireEvent.click(within(tooLong).getByRole("button", { name: "Cancel" }));
-    await settleReactWork();
+    // Still on the field's screen, with what was typed: Save again with fewer.
 
-    await save(view, /^What it does/, "What it does", most);
-    expect(view.queryByRole("dialog")).toBeNull();
+    await save(view, null, "What it does", most);
     expect(patches).toHaveLength(1);
     expect(patches[0]?.roleDescription).toBe(most);
     expect(stored.roleDescription).toBe(most);
@@ -202,10 +204,9 @@ test(
       "Instructions must be 5000 characters or fewer.",
     );
     expect(patches).toEqual([]);
-    fireEvent.click(within(tooLong).getByRole("button", { name: "Cancel" }));
-    await settleReactWork();
+    // Still on the field's screen, with what was typed: Save again with fewer.
 
-    await save(view, /^Instructions/, "Instructions", most);
+    await save(view, null, "Instructions", most);
     expect(patches).toHaveLength(1);
     expect(patches[0]?.instructions).toBe(most);
   },

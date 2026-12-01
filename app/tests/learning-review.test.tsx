@@ -745,7 +745,8 @@ test("a busy backend keeps the last review on screen and says the backend is bus
   const view = draw();
   await view.findByText("Latest run finished.");
   busy = true;
-  await queryClient
+  // Not awaited: refused 429, the read is asked again quietly until it is answered (query-client.ts).
+  void queryClient
     .refetchQueries({ queryKey: ["learning", "review"] })
     .catch(() => {});
   expect(

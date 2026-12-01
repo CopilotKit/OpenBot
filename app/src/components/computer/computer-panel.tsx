@@ -1,11 +1,11 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   IconDeviceDesktop,
   IconDeviceDesktopOff,
   IconTerminal2,
-} from "@tabler/icons-react";
-import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState, useSyncExternalStore } from "react";
+} from "@/components/icons";
 import { PageEmpty } from "@/components/layout/page-parts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { WindowsComputerView } from "@/components/windows-computer/windows-computer-page";

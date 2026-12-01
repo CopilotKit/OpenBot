@@ -628,7 +628,13 @@ export function readOutcome(content: unknown): ToolOutcome | null {
       (outcome.status === "stopped" || outcome.status === "error") &&
       typeof outcome.message === "string"
     )
-      return { ...outcome, ok: false, reason: outcome.message };
+      return {
+        ...outcome,
+        ok: false,
+        reason: outcome.message,
+        // The person's Stop: a command reads as stopped under way (`commandCall`).
+        ...(outcome.status === "stopped" ? { runStopped: true } : {}),
+      };
     /*
      * A STEP CUT OFF INSIDE THE SERVER'S OWN RUN, as the server answers it there: `{ ok: false,
      * error: "Outcome unknown: ..." }`. Read as the sentence on its own is (below): not run, and
