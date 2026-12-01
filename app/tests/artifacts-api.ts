@@ -488,7 +488,8 @@ export function createArtifactsServer(options: {
         const from = artifact.versions[number - 1] as SeedVersion;
         artifact.versions.push({
           author: { kind: "person", id: options.me.id, name: options.me.name },
-          note: null,
+          // As the server writes it (artifacts/service.ts restore): its own note when none is given.
+          note: `Restored version ${number}`,
           createdAt: NOW,
           content: from.content,
           restoredFrom: number,

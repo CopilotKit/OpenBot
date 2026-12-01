@@ -7,6 +7,7 @@ import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
+import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
 import { MovedElsewhereBanner } from "@/components/moves/moved-elsewhere-banner";
 import { LeftOrganizationBanner } from "@/components/organizations/left-organization-banner";
 import { SidebarInset } from "@/components/ui/sidebar";
@@ -72,6 +73,7 @@ function AppFrame() {
         <PlanBanner />
         <MovedElsewhereBanner />
         <MovedAppsBanner />
+        <MovedBotKeysBanner />
         <UpdateBanner />
         <SelfHostBanner />
         <PageArrival>

@@ -48,8 +48,10 @@ export function ArtifactPreview({
   if ((TYPED_ARTIFACT_KINDS as readonly string[]).includes(kind)) {
     const typed = kind as TypedArtifactKind;
     const parsed = parseArtifactContent(typed, content);
-    // Every saved version passed the same check; one that doesn't is shown as its source.
-    if (!parsed.ok) return <SourceView files={files} />;
+    // Every saved version passed the same check; one that doesn't is shown as its source, but
+    // never as a card's small picture, where a code block would be a wall of JSON cut off at the edge.
+    if (!parsed.ok)
+      return mode === "thumbnail" ? null : <SourceView files={files} />;
     const org = organizationId();
     return (
       <div

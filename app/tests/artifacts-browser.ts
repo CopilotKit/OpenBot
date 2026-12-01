@@ -19,7 +19,8 @@ import {
  * How the page is set up comes from its address's query, read once when it loads: `policy=off`
  * (an admin turned public links and outside invitations off), `outside=1` (nobody signed in: a
  * public link or an invitation's code), `mail=off` (no mail server, so an invitation's link is
- * handed over to pass on), `empty=1` (nothing made yet).
+ * handed over to pass on), `empty=1` (nothing made yet), `themed=1` (the deck and dashboard on a
+ * cream theme).
  */
 declare global {
   interface Window {
@@ -35,10 +36,38 @@ const policy: Policy | undefined =
     ? { publicLinks: "off", outsideInvites: "off" }
     : undefined;
 
+/**
+ * `themed=1`: the deck and the dashboard carry a person's theme, a cream page and a dark green
+ * brand with no text colour (the end-to-end test's loose-leaf tea pitch), to see they read in dark.
+ */
+const CREAM = {
+  fontFamily: "Georgia, serif",
+  colors: { primary: "#173d2a", background: "#f7f6ef", accent: "#597b61" },
+};
+
+function themed(artifacts: ReturnType<typeof seedArtifacts>) {
+  return artifacts.map((artifact) =>
+    artifact.kind === "slides" || artifact.kind === "dashboard"
+      ? {
+          ...artifact,
+          versions: artifact.versions.map((version) => ({
+            ...version,
+            content: { ...(version.content as object), theme: CREAM },
+          })),
+        }
+      : artifact,
+  );
+}
+
 export const server = createArtifactsServer({
   me: DANA,
   // `empty=1`: a person with no artifacts yet.
-  artifacts: settings.get("empty") === "1" ? [] : seedArtifacts(),
+  artifacts:
+    settings.get("empty") === "1"
+      ? []
+      : settings.get("themed") === "1"
+        ? themed(seedArtifacts())
+        : seedArtifacts(),
   policy,
   outside,
   emailsSent: settings.get("mail") !== "off",

@@ -3,6 +3,7 @@ import {
   ARTIFACT_EXPORT_TOOL,
   ARTIFACT_LIST_TOOL,
   ARTIFACT_SHARE_TOOL,
+  type ArtifactBuildWarning,
   type ArtifactExportedFile,
   type ArtifactRef,
   type ArtifactRefusal,
@@ -42,8 +43,17 @@ export type ArtifactToolView =
   | { view: "running"; label: string; detail?: string }
   /** The turn ended, or was cut off, before the answer came back. */
   | { view: "interrupted"; label: string; attempted: string; why?: string }
-  /** An artifact made, changed, restored or read: its card, pinned to the version in the answer. */
-  | { view: "card"; artifact: ArtifactSnapshot }
+  /**
+   * An artifact made, changed, restored or read: its card, pinned to the version in the answer, with
+   * what a page's build warned about when it warned.
+   */
+  | {
+      view: "card";
+      artifact: ArtifactSnapshot;
+      warnings?: ArtifactBuildWarning[];
+    }
+  /** An artifact renamed: the name it had and the one it has now, at the version it was already at. */
+  | { view: "rename"; artifact: ArtifactRef; from: string }
   | { view: "list"; artifacts: ArtifactRef[]; search?: string }
   | {
       view: "versions";
@@ -234,6 +244,12 @@ export function artifactToolView({
     return { view: "export", artifact: answer.artifact, file: answer.file };
   if ("shared" in answer)
     return { view: "share", artifact: answer.artifact, shared: answer.shared };
+  if ("renamed" in answer)
+    return {
+      view: "rename",
+      artifact: answer.artifact,
+      from: answer.renamed.from,
+    };
 
   // The card is pinned to the version the answer names, read through the contract like every other
   // answer. What changed is the answer's note when it gives one, else the note the Bot wrote.
@@ -249,7 +265,31 @@ export function artifactToolView({
         ? answer.restoredFrom
         : null,
   };
-  return { view: "card", artifact };
+  const warnings = "warnings" in answer ? (answer.warnings ?? []) : [];
+  return warnings.length > 0
+    ? { view: "card", artifact, warnings }
+    : { view: "card", artifact };
+}
+
+/**
+ * A build warning's message without the place it starts with ("src/App.tsx:3:4: "), which the card
+ * shows on its own beside it. The message as it is when it names no place, or another one.
+ */
+export function warningMessage(warning: ArtifactBuildWarning): string {
+  const place = warningPlace(warning);
+  const prefix = place ? `${place}: ` : "";
+  return prefix && warning.message.startsWith(prefix)
+    ? warning.message.slice(prefix.length)
+    : warning.message;
+}
+
+/** Where a build warning is: "src/App.tsx:3:4", "src/App.tsx:3", "src/App.tsx", or nothing. */
+export function warningPlace(warning: ArtifactBuildWarning): string | null {
+  if (!warning.file) return null;
+  if (warning.line === undefined) return warning.file;
+  return warning.column === undefined
+    ? `${warning.file}:${warning.line}`
+    : `${warning.file}:${warning.line}:${warning.column}`;
 }
 
 /**

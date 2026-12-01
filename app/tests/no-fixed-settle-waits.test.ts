@@ -91,6 +91,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     most: 1,
     why: "lets the browser work out what is under a pointer that has not moved, which it does on a timer",
   },
+  "too-many-follow-ups.test.tsx": {
+    most: 3,
+    why: "photographs a conversation while its history read is still refused, and polls for a notice that must not appear",
+  },
 };
 
 /** Every .ts and .tsx file under app/tests, as a path from there. */

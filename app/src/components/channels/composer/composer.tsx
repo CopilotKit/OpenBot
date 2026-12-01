@@ -8,7 +8,7 @@ import {
   IconLoader2,
   IconPlayerStopFilled,
   IconPlus,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { PromptArea, type PromptAreaHandle } from "prompt-area";
 import {
   isSegmentsEmpty,

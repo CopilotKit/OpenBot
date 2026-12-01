@@ -4,7 +4,7 @@ import {
   IconChevronUp,
   IconCircleCheck,
   IconTool,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";

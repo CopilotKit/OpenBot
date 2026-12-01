@@ -639,6 +639,21 @@ describe("the rules name the jobs the workflows run", () => {
     }
   });
 
+  test("ci.yml: runs for main's merge queue, where `verify` is the check it waits on", () => {
+    // main merges through a merge queue, which waits for `verify` on each merge group. Without the
+    // merge_group trigger no run reports it there, and every queued pull request waits until the
+    // queue's timeout removes it.
+    const parsed = Bun.YAML.parse(
+      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+    ) as {
+      on: Record<string, unknown>;
+      jobs: Record<string, { name?: string; if?: string }>;
+    };
+    expect(Object.keys(parsed.on)).toContain("merge_group");
+    expect(parsed.jobs.verify?.name).toBe("verify");
+    expect(parsed.jobs.verify?.if).toBe("always()");
+  });
+
   test("ci.yml: each real-browser job runs its files side by side, in one step", () => {
     // The WebKit job began with one file and no --parallel. Files were added to its list, and as
     // steps of their own, until it ran 30 files in two engines one after another: 35 minutes, the

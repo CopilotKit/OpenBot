@@ -91,6 +91,15 @@ setInterval(attack, 15);
 </script>`,
 };
 
+/**
+ * A page with a palette of its own, under names OpenBot's tokens use too (as a Bot's plain-CSS page
+ * writes them): its own `--muted` must stay its own while the theme follows OpenBot.
+ */
+const HEADS: Record<string, string> = {
+  palette: `<style>:root{--muted:#636363;--border:#123456}</style>`,
+};
+BODIES.palette = `<p id="note" style="color:var(--muted);border:1px solid var(--border)">Annual fixed rate</p>`;
+
 /** A page whose load is held back while the attacker posts, so its runtime hears them first. */
 const SLOW = new Set(["victim"]);
 BODIES.victim = BODIES.basic;
@@ -103,7 +112,9 @@ let browser: Browser | undefined;
 
 function content(name: string): string {
   const safeRuntime = runtime.replaceAll("</script", "<\\/script");
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><script>${safeRuntime}</script><style>${TOKENS}</style><style>body{margin:0;background:var(--background);color:var(--foreground)}</style></head><body>${BODIES[name] ?? ""}`;
+  // In the order the compiler writes a page (server compile, html.ts): the kit's CSS, the runtime,
+  // then the page's own head.
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${TOKENS}</style><script>${safeRuntime}</script><style>body{margin:0;background:var(--background);color:var(--foreground)}</style>${HEADS[name] ?? ""}</head><body>${BODIES[name] ?? ""}`;
 }
 
 async function ready() {
@@ -400,6 +411,56 @@ describe.skipIf(!asked)("the artifact bridge in Chromium", () => {
     }
   }, 60_000);
 
+  test("a page's own palette survives the theme: its --muted stays its own while OpenBot's tokens follow light and dark", async () => {
+    const page = await openHost("light");
+    try {
+      const frame = await mount(page, "own", "palette");
+      await frame.waitForFunction(
+        () =>
+          (
+            window as unknown as {
+              openbot: { theme: { tokens: Record<string, string> } };
+            }
+          ).openbot.theme.tokens.muted !== undefined,
+      );
+      const look = () =>
+        frame.evaluate(() => {
+          const note = document.getElementById("note") as HTMLElement;
+          const root = getComputedStyle(document.documentElement);
+          return {
+            note: getComputedStyle(note).color,
+            border: getComputedStyle(note).borderTopColor,
+            muted: root.getPropertyValue("--muted").trim(),
+            background: root.getPropertyValue("--background").trim(),
+          };
+        });
+      const hostBackground = () =>
+        page.evaluate(() =>
+          getComputedStyle(document.documentElement)
+            .getPropertyValue("--background")
+            .trim(),
+        );
+      const light = await look();
+      expect(light.muted).toBe("#636363");
+      expect(light.note).toBe("rgb(99, 99, 99)");
+      expect(light.border).toBe("rgb(18, 52, 86)");
+      // What the page didn't name still follows OpenBot.
+      expect(light.background).toBe(await hostBackground());
+
+      await page.evaluate(() => document.documentElement.classList.add("dark"));
+      await frame.waitForFunction(() =>
+        document.documentElement.classList.contains("dark"),
+      );
+      const dark = await look();
+      expect(dark.note).toBe("rgb(99, 99, 99)");
+      expect(dark.border).toBe("rgb(18, 52, 86)");
+      expect(dark.background).toBe(await hostBackground());
+      expect(dark.background).not.toBe(light.background);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   test("a link out of the page, and window.open, go to the host; a jump within the page and a link the page handles do not", async () => {
     const page = await openHost();
     try {
@@ -519,8 +580,9 @@ describe.skipIf(!asked)("the artifact bridge in Chromium", () => {
       expect(
         await victim.evaluate(() => ({
           dark: document.documentElement.classList.contains("dark"),
-          background:
-            document.documentElement.style.getPropertyValue("--background"),
+          background: getComputedStyle(document.documentElement)
+            .getPropertyValue("--background")
+            .trim(),
         })),
       ).toEqual({
         dark: false,

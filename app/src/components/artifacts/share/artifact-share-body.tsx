@@ -4,7 +4,7 @@ import {
   IconMail,
   IconUserQuestion,
   IconUsersGroup,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useId, useState } from "react";
 import { PersonAvatar } from "@/components/organizations/person-avatar";

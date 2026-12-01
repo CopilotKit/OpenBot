@@ -5,7 +5,7 @@ import {
   IconList,
   IconPinFilled,
   IconSearch,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { PageEmpty, PageRows, PageShell } from "@/components/layout/page-shell";

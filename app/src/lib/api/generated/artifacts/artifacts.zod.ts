@@ -251,6 +251,16 @@ export const createArtifactResponseArtifactTwoContentUrlMax = 4096;
 
 export const createArtifactResponseVersionBytesMin = 0;
 
+export const createArtifactResponseWarningsItemPathMax = 1000;
+
+export const createArtifactResponseWarningsItemPointerMax = 1000;
+
+export const createArtifactResponseWarningsItemMessageMax = 2000;
+
+export const createArtifactResponseWarningsItemFileMax = 1000;
+
+export const createArtifactResponseWarningsMax = 20;
+
 export const CreateArtifactResponse = zod
   .object({
     artifact: zod
@@ -405,6 +415,55 @@ export const CreateArtifactResponse = zod
           .describe("Whether it is the artifact's current version."),
       })
       .describe("One saved version of an artifact. It never changes."),
+    warnings: zod
+      .array(
+        zod
+          .object({
+            path: zod
+              .string()
+              .max(createArtifactResponseWarningsItemPathMax)
+              .describe(
+                "Where, as a JSON path such as slides[3].blocks[0].src. Empty for the content itself.",
+              ),
+            pointer: zod
+              .string()
+              .max(createArtifactResponseWarningsItemPointerMax)
+              .describe(
+                "The same place as a JSON Pointer (RFC 6901), for a JSON Patch that fixes it.",
+              ),
+            message: zod
+              .string()
+              .max(createArtifactResponseWarningsItemMessageMax)
+              .describe("What is wrong there."),
+            file: zod
+              .string()
+              .max(createArtifactResponseWarningsItemFileMax)
+              .optional()
+              .describe(
+                "For a page's build, the file it is in, by its path. A package's own file starts node_modules/.",
+              ),
+            line: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the line in file, counted from 1.",
+              ),
+            column: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the column on that line, counted from 1.",
+              ),
+          })
+          .describe("One problem with content, and where it is."),
+      )
+      .max(createArtifactResponseWarningsMax)
+      .optional()
+      .describe(
+        "For a page, what its build warned about, at most 20, each in the page's own file by line and column where the build said where. The version is saved and the page works; a warning is something that is probably a mistake, such as a key written twice in one object. Absent when the build warned about nothing, and for every other kind.",
+      ),
   })
   .describe("An artifact after a write, and the version the write made.");
 
@@ -522,7 +581,7 @@ export const GetArtifactResponse = zod.object({
 });
 
 /**
- * Change an artifact's title, or pin or unpin it for the caller. A field that is absent stays as it is. Renaming needs the right to edit it and makes no new version; pinning is the caller's own and needs only the right to open it.
+ * Change an artifact's title, or pin or unpin it for the caller. A field that is absent stays as it is. Renaming needs the right to edit it and makes no new version, so it takes no If-Match; its open viewers are told on the artifact's events socket and read it again. Pinning is the caller's own and needs only the right to open it.
  * @summary Rename an artifact, or pin it
  */
 
@@ -999,6 +1058,16 @@ export const saveArtifactContentResponseArtifactTwoContentUrlMax = 4096;
 
 export const saveArtifactContentResponseVersionBytesMin = 0;
 
+export const saveArtifactContentResponseWarningsItemPathMax = 1000;
+
+export const saveArtifactContentResponseWarningsItemPointerMax = 1000;
+
+export const saveArtifactContentResponseWarningsItemMessageMax = 2000;
+
+export const saveArtifactContentResponseWarningsItemFileMax = 1000;
+
+export const saveArtifactContentResponseWarningsMax = 20;
+
 export const SaveArtifactContentResponse = zod
   .object({
     artifact: zod
@@ -1153,6 +1222,55 @@ export const SaveArtifactContentResponse = zod
           .describe("Whether it is the artifact's current version."),
       })
       .describe("One saved version of an artifact. It never changes."),
+    warnings: zod
+      .array(
+        zod
+          .object({
+            path: zod
+              .string()
+              .max(saveArtifactContentResponseWarningsItemPathMax)
+              .describe(
+                "Where, as a JSON path such as slides[3].blocks[0].src. Empty for the content itself.",
+              ),
+            pointer: zod
+              .string()
+              .max(saveArtifactContentResponseWarningsItemPointerMax)
+              .describe(
+                "The same place as a JSON Pointer (RFC 6901), for a JSON Patch that fixes it.",
+              ),
+            message: zod
+              .string()
+              .max(saveArtifactContentResponseWarningsItemMessageMax)
+              .describe("What is wrong there."),
+            file: zod
+              .string()
+              .max(saveArtifactContentResponseWarningsItemFileMax)
+              .optional()
+              .describe(
+                "For a page's build, the file it is in, by its path. A package's own file starts node_modules/.",
+              ),
+            line: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the line in file, counted from 1.",
+              ),
+            column: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the column on that line, counted from 1.",
+              ),
+          })
+          .describe("One problem with content, and where it is."),
+      )
+      .max(saveArtifactContentResponseWarningsMax)
+      .optional()
+      .describe(
+        "For a page, what its build warned about, at most 20, each in the page's own file by line and column where the build said where. The version is saved and the page works; a warning is something that is probably a mistake, such as a key written twice in one object. Absent when the build warned about nothing, and for every other kind.",
+      ),
   })
   .describe("An artifact after a write, and the version the write made.");
 
@@ -1261,6 +1379,16 @@ export const ApplyArtifactEditsBody = zod.object({
 export const applyArtifactEditsResponseArtifactTwoContentUrlMax = 4096;
 
 export const applyArtifactEditsResponseVersionBytesMin = 0;
+
+export const applyArtifactEditsResponseWarningsItemPathMax = 1000;
+
+export const applyArtifactEditsResponseWarningsItemPointerMax = 1000;
+
+export const applyArtifactEditsResponseWarningsItemMessageMax = 2000;
+
+export const applyArtifactEditsResponseWarningsItemFileMax = 1000;
+
+export const applyArtifactEditsResponseWarningsMax = 20;
 
 export const ApplyArtifactEditsResponse = zod
   .object({
@@ -1416,6 +1544,55 @@ export const ApplyArtifactEditsResponse = zod
           .describe("Whether it is the artifact's current version."),
       })
       .describe("One saved version of an artifact. It never changes."),
+    warnings: zod
+      .array(
+        zod
+          .object({
+            path: zod
+              .string()
+              .max(applyArtifactEditsResponseWarningsItemPathMax)
+              .describe(
+                "Where, as a JSON path such as slides[3].blocks[0].src. Empty for the content itself.",
+              ),
+            pointer: zod
+              .string()
+              .max(applyArtifactEditsResponseWarningsItemPointerMax)
+              .describe(
+                "The same place as a JSON Pointer (RFC 6901), for a JSON Patch that fixes it.",
+              ),
+            message: zod
+              .string()
+              .max(applyArtifactEditsResponseWarningsItemMessageMax)
+              .describe("What is wrong there."),
+            file: zod
+              .string()
+              .max(applyArtifactEditsResponseWarningsItemFileMax)
+              .optional()
+              .describe(
+                "For a page's build, the file it is in, by its path. A package's own file starts node_modules/.",
+              ),
+            line: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the line in file, counted from 1.",
+              ),
+            column: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the column on that line, counted from 1.",
+              ),
+          })
+          .describe("One problem with content, and where it is."),
+      )
+      .max(applyArtifactEditsResponseWarningsMax)
+      .optional()
+      .describe(
+        "For a page, what its build warned about, at most 20, each in the page's own file by line and column where the build said where. The version is saved and the page works; a warning is something that is probably a mistake, such as a key written twice in one object. Absent when the build warned about nothing, and for every other kind.",
+      ),
   })
   .describe("An artifact after a write, and the version the write made.");
 
@@ -1519,6 +1696,16 @@ export const ApplyArtifactPatchBody = zod.object({
 export const applyArtifactPatchResponseArtifactTwoContentUrlMax = 4096;
 
 export const applyArtifactPatchResponseVersionBytesMin = 0;
+
+export const applyArtifactPatchResponseWarningsItemPathMax = 1000;
+
+export const applyArtifactPatchResponseWarningsItemPointerMax = 1000;
+
+export const applyArtifactPatchResponseWarningsItemMessageMax = 2000;
+
+export const applyArtifactPatchResponseWarningsItemFileMax = 1000;
+
+export const applyArtifactPatchResponseWarningsMax = 20;
 
 export const ApplyArtifactPatchResponse = zod
   .object({
@@ -1674,6 +1861,55 @@ export const ApplyArtifactPatchResponse = zod
           .describe("Whether it is the artifact's current version."),
       })
       .describe("One saved version of an artifact. It never changes."),
+    warnings: zod
+      .array(
+        zod
+          .object({
+            path: zod
+              .string()
+              .max(applyArtifactPatchResponseWarningsItemPathMax)
+              .describe(
+                "Where, as a JSON path such as slides[3].blocks[0].src. Empty for the content itself.",
+              ),
+            pointer: zod
+              .string()
+              .max(applyArtifactPatchResponseWarningsItemPointerMax)
+              .describe(
+                "The same place as a JSON Pointer (RFC 6901), for a JSON Patch that fixes it.",
+              ),
+            message: zod
+              .string()
+              .max(applyArtifactPatchResponseWarningsItemMessageMax)
+              .describe("What is wrong there."),
+            file: zod
+              .string()
+              .max(applyArtifactPatchResponseWarningsItemFileMax)
+              .optional()
+              .describe(
+                "For a page's build, the file it is in, by its path. A package's own file starts node_modules/.",
+              ),
+            line: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the line in file, counted from 1.",
+              ),
+            column: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the column on that line, counted from 1.",
+              ),
+          })
+          .describe("One problem with content, and where it is."),
+      )
+      .max(applyArtifactPatchResponseWarningsMax)
+      .optional()
+      .describe(
+        "For a page, what its build warned about, at most 20, each in the page's own file by line and column where the build said where. The version is saved and the page works; a warning is something that is probably a mistake, such as a key written twice in one object. Absent when the build warned about nothing, and for every other kind.",
+      ),
   })
   .describe("An artifact after a write, and the version the write made.");
 
@@ -2118,6 +2354,16 @@ export const restoreArtifactVersionResponseArtifactTwoContentUrlMax = 4096;
 
 export const restoreArtifactVersionResponseVersionBytesMin = 0;
 
+export const restoreArtifactVersionResponseWarningsItemPathMax = 1000;
+
+export const restoreArtifactVersionResponseWarningsItemPointerMax = 1000;
+
+export const restoreArtifactVersionResponseWarningsItemMessageMax = 2000;
+
+export const restoreArtifactVersionResponseWarningsItemFileMax = 1000;
+
+export const restoreArtifactVersionResponseWarningsMax = 20;
+
 export const RestoreArtifactVersionResponse = zod
   .object({
     artifact: zod
@@ -2272,6 +2518,55 @@ export const RestoreArtifactVersionResponse = zod
           .describe("Whether it is the artifact's current version."),
       })
       .describe("One saved version of an artifact. It never changes."),
+    warnings: zod
+      .array(
+        zod
+          .object({
+            path: zod
+              .string()
+              .max(restoreArtifactVersionResponseWarningsItemPathMax)
+              .describe(
+                "Where, as a JSON path such as slides[3].blocks[0].src. Empty for the content itself.",
+              ),
+            pointer: zod
+              .string()
+              .max(restoreArtifactVersionResponseWarningsItemPointerMax)
+              .describe(
+                "The same place as a JSON Pointer (RFC 6901), for a JSON Patch that fixes it.",
+              ),
+            message: zod
+              .string()
+              .max(restoreArtifactVersionResponseWarningsItemMessageMax)
+              .describe("What is wrong there."),
+            file: zod
+              .string()
+              .max(restoreArtifactVersionResponseWarningsItemFileMax)
+              .optional()
+              .describe(
+                "For a page's build, the file it is in, by its path. A package's own file starts node_modules/.",
+              ),
+            line: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the line in file, counted from 1.",
+              ),
+            column: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the column on that line, counted from 1.",
+              ),
+          })
+          .describe("One problem with content, and where it is."),
+      )
+      .max(restoreArtifactVersionResponseWarningsMax)
+      .optional()
+      .describe(
+        "For a page, what its build warned about, at most 20, each in the page's own file by line and column where the build said where. The version is saved and the page works; a warning is something that is probably a mistake, such as a key written twice in one object. Absent when the build warned about nothing, and for every other kind.",
+      ),
   })
   .describe("An artifact after a write, and the version the write made.");
 
@@ -2454,6 +2749,16 @@ export const duplicateArtifactResponseArtifactTwoContentUrlMax = 4096;
 
 export const duplicateArtifactResponseVersionBytesMin = 0;
 
+export const duplicateArtifactResponseWarningsItemPathMax = 1000;
+
+export const duplicateArtifactResponseWarningsItemPointerMax = 1000;
+
+export const duplicateArtifactResponseWarningsItemMessageMax = 2000;
+
+export const duplicateArtifactResponseWarningsItemFileMax = 1000;
+
+export const duplicateArtifactResponseWarningsMax = 20;
+
 export const DuplicateArtifactResponse = zod
   .object({
     artifact: zod
@@ -2608,6 +2913,55 @@ export const DuplicateArtifactResponse = zod
           .describe("Whether it is the artifact's current version."),
       })
       .describe("One saved version of an artifact. It never changes."),
+    warnings: zod
+      .array(
+        zod
+          .object({
+            path: zod
+              .string()
+              .max(duplicateArtifactResponseWarningsItemPathMax)
+              .describe(
+                "Where, as a JSON path such as slides[3].blocks[0].src. Empty for the content itself.",
+              ),
+            pointer: zod
+              .string()
+              .max(duplicateArtifactResponseWarningsItemPointerMax)
+              .describe(
+                "The same place as a JSON Pointer (RFC 6901), for a JSON Patch that fixes it.",
+              ),
+            message: zod
+              .string()
+              .max(duplicateArtifactResponseWarningsItemMessageMax)
+              .describe("What is wrong there."),
+            file: zod
+              .string()
+              .max(duplicateArtifactResponseWarningsItemFileMax)
+              .optional()
+              .describe(
+                "For a page's build, the file it is in, by its path. A package's own file starts node_modules/.",
+              ),
+            line: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the line in file, counted from 1.",
+              ),
+            column: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the column on that line, counted from 1.",
+              ),
+          })
+          .describe("One problem with content, and where it is."),
+      )
+      .max(duplicateArtifactResponseWarningsMax)
+      .optional()
+      .describe(
+        "For a page, what its build warned about, at most 20, each in the page's own file by line and column where the build said where. The version is saved and the page works; a warning is something that is probably a mistake, such as a key written twice in one object. Absent when the build warned about nothing, and for every other kind.",
+      ),
   })
   .describe("An artifact after a write, and the version the write made.");
 

@@ -419,6 +419,13 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
       await page.getByText("Restored v2 as v4").waitFor();
       await page.getByRole("button", { name: /Version 4 of 4/ }).waitFor();
       expect(await page.getByText("You're looking at").count()).toBe(0);
+      // FOUND IN THE END-TO-END RUN: the line under the stepper said "Restored v2 · Restored version
+      // 2". The restore is said once.
+      const line = await inViewer(page)
+        .locator("[data-slot=artifact-version-bar] p")
+        .textContent();
+      expect(line).toContain("Restored version 2");
+      expect(line).not.toContain("Restored v2");
       const restore = (await asks(page)).find((one) =>
         one.path.endsWith("/versions/2/restore"),
       );
@@ -691,6 +698,48 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
     }
   }, 90_000);
 
+  /*
+   * FOUND IN THE END-TO-END RUN. A document's text, a deck's slide, a dashboard's cards and a sheet's
+   * table were drawn hard against the panel's left and right edges, with no gutter, unlike the
+   * toolbar and the tabs above them.
+   */
+  test("typed content sits inside the viewer with room around it, not against its edges", async () => {
+    for (const [id, text] of [
+      [DASHBOARD_ID, "Deals by stage"],
+      [PLAN_ID, "Q3 launch plan"],
+    ] as const) {
+      const { page } = await open({
+        entry: "conversation",
+        path: conversation(`?artifact=${id}`),
+        theme: "light",
+        window: WIDE,
+        ready: (one) => inViewer(one).getByText(text).first().waitFor(),
+      });
+      try {
+        const inset = await page.evaluate(() => {
+          const viewer = document
+            .querySelector("[data-slot=artifact-viewer]")
+            ?.getBoundingClientRect();
+          const content = document
+            .querySelector(
+              "[data-slot=artifact-viewer] :is([data-slot=artifact-document],[data-slot=artifact-dashboard])",
+            )
+            ?.getBoundingClientRect();
+          if (!viewer || !content) return null;
+          return {
+            left: content.left - viewer.left,
+            right: viewer.right - content.right,
+          };
+        });
+        expect(inset).not.toBeNull();
+        expect(inset?.left ?? 0).toBeGreaterThanOrEqual(12);
+        expect(inset?.right ?? 0).toBeGreaterThanOrEqual(12);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
+
   test("full screen, from the panel's menu", async () => {
     const { page } = await open({
       entry: "app",
@@ -733,6 +782,35 @@ describe.skipIf(!asked)("the artifacts host", () => {
       expect(
         await page.getByRole("button", { name: "Previous version" }).count(),
       ).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  /*
+   * FOUND IN THE END-TO-END RUN. Somebody in the organization who opened a link to an artifact shared
+   * with them, on the artifacts host where the app's sign-in never reaches, got "Couldn't load this
+   * artifact" and a box for an invitation's code, and no way at all to sign in.
+   */
+  test("somebody signed out who isn't let in is offered Sign in, which starts the hand-off from the app", async () => {
+    const { page } = await open({
+      entry: "app",
+      path: `/${PLAN_ID}?outside=1`,
+      host: true,
+      unnamed: true,
+      theme: "light",
+      window: WIDE,
+      ready: (one) => one.getByLabel("Were you sent a code?").waitFor(),
+    });
+    try {
+      // An address the browser follows (Base UI's Button drawn as an <a>), named Sign in.
+      const signIn = page.locator("a", { hasText: /^Sign in$/ });
+      expect(await signIn.count()).toBeGreaterThan(0);
+      const expected = `/api/auth/artifacts-host/start?to=${encodeURIComponent(`/${PLAN_ID}`)}`;
+      for (const href of await signIn.evaluateAll((links) =>
+        links.map((link) => link.getAttribute("href")),
+      ))
+        expect(href).toBe(expected);
     } finally {
       await page.close();
     }
@@ -1156,6 +1234,33 @@ const SCREENS: Screen[] = [
     entry: "app",
     path: `/artifacts/Zx3Ty8Wq1Pk6Lm2Nb7Vc4D`,
     ready: (page) => inViewer(page).getByText("Highlights").first().waitFor(),
+  },
+  // A person's cream theme on the deck and the dashboard: the content takes it, the viewer doesn't.
+  {
+    name: "panel-themed-slides",
+    entry: "app",
+    path: `/artifacts?themed=1&artifact=Zx3Ty8Wq1Pk6Lm2Nb7Vc4D`,
+    ready: (page) => inViewer(page).getByText("Board update").first().waitFor(),
+  },
+  {
+    name: "full-screen-themed-slides",
+    entry: "app",
+    path: `/artifacts/Zx3Ty8Wq1Pk6Lm2Nb7Vc4D?themed=1`,
+    ready: (page) => inViewer(page).getByText("Board update").first().waitFor(),
+  },
+  {
+    name: "panel-themed-dashboard",
+    entry: "app",
+    path: `/artifacts?themed=1&artifact=${DASHBOARD_ID}`,
+    ready: (page) =>
+      inViewer(page).getByText("Deals by stage").first().waitFor(),
+  },
+  {
+    name: "full-screen-themed-dashboard",
+    entry: "app",
+    path: `/artifacts/${DASHBOARD_ID}?themed=1`,
+    ready: (page) =>
+      inViewer(page).getByText("Deals by stage").first().waitFor(),
   },
   {
     name: "host-outside-public",

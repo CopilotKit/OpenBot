@@ -5,11 +5,11 @@ import {
   IconPresentation,
   IconSitemap,
   IconTable,
-  type TablerIcon,
-} from "@tabler/icons-react";
+  type Icon,
+} from "@/components/icons";
 import type { ArtifactKind } from "@/lib/artifacts/queries";
 
-const ICONS: Record<ArtifactKind, TablerIcon> = {
+const ICONS: Record<ArtifactKind, Icon> = {
   document: IconFileText,
   slides: IconPresentation,
   dashboard: IconLayoutDashboard,
@@ -19,7 +19,7 @@ const ICONS: Record<ArtifactKind, TablerIcon> = {
 };
 
 /** The Tabler icon for a kind. A kind this app doesn't know yet is drawn as a page. */
-export function kindIcon(kind: string): TablerIcon {
+export function kindIcon(kind: string): Icon {
   return ICONS[kind as ArtifactKind] ?? IconAppWindow;
 }
 

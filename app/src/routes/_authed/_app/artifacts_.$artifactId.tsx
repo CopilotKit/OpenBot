@@ -1,4 +1,4 @@
-import { IconChevronLeft } from "@tabler/icons-react";
+import { IconChevronLeft } from "@/components/icons";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { z } from "zod";
 import { versionSearch } from "@/components/artifacts/artifact-panel";

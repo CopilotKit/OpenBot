@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
-import { artifactRecord, ME } from "./artifact-tool-cards.data";
+import { artifactRecord, ME, versionContent } from "./artifact-tool-cards.data";
 import { still } from "./page-still";
 import { apiTask } from "./task-report-chip.data";
 
@@ -165,7 +165,7 @@ async function open(engine: string, theme: Theme, width: number) {
             createdAt: "2026-11-30T09:58:00.000Z",
             restoredFrom: null,
           },
-          content: { markdown: "# Q4 launch plan\n\nShip onboarding v2." },
+          content: versionContent(read[1]),
         },
       });
     if (read?.[1])
@@ -203,6 +203,8 @@ async function look(page: Page) {
   return page.evaluate(() => {
     const slots = [
       "artifact-card",
+      "artifact-rename",
+      "artifact-build-warnings",
       "artifact-list",
       "artifact-versions",
       "artifact-share",
@@ -287,14 +289,17 @@ describe.skipIf(!asked)("a Bot's artifact cards in its conversation", () => {
             }
             expect(await look(page)).toEqual({
               counts: {
-                // Made, edited, a deck updated, restored, read.
-                "artifact-card": 5,
+                // Made, edited, a deck updated, restored, a page built with warnings, read.
+                "artifact-card": 6,
+                "artifact-rename": 1,
+                "artifact-build-warnings": 1,
                 "artifact-list": 2,
                 "artifact-versions": 1,
                 "artifact-share": 2,
                 "artifact-export": 1,
-                // The stale write, the two edits, the patch, and the two shares not made.
-                "artifact-notice": 6,
+                // The stale write, the two edits, the patch, the two shares not made, and the
+                // rename that wasn't allowed.
+                "artifact-notice": 7,
               },
               outside: 0,
               spilled: [],

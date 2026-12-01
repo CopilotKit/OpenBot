@@ -1,4 +1,4 @@
-import { IconGitCompare } from "@tabler/icons-react";
+import { IconGitCompare } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import {
