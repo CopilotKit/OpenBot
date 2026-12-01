@@ -8,6 +8,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **See which app the Bot is using, and reopen its steps after it answers.** Running app steps
+  show the app and the action. Finished steps fold into one line above the answer. Replies also
+  get clearer headings, lighter tables, labeled charts and a Copy button closer to the text.
+  Generated charts and tables show their shape while data arrives and fill in as values stream.
 - **Going back to a conversation replays only what is new.** Each visit to a conversation joined
   its thread with nothing to go on, and the gateway replayed every run of it from the start, about
   42 KB a run. The app now keeps each conversation's agent while you are elsewhere (the 20 opened
