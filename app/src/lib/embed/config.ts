@@ -7,6 +7,7 @@
  */
 export type EmbedConfig = {
   apiBaseUrl: string;
+  /** A stable function reference: a new one is a new configuration (`configureEmbed`). */
   getAssertion: () => Promise<string>;
   onSignedOut?: () => void;
 };
@@ -52,6 +53,16 @@ function changes(next: EmbedConfig): boolean {
   );
 }
 
+/**
+ * Embed the app: where the OpenBot server is, how to ask the host for an assertion, and what to call
+ * when the person signs out here.
+ *
+ * `getAssertion` MUST BE A STABLE FUNCTION REFERENCE: defined once, not a new arrow function on each
+ * call or render. A different `getAssertion` (or a different `apiBaseUrl` origin) is a new
+ * configuration, and a new configuration lifts a sign-out, so the next request would sign the
+ * person straight back in. Calling again with the same server and the same `getAssertion` changes
+ * nothing, whatever `onSignedOut` is (docs/configuration.md, "Embedded sign-in").
+ */
 export function configureEmbed(c: EmbedConfig): void {
   assertOrigin(c.apiBaseUrl);
   const changed = changes(c);

@@ -747,7 +747,11 @@ OpenBot refuses to start when the settings break one of three rules. The JWKS UR
 `401`, it asks `getAssertion` for a fresh token and renews, once per page visit, never on a link
 hover. When the person signs out inside OpenBot, the app calls `onSignedOut`, stays on the host page
 and says they are signed out. It asks for no more tokens until the host page loads again or calls
-`configureEmbed` again. A conversation-events socket that closes before it opens renews once and
+`configureEmbed` with a different `apiBaseUrl` or a different `getAssertion` function. Pass the same
+`getAssertion` function every time, defined once rather than as a new arrow function on each render:
+a new function counts as a new configuration and ends the sign-out, so the next request signs the
+person back in. Calling `configureEmbed` again with the same `apiBaseUrl` and `getAssertion` changes
+nothing. A conversation-events socket that closes before it opens renews once and
 reconnects. **Native apps and devices** skip the
 cookie and send `Authorization: Bearer <token>` to `/api/v2` and `/api/copilotkit`.
 
