@@ -318,6 +318,7 @@ paths:
   /api/v2/organizations/{organizationId}/bots/{botId}/grants/{grantId}: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1grants~1{grantId}' }
   /api/v2/organizations/{organizationId}/bots/{botId}/apps: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1apps' }
   /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1apps~1{appId}' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/read: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1apps~1{appId}~1read' }
   /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/give: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1apps~1{appId}~1give' }
   /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/take-back: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1apps~1{appId}~1take-back' }
   /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/approve: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1apps~1{appId}~1approve' }
@@ -549,6 +550,7 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/learning-review: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1learning-review' }
   /api/v2/organizations/{organizationId}/people/{personId}/learning-proposals: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1learning-proposals' }
   /api/v2/organizations/{organizationId}/people/{personId}/recording-titles: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1recording-titles' }
+  /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1recording-titles~1read' }
   /api/v2/organizations/{organizationId}/people/{personId}/learned-skills/{skillName}: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1learned-skills~1{skillName}' }
   /api/v2/organizations/{organizationId}/people/{personId}/learned-skills/{skillName}/share: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1learned-skills~1{skillName}~1share' }
   /api/v2/organizations/{organizationId}/settings/learning/proposals: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1learning~1proposals' }

@@ -10,6 +10,7 @@ import type {
   AppTeamGrantsInput,
   BotApp,
   BotAppActionsInput,
+  BotAppActionsRead,
   BotAppGiven,
   BotAppPage,
   BotAppTakenBack,
@@ -183,6 +184,27 @@ export const getListBotAppsResponseMock = (): BotAppPage => ({
 });
 
 export const getGetBotAppResponseMock = (): BotApp => ({
+  id: "notion",
+  title: "Notion",
+  logo: null,
+  source: "catalogue",
+  account: "personal",
+  connect: "oauth",
+  state: "not_connected",
+  unavailable: null,
+  accountHolder: "you",
+  asksFirst: false,
+  granted: true,
+  ownerGrants: "any",
+  givenByOwner: false,
+  needsConnect: false,
+  connectedAt: null,
+  requestKind: null,
+  pendingRequest: null,
+  restrictedBy: null,
+});
+
+export const getReadBotAppResponseMock = (): BotApp => ({
   id: "notion",
   title: "Notion",
   logo: null,
@@ -540,6 +562,45 @@ export const getGetBotAppMockHandler = (
   );
 };
 
+export const getReadBotAppMockHandler = (
+  overrideResponse?:
+    | BotApp
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; botId: string; appId: string },
+            BotAppActionsRead
+          >
+        >[0],
+      ) => Promise<BotApp> | BotApp),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; botId: string; appId: string },
+    BotAppActionsRead
+  >(
+    "*/api/v2/organizations/:organizationId/bots/:botId/apps/:appId/read",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; botId: string; appId: string },
+          BotAppActionsRead
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReadBotAppResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGiveBotAppMockHandler = (
   overrideResponse?:
     | BotAppGiven
@@ -763,6 +824,7 @@ export const getBotGrantsMock = () => [
   getDeleteBotGrantMockHandler(),
   getListBotAppsMockHandler(),
   getGetBotAppMockHandler(),
+  getReadBotAppMockHandler(),
   getGiveBotAppMockHandler(),
   getTakeBackBotAppMockHandler(),
   getApproveBotAppMockHandler(),
