@@ -171,7 +171,7 @@ function SignScreen() {
       setError(
         failureOf(
           caughtError,
-          "No company sign-in is set up for that address.",
+          "No company sign-in is set up for that address. Check the address, or ask an admin to set it up.",
         ),
       );
       setOpening(null);

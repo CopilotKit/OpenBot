@@ -136,7 +136,7 @@ export function TeamApprovalSettings() {
                     : guidance.error
                       ? loadFailure(
                           guidance.error,
-                          "Couldn't load the guidance.",
+                          "Couldn't load the guidance. Try again in a moment.",
                         )
                       : (guidance.data ??
                         "None. Tell the reviewer what your organization needs a person for.")}

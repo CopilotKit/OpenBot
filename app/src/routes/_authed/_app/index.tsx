@@ -567,7 +567,7 @@ function RouteComponent() {
                       >
                         {loadFailure(
                           agentsError,
-                          "Couldn't load the Bots shared with you.",
+                          "Couldn't load the Bots shared with you. Try again in a moment.",
                         )}
                       </EmptyTitle>
                     </EmptyHeader>

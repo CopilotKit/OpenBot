@@ -68,7 +68,7 @@ export function ArtifactCard({
   // Only not found means gone. A refusal is the sign-in's, said as such (lib/artifacts/refusal.ts).
   const refused = artifactReadRefused(record.error);
   const unopenable = artifactGone(record.error)
-    ? `“${artifact.title}” was deleted, or it isn't shared with you any more.`
+    ? `“${artifact.title}” was deleted, or it isn't shared with you any more. Ask its owner to share it again.`
     : refused;
   const title = record.data?.title ?? artifact.title;
   const newer =

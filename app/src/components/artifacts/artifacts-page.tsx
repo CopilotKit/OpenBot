@@ -218,7 +218,10 @@ export function ArtifactsPage({
       {list.isPending ? null : list.error && !artifacts ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {artifactReadRefused(list.error) ??
-            loadFailure(list.error, "Couldn't load your artifacts.")}
+            loadFailure(
+              list.error,
+              "Couldn't load your artifacts. Try again in a moment.",
+            )}
         </p>
       ) : !artifacts || artifacts.length === 0 ? (
         narrowed ? (

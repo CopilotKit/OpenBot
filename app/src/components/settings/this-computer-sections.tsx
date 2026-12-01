@@ -74,7 +74,7 @@ export function ThisComputerSections() {
   if (!data)
     return (
       <p className="text-destructive text-sm" role="alert">
-        Could not read what OpenBot runs on this computer.
+        Couldn't read what OpenBot runs on this computer. Try again in a moment.
       </p>
     );
   const isMeasured = measured.data !== undefined;
