@@ -1349,6 +1349,13 @@ Teams. They are read from `GET /api/v2/organizations/{organizationId}/setup-chec
 | `agent-langgraph-ts` | 4215                       | `LANGGRAPH_TS_PORT` |
 | `supervisor`      | 4500 host / 4300 container | `SUPERVISOR_PORT` |
 | PostgreSQL        | 5432                       | `POSTGRES_PORT`   |
+| artifacts host    | none (OpenBot Desktop: 3011) | `ARTIFACTS_PORT` |
+
+`ARTIFACTS_PORT` is the artifacts host on this machine: a second port of the `server` service,
+published on 127.0.0.1 only, where an artifact's page is served sandboxed for the app to frame.
+`docker-compose.yml` names it to the server as `ARTIFACTS_PUBLIC_HOST=127.0.0.1:<port>`, so a page
+always runs on another origin than the app's. A single-user OpenBot refuses any artifacts host that
+isn't loopback. Unset, there is no artifacts host and pages aren't framed.
 
 Set these in `.env` or in the environment. `docker-compose.yml` publishes on them and
 `scripts/start.sh` reads the same names to decide where to look, so one setting moves a service and

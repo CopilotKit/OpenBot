@@ -723,6 +723,43 @@ test("publishes every service that holds a secret on loopback only", () => {
       expect(["127.0.0.1:", "[::1]:"]).toContain(mapping[1]);
     }
   }
+  // The artifacts host's, which has no default port: on 127.0.0.1 alone.
+  expect(
+    [...compose.matchAll(/^\s*- "([^"\n]*?)\$\{ARTIFACTS_PORT-\}:3001"/gm)].map(
+      (mapping) => mapping[1],
+    ),
+  ).toEqual(["127.0.0.1:"]);
+});
+
+/**
+ * An artifact's page is served from the artifacts host and framed by the app. OpenBot Desktop gave
+ * the server no artifacts host, so every page read "This page can't be shown here". It names
+ * ARTIFACTS_PORT, and the file makes the host from it: 127.0.0.1 and that port, published to the
+ * same server, so it is another origin than the app's and nothing but this machine can open it.
+ * Without ARTIFACTS_PORT (`scripts/start.sh`) there is no artifacts host, as before.
+ */
+test("serves artifacts from a loopback port of their own where ARTIFACTS_PORT names one", () => {
+  type Port = { host_ip?: string; published?: string; target?: number };
+  const server = (env: Record<string, string>) =>
+    (
+      runComposeConfig(env).services as Record<
+        string,
+        { environment: Record<string, string>; ports?: Port[] }
+      >
+    ).server;
+  const desktop = server({ ARTIFACTS_PORT: "3011", APP_PORT: "3010" });
+  expect(desktop?.environment.ARTIFACTS_PUBLIC_HOST).toBe("127.0.0.1:3011");
+  expect(
+    (desktop?.ports ?? []).filter((port) => port.published === "3011"),
+  ).toEqual([
+    expect.objectContaining({
+      host_ip: "127.0.0.1",
+      published: "3011",
+      target: 3001,
+    }),
+  ]);
+  const checkout = server({});
+  expect(checkout?.environment.ARTIFACTS_PUBLIC_HOST ?? "").toBe("");
 });
 
 /**
@@ -1337,6 +1374,8 @@ test("gives the server container addresses, not the host's loopback", () => {
     AGENT_COMPUTER_URL: "http://agent-computer:4100",
   });
   for (const [name, value] of Object.entries(environment)) {
+    // The artifacts host is the one address here a browser opens, never one the server dials.
+    if (name === "ARTIFACTS_PUBLIC_HOST") continue;
     expect(`${name}=${value}`).not.toMatch(/localhost|127\.0\.0\.1|\[::1\]/);
   }
   // Production refuses `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS`, which a local OpenBot needs.
@@ -1440,6 +1479,8 @@ test("keeps artifacts in a versioned bucket the server waits for, on a store not
       ),
     ),
   ).toEqual({
+    // No artifacts host without ARTIFACTS_PORT (see the test below).
+    ARTIFACTS_PUBLIC_HOST: "",
     ARTIFACTS_STORE: "s3",
     ARTIFACTS_BUCKET: "openbot-artifacts",
     ARTIFACTS_PREFIX: "openbot/",

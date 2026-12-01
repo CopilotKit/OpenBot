@@ -1,7 +1,7 @@
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import useMeasure from "react-use-measure";
-import { ScaledThumbnail } from "@/components/artifacts/kinds/thumbnail";
 import { useDarkMode } from "@/components/artifacts/kinds/theme";
+import { ScaledThumbnail } from "@/components/artifacts/kinds/thumbnail";
 import { getDownloadArtifactAssetUrl } from "@/lib/api/generated/artifacts/artifacts";
 import type { ArtifactThumbnail } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
@@ -14,7 +14,9 @@ const SCREEN_WIDTH = 1280;
 const SCREEN_HEIGHT = 720;
 
 /**
- * The top of a page artifact, for a card or a list, filling its box from the top.
+ * A page artifact, for a card or a list: its whole 1280 by 720 screen, scaled to fit the box it is
+ * given and centred on the surface around it, as a deck's first slide is. Never cut: a card shorter
+ * than 16:9 shows all of the page's first screen, top to bottom.
  *
  * - Its still picture, when the server has made it (`thumbnail`): the light or the dark one, as
  *   the app is. Each is a file of the artifact, read through its asset route like any other.
@@ -53,7 +55,7 @@ export function PageGlimpse({
   const live = frameUrl ?? contentUrl;
 
   return (
-    <div className="absolute inset-0" data-slot="artifact-page-glimpse">
+    <FittedScreen>
       {live && (!picture || (ranFirst && !shown)) ? (
         <LiveFrame
           artifactId={artifactId}
@@ -65,7 +67,7 @@ export function PageGlimpse({
       {picture ? (
         <img
           alt=""
-          className="absolute inset-0 size-full bg-background object-cover object-top"
+          className="absolute inset-0 size-full bg-background object-contain"
           data-slot="artifact-page-thumbnail"
           decoding="async"
           draggable={false}
@@ -82,17 +84,49 @@ export function PageGlimpse({
         />
       ) : null}
       {!live && !picture ? (
-        <div className="[&_[data-mode=thumbnail]]:rounded-none [&_[data-mode=thumbnail]]:ring-0">
+        <div className="absolute inset-0 [&_[data-mode=thumbnail]]:h-full [&_[data-mode=thumbnail]]:rounded-none [&_[data-mode=thumbnail]]:ring-0">
           <ScaledThumbnail kind="page" width={720}>
             <SourceView files={files.slice(0, 1)} />
           </ScaledThumbnail>
         </div>
       ) : null}
+    </FittedScreen>
+  );
+}
+
+/**
+ * The page's 1280 by 720 screen, as large as fits the box whole, centred on the muted surface with
+ * the edge a deck's slide has on a card (`SlidesView`'s thumbnail): the same look for both kinds.
+ */
+function FittedScreen({ children }: { children: ReactNode }) {
+  const [measure, bounds] = useMeasure({ offsetSize: true });
+  const scale =
+    bounds.width && bounds.height
+      ? Math.min(bounds.width / SCREEN_WIDTH, bounds.height / SCREEN_HEIGHT)
+      : 0;
+  return (
+    <div
+      className="absolute inset-0 flex items-center justify-center bg-muted p-3"
+      data-slot="artifact-page-glimpse"
+    >
+      <div className="flex size-full items-center justify-center" ref={measure}>
+        <div
+          className="relative shrink-0 overflow-hidden rounded-sm bg-background shadow-sm ring-1 ring-border"
+          data-slot="artifact-page-screen"
+          style={{
+            width: SCREEN_WIDTH * scale,
+            height: SCREEN_HEIGHT * scale,
+            visibility: scale ? "visible" : "hidden",
+          }}
+        >
+          {children}
+        </div>
+      </div>
     </div>
   );
 }
 
-/** The page running at a 1280 by 720 screen, scaled to the box's width. */
+/** The page running at a 1280 by 720 screen, scaled to the screen's box. */
 function LiveFrame({
   artifactId,
   version,
