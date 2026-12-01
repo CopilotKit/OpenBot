@@ -819,6 +819,54 @@ pub fn sign_in_with_browser_now<R: tauri::Runtime>(
     connect_window_now(app, address, &metadata, opened, &next)
 }
 
+/**
+OpenBot's page, at the window's own origin, asks for one of its own addresses in the person's
+browser (`open_in_browser`): a hosted OpenBot's sign-in renewal, which leaves for OpenBot by
+CopilotKit's own sign-in and can't from the window. Opened only when `url` is on exactly the origin
+the window shows OpenBot at, over https, and asked from a page there (`from`). Never another host,
+never the relay's page, never with no window signed in.
+*/
+pub fn open_window_address_in_browser<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    from: Option<&tauri::Url>,
+    url: &str,
+) -> Result<(), String> {
+    let refused = |why: &str| {
+        log::warn!("[connect] the page's address was not opened in the browser: {why}");
+        Err("OpenBot can only open its own pages in your browser.".to_owned())
+    };
+    let Some(origin) = window_origin(app) else {
+        return refused("the window shows no OpenBot at its own origin");
+    };
+    if from
+        .map(|from| from.origin().ascii_serialization())
+        .as_deref()
+        != Some(origin.as_str())
+    {
+        return refused("asked from a page that is not the window's origin");
+    }
+    let Ok(asked) = reqwest::Url::parse(url) else {
+        return refused("not an address");
+    };
+    let secure = asked.scheme() == "https"
+        // The real app's tests run OpenBot on this computer, in a debug build only.
+        || (cfg!(debug_assertions)
+            && asked.scheme() == "http"
+            && asked
+                .host_str()
+                .is_some_and(|host| host == "127.0.0.1" || host == "[::1]"));
+    let plain = asked.username().is_empty() && asked.password().is_none();
+    if !secure || !plain || asked.origin().ascii_serialization() != origin {
+        return refused("not an address on the window's own origin over https");
+    }
+    log::info!(
+        "[connect] opening {}{} in the browser for the page",
+        openbot_desktop_lib::connected::host_of(&origin),
+        asked.path()
+    );
+    open_in_browser(asked.as_str())
+}
+
 /// Why OpenBot's page could not trade the code for the window's session (`window_sign_in_failed`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]

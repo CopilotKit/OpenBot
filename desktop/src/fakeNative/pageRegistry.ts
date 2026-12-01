@@ -31,6 +31,7 @@ export const PAGE_COMMANDS = [
   "plugin:openbot-desktop|notify",
   "plugin:openbot-desktop|onepassword_available",
   "plugin:openbot-desktop|onepassword_fill",
+  "plugin:openbot-desktop|open_in_browser",
   "plugin:openbot-desktop|open_logs",
   "plugin:openbot-desktop|prepare_ai_connection",
   "plugin:openbot-desktop|quit",

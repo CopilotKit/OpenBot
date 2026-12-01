@@ -326,6 +326,7 @@ mod connected_ipc {
             "set_organization",
             "sign_in_with_browser",
             "window_sign_in_failed",
+            "open_in_browser",
         ] {
             assert!(build.contains(&format!("\"{command}\",")), "{command}");
             assert!(

@@ -70,12 +70,13 @@ pub const PLUGIN: &str = "openbot-desktop";
 pub const QUIT_SHORTCUT_PAGE: &str = include_str!("quit-shortcut.js");
 
 /// The permissions a page needs for every command here.
-pub const PERMISSIONS: [&str; 45] = [
+pub const PERMISSIONS: [&str; 46] = [
     "openbot-desktop:allow-connection",
     "openbot-desktop:allow-sign-out",
     "openbot-desktop:allow-sign-in-refused",
     "openbot-desktop:allow-sign-in-with-browser",
     "openbot-desktop:allow-window-sign-in-failed",
+    "openbot-desktop:allow-open-in-browser",
     "openbot-desktop:allow-change-connection",
     "openbot-desktop:allow-set-organization",
     "openbot-desktop:allow-appearance",
@@ -249,6 +250,27 @@ pub async fn sign_in_with_browser<R: tauri::Runtime>(
         Some(kind) => format!("{kind}: {}", problem.said),
         None => problem.said,
     })
+}
+
+/**
+OpenBot's page, at the window's own origin, opens one of its own addresses in the person's browser:
+a hosted OpenBot's sign-in renewal (`<window origin>/api/auth/hosted/sign-in?returnTo=…`), which the
+window can't open itself. Refused unless the address is on exactly that origin, over https, and the
+page asking is there (`desktop_connected::open_window_address_in_browser`). An older Desktop has no
+such command, and the page renews in the window.
+*/
+#[tauri::command]
+pub async fn open_in_browser<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    webview: tauri::Webview<R>,
+    url: String,
+) -> Result<(), String> {
+    let from = webview.url().ok();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::desktop_connected::open_window_address_in_browser(&app, from.as_ref(), &url)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /**
@@ -736,6 +758,7 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             sign_in_refused,
             sign_in_with_browser,
             window_sign_in_failed,
+            open_in_browser,
             change_connection,
             set_organization,
             move_to_cloud,
@@ -777,7 +800,7 @@ mod tests {
     /// The two 1Password commands are the page's own, each with its permission, listed once.
     #[test]
     fn the_page_may_ask_the_two_1password_commands() {
-        assert_eq!(super::PERMISSIONS.len(), 45);
+        assert_eq!(super::PERMISSIONS.len(), 46);
         for permission in [
             "openbot-desktop:allow-onepassword-available",
             "openbot-desktop:allow-onepassword-fill",

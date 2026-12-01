@@ -193,6 +193,7 @@ fn window_shell() -> Connected {
             .invoke_handler(tauri::generate_handler![
                 desktop_page::sign_in_with_browser,
                 desktop_page::window_sign_in_failed,
+                desktop_page::open_in_browser,
                 desktop_page::sign_out,
                 desktop_page::sign_in_refused
             ])
@@ -525,6 +526,73 @@ fn the_pages_sign_in_goes_through_the_browser_and_back_to_the_page_it_was_on() {
         .ask(&page, "plugin:openbot-desktop|sign_in_with_browser")
         .expect("signed in");
     assert_eq!(fragment_of(&shell.window.url().unwrap())["next"], "/");
+}
+
+/**
+OpenBot's page at the window's own origin opens one of its own addresses in the person's browser
+(`open_in_browser`): a hosted sign-in renewal, which can't happen inside the window. Only an address
+on exactly that origin, asked from a page there. Another host, another port, a name and password,
+another scheme, the relay's page, and a window with no OpenBot at its own origin are all refused,
+and the browser is never opened for them.
+*/
+#[test]
+fn the_window_page_opens_only_its_own_origins_addresses_in_the_browser() {
+    let stand = WindowStand::new(true);
+    let address = window_stand_in(stand);
+    let shell = window_shell();
+    let (_browser, opened) = approving_browser();
+    let open = |from: &str, url: &str| {
+        shell.ask_with(
+            from,
+            "plugin:openbot-desktop|open_in_browser",
+            serde_json::json!({ "url": url }),
+        )
+    };
+    let renewal = format!("{address}/api/auth/hosted/sign-in?returnTo=%2Fsettings%3Fopenbot-renewed%3D1");
+
+    // No window signed in at OpenBot's own origin: nothing, from anywhere.
+    assert!(open(SETUP, &renewal).is_err());
+
+    shell
+        .ask_with(SETUP, "connect_to_openbot", serde_json::json!({ "address": address }))
+        .expect("connected");
+    let page = format!("{address}/settings");
+    let sign_ins = opened.lock().unwrap().len();
+
+    open(&page, &renewal).expect("its own address");
+    assert_eq!(opened.lock().unwrap().last(), Some(&renewal));
+    assert_eq!(opened.lock().unwrap().len(), sign_ins + 1);
+
+    let port = reqwest::Url::parse(&address).unwrap().port().unwrap();
+    for elsewhere in [
+        "https://evil.example/api/auth/hosted/sign-in".to_owned(),
+        format!("http://127.0.0.1:{}/api/auth/hosted/sign-in", port + 1),
+        format!("http://localhost:{port}/api/auth/hosted/sign-in"),
+        format!("http://user:pass@127.0.0.1:{port}/"),
+        "javascript:alert(1)".to_owned(),
+        "file:///etc/hosts".to_owned(),
+        "not an address".to_owned(),
+    ] {
+        let refused = open(&page, &elsewhere).expect_err(&elsewhere);
+        assert_eq!(
+            refused,
+            "OpenBot can only open its own pages in your browser.",
+            "{elsewhere}"
+        );
+    }
+    assert_eq!(opened.lock().unwrap().len(), sign_ins + 1, "opened another host");
+
+    // A page anywhere else may not ask, the setup window included (the ACL refuses it).
+    assert!(open(SETUP, &renewal).is_err());
+    assert!(open("https://evil.example/", &renewal).is_err());
+    // Nor the relay's page, though it holds the page's other commands.
+    desktop_connected::showing_for_test(shell.handle(), RELAY);
+    shell
+        .window
+        .navigate(format!("{RELAY}/settings").parse().unwrap())
+        .unwrap();
+    assert!(open(&format!("{RELAY}/settings"), &renewal).is_err());
+    assert_eq!(opened.lock().unwrap().len(), sign_ins + 1);
 }
 
 /**

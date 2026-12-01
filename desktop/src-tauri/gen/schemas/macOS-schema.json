@@ -3081,6 +3081,12 @@
           "markdownDescription": "Enables the onepassword_fill command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_in_browser command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-open-in-browser",
+          "markdownDescription": "Enables the open_in_browser command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_logs command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:allow-open-logs",
@@ -3349,6 +3355,12 @@
           "type": "string",
           "const": "openbot-desktop:deny-onepassword-fill",
           "markdownDescription": "Denies the onepassword_fill command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_in_browser command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-open-in-browser",
+          "markdownDescription": "Denies the open_in_browser command without any pre-configured scope."
         },
         {
           "description": "Denies the open_logs command without any pre-configured scope.",
