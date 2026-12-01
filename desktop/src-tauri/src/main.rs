@@ -663,10 +663,12 @@ fn network_then_back_end(
     Ok(())
 }
 
-/// How often, and how many times, Start asks whether the back end is ready again after OpenBot's
-/// machine restarted under it: five minutes, as the window waits for it.
-const BACK_END_AGAIN_EVERY: std::time::Duration = std::time::Duration::from_secs(3);
-const BACK_END_AGAIN_POLLS: usize = 100;
+/// How long Start asks whether the back end is ready again after OpenBot's machine restarted under
+/// it: five minutes, as the window waits for it. Each ask starts the bundled CLI, so the asks
+/// start about 3 s apart and spread out to 15-30 s: a few dozen at most, not a hundred.
+const BACK_END_AGAIN_FOR: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+const BACK_END_AGAIN_FIRST: std::time::Duration = std::time::Duration::from_secs(3);
+const BACK_END_AGAIN_CAP: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The back end OpenBot set up, started again and waited for. Nothing for a back end that is not
 /// OpenBot's: OpenBot never starts one it didn't set up.
@@ -682,15 +684,15 @@ fn back_end_after_machine_restart(root: &Path) -> Result<(), Problem> {
             let attempt = format!("after-machine-restart-{:016x}", rand::random::<u64>());
             local_eval::run_installed(&attempt, action, &stack)
         },
-        &mut || std::thread::sleep(BACK_END_AGAIN_EVERY),
-        BACK_END_AGAIN_POLLS,
+        &mut std::thread::sleep,
+        BACK_END_AGAIN_FOR,
     )
 }
 
 fn back_end_started_again(
     mut call: impl FnMut(local_eval::Action) -> Result<local_eval::Report, local_eval::Failure>,
-    pause: &mut dyn FnMut(),
-    polls: usize,
+    pause: &mut dyn FnMut(std::time::Duration),
+    for_at_most: std::time::Duration,
 ) -> Result<(), Problem> {
     let failed = |detail: String| {
         Problem::with(
@@ -706,8 +708,11 @@ fn back_end_started_again(
             started.outcome, started.reason
         )));
     }
-    let mut last = String::from("no status yet");
-    for _ in 0..polls {
+    let mut last: String;
+    let mut backoff =
+        openbot_desktop_lib::backoff::Backoff::new(BACK_END_AGAIN_FIRST, BACK_END_AGAIN_CAP);
+    let mut waited = std::time::Duration::ZERO;
+    loop {
         match call(local_eval::Action::Status) {
             Ok(report)
                 if report.readiness == local_eval::Readiness::Ready
@@ -719,7 +724,12 @@ fn back_end_started_again(
             Ok(report) => last = format!("{:?}", report.readiness),
             Err(failure) => last = format!("{failure:?}"),
         }
-        pause();
+        if waited >= for_at_most {
+            break;
+        }
+        let wait = backoff.next_wait();
+        pause(wait);
+        waited += wait;
     }
     Err(failed(format!("local status: not ready, last {last}")))
 }
@@ -19761,8 +19771,8 @@ mod tests {
                             _ => back_end_report(Outcome::Completed, statuses.next().unwrap()),
                         })
                     },
-                    &mut || pauses += 1,
-                    BACK_END_AGAIN_POLLS,
+                    &mut |_| pauses += 1,
+                    BACK_END_AGAIN_FOR,
                 )
             },
         );
@@ -19801,14 +19811,47 @@ mod tests {
                     _ => back_end_report(Outcome::Completed, Readiness::Starting),
                 })
             },
-            &mut || {},
-            3,
+            &mut |_| {},
+            std::time::Duration::from_secs(9),
         )
         .unwrap_err();
         assert_eq!(
             error.said,
             "OpenBot couldn't start again after reconnecting to the internet. Try Start again."
         );
+    }
+
+    /// A back end that stays starting after the machine restarted was asked every 3 s for five
+    /// minutes, a hundred starts of the bundled CLI. The asks now spread out from 3 s to 15-30 s,
+    /// over the same five minutes.
+    #[test]
+    fn a_back_end_that_stays_starting_is_asked_a_few_times_over_five_minutes() {
+        use local_eval::{Action, Outcome, Readiness};
+        let mut statuses = 0;
+        let mut waits = Vec::new();
+        let result = back_end_started_again(
+            |action| {
+                if action == Action::Status {
+                    statuses += 1;
+                }
+                Ok(back_end_report(Outcome::Completed, Readiness::Starting))
+            },
+            &mut |wait| waits.push(wait),
+            BACK_END_AGAIN_FOR,
+        );
+        assert!(result.is_err());
+        assert!(statuses <= 25, "{statuses} CLI starts in five minutes");
+        let waited: std::time::Duration = waits.iter().sum();
+        assert!(
+            waited >= BACK_END_AGAIN_FOR && waited < BACK_END_AGAIN_FOR + BACK_END_AGAIN_CAP,
+            "waited {waited:?}"
+        );
+        assert!(waits[0] <= BACK_END_AGAIN_FIRST);
+        assert!(waits
+            .iter()
+            .rev()
+            .take(5)
+            .all(|wait| *wait >= BACK_END_AGAIN_CAP / 2));
     }
 
     /// Box I: OpenBot's machine made again, the backend's cluster gone with the old one, and every
