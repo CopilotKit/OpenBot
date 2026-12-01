@@ -25,6 +25,26 @@
 @source "../node_modules/@streamdown/math/dist/*.js";
 
 /*
+ * When less motion is asked for, the menus, selects, popovers and tooltips keep their fade and lose
+ * their zoom and slide. tw-animate-css's classes set these in Tailwind's utilities layer, and a rule
+ * outside any layer wins over a layer, so no `!important` is needed.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    --tw-enter-scale: 1;
+    --tw-enter-translate-x: 0;
+    --tw-enter-translate-y: 0;
+    --tw-enter-rotate: 0;
+    --tw-exit-scale: 1;
+    --tw-exit-translate-x: 0;
+    --tw-exit-translate-y: 0;
+    --tw-exit-rotate: 0;
+  }
+}
+
+/*
  * A Bot's reply in a conversation, set by shadcn/typeset (`replyMarkdownComponents` in
  * lib/markdown.tsx draws the prose bare so typeset reaches it). Tuned for a chat column: the
  * conversation's size, the one its messages and the composer use, on every window (typeset would set
