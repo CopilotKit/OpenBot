@@ -5,6 +5,6 @@
 export interface ArtifactCollaborationSetting {
   /** Whether people see who else has an artifact open. */
   presence: boolean;
-  /** Whether pages in artifacts may use the viewer's connected apps, with the viewer's consent. */
+  /** Whether pages in artifacts may use the viewer's connected apps, with the viewer's consent. The same switch as the artifact policy's connected apps (Connected apps in artifacts): changing either changes both. */
   appsInPages: boolean;
 }

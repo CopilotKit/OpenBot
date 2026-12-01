@@ -982,7 +982,11 @@ components:
           description: Whether people see who else has an artifact open.
         appsInPages:
           type: boolean
-          description: Whether pages in artifacts may use the viewer's connected apps, with the viewer's consent.
+          description: >-
+            Whether pages in artifacts may use the viewer's connected apps, with
+            the viewer's consent. The same switch as the artifact policy's
+            connected apps (Connected apps in artifacts): changing either
+            changes both.
     UpdateArtifactCollaborationSettingRequest:
       type: object
       additionalProperties: false
