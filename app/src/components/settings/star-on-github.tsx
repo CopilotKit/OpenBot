@@ -1,6 +1,6 @@
 import { STAR_ON_GITHUB } from "@openbot/shared/notices";
-import { IconBrandGithub } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { IconBrandGithub } from "@/components/icons";
 import { OPENBOT_REPO_URL } from "@/components/star-prompt/star-prompt";
 import { buttonVariants } from "@/components/ui/button";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";

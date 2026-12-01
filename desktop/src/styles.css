@@ -3,13 +3,13 @@
  *
  * The values are OpenBot's tokens, written here from `tokens/src/scheme.ts` by
  * `bun run tokens:generate` rather than approximated, so the
- * window someone sets up in looks like the product it turns into: Inter, OpenBot's lavender frame
+ * window someone sets up in looks like the product it turns into: Figtree, OpenBot's lavender frame
  * with a white card on it, its near-black primary button, its periwinkle focus ring, its 10px radius
  * and its type scale (on a 15px base, as the app sets text). The app's shadcn names are kept as
  * written (`--background`, `--card`, `--muted-foreground`, ...) and the names these screens were
  * first written against are mapped onto them below, so every rule still reads one vocabulary.
  *
- * Inter is bundled (`@fontsource-variable`), not fetched: the window draws before anything
+ * Figtree is bundled (`@fontsource-variable`), not fetched: the window draws before anything
  * guarantees a network, and a first-run screen that falls back to the system face is not on brand.
  *
  * Light and dark follow the system through `prefers-color-scheme`, as the window's appearance does.
@@ -105,7 +105,8 @@
   --elevation-sm: var(--shadow-xs);
   --elevation-md: var(--shadow-sm);
 
-  --sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
+  /* Figtree covers Latin only: Cyrillic, Greek and other scripts fall to the system's face. */
+  --sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
   /* Machine output only (technical details, commands): the system's own monospace. */
   --mono:
     ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
@@ -2884,6 +2885,120 @@ p.move-key-none {
 /* A move that stopped: the reassurance first, then where it stopped. */
 .move-sheet > .move-safe {
   margin: 0 0 16px;
+}
+
+/*
+ * The 1Password window (`OnePasswordPicker`): its offers as the app's outline rows, a title over
+ * its host on the left and Choose on the right, a remembered one badged. Titles come from the
+ * person's vault and can be long, so they wrap rather than push Choose out of the row.
+ */
+.onepassword-offers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.onepassword-offer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "name choose"
+    "host choose";
+  align-items: center;
+  column-gap: 12px;
+  padding: 10px 12px 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--card);
+}
+
+.onepassword-offer-name {
+  grid-area: name;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+  font-size: var(--text-base);
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.onepassword-offer-host {
+  grid-area: host;
+  min-width: 0;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.onepassword-offer > button {
+  grid-area: choose;
+}
+
+/* "Remembered": the app's badge, in the chosen row's ring tint, as `.move-badge` is. */
+.onepassword-offer-remembered {
+  padding: 1px 8px;
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--ring) 14%, var(--card));
+  color: color-mix(in srgb, var(--ring) 70%, var(--text-primary));
+  font-size: var(--text-xs);
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* "Remember for {site}": the app's checkbox beside its label, not a full-width field. */
+.onepassword-remember {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: start;
+  margin: 16px 0 0;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--text-primary);
+}
+
+.onepassword-remember input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 2px 0 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.onepassword-remember input[type="checkbox"]:disabled {
+  cursor: default;
+}
+
+.onepassword-remember label {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+/* "Couldn't forget the login for {site}.": under the choices, in the destructive ink. */
+.onepassword-error {
+  margin: 16px 0 0;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--destructive);
+  overflow-wrap: anywhere;
+}
+
+/* The site in the lede is a whole address: it breaks anywhere rather than widen the card. */
+.onepassword-sheet .lede {
+  overflow-wrap: anywhere;
+}
+
+.onepassword-sheet .lede + .footnote {
+  margin: -12px 0 20px;
 }
 
 /*

@@ -66,6 +66,7 @@ import type {
   ServerErrorResponse,
   StartAiSignInHeaders,
   StartPersonalAiSignInHeaders,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -150,6 +151,7 @@ export const getGetModelCatalogueQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -197,6 +199,7 @@ export type GetModelCatalogueQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -207,6 +210,7 @@ export function useGetModelCatalogue<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -241,6 +245,7 @@ export function useGetModelCatalogue<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -275,6 +280,7 @@ export function useGetModelCatalogue<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -305,6 +311,7 @@ export function useGetModelCatalogue<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -382,6 +389,7 @@ export const getGetModelChoiceQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -435,6 +443,7 @@ export type GetModelChoiceQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | ConversationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -445,6 +454,7 @@ export function useGetModelChoice<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -476,6 +486,7 @@ export function useGetModelChoice<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -507,6 +518,7 @@ export function useGetModelChoice<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -534,6 +546,7 @@ export function useGetModelChoice<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -631,6 +644,7 @@ export const getReplaceModelChoiceMutationOptions = <
     | ModelChoiceForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -687,6 +701,7 @@ export type ReplaceModelChoiceMutationError =
   | ModelChoiceForbiddenResponse
   | ConversationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplaceModelChoiceMutationVariables = {
@@ -707,6 +722,7 @@ export const useReplaceModelChoice = <
     | ModelChoiceForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -761,6 +777,7 @@ export const getGetAiConnectionQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -805,6 +822,7 @@ export type GetAiConnectionQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -815,6 +833,7 @@ export function useGetAiConnection<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -848,6 +867,7 @@ export function useGetAiConnection<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -881,6 +901,7 @@ export function useGetAiConnection<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -910,6 +931,7 @@ export function useGetAiConnection<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -996,6 +1018,7 @@ export const getReplaceAiConnectionMutationOptions = <
     | OrganizationNotFoundResponse
     | AiConnectionFixedResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | CredentialsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1046,6 +1069,7 @@ export type ReplaceAiConnectionMutationError =
   | OrganizationNotFoundResponse
   | AiConnectionFixedResponse
   | AiConnectionRefusedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | CredentialsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1066,6 +1090,7 @@ export const useReplaceAiConnection = <
     | OrganizationNotFoundResponse
     | AiConnectionFixedResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | CredentialsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1143,6 +1168,7 @@ export const getDeleteAiConnectionMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | AiConnectionFixedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1191,6 +1217,7 @@ export type DeleteAiConnectionMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | AiConnectionFixedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteAiConnectionMutationVariables = {
@@ -1208,6 +1235,7 @@ export const useDeleteAiConnection = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | AiConnectionFixedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1274,6 +1302,7 @@ export const getGetPersonalAiConnectionQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1328,6 +1357,7 @@ export type GetPersonalAiConnectionQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | PersonNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1338,6 +1368,7 @@ export function useGetPersonalAiConnection<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1372,6 +1403,7 @@ export function useGetPersonalAiConnection<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1406,6 +1438,7 @@ export function useGetPersonalAiConnection<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1436,6 +1469,7 @@ export function useGetPersonalAiConnection<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1534,6 +1568,7 @@ export const getReplacePersonalAiConnectionMutationOptions = <
     | PersonNotFoundResponse
     | PersonalAiConnectionUnavailableResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1589,6 +1624,7 @@ export type ReplacePersonalAiConnectionMutationError =
   | PersonNotFoundResponse
   | PersonalAiConnectionUnavailableResponse
   | AiConnectionRefusedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplacePersonalAiConnectionMutationVariables = {
@@ -1609,6 +1645,7 @@ export const useReplacePersonalAiConnection = <
     | PersonNotFoundResponse
     | PersonalAiConnectionUnavailableResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1692,6 +1729,7 @@ export const getDeletePersonalAiConnectionMutationOptions = <
     | OwnOnlyResponse
     | PersonNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1745,6 +1783,7 @@ export type DeletePersonalAiConnectionMutationError =
   | OwnOnlyResponse
   | PersonNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeletePersonalAiConnectionMutationVariables = {
@@ -1763,6 +1802,7 @@ export const useDeletePersonalAiConnection = <
     | OwnOnlyResponse
     | PersonNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1853,6 +1893,7 @@ export const getStartPersonalAiSignInMutationOptions = <
     | PersonNotFoundResponse
     | PersonalAiConnectionUnavailableResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1908,6 +1949,7 @@ export type StartPersonalAiSignInMutationError =
   | PersonNotFoundResponse
   | PersonalAiConnectionUnavailableResponse
   | AiConnectionRefusedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type StartPersonalAiSignInMutationVariables = {
@@ -1928,6 +1970,7 @@ export const useStartPersonalAiSignIn = <
     | PersonNotFoundResponse
     | PersonalAiConnectionUnavailableResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1997,6 +2040,7 @@ export const getGetPersonalAiSignInQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | AiSignInNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2054,6 +2098,7 @@ export type GetPersonalAiSignInQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | AiSignInNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2064,6 +2109,7 @@ export function useGetPersonalAiSignIn<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | AiSignInNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2099,6 +2145,7 @@ export function useGetPersonalAiSignIn<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | AiSignInNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2134,6 +2181,7 @@ export function useGetPersonalAiSignIn<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | AiSignInNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2165,6 +2213,7 @@ export function useGetPersonalAiSignIn<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | AiSignInNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2266,6 +2315,7 @@ export const getFinishPersonalAiSignInMutationOptions = <
     | OwnOnlyResponse
     | AiSignInNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2321,6 +2371,7 @@ export type FinishPersonalAiSignInMutationError =
   | OwnOnlyResponse
   | AiSignInNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type FinishPersonalAiSignInMutationVariables = {
@@ -2341,6 +2392,7 @@ export const useFinishPersonalAiSignIn = <
     | OwnOnlyResponse
     | AiSignInNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2420,6 +2472,7 @@ export const getListAiConnectionsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2467,6 +2520,7 @@ export type ListAiConnectionsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2477,6 +2531,7 @@ export function useListAiConnections<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2511,6 +2566,7 @@ export function useListAiConnections<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2545,6 +2601,7 @@ export function useListAiConnections<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2575,6 +2632,7 @@ export function useListAiConnections<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2669,6 +2727,7 @@ export const getConnectAiConnectionMutationOptions = <
     | OrganizationNotFoundResponse
     | AiConnectionFixedResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | CredentialsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2719,6 +2778,7 @@ export type ConnectAiConnectionMutationError =
   | OrganizationNotFoundResponse
   | AiConnectionFixedResponse
   | AiConnectionRefusedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | CredentialsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -2739,6 +2799,7 @@ export const useConnectAiConnection = <
     | OrganizationNotFoundResponse
     | AiConnectionFixedResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | CredentialsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2823,6 +2884,7 @@ export const getRemoveAiConnectionMutationOptions = <
     | AdminOnlyResponse
     | AiConnectionNotFoundResponse
     | AiConnectionFixedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2876,6 +2938,7 @@ export type RemoveAiConnectionMutationError =
   | AdminOnlyResponse
   | AiConnectionNotFoundResponse
   | AiConnectionFixedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RemoveAiConnectionMutationVariables = {
@@ -2894,6 +2957,7 @@ export const useRemoveAiConnection = <
     | AdminOnlyResponse
     | AiConnectionNotFoundResponse
     | AiConnectionFixedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2977,6 +3041,7 @@ export const getMakeAiConnectionDefaultMutationOptions = <
     | AdminOnlyResponse
     | AiConnectionNotFoundResponse
     | AiConnectionNotReadyResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3030,6 +3095,7 @@ export type MakeAiConnectionDefaultMutationError =
   | AdminOnlyResponse
   | AiConnectionNotFoundResponse
   | AiConnectionNotReadyResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type MakeAiConnectionDefaultMutationVariables = {
@@ -3048,6 +3114,7 @@ export const useMakeAiConnectionDefault = <
     | AdminOnlyResponse
     | AiConnectionNotFoundResponse
     | AiConnectionNotReadyResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3130,6 +3197,7 @@ export const getStartAiSignInMutationOptions = <
     | OrganizationNotFoundResponse
     | AiConnectionFixedResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3179,6 +3247,7 @@ export type StartAiSignInMutationError =
   | OrganizationNotFoundResponse
   | AiConnectionFixedResponse
   | AiConnectionRefusedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type StartAiSignInMutationVariables = {
@@ -3198,6 +3267,7 @@ export const useStartAiSignIn = <
     | OrganizationNotFoundResponse
     | AiConnectionFixedResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3258,6 +3328,7 @@ export const getGetAiSignInQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AiSignInNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3303,6 +3374,7 @@ export type GetAiSignInQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | AiSignInNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -3313,6 +3385,7 @@ export function useGetAiSignIn<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AiSignInNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3343,6 +3416,7 @@ export function useGetAiSignIn<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AiSignInNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3373,6 +3447,7 @@ export function useGetAiSignIn<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AiSignInNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3399,6 +3474,7 @@ export function useGetAiSignIn<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AiSignInNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3491,6 +3567,7 @@ export const getFinishAiSignInMutationOptions = <
     | AdminOnlyResponse
     | AiSignInNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3545,6 +3622,7 @@ export type FinishAiSignInMutationError =
   | AdminOnlyResponse
   | AiSignInNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type FinishAiSignInMutationVariables = {
@@ -3564,6 +3642,7 @@ export const useFinishAiSignIn = <
     | AdminOnlyResponse
     | AiSignInNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3644,6 +3723,7 @@ export const getListPersonalAiConnectionsQueryOptions = <
     | OwnOnlyResponse
     | PersonNotFoundResponse
     | PersonalAiConnectionUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3700,6 +3780,7 @@ export type ListPersonalAiConnectionsQueryError =
   | OwnOnlyResponse
   | PersonNotFoundResponse
   | PersonalAiConnectionUnavailableResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -3711,6 +3792,7 @@ export function useListPersonalAiConnections<
     | OwnOnlyResponse
     | PersonNotFoundResponse
     | PersonalAiConnectionUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3747,6 +3829,7 @@ export function useListPersonalAiConnections<
     | OwnOnlyResponse
     | PersonNotFoundResponse
     | PersonalAiConnectionUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3783,6 +3866,7 @@ export function useListPersonalAiConnections<
     | OwnOnlyResponse
     | PersonNotFoundResponse
     | PersonalAiConnectionUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3815,6 +3899,7 @@ export function useListPersonalAiConnections<
     | OwnOnlyResponse
     | PersonNotFoundResponse
     | PersonalAiConnectionUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3915,6 +4000,7 @@ export const getConnectPersonalAiConnectionMutationOptions = <
     | PersonNotFoundResponse
     | PersonalAiConnectionUnavailableResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3970,6 +4056,7 @@ export type ConnectPersonalAiConnectionMutationError =
   | PersonNotFoundResponse
   | PersonalAiConnectionUnavailableResponse
   | AiConnectionRefusedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ConnectPersonalAiConnectionMutationVariables = {
@@ -3990,6 +4077,7 @@ export const useConnectPersonalAiConnection = <
     | PersonNotFoundResponse
     | PersonalAiConnectionUnavailableResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -4075,6 +4163,7 @@ export const getRemovePersonalAiConnectionMutationOptions = <
     | OwnOnlyResponse
     | AiConnectionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -4129,6 +4218,7 @@ export type RemovePersonalAiConnectionMutationError =
   | OwnOnlyResponse
   | AiConnectionNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RemovePersonalAiConnectionMutationVariables = {
@@ -4148,6 +4238,7 @@ export const useRemovePersonalAiConnection = <
     | OwnOnlyResponse
     | AiConnectionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -4237,6 +4328,7 @@ export const getMakePersonalAiConnectionDefaultMutationOptions = <
     | OwnOnlyResponse
     | AiConnectionNotFoundResponse
     | AiConnectionNotReadyResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -4291,6 +4383,7 @@ export type MakePersonalAiConnectionDefaultMutationError =
   | OwnOnlyResponse
   | AiConnectionNotFoundResponse
   | AiConnectionNotReadyResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type MakePersonalAiConnectionDefaultMutationVariables = {
@@ -4310,6 +4403,7 @@ export const useMakePersonalAiConnectionDefault = <
     | OwnOnlyResponse
     | AiConnectionNotFoundResponse
     | AiConnectionNotReadyResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

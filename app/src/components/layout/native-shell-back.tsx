@@ -1,5 +1,5 @@
-import { IconChevronLeft } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
+import { IconChevronLeft } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { nativeShell } from "@/lib/native-shell/shell";
 import {

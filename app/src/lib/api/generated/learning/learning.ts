@@ -99,6 +99,7 @@ import type {
   StartOrganizationLearningRunParams,
   StartPersonLearningRunHeaders,
   StartPersonLearningRunParams,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UpdateLearnedSkillHeaders,
@@ -167,6 +168,7 @@ export const getGetLearningSettingsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -212,6 +214,7 @@ export type GetLearningSettingsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -222,6 +225,7 @@ export function useGetLearningSettings<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -255,6 +259,7 @@ export function useGetLearningSettings<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -288,6 +293,7 @@ export function useGetLearningSettings<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -317,6 +323,7 @@ export function useGetLearningSettings<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -408,6 +415,7 @@ export const getUpdateLearningSettingsMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -461,6 +469,7 @@ export type UpdateLearningSettingsMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateLearningSettingsMutationVariables = {
@@ -479,6 +488,7 @@ export const useUpdateLearningSettings = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -558,6 +568,7 @@ export const getCreateAutomaticLearningSpaceMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | AutomaticLearningOffResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -610,6 +621,7 @@ export type CreateAutomaticLearningSpaceMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | AutomaticLearningOffResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateAutomaticLearningSpaceMutationVariables = {
@@ -627,6 +639,7 @@ export const useCreateAutomaticLearningSpace = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | AutomaticLearningOffResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -966,6 +979,7 @@ export const getListPublishedSkillsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1014,6 +1028,7 @@ export type ListPublishedSkillsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LearningUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1025,6 +1040,7 @@ export function useListPublishedSkills<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1060,6 +1076,7 @@ export function useListPublishedSkills<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1095,6 +1112,7 @@ export function useListPublishedSkills<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1126,6 +1144,7 @@ export function useListPublishedSkills<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1217,6 +1236,7 @@ export const getGetPublishedSkillQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | LearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1273,6 +1293,7 @@ export type GetPublishedSkillQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | LearnedSkillNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LearningUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1284,6 +1305,7 @@ export function useGetPublishedSkill<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | LearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1320,6 +1342,7 @@ export function useGetPublishedSkill<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | LearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1356,6 +1379,7 @@ export function useGetPublishedSkill<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | LearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1388,6 +1412,7 @@ export function useGetPublishedSkill<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | LearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1478,6 +1503,7 @@ export const getListPersonalLearningProposalsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1529,6 +1555,7 @@ export type ListPersonalLearningProposalsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LearningUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1540,6 +1567,7 @@ export function useListPersonalLearningProposals<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1575,6 +1603,7 @@ export function useListPersonalLearningProposals<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1610,6 +1639,7 @@ export function useListPersonalLearningProposals<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1641,6 +1671,7 @@ export function useListPersonalLearningProposals<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1716,6 +1747,7 @@ export const getGetBotLearningStatusQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnreachableResponse
     | UnexpectedErrorResponse,
@@ -1768,6 +1800,7 @@ export type GetBotLearningStatusQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LearningUnreachableResponse
   | UnexpectedErrorResponse;
@@ -1779,6 +1812,7 @@ export function useGetBotLearningStatus<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnreachableResponse
     | UnexpectedErrorResponse,
@@ -1814,6 +1848,7 @@ export function useGetBotLearningStatus<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnreachableResponse
     | UnexpectedErrorResponse,
@@ -1849,6 +1884,7 @@ export function useGetBotLearningStatus<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnreachableResponse
     | UnexpectedErrorResponse,
@@ -1880,6 +1916,7 @@ export function useGetBotLearningStatus<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnreachableResponse
     | UnexpectedErrorResponse,
@@ -1968,6 +2005,7 @@ export const getListSkillSharingRequestsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2018,6 +2056,7 @@ export type ListSkillSharingRequestsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2028,6 +2067,7 @@ export function useListSkillSharingRequests<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2062,6 +2102,7 @@ export function useListSkillSharingRequests<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2096,6 +2137,7 @@ export function useListSkillSharingRequests<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2126,6 +2168,7 @@ export function useListSkillSharingRequests<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2224,6 +2267,7 @@ export const getApproveSkillSharingMutationOptions = <
     | SharingRequestNotFoundResponse
     | SharingRequestChangedResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2280,6 +2324,7 @@ export type ApproveSkillSharingMutationError =
   | SharingRequestNotFoundResponse
   | SharingRequestChangedResponse
   | PayloadTooLargeResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ApproveSkillSharingMutationVariables = {
@@ -2300,6 +2345,7 @@ export const useApproveSkillSharing = <
     | SharingRequestNotFoundResponse
     | SharingRequestChangedResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2390,6 +2436,7 @@ export const getDeclineSkillSharingMutationOptions = <
     | SharingRequestNotFoundResponse
     | SharingRequestChangedResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2446,6 +2493,7 @@ export type DeclineSkillSharingMutationError =
   | SharingRequestNotFoundResponse
   | SharingRequestChangedResponse
   | PayloadTooLargeResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeclineSkillSharingMutationVariables = {
@@ -2466,6 +2514,7 @@ export const useDeclineSkillSharing = <
     | SharingRequestNotFoundResponse
     | SharingRequestChangedResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2532,6 +2581,7 @@ export const getGetPersonLearningSettingsQueryOptions = <
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2586,6 +2636,7 @@ export type GetPersonLearningSettingsQueryError =
   | UnauthenticatedResponse
   | LearningOwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2596,6 +2647,7 @@ export function useGetPersonLearningSettings<
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2630,6 +2682,7 @@ export function useGetPersonLearningSettings<
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2664,6 +2717,7 @@ export function useGetPersonLearningSettings<
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2694,6 +2748,7 @@ export function useGetPersonLearningSettings<
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2791,6 +2846,7 @@ export const getUpdatePersonLearningSettingsMutationOptions = <
     | SharingNotAllowedResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2846,6 +2902,7 @@ export type UpdatePersonLearningSettingsMutationError =
   | SharingNotAllowedResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdatePersonLearningSettingsMutationVariables = {
@@ -2865,6 +2922,7 @@ export const useUpdatePersonLearningSettings = <
     | SharingNotAllowedResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2931,6 +2989,7 @@ export const getGetPersonLearningReviewQueryOptions = <
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2986,6 +3045,7 @@ export type GetPersonLearningReviewQueryError =
   | UnauthenticatedResponse
   | LearningOwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LearningUnavailableResponse
   | UnexpectedErrorResponse;
@@ -2997,6 +3057,7 @@ export function useGetPersonLearningReview<
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3032,6 +3093,7 @@ export function useGetPersonLearningReview<
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3067,6 +3129,7 @@ export function useGetPersonLearningReview<
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3098,6 +3161,7 @@ export function useGetPersonLearningReview<
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3189,6 +3253,7 @@ export const getListPersonLearningProposalsQueryOptions = <
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnreachableResponse
     | LearningUnavailableResponse
@@ -3246,6 +3311,7 @@ export type ListPersonLearningProposalsQueryError =
   | UnauthenticatedResponse
   | LearningOwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LearningUnreachableResponse
   | LearningUnavailableResponse
@@ -3258,6 +3324,7 @@ export function useListPersonLearningProposals<
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnreachableResponse
     | LearningUnavailableResponse
@@ -3295,6 +3362,7 @@ export function useListPersonLearningProposals<
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnreachableResponse
     | LearningUnavailableResponse
@@ -3332,6 +3400,7 @@ export function useListPersonLearningProposals<
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnreachableResponse
     | LearningUnavailableResponse
@@ -3365,6 +3434,7 @@ export function useListPersonLearningProposals<
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnreachableResponse
     | LearningUnavailableResponse
@@ -3459,6 +3529,7 @@ export const getGetRecordingTitlesQueryOptions = <
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3514,6 +3585,7 @@ export type GetRecordingTitlesQueryError =
   | UnauthenticatedResponse
   | PersonForbiddenResponse
   | PersonNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -3524,6 +3596,7 @@ export function useGetRecordingTitles<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3559,6 +3632,7 @@ export function useGetRecordingTitles<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3594,6 +3668,7 @@ export function useGetRecordingTitles<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3625,6 +3700,7 @@ export function useGetRecordingTitles<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3704,6 +3780,7 @@ export const getGetLearnedSkillQueryOptions = <
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | LearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3762,6 +3839,7 @@ export type GetLearnedSkillQueryError =
   | UnauthenticatedResponse
   | PersonForbiddenResponse
   | LearnedSkillNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LearningUnavailableResponse
   | UnexpectedErrorResponse;
@@ -3773,6 +3851,7 @@ export function useGetLearnedSkill<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | LearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3809,6 +3888,7 @@ export function useGetLearnedSkill<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | LearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3845,6 +3925,7 @@ export function useGetLearnedSkill<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | LearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3877,6 +3958,7 @@ export function useGetLearnedSkill<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | LearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3979,6 +4061,7 @@ export const getUpdateLearnedSkillMutationOptions = <
     | SharingNotAllowedResponse
     | LearnedSkillNotFoundResponse
     | LearningOffForPersonResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4035,6 +4118,7 @@ export type UpdateLearnedSkillMutationError =
   | SharingNotAllowedResponse
   | LearnedSkillNotFoundResponse
   | LearningOffForPersonResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LearningUnavailableResponse
   | UnexpectedErrorResponse;
@@ -4056,6 +4140,7 @@ export const useUpdateLearnedSkill = <
     | SharingNotAllowedResponse
     | LearnedSkillNotFoundResponse
     | LearningOffForPersonResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4142,6 +4227,7 @@ export const getRequestSkillSharingMutationOptions = <
     | SharingNotAllowedResponse
     | LearnedSkillNotFoundResponse
     | SharingNotNeededResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -4196,6 +4282,7 @@ export type RequestSkillSharingMutationError =
   | SharingNotAllowedResponse
   | LearnedSkillNotFoundResponse
   | SharingNotNeededResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RequestSkillSharingMutationVariables = {
@@ -4215,6 +4302,7 @@ export const useRequestSkillSharing = <
     | SharingNotAllowedResponse
     | LearnedSkillNotFoundResponse
     | SharingNotNeededResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

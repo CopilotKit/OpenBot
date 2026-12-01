@@ -20,19 +20,46 @@
  * move or a brief outage is neither: it is temporary, and OpenBot is already waiting it out. So the
  * server's sentence comes back as muted text (`data-held`), which wins over the red of the line the
  * screen drew it in. The screen's own sentence keeps the screen's own look.
+ *
+ * TOO MANY REQUESTS IS THE SAME KIND OF ANSWER. The server limits how much one person, key or
+ * organization asks of it at once, and over the limit answers 429 with a sentence and `Retry-After`.
+ * Nothing broke: the request is to be made again a little later. A read refused 429 is asked again by
+ * itself, quietly, and keeps what it showed (query-client.ts). Should a screen still have to say
+ * something, or a press be refused, it is this calm sentence, never "Couldn't load" in red.
  */
 import type { ReactNode } from "react";
 import { ClientError } from "@/lib/client";
 import { cn } from "@/lib/utils";
 
+/** The status the server answers with when it is asked more than it takes from one person at once. */
+export const TOO_MANY_REQUESTS = 429;
+
 /**
- * The server's own sentence when `error` is a 503 that carries one and a `Retry-After`.
+ * What a person reads for a 429 that came without a sentence of its own (a proxy's). The server's own
+ * sentence is said when it sent one.
+ */
+export const BUSY = "OpenBot is busy right now. Try again in a moment.";
+
+/** How long a 429 that didn't say (`Retry-After`) is waited out before asking again. */
+const BUSY_WAIT_MS = 5_000;
+/** The soonest anything refused 429 is asked again, whatever `Retry-After` said: never back to back. */
+const BUSY_SOONEST_MS = 1_000;
+
+/** Whether `error` is the server saying it has been asked too much for now (429). */
+export function tooManyRequests(error: unknown): error is ClientError {
+  return error instanceof ClientError && error.status === TOO_MANY_REQUESTS;
+}
+
+/**
+ * The server's own sentence when `error` is a 503 that carries one and a `Retry-After`, or a 429
+ * (its sentence, or {@link BUSY} when it sent none).
  *
  * Or, when `error` was thrown because of one (its `cause`), the error's own longer sentence that
  * folds it in: "It's saved on the Routines page, but it didn't start. OpenBot is moving this
  * organization. Try again in a moment." is still OpenBot holding off, so it is drawn calmly too.
  */
 export function unavailableSaid(error: unknown): string | undefined {
+  if (tooManyRequests(error)) return error.said ?? BUSY;
   if (
     error instanceof ClientError &&
     error.status === 503 &&
@@ -191,9 +218,12 @@ export function loadFailureText(
 /**
  * How long to wait before asking again, when the refusal is a 503 that said (`Retry-After`): the
  * read is then asked again by itself after that long, each time it is refused, and not retried at
- * once before.
+ * once before. A 429 always says to wait: its `Retry-After`, a second at the soonest, or a few
+ * seconds when it didn't say (a refused run, whose headers the runtime's client drops).
  */
 export function askAgainAfterMs(error: unknown): number | undefined {
+  if (tooManyRequests(error))
+    return Math.max(error.retryAfterMs ?? BUSY_WAIT_MS, BUSY_SOONEST_MS);
   return error instanceof ClientError && error.status === 503
     ? error.retryAfterMs
     : undefined;

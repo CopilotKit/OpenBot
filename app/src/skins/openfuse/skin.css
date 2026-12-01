@@ -167,7 +167,7 @@
 
 /*
  * OpenFuse is set in the device's own system font. `--font-sans` above is the token OpenBot's
- * headings read; the page itself takes it here, because OpenBot names Inter on `html` directly.
+ * headings read; the page itself takes it here, because OpenBot names Figtree on `html` directly.
  */
 :root[data-skin="openfuse"] {
   font-family: var(--font-sans);

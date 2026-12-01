@@ -200,6 +200,40 @@ export const GetModelCatalogueResponse = zod
       .describe(
         "Every AI connection the person's runs can use, each with its own models, the default first: their own connections where they have any, the organization's otherwise. The fields above describe the default connection. Absent from an OpenBot older than several connections; a client then offers the models above.",
       ),
+    imageModels: zod
+      .array(
+        zod
+          .object({
+            id: zod
+              .string()
+              .describe("What a call sends upstream, such as gpt-image-2."),
+            label: zod
+              .string()
+              .describe("What a person reads, such as GPT Image 2."),
+            vendor: zod
+              .string()
+              .describe(
+                "Who makes it, as a brand id such as openai or google, in the same words as ModelOption's vendor.",
+              ),
+            edits: zod
+              .boolean()
+              .describe(
+                "Whether it takes a picture in as well as a prompt, so it can change an earlier picture or one the person attached.",
+              ),
+          })
+          .describe(
+            "One model a Bot can make pictures with (the generate_image tool). Never one of the models a Bot runs on.",
+          ),
+      )
+      .describe(
+        "The models Bots can make pictures with now, across the organization's AI connections: each one a connection lists, says it outputs images, and is reached by a way of calling OpenBot has proven. Newest first. Empty when none can, and then no Bot is offered generate_image.",
+      ),
+    imageModel: zod
+      .string()
+      .nullable()
+      .describe(
+        "The id of the image model OpenBot uses when the person names none. Always one of imageModels. Null when imageModels is empty.",
+      ),
   })
   .describe("The models Bots can run on, and which one a run uses by default.");
 

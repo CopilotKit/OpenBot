@@ -13,6 +13,10 @@ import {
 } from "@openbot/shared/connect-prompt";
 import { answeredBy } from "@openbot/shared/handoff-markers";
 import { readBrief, readTaskReport } from "@openbot/shared/orchestration";
+import {
+  GENERATE_IMAGE_TOOL,
+  parseGenerateImageResult,
+} from "@openbot/shared/generate-image";
 import { SEND_FILE_TOOL } from "@openbot/shared/send-file";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
 import {
@@ -31,7 +35,7 @@ import {
   IconClock,
   IconDownload,
   IconPhoto,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { motion, useReducedMotion } from "motion/react";
 import {
@@ -240,6 +244,11 @@ type ChatTranscriptProps = {
    * stay live. See `holdPress` for how, and `ChannelChat` for why.
    */
   readOnly?: boolean;
+  /**
+   * The rows are what this conversation showed the last time it was open (`kept-transcripts.ts`).
+   * Already the conversation on screen, so they do not slide in as a conversation opened afresh does.
+   */
+  kept?: boolean;
   /**
    * Why the last turn ended without an answer, if it did.
    *
@@ -2433,6 +2442,7 @@ export function ChatTranscript({
   queued = EMPTY_QUEUE,
   restoring = false,
   readOnly = false,
+  kept = false,
   stopped,
   refusals = NO_REFUSALS,
   stoppedNotice,
@@ -2538,8 +2548,13 @@ export function ChatTranscript({
     files: [],
   });
   const sent = visible.flatMap((item) => {
-    if (item.kind !== "tool" || item.toolCall.function.name !== SEND_FILE_TOOL)
-      return [];
+    if (item.kind !== "tool") return [];
+    // A picture a Bot made is a file of the conversation too, linked by its name the same way.
+    if (item.toolCall.function.name === GENERATE_IMAGE_TOOL) {
+      const made = parseGenerateImageResult(item.result);
+      return made?.ok ? [{ name: made.image.name, url: made.image.url }] : [];
+    }
+    if (item.toolCall.function.name !== SEND_FILE_TOOL) return [];
     const file = sentFileOf(readOutcome(item.result));
     return file ? [{ name: file.name, url: file.url }] : [];
   });
@@ -2641,7 +2656,9 @@ export function ChatTranscript({
   if (restoring) {
     openingRef.current = null;
   } else if (openingRef.current === null) {
-    openingRef.current = openingStagger(items.map((item) => item.id));
+    openingRef.current = kept
+      ? new Map()
+      : openingStagger(items.map((item) => item.id));
   }
   const opening = openingRef.current;
   const openingProps = (id: string) => {

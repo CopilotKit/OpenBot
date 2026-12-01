@@ -1,4 +1,3 @@
-import { IconMessage, IconMessagePlus, IconSearch } from "@tabler/icons-react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { AnimatePresence } from "motion/react";
@@ -14,6 +13,7 @@ import {
   SearchResults,
   useDebounced,
 } from "@/components/app-sidebar/conversations-panel";
+import { IconMessage, IconMessagePlus, IconSearch } from "@/components/icons";
 import { ShellAccountMenu } from "@/components/layout/native-shell-account";
 import { ShellChats } from "@/components/layout/native-shell-panels";
 import { PageEmpty, PageRows, PageShell } from "@/components/layout/page-shell";

@@ -14,7 +14,7 @@ import { useNativeShellRouteReports } from "@/lib/native-shell/route-reports";
 import { useTabNavigation } from "@/lib/native-shell/use-tab-navigation";
 import { useServiceWorkerOpenRequests } from "@/lib/web-push/open-requests";
 import type { RouterContext } from "../router-context";
-import "@fontsource-variable/inter/wght.css";
+import "@fontsource-variable/figtree/wght.css";
 
 export const Route = createRootRouteWithContext<RouterContext>()({
   component: RootComponent,

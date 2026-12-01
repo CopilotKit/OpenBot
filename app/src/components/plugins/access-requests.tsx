@@ -1,4 +1,4 @@
-import { IconInbox } from "@tabler/icons-react";
+import { IconInbox } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
@@ -151,12 +151,18 @@ function AccessRequestRow({
       </ItemMedia>
       <ItemContent>
         <ItemTitle>{askedFor(request)}</ItemTitle>
-        <ItemDescription className="line-clamp-none">
+        {/*
+         * Urgent first where they said so, and what they need it for in their own words, so an admin
+         * reading down the list knows which to answer first and why.
+         */}
+        <ItemDescription className="line-clamp-none break-words">
+          {request.urgent ? "Urgent. " : null}
           {who} asked {relativeTime(request.createdAt)}
           {request.kind === "connect_shared" && request.botName
             ? `, for ${request.botName}`
             : ""}
-          . <GrantNote open={open} request={request} />
+          {request.note ? <>: “{request.note.trim()}” </> : ". "}
+          <GrantNote open={open} request={request} />
         </ItemDescription>
       </ItemContent>
       <ItemActions>

@@ -169,6 +169,20 @@ pub fn connected_address<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option
         .map(|live| live.session.address().to_owned())
 }
 
+/// The sign-in of the OpenBot the window shows through the relay, while it does: what the
+/// desktop's own calls to that OpenBot carry (`desktop_onepassword`).
+pub(crate) fn live_session<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Option<Arc<sign_in::Session>> {
+    state(app)
+        .connected
+        .live
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|live| live.session.clone())
+}
+
 /// The address of the OpenBot the app is connected to: the one it shows, or else the one on record.
 pub fn address_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
     connected_address(app).or_else(|| chosen(app).connected_to().map(str::to_owned))
@@ -301,10 +315,16 @@ pub async fn check_openbot_address(address: String) -> Result<Checked, Problem> 
 
 /// Connect: check the address, sign in through the browser, start the relay and show OpenBot.
 /// The choice is kept only once all of that has worked.
+///
+/// `screen` is the first screen's way that asked, and `waited_ms` how long since the person
+/// pressed its button: a connection that works is counted `completed` here, in usage data, since
+/// the window has moved on to OpenBot by the time this answers it.
 #[tauri::command]
 pub async fn connect_to_openbot<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     address: String,
+    screen: Option<openbot_desktop_lib::telemetry::ConnectScreen>,
+    waited_ms: Option<u64>,
 ) -> Result<(), Problem> {
     let asked = std::time::Instant::now();
     log::info!("[connect] asked");
@@ -315,6 +335,9 @@ pub async fn connect_to_openbot<R: tauri::Runtime>(
     let forward = app.clone();
     let connected = blocking(move || connect_now(&app, &address, &opening)).await;
     openbot_desktop_lib::logging::outcome("connect", asked, &connected);
+    if let (Ok(()), Some(screen)) = (&connected, screen) {
+        crate::desktop_telemetry::connected(&forward, screen, waited_ms, asked.elapsed());
+    }
     come_forward_after_sign_in(
         &forward,
         opened.load(std::sync::atomic::Ordering::SeqCst),

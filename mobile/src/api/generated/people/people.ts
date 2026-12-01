@@ -5,10 +5,10 @@ import type {
   AcceptServiceTermsRequest,
   AccountDeletion,
   AdvanceOnboardingRequest,
-  CancelledAccountDeletion,
   CompanySignIn,
   CompanySignInTicket,
   CreateCompanySignInTicketRequest,
+  DeletedAccount,
   GetPersonResponse,
   ListPeopleParams,
   OnboardingResponse,
@@ -16,9 +16,9 @@ import type {
   PersonResponse,
   Preferences,
   RequestAccountDeletionRequest,
-  ScheduledAccountDeletion,
   ServiceTerms,
   StandingInstructions,
+  UnexpectedErrorResponse,
   UpdatePersonRequest,
   UpdatePreferencesRequest,
 } from "../model";
@@ -573,8 +573,8 @@ export const getGetAccountDeletionUrl = () => {
 };
 
 /**
- * Return whether the caller's account is scheduled to be deleted, and when, and what stops it being deleted now. An account belongs to the person, not to an organization, so this sits outside every organization's address. blockers lists each organization the person has to deal with first, as GitHub does: one where they are the only owner (only_owner), which they hand to another owner or delete, and one where they are an owner beside others (owner_must_leave), which they leave, and one with no owner where they are the only admin (only_admin, as a self-hosted OpenBot's one organization is run), where they make another member an admin. Other memberships end with the account and block nothing; so does the person's own organization when they are its only member. Once a deletion is scheduled, every other operation answers 403 with the code ACCOUNT_PENDING_DELETION until it is cancelled or the account is gone; this one, cancelAccountDeletion and requestAccountDeletion still answer, so the apps can say when the account goes and offer to cancel it or to delete it now, and so do listOrganizations and getPerson for the person themselves, so an app opened afresh knows who they are. Only the person themselves may read it, signed in to OpenBot or its app, never with an API key.
- * @summary Read where deleting the caller's account stands
+ * Return what stops the caller's account being deleted now, and whether a deletion they confirmed is still finishing. An account belongs to the person, not to an organization, so this sits outside every organization's address. blockers lists each organization the person has to deal with first, as GitHub does: one where they are the only owner (only_owner), which they hand to another owner or delete, and one where they are an owner beside others (owner_must_leave), which they leave, and one with no owner where they are the only admin (only_admin, as a self-hosted OpenBot's one organization is run), where they make another member an admin. Other memberships end with the account and block nothing; so does the person's own organization when they are its only member. status is deleting only when a deletion stopped partway (the server was interrupted): the server finishes it on its own, and requestAccountDeletion finishes it at once. While it is deleting, every other operation answers 403 with the code ACCOUNT_PENDING_DELETION; this one and requestAccountDeletion still answer, and so do listOrganizations and getPerson for the person themselves, so an app opened afresh knows who they are. Only the person themselves may read it, signed in to OpenBot or its app, never with an API key.
+ * @summary Read what stops the caller's account being deleted
  */
 export const getAccountDeletion = async (
   options?: Parameters<typeof apiRequest>[1],
@@ -590,13 +590,13 @@ export const getRequestAccountDeletionUrl = () => {
 };
 
 /**
- * Schedule the caller's account to be deleted, 14 days from now, or at once with immediate true. From this moment the person is signed out everywhere, their API keys, app sign-ins and connections end, their Bots, routines and computers stop, and nothing runs for them. Their memberships read as deactivated. Signing in again before the deletion is allowed only to see when it happens, to cancel it (cancelAccountDeletion), or to delete it now: asked again with immediate true, the deletion already scheduled is made due at once; asked again without it, the deletion is answered as it stands. When the wait ends, the account is deleted on its own, with everything the person owns. What they wrote in organizations shared with others stays, shown as from a deleted user, and security log entries are kept for 180 days without their name or email. The person confirms by sending the email address they sign in with and the words delete my account; either one wrong is refused with 422. The session must have signed in within the last 10 minutes: an older one is refused with 403 and the code REAUTHENTICATE, and the apps send the person through sign-in again. An organization that blocks it (getAccountDeletion's blockers) refuses it with 409 and the code ACCOUNT_DELETION_BLOCKED, listing them. Only the person themselves may do this, signed in to OpenBot or its app, never with an API key.
+ * Delete the caller's account now, in this request. There is no wait and nothing to cancel: when it answers 200 the account is gone, with every sign-in, API key and app sign-in it had, and nothing of the person's is kept to restore it. Their conversations nobody else is in, memory, Bots nobody else uses, skills, routines, saved logins, connections, files and computers are deleted for good. What other people still need stays without their name: what they said in conversations others are in, shown as from Deleted user; a Bot others use, which passes to the organization's owner; and the organization's security log, kept for 180 days. The person confirms by sending the email address they sign in with and the words delete my account, both typed by them, with immediate true; either one missing or wrong is refused with 422 and deletes nothing. A request without immediate true is an app from before deleting was immediate, whose person may have chosen a 14-day wait: it is refused with 422 and the code ACCOUNT_DELETION_NOT_CONFIRMED, saying to update OpenBot, and deletes nothing. The session must have signed in within the last 10 minutes: an older one is refused with 403 and the code REAUTHENTICATE, and the apps send the person through sign-in again. An organization that blocks it (getAccountDeletion's blockers) refuses it with 409 and the code ACCOUNT_DELETION_BLOCKED, listing them. Safe to send again: a deletion that stopped partway answers 503 with the code ACCOUNT_DELETION_INCOMPLETE, and sending it again (or the server, on its own) finishes it from where it stopped. While another request is deleting the account it answers 409 with the code ACCOUNT_DELETION_UNDER_WAY; send it again in a moment. An answer lost on the way back is followed by 401 on the next request, because the account is gone. Only the person themselves may do this, signed in to OpenBot or its app, never with an API key.
  * @summary Delete the caller's account
  */
 export const requestAccountDeletion = async (
   requestAccountDeletionRequest: RequestAccountDeletionRequest,
   options?: Parameters<typeof apiRequest>[1],
-): Promise<ScheduledAccountDeletion> => {
+): Promise<DeletedAccount> => {
   const getHeaders = (
     h?: NonNullable<RequestInit["headers"]>,
   ): Record<string, string | readonly string[]> => {
@@ -618,7 +618,7 @@ export const requestAccountDeletion = async (
     }
     return headers;
   };
-  return apiRequest<ScheduledAccountDeletion>(getRequestAccountDeletionUrl(), {
+  return apiRequest<DeletedAccount>(getRequestAccountDeletionUrl(), {
     ...options,
     method: "POST",
     headers: {
@@ -634,13 +634,14 @@ export const getCancelAccountDeletionUrl = () => {
 };
 
 /**
- * Cancel a scheduled deletion of the caller's account, any time before it starts. The account is the person's again: they use OpenBot as before, their memberships are active again, and they sign in afresh on their other devices, make new API keys and reconnect what was ended when they asked. Cancelling when nothing is scheduled changes nothing. A deletion already under way can't be cancelled: that answers 409 with the code ACCOUNT_DELETION_UNDER_WAY. Only the person themselves may cancel, signed in to OpenBot or its app, never with an API key.
- * @summary Cancel deleting the caller's account
+ * Deprecated: deleting an account is immediate, so there is nothing to cancel. Kept for apps from 1.2.1 to 1.2.3, whose page for a deletion still finishing offers Cancel deletion. It always answers 409 with the code ACCOUNT_DELETION_UNDER_WAY and changes nothing; such an app shows the answer's words. Use requestAccountDeletion to finish a deletion that stopped partway. Only the person themselves may call it, signed in to OpenBot or its app, never with an API key.
+ * @deprecated
+ * @summary Cancel deleting the caller's account (deprecated)
  */
 export const cancelAccountDeletion = async (
   options?: Parameters<typeof apiRequest>[1],
-): Promise<CancelledAccountDeletion> => {
-  return apiRequest<CancelledAccountDeletion>(getCancelAccountDeletionUrl(), {
+): Promise<UnexpectedErrorResponse> => {
+  return apiRequest<UnexpectedErrorResponse>(getCancelAccountDeletionUrl(), {
     ...options,
     method: "POST",
   });

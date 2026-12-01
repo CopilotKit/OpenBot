@@ -8,6 +8,39 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **Going back to a conversation shows it at once.** Each click between conversations drew an
+  empty transcript, then every message sliding in again, while the conversation joined its thread
+  and read its history. The app now keeps what the conversations opened most recently showed (up
+  to 20, up to about 50 MB each and 100 MB in all), in memory only, and draws that while the
+  history is read behind it; what is new since comes in when it arrives. A conversation opened for
+  the first time since the page loaded, or left while its Bot was still working, loads as before.
+  Nothing kept is stored on the computer, and signing out or switching organization lets it go.
+- **OpenBot Desktop counts a connection from its first screen, and the engine setup measured.**
+  While you share usage data, signing in to OpenBot Cloud or connecting to your company's OpenBot
+  from the first screen says it started, then completed, failed or was cancelled, with how long it
+  took, and never the address. Quitting after such a connection no longer counts as setup
+  abandoned. Setup on this computer says once what it measured of the engine it
+  runs on (CPUs, memory and free disk against what setup needs), not only when the engine is too
+  small ([desktop/TELEMETRY.md](desktop/TELEMETRY.md)).
+- **New Bot lets you choose its default model.** A Bot that runs here can start on the model you
+  pick when you make it, such as a design Bot on Claude Opus. Leave it alone and the Bot uses your
+  default, as before. You can still change it later in the Bot's Setup.
+- **Connect more providers from the model picker.** The plus beside the model search opens
+  Settings → AI providers. It shows only to people who can connect one there.
+- **The Theme menu shows Light, Dark and System in a short window.** With little room above and
+  below the Theme setting, as in a small or zoomed-in window, the menu cut off Dark. It now moves
+  up or down to show all three, and scrolls when the window is too short for them.
+- **Text in Figtree, in every app.** The web app, OpenBot Desktop and the browser extension set
+  their text in Figtree instead of Inter, at the same sizes. Figtree has Latin letters only:
+  Cyrillic, Greek and other scripts are drawn in the computer's own face.
+- **Deleting your account deletes it straight away.** There is no 14-day wait and nothing to cancel.
+  An app from 1.2.1 to 1.2.3 can still delete an account with Delete now. Its Delete in 14 days is
+  refused with "Update OpenBot to delete your account. Deleting is now immediate." and deletes
+  nothing.
+- **Deprecated.** Each still works, answers with `Deprecation` and `Sunset` headers, and is
+  removed no earlier than its sunset, and only once nothing uses it.
+  - `POST /api/v2/people/me/account-deletion/cancel`: Sunset 2027-11-30. There is nothing to
+    cancel: it always answers 409 `ACCOUNT_DELETION_UNDER_WAY`. Kept for apps from 1.2.1 to 1.2.3.
 - **OpenBot Desktop's restart screens look like the rest of setup.** Starting OpenBot, an update
   this computer has no room for, OpenBot stopped, and OpenBot needing a newer version of the app
   were one column, so the window changed shape when an update stopped. Now each has the sidebar:
@@ -24,6 +57,18 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   while a move runs. A move that is still running when the page opens shows as moving, with a
   spinner, until it finishes, and nothing new starts. Once the Bots are here the bar goes, and it
   stays gone after a reload.
+- **An app that needs an admin says why, and who to ask.** On a Bot nobody owns, such as the
+  assistant an organization shares with everyone in it, the card in a conversation and the Bot's
+  Apps page now say "This is a shared Bot. Apps given to it reach everyone who uses it, so an admin
+  gives them.", name the admins, and point to your own Bot where that's the way on. The other
+  reasons a step is an admin's (somebody else's Bot, an app kept to admins, apps locked down, an
+  admin's rule on giving apps to your own Bots) each get their own sentence, and a refusal that
+  says the step is an admin's names them too. Admins are named on Connections, Browse apps and Add
+  custom MCP wherever they send you to one. With apps open, a request still waiting no longer hides
+  adding the app yourself: Connect stays beside Requested. Request access now opens a short note
+  and how urgent it is for the admin, who reads both on the request in Admin, Apps, Requests. The
+  Bots list and a Bot's page say which Bot is yours and which is shared with everyone in the
+  organization. The shared-account sentences spell "organization" as the rest of OpenBot does.
 - **The Computer no longer opens by itself while a Bot browses.** It opened beside the
   conversation, or over it on a narrow window, as soon as a Bot used its browser, during the first
   task too, and took the conversation away from whoever was reading it. Now the Computer button
@@ -2005,6 +2050,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   with rings of dots that brighten as you type, and the page rises in on the first Home of a visit.
   Nothing moves when your system asks for less motion. Skins keep their own look. OpenBot
   Desktop's setup window and the phone app take the same grays.
+- **New icons, the same in every app.** The web app, the browser extension and OpenBot Desktop draw
+  their icons from Hugeicons' free set instead of Tabler: rounder, with a slightly lighter line, at
+  the same sizes and in the same places. Each icon keeps its meaning, and the skins take them too.
 - **Product telemetry says which kind of install sent it.** An event's `environment` was read from
   `NODE_ENV`, which a Compose install and OpenBot Desktop leave empty, so every event said
   `unknown`. It now comes from the build: a release, a release candidate or an internal build says

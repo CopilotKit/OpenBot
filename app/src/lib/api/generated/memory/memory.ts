@@ -44,6 +44,7 @@ import type {
   MemoryUnavailableResponse,
   ServerErrorResponse,
   SyncMemorySourceHeaders,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UpdateMemoryHeaders,
@@ -135,6 +136,7 @@ export const getListMemoriesQueryOptions = <
     | UnauthenticatedResponse
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -186,6 +188,7 @@ export type ListMemoriesQueryError =
   | UnauthenticatedResponse
   | MemoryOwnOnlyResponse
   | MemoryNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -196,6 +199,7 @@ export function useListMemories<
     | UnauthenticatedResponse
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -227,6 +231,7 @@ export function useListMemories<
     | UnauthenticatedResponse
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -258,6 +263,7 @@ export function useListMemories<
     | UnauthenticatedResponse
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -285,6 +291,7 @@ export function useListMemories<
     | UnauthenticatedResponse
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -376,6 +383,7 @@ export const getCreateMemoryMutationOptions = <
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -430,6 +438,7 @@ export type CreateMemoryMutationError =
   | MemoryOwnOnlyResponse
   | MemoryNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateMemoryMutationVariables = {
@@ -449,6 +458,7 @@ export const useCreateMemory = <
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -536,6 +546,7 @@ export const getUpdateMemoryMutationOptions = <
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | MemoryUnavailableResponse
     | UnexpectedErrorResponse,
@@ -592,6 +603,7 @@ export type UpdateMemoryMutationError =
   | MemoryOwnOnlyResponse
   | MemoryNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | MemoryUnavailableResponse
   | UnexpectedErrorResponse;
@@ -613,6 +625,7 @@ export const useUpdateMemory = <
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | MemoryUnavailableResponse
     | UnexpectedErrorResponse,
@@ -695,6 +708,7 @@ export const getDeleteMemoryMutationOptions = <
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | MemoryUnavailableResponse
     | UnexpectedErrorResponse,
@@ -750,6 +764,7 @@ export type DeleteMemoryMutationError =
   | MemoryOwnOnlyResponse
   | MemoryNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | MemoryUnavailableResponse
   | UnexpectedErrorResponse;
@@ -770,6 +785,7 @@ export const useDeleteMemory = <
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | MemoryUnavailableResponse
     | UnexpectedErrorResponse,
@@ -850,6 +866,7 @@ export const getListMemorySourcesQueryOptions = <
     | UnauthenticatedResponse
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -905,6 +922,7 @@ export type ListMemorySourcesQueryError =
   | UnauthenticatedResponse
   | MemoryOwnOnlyResponse
   | MemoryNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -915,6 +933,7 @@ export function useListMemorySources<
     | UnauthenticatedResponse
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -950,6 +969,7 @@ export function useListMemorySources<
     | UnauthenticatedResponse
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -985,6 +1005,7 @@ export function useListMemorySources<
     | UnauthenticatedResponse
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1016,6 +1037,7 @@ export function useListMemorySources<
     | UnauthenticatedResponse
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1115,6 +1137,7 @@ export const getCreateMemorySourceMutationOptions = <
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1169,6 +1192,7 @@ export type CreateMemorySourceMutationError =
   | MemoryOwnOnlyResponse
   | MemoryNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateMemorySourceMutationVariables = {
@@ -1188,6 +1212,7 @@ export const useCreateMemorySource = <
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1279,6 +1304,7 @@ export const getUpdateMemorySourceMutationOptions = <
     | MemoryOwnOnlyResponse
     | MemorySourceNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1335,6 +1361,7 @@ export type UpdateMemorySourceMutationError =
   | MemoryOwnOnlyResponse
   | MemorySourceNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateMemorySourceMutationVariables = {
@@ -1355,6 +1382,7 @@ export const useUpdateMemorySource = <
     | MemoryOwnOnlyResponse
     | MemorySourceNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1440,6 +1468,7 @@ export const getDeleteMemorySourceMutationOptions = <
     | MemoryOwnOnlyResponse
     | MemorySourceNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1494,6 +1523,7 @@ export type DeleteMemorySourceMutationError =
   | MemoryOwnOnlyResponse
   | MemorySourceNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteMemorySourceMutationVariables = {
@@ -1513,6 +1543,7 @@ export const useDeleteMemorySource = <
     | MemoryOwnOnlyResponse
     | MemorySourceNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1598,6 +1629,7 @@ export const getSyncMemorySourceMutationOptions = <
     | MemoryOwnOnlyResponse
     | MemorySourceNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1652,6 +1684,7 @@ export type SyncMemorySourceMutationError =
   | MemoryOwnOnlyResponse
   | MemorySourceNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type SyncMemorySourceMutationVariables = {
@@ -1671,6 +1704,7 @@ export const useSyncMemorySource = <
     | MemoryOwnOnlyResponse
     | MemorySourceNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1750,6 +1784,7 @@ export const getListMemorySourceToolsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1805,6 +1840,7 @@ export type ListMemorySourceToolsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | MemoryNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1815,6 +1851,7 @@ export function useListMemorySourceTools<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1850,6 +1887,7 @@ export function useListMemorySourceTools<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1885,6 +1923,7 @@ export function useListMemorySourceTools<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1916,6 +1955,7 @@ export function useListMemorySourceTools<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(

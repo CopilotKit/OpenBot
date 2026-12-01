@@ -293,7 +293,7 @@ export const ListOrganizationMembersResponse = zod.object({
             .boolean()
             .optional()
             .describe(
-              "True while this person's account is scheduled to be deleted (requestAccountDeletion): they can't use OpenBot, nothing runs for them, and the membership ends when the account is deleted, unless they cancel first. The server's verdict. False or absent for everybody else.",
+              "True while a deletion of this person's account (requestAccountDeletion) stopped partway and is still finishing: they can't use OpenBot, nothing runs for them, and the membership ends when the deletion finishes. The server's verdict. False or absent for everybody else.",
             ),
         })
         .describe("One member of an organization."),
@@ -504,7 +504,7 @@ export const UpdateOrganizationMemberResponse = zod.object({
         .boolean()
         .optional()
         .describe(
-          "True while this person's account is scheduled to be deleted (requestAccountDeletion): they can't use OpenBot, nothing runs for them, and the membership ends when the account is deleted, unless they cancel first. The server's verdict. False or absent for everybody else.",
+          "True while a deletion of this person's account (requestAccountDeletion) stopped partway and is still finishing: they can't use OpenBot, nothing runs for them, and the membership ends when the deletion finishes. The server's verdict. False or absent for everybody else.",
         ),
     })
     .describe("One member of an organization."),

@@ -1,7 +1,7 @@
-import { IconChevronLeft } from "@tabler/icons-react";
 import { Link, type LinkProps, useRouter } from "@tanstack/react-router";
 import type * as React from "react";
 import { createContext, useContext } from "react";
+import { IconChevronLeft } from "@/components/icons";
 import { nativeShell } from "@/lib/native-shell/shell";
 import { rootTabOf } from "@/lib/native-shell/tab-stacks";
 import {
