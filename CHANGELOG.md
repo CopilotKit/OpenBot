@@ -172,6 +172,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Rounder corners, the same in every skin.** Corners are a touch rounder: 10px on cards, 8px on
   buttons and fields, 14px on menus and dialogs, as OpenBot Desktop's setup window already had.
   OpenDuet, OpenFuse and OpenDots take the same corners instead of their own.
+- **One set of colors, skins included.** OpenDuet, OpenFuse and OpenDots keep their own layout and
+  wear OpenBot's colors, in light and in dark, so a customer's theme now reaches them too.
 
 ## 1.2.3
 
