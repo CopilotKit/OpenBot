@@ -10825,26 +10825,18 @@ fn main() {
             std::fs::remove_dir_all(root).unwrap();
             drop(path);
         }
-        // Podman is never asked: whatever API it reports, it does not run the setting.
-        let root = temp_root("health-overlay-podman");
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(
-            root.join("docker-compose.yml"),
-            include_str!("../../../docker-compose.yml"),
-        )
-        .unwrap();
-        for os in ["linux", "windows"] {
-            let command = compose_start_command(
-                &Address::new(crate::engine::Engine::Podman, None),
-                &root,
-                &Secrets::new(),
-                os,
-            )
-            .unwrap();
-            assert_eq!(command.get_args().collect::<Vec<_>>(), ["compose"]);
-        }
-        assert!(!root.join(HEALTHCHECKS_FILE).exists());
-        std::fs::remove_dir_all(root).unwrap();
+        // Podman is never asked: whatever API it reports, it does not run the setting. Asked of the
+        // decision alone, because anything further runs the machine's own Podman, and a test that
+        // starts a real engine changes what later tests on the same machine find.
+        assert!(!engine_runs_start_interval(&Address::new(
+            crate::engine::Engine::Podman,
+            None
+        )));
+        // And Podman answering through Docker's API is told apart by what it says.
+        assert_eq!(
+            runs_start_interval("1.44|Podman Engine,Conmon,"),
+            Some(false)
+        );
     }
 
     /// The timing names exactly the services `docker-compose.yml` gives a health check: a service
