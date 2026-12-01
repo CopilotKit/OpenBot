@@ -441,7 +441,8 @@ pub(crate) trait Clock: Sync {
     ) -> std::sync::MutexGuard<'a, Asked>;
 }
 
-/// The computer's own clock.
+/// The computer's own clock. Only the Mac's and Windows' installs wait for a person.
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 pub(crate) struct SystemClock;
 
 impl Clock for SystemClock {
