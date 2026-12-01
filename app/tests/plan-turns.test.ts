@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { PLAN_SAVED, readPlan, UPDATE_PLAN_TOOL } from "@openbot/shared/plan";
+import { frameFiring } from "@openbot/shared/routine-firing";
 import type { VisibleChatItem } from "@/components/channels/chat-messages";
 import { latestPlanPerTurn } from "@/components/channels/plan-turns";
 import { foldTurnWork, stepsIn } from "@/components/tasks/turn-work";
@@ -14,6 +15,21 @@ const asked = (id: string): VisibleChatItem => ({
   id,
   role: "user",
   text: "Draft replies to the customer emails",
+});
+
+const fired = (id: string): VisibleChatItem => ({
+  kind: "text",
+  id,
+  role: "user",
+  text: frameFiring("Draft replies to today's customer emails"),
+});
+
+/** The person answering a question the Bot asked: stored as `person-response:<question id>`. */
+const answered = (id: string): VisibleChatItem => ({
+  kind: "text",
+  id: `person-response:${id}`,
+  role: "user",
+  text: "The formal tone",
 });
 
 const said = (id: string, text: string): VisibleChatItem => ({
@@ -88,7 +104,7 @@ describe("one plan per turn", () => {
     ]);
   });
 
-  test("an update still arriving fills the checklist in as it is written", () => {
+  test("an update whose arguments are whole is taken before its answer comes back", () => {
     const items = latestPlanPerTurn([
       asked("u1"),
       plan("p1", ["in_progress", "pending"]),
@@ -96,6 +112,38 @@ describe("one plan per turn", () => {
     ]);
     expect(statusesOf(items[1])).toEqual(["completed", "in_progress"]);
     expect(items[1]?.kind === "tool" && items[1].result).toBeUndefined();
+  });
+
+  test("an update still being written leaves the last whole plan in place", () => {
+    const whole = plan("p2", ["completed", "completed", "in_progress"], null);
+    const args = whole.kind === "tool" ? whole.toolCall.function.arguments : "";
+    // Every cut of the arguments as they stream in, from no steps yet to all but the closing brace.
+    for (const cut of [12, 40, args.length - 30, args.length - 1]) {
+      const streaming =
+        whole.kind === "tool"
+          ? {
+              ...whole,
+              toolCall: {
+                ...whole.toolCall,
+                function: {
+                  ...whole.toolCall.function,
+                  arguments: args.slice(0, cut),
+                },
+              },
+            }
+          : whole;
+      const items = latestPlanPerTurn([
+        asked("u1"),
+        plan("p1", ["completed", "in_progress", "pending"]),
+        streaming,
+      ]);
+      expect(statusesOf(items[1])).toEqual([
+        "completed",
+        "in_progress",
+        "pending",
+      ]);
+      expect(items[1]?.kind === "tool" && items[1].result).toBe(PLAN_SAVED);
+    }
   });
 
   test("an update the server refused leaves the last plan it took", () => {
@@ -121,6 +169,48 @@ describe("one plan per turn", () => {
       "a1",
       "u2",
       "p2",
+    ]);
+  });
+});
+
+describe("where a job's plan starts", () => {
+  test("each firing of a routine has a plan of its own", () => {
+    const items = latestPlanPerTurn([
+      fired("f1"),
+      plan("p1", ["completed", "completed"]),
+      said("a1", "Four drafts are in Gmail."),
+      fired("f2"),
+      plan("p2", ["in_progress", "pending"]),
+    ]);
+    expect(items.map((item) => item.id)).toEqual([
+      "f1",
+      "p1",
+      "a1",
+      "f2",
+      "p2",
+    ]);
+    expect(statusesOf(items[1])).toEqual(["completed", "completed"]);
+    expect(statusesOf(items[4])).toEqual(["in_progress", "pending"]);
+  });
+
+  test("the person's answer to the Bot's question carries the same plan on", () => {
+    const items = latestPlanPerTurn([
+      asked("u1"),
+      plan("p1", ["completed", "in_progress", "pending"]),
+      said("q1", "Formal or casual?"),
+      answered("q1"),
+      plan("p2", ["completed", "completed", "in_progress"]),
+    ]);
+    expect(items.map((item) => item.id)).toEqual([
+      "u1",
+      "p1",
+      "q1",
+      "person-response:q1",
+    ]);
+    expect(statusesOf(items[1])).toEqual([
+      "completed",
+      "completed",
+      "in_progress",
     ]);
   });
 });
