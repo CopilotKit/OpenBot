@@ -2815,14 +2815,17 @@ fn read_security_floor<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 
 /**
 Get the newer version the feed names ready while this one runs (`update_ready`), on a thread of its
-own: a try as soon as the feed names one, and every `app_update::TICK` after, until it is ready. A
-try waits while OpenBot is not running, or while something the person started needs the engine
-(`update_ready_paused`), so the first one after a launch comes once Start is done. Once ready, each
-try only checks that it still is. A build that is offered no updates makes no such try.
+own: a try as soon as the feed names one, unless this person said Not now to it and has not asked
+about updates since (`app_update::Known::to_get_ready`). A try waits while OpenBot is not running,
+or while something the person started needs the engine (`update_ready_paused`), so the first one
+after a launch comes once Start is done. Once ready, nothing is tried for it again; a try that did
+not get it ready is tried again later each time, up to an hour apart (`update_ready::Pacer`). A
+check for updates somebody asks for tries at once. A build that is offered no updates makes no such
+try.
 
 The same thread gets this app's own release ready for an installation behind it
-(`update_ready::behind`), which any build can have, first, and every `BEHIND_TICK` while that
-release is due and not ready, so it starts soon after the engine answers.
+(`update_ready::behind`), which any build can have, first, every `update_ready::BEHIND_TICK` while
+its engine does not answer or is busy, so it starts soon after the engine answers.
 */
 fn get_updates_ready<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     // An internal build pointed at a test feed reads its list from there.
@@ -2836,8 +2839,14 @@ fn get_updates_ready<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             let mut own: Option<(semver::Version, update_ready::Announced)> = None;
             let mut said: Option<String> = None;
             let mut own_said: Option<String> = None;
+            let mut pacer = update_ready::Pacer::new(app_update::TICK, app_update::TICK);
+            let mut own_pacer =
+                update_ready::Pacer::new(update_ready::BEHIND_RETRY, update_ready::BEHIND_TICK);
+            let disk = update_ready::DiskMeasure::default();
+            let own_disk = update_ready::DiskMeasure::default();
+            let mut asks = handle.state::<Shell>().app_update.asks();
             // The first try once launch has remembered the installation's folder.
-            let mut next = BEHIND_TICK;
+            let mut next = update_ready::BEHIND_TICK;
             loop {
                 handle.state::<Shell>().update_ready.wait(next);
                 // Connected to an OpenBot that runs elsewhere: nothing is downloaded for an
@@ -2846,11 +2855,37 @@ fn get_updates_ready<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
                     next = app_update::TICK;
                     continue;
                 }
-                let behind = try_getting_own_release_ready(&handle, &mut own, &mut own_said);
-                if fed {
-                    try_getting_update_ready(&handle, test.as_deref(), &mut lists, &mut said);
+                // Somebody checked for updates: the newer version is tried at once.
+                let asked = handle.state::<Shell>().app_update.asks();
+                if asked != asks {
+                    asks = asked;
+                    pacer.hurry();
                 }
-                next = behind.unwrap_or(app_update::TICK);
+                let behind = try_getting_own_release_ready(
+                    &handle,
+                    &mut own,
+                    &mut own_said,
+                    &mut own_pacer,
+                    &own_disk,
+                );
+                let newer = if fed {
+                    try_getting_update_ready(
+                        &handle,
+                        test.as_deref(),
+                        &mut lists,
+                        &mut said,
+                        &mut pacer,
+                        &disk,
+                    )
+                } else {
+                    None
+                };
+                next = [behind, newer]
+                    .into_iter()
+                    .flatten()
+                    .min()
+                    .unwrap_or(app_update::TICK)
+                    .min(app_update::TICK);
             }
         });
     if let Err(error) = getting {
@@ -2871,15 +2906,6 @@ fn update_ready_paused<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
         || shell.containers.lock().unwrap().is_none()
 }
 
-/// How soon the next try at getting this app's own release ready comes while it is due and its
-/// engine does not answer yet, or is busy: it may answer at any moment of sign-in or the back
-/// end's setup.
-const BEHIND_TICK: std::time::Duration = std::time::Duration::from_secs(15);
-
-/// How soon the next try comes after one that measured the engine short of room, or could not
-/// download: each measures the disk with a container and reads the images' sizes.
-const BEHIND_RETRY: std::time::Duration = std::time::Duration::from_secs(60);
-
 /// Whether a try at getting this app's own release ready waits, or stops before its next image:
 /// OpenBot is starting, updating (the update pulls the rest itself), or quitting, or the app is
 /// installing its own update. Unlike `update_ready_paused`, it goes on while OpenBot is not
@@ -2898,13 +2924,16 @@ One try at getting this app's own release ready for the installation in the sele
 is behind the app (`update_ready::behind`): OpenBot's images for it, into the engine the
 installation was set up on, once that engine answers, so the Start that moves it finds them there.
 Never started by itself: an engine that does not answer is left alone. The download keeps the back
-end's 40 GiB free (`update_ready::keeps_free`). Said in the log once per change of outcome. When the
-release is due and not ready yet, how soon the next try comes.
+end's 40 GiB free (`update_ready::keeps_free`). Said in the log once per change of outcome. Tried
+when `pacer` says a try is due; when the release is due and not ready yet, how soon the next try
+comes.
 */
 fn try_getting_own_release_ready<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     lists: &mut Option<(semver::Version, update_ready::Announced)>,
     said: &mut Option<String>,
+    pacer: &mut update_ready::Pacer<(semver::Version, PathBuf)>,
+    disk: &update_ready::DiskMeasure,
 ) -> Option<std::time::Duration> {
     let mut say = |line: String, warn: bool| {
         if said.as_deref() != Some(line.as_str()) {
@@ -2924,88 +2953,95 @@ fn try_getting_own_release_ready<R: tauri::Runtime>(
     if installed.is_empty() {
         return None;
     }
-    if own_release_paused(app) {
-        return Some(BEHIND_TICK);
-    }
-    let status = engine::detect_saved(preparation::saved_engine(&root));
-    let Some(address) = status
-        .address
-        .filter(|_| status.responding)
-        .and_then(|address| address.pin().ok())
-    else {
-        return Some(BEHIND_TICK);
-    };
-    let list = match lists.as_ref().filter(|(listed, _)| *listed == version) {
-        Some((_, list)) => list.clone(),
-        None => {
-            let repository = deployment_release::distribution(&root)
-                .map(|policy| policy.repository)
-                .unwrap_or_else(|_| "CopilotKit/OpenBot".into());
-            match deployment::get(&update_ready::list_url(&repository, &version))
-                .and_then(|body| update_ready::read_list(&body, &version))
-            {
-                Ok(list) => {
-                    *lists = Some((version.clone(), list.clone()));
-                    list
-                }
-                Err(error) => {
-                    say(
-                        format!("[update ready] could not read what v{version} downloads: {error}"),
-                        true,
-                    );
-                    return Some(BEHIND_RETRY);
+    let target = (version.clone(), root.clone());
+    update_ready::wake(pacer, Some(target), std::time::Instant::now(), |_| {
+        if own_release_paused(app) {
+            return Err(update_ready::BEHIND_TICK);
+        }
+        let status = engine::detect_saved(preparation::saved_engine(&root));
+        let Some(address) = status
+            .address
+            .filter(|_| status.responding)
+            .and_then(|address| address.pin().ok())
+        else {
+            return Err(update_ready::BEHIND_TICK);
+        };
+        let list = match lists.as_ref().filter(|(listed, _)| *listed == version) {
+            Some((_, list)) => list.clone(),
+            None => {
+                let repository = deployment_release::distribution(&root)
+                    .map(|policy| policy.repository)
+                    .unwrap_or_else(|_| "CopilotKit/OpenBot".into());
+                match deployment::get(&update_ready::list_url(&repository, &version))
+                    .and_then(|body| update_ready::read_list(&body, &version))
+                {
+                    Ok(list) => {
+                        *lists = Some((version.clone(), list.clone()));
+                        list
+                    }
+                    Err(error) => {
+                        say(
+                            format!(
+                                "[update ready] could not read what v{version} downloads: {error}"
+                            ),
+                            true,
+                        );
+                        return Ok(update_ready::Outcome::NotYet(error));
+                    }
                 }
             }
-        }
-    };
-    let ahead = update_ready::Ahead {
-        version: &version,
-        list: &list,
-        engine: &address,
-        installed: &installed,
-        // The back end's setup or update pulls its own.
-        back_end: None,
-        disk: &|| local_eval::engine_disk(&address),
-        computer_free: &|| update_ready::computer_free(&address),
-        limits: openbot_desktop_lib::local_images::Limits::standard(),
-        keep_free: local_eval::MIN_ENGINE_FREE_DISK_BYTES,
-    };
-    let stop = || own_release_paused(app);
-    match update_ready::get_ready(&ahead, &stop, &mut |_, _| {}) {
-        update_ready::Outcome::Ready => {
-            say(
+        };
+        let ahead = update_ready::Ahead {
+            version: &version,
+            list: &list,
+            engine: &address,
+            installed: &installed,
+            // The back end's setup or update pulls its own.
+            back_end: None,
+            // A container measures it: kept while what the engine holds stays the same.
+            disk: &|| {
+                disk.of(
+                    || update_ready::engine_contents(&address),
+                    || local_eval::engine_disk(&address),
+                )
+            },
+            computer_free: &|| update_ready::computer_free(&address),
+            limits: openbot_desktop_lib::local_images::Limits::standard(),
+            keep_free: local_eval::MIN_ENGINE_FREE_DISK_BYTES,
+        };
+        let stop = || own_release_paused(app);
+        let outcome = update_ready::get_ready(&ahead, &stop, &mut |_, _| {});
+        match &outcome {
+            update_ready::Outcome::Ready => say(
                 format!("[update ready] v{version}'s images are here for the update to it"),
                 false,
-            );
-            None
-        }
-        update_ready::Outcome::Skipped(why) => {
-            say(
+            ),
+            update_ready::Outcome::Skipped(why) => say(
                 format!(
                     "[update ready] not downloading v{version} before the update to it: {why}; the update downloads it"
                 ),
                 true,
-            );
-            Some(BEHIND_RETRY)
-        }
-        update_ready::Outcome::Stopped => Some(BEHIND_TICK),
-        update_ready::Outcome::NotYet(why) => {
-            say(
-                format!("[update ready] v{version} is not ready yet: {why}; trying again"),
+            ),
+            update_ready::Outcome::Stopped => {}
+            update_ready::Outcome::NotYet(why) => say(
+                format!("[update ready] v{version} is not ready yet: {why}; trying again later"),
                 true,
-            );
-            Some(BEHIND_RETRY)
+            ),
         }
-    }
+        Ok(outcome)
+    })
 }
 
-/// One try at getting the newer version ready, said in the log once per change of outcome.
+/// One try at getting the newer version ready when `pacer` says one is due, said in the log once
+/// per change of outcome. How soon the next try comes, when one is due.
 fn try_getting_update_ready<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     test: Option<&Path>,
     lists: &mut Option<(semver::Version, update_ready::Announced)>,
     said: &mut Option<String>,
-) {
+    pacer: &mut update_ready::Pacer<(semver::Version, PathBuf)>,
+    disk: &update_ready::DiskMeasure,
+) -> Option<std::time::Duration> {
     let mut say = |line: String, warn: bool| {
         if said.as_deref() != Some(line.as_str()) {
             if warn {
@@ -3017,103 +3053,117 @@ fn try_getting_update_ready<R: tauri::Runtime>(
         }
     };
     let shell = app.state::<Shell>();
-    let Some(version) = shell.app_update.newer() else {
+    if shell.app_update.newer().is_none() {
         shell.app_update.not_ready();
-        return;
-    };
-    if update_ready_paused(app) {
-        return;
+        return None;
     }
-    let Some((root, address)) = shell
+    // Not the version this person said Not now to, unless they asked about updates since.
+    let config = app.path().app_config_dir().ok();
+    let wanted = || shell.app_update.to_get_ready(config.as_deref());
+    let version = wanted()?;
+    if update_ready_paused(app) {
+        return None;
+    }
+    let (root, address) = shell
         .containers
         .lock()
         .unwrap()
         .as_ref()
-        .map(|running| (running.root.clone(), running.address.clone()))
-    else {
-        return;
-    };
-    let list = match lists.as_ref().filter(|(listed, _)| *listed == version) {
-        Some((_, list)) => list.clone(),
-        None => {
-            let repository = deployment_release::distribution(&root)
-                .map(|policy| policy.repository)
-                .unwrap_or_else(|_| "CopilotKit/OpenBot".into());
-            let read = match test {
-                Some(folder) => update_ready::read_test_list(folder),
-                None => deployment::get(&update_ready::list_url(&repository, &version))
-                    .and_then(|body| update_ready::read_list(&body, &version)),
-            };
-            match read {
-                Ok(list) => {
-                    *lists = Some((version.clone(), list.clone()));
-                    list
-                }
-                Err(error) => {
-                    say(
-                        format!("[update ready] could not read what {version} downloads: {error}"),
-                        true,
-                    );
-                    return;
+        .map(|running| (running.root.clone(), running.address.clone()))?;
+    let target = (version.clone(), root.clone());
+    update_ready::wake(pacer, Some(target), std::time::Instant::now(), |_| {
+        let list = match lists.as_ref().filter(|(listed, _)| *listed == version) {
+            Some((_, list)) => list.clone(),
+            None => {
+                let repository = deployment_release::distribution(&root)
+                    .map(|policy| policy.repository)
+                    .unwrap_or_else(|_| "CopilotKit/OpenBot".into());
+                let read = match test {
+                    Some(folder) => update_ready::read_test_list(folder),
+                    None => deployment::get(&update_ready::list_url(&repository, &version))
+                        .and_then(|body| update_ready::read_list(&body, &version)),
+                };
+                match read {
+                    Ok(list) => {
+                        *lists = Some((version.clone(), list.clone()));
+                        list
+                    }
+                    Err(error) => {
+                        say(
+                            format!(
+                                "[update ready] could not read what {version} downloads: {error}"
+                            ),
+                            true,
+                        );
+                        return Ok(update_ready::Outcome::NotYet(error));
+                    }
                 }
             }
-        }
-    };
-    let installed = preparation::images_it_runs(&root).unwrap_or_default();
-    let engine = local_eval::node_engine();
-    let node = local_eval_state::read(&root, None)
-        .map(|state| openbot_desktop_lib::local_images::Node::for_stack(&engine, &state.stack));
-    let current = local_eval::bundled_cli_images();
-    let ahead = update_ready::Ahead {
-        version: &version,
-        list: &list,
-        engine: &address,
-        installed: &installed,
-        back_end: node.as_ref().zip(current.as_ref()),
-        disk: &|| local_eval::engine_disk(&address),
-        computer_free: &|| update_ready::computer_free(&address),
-        limits: openbot_desktop_lib::local_images::Limits::standard(),
-        // OpenBot runs, so its back end is set up already.
-        keep_free: 0,
-    };
-    // Stopped when OpenBot needs the engine, or the feed names another version meanwhile.
-    let stop = || update_ready_paused(app) || shell.app_update.newer().as_ref() != Some(&version);
-    let outcome = update_ready::get_ready(&ahead, &stop, &mut |done, total| {
-        shell
-            .app_update
-            .readying(&version, app_update::Readiness::Preparing { done, total })
-    });
-    match outcome {
-        update_ready::Outcome::Ready => {
+        };
+        let installed = preparation::images_it_runs(&root).unwrap_or_default();
+        let engine = local_eval::node_engine();
+        let node = local_eval_state::read(&root, None)
+            .map(|state| openbot_desktop_lib::local_images::Node::for_stack(&engine, &state.stack));
+        let current = local_eval::bundled_cli_images();
+        let ahead = update_ready::Ahead {
+            version: &version,
+            list: &list,
+            engine: &address,
+            installed: &installed,
+            back_end: node.as_ref().zip(current.as_ref()),
+            // A container measures it: kept while what the engine holds stays the same.
+            disk: &|| {
+                disk.of(
+                    || update_ready::engine_contents(&address),
+                    || local_eval::engine_disk(&address),
+                )
+            },
+            computer_free: &|| update_ready::computer_free(&address),
+            limits: openbot_desktop_lib::local_images::Limits::standard(),
+            // OpenBot runs, so its back end is set up already.
+            keep_free: 0,
+        };
+        // Stopped when OpenBot needs the engine, when the feed names another version meanwhile, or
+        // when this person says Not now to it.
+        let stop = || update_ready_paused(app) || wanted().as_ref() != Some(&version);
+        let outcome = update_ready::get_ready(&ahead, &stop, &mut |done, total| {
             shell
                 .app_update
-                .readying(&version, app_update::Readiness::Ready);
-            say(
-                format!("[update ready] {version} is ready to install"),
-                false,
-            );
+                .readying(&version, app_update::Readiness::Preparing { done, total })
+        });
+        match &outcome {
+            update_ready::Outcome::Ready => {
+                shell
+                    .app_update
+                    .readying(&version, app_update::Readiness::Ready);
+                say(
+                    format!("[update ready] {version} is ready to install"),
+                    false,
+                );
+            }
+            update_ready::Outcome::Skipped(why) => {
+                shell.app_update.not_ready();
+                say(
+                    format!(
+                        "[update ready] not downloading {version} ahead of the update: {why}; the update downloads it"
+                    ),
+                    true,
+                );
+            }
+            update_ready::Outcome::Stopped => {
+                shell.app_update.not_ready();
+                log::info!("[update ready] stopped getting {version} ready; it goes on later");
+            }
+            update_ready::Outcome::NotYet(why) => {
+                shell.app_update.not_ready();
+                say(
+                    format!("[update ready] {version} is not ready yet: {why}; trying again later"),
+                    true,
+                );
+            }
         }
-        update_ready::Outcome::Skipped(why) => {
-            shell.app_update.not_ready();
-            say(
-                format!(
-                    "[update ready] not downloading {version} ahead of the update: {why}; the update downloads it"
-                ),
-                true,
-            );
-        }
-        update_ready::Outcome::Stopped => {
-            shell.app_update.not_ready();
-            log::info!("[update ready] stopped getting {version} ready; it goes on later");
-        }
-        update_ready::Outcome::NotYet(why) => {
-            shell.app_update.not_ready();
-            say(
-                format!("[update ready] {version} is not ready yet: {why}; trying again later"),
-                true,
-            );
-        }
-    }
+        Ok(outcome)
+    })
 }
 
 /// The test feed an internal build was pointed at (`app_update::TEST_FEED`), from the environment
@@ -3321,7 +3371,9 @@ fn dismiss_app_update_for<R: tauri::Runtime>(
         .path()
         .app_config_dir()
         .map_err(|e| Problem::from(e.to_string()))?;
-    app_update::dismiss(&config, &version)
+    app.state::<Shell>()
+        .app_update
+        .close(&config, &version)
         .map_err(|e| Problem::from(format!("OpenBot couldn't remember that: {e}")))
 }
 
