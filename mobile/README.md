@@ -110,6 +110,19 @@ that cannot ask questions, so the workflow cannot do it.
 An upload for Android needs the app to exist in the Play Console, and the service account key to
 be on Expo.
 
+### Every merge, to the testers
+
+Each merge to `mobile` or `main` that changes the app builds both apps with the `production`
+profile and hands them to the team's testers, with no click: the **OpenBot Mobile testing build**
+workflow (`.github/workflows/mobile-testing.yml`). iOS goes to TestFlight. Android goes to Google
+Play's internal testing track once the repository variable `MOBILE_ANDROID_UPLOAD` is `true`, which
+you set after the service account key is on Expo. Until then the Android build is listed on
+expo.dev, and you upload it in the Play Console by hand. A merge that changes only the app's tests
+or its docs starts nothing.
+
+A release to the public is still a person's choice. Start a production build from the build
+workflow whenever you like, approve it, and release it in App Store Connect and the Play Console.
+
 ## Push notifications on Android
 
 Android gets its push token through Firebase, from the Firebase project `openbot-e63ea`. Expo keeps
