@@ -127,12 +127,14 @@ import {
   askRunEnding,
   askRunGoing,
   askRunLiveness,
+  askTimes,
   type QuietEnding,
   quietRunPeriod,
   RUN_ENDED_UNHEARD,
   RUN_UNREACHABLE,
   SILENT_AFTER_ASKS,
   startedRunId,
+  UNANSWERED_TRIES,
   watchQuietRun,
 } from "@/lib/copilot/quiet-run";
 import {
@@ -1912,6 +1914,11 @@ export function ChannelChat({
    * The server's run goes on after the browser's copy of it fails, so the store can be a moment
    * behind: read again, a little later each time, until it holds every Bot message this turn drew
    * and none of them shorter than drawn here. A read that never gets there still merges what it has.
+   *
+   * Each read is given as long as an ask about the run is (`askTimes`), not the moment a message
+   * waiting to be sent can spare. Found on OpenBot Cloud with the server taking 10 to 30 seconds to
+   * answer anything: a run that finished could not be read back in a second and a half, four times
+   * over, and the turn said the Bot had stopped.
    */
   const readBackFromThread = async (
     target: typeof agent,
@@ -1919,7 +1926,13 @@ export function ChannelChat({
   ): Promise<boolean> => {
     for (const delayMs of READ_BACK_DELAYS_MS) {
       await afterMs(delayMs);
-      const stored = await readThreadMessages(channel.threadId, runtimeAgentId);
+      const stored = await readThreadMessages(
+        channel.threadId,
+        runtimeAgentId,
+        {
+          deadlineMs: askTimes.answerMs,
+        },
+      );
       if (stored.availability !== "ready") continue;
       const merged = mergeStoredMessages(target.messages, stored.messages, {
         readBack: true,
@@ -2223,6 +2236,8 @@ export function ChannelChat({
           } else letGoHere(copilotkit, target);
           const detached = target.detachActiveRun().catch(() => undefined);
           awaitingReply.current = false;
+          // Whether the follow below ended on asks the server did not answer.
+          let lostTouch = false;
           // What the thread holds is what was saved: read back when the runtime can be asked.
           if (ended === "over" || silent) {
             // A run still going has no ending yet: it is asked for once the run is followed to it.
@@ -2246,32 +2261,56 @@ export function ChannelChat({
               quietReplay.current = true;
               let last: string | null = null;
               try {
-                const replayed = await followCarriedRun({
-                  agent: target,
-                  join: joinThread(target),
-                  conversationId: channel.id,
-                  quietMs: quietRunPeriod.ms,
-                });
-                last = replayed.runId;
-                if (
-                  replayed.ended === "joined" &&
-                  !turnAnswered(target.messages)
-                )
-                  last =
-                    (await followServerTurn({
-                      agent: target,
-                      conversationId: channel.id,
-                      heard: last ?? heardRunId,
-                      join: joinThread(target),
-                      quietMs: quietRunPeriod.ms,
-                      stopped: stoppedSince(stops),
-                    })) ?? last;
+                /*
+                 * A RUN STILL GOING IS FOLLOWED AGAIN, NOT SAID TO HAVE STOPPED. Found on OpenBot
+                 * Cloud: a Bot's subagents worked for minutes with nothing of the run reaching the
+                 * page, the server too slow meanwhile to answer the page's asks in time, and the
+                 * follow ended on the asks it could not answer. The run was asked how it ended while
+                 * it was still going, and the turn said "The Bot stopped before it finished" over a
+                 * run that went on to succeed. A run the server says has no ending yet, followed by a
+                 * join that lost touch with it, is followed again, as often as a quiet run is asked
+                 * about (`UNANSWERED_TRIES`), each time as long as the server answers.
+                 */
+                for (let round = 1; ; round += 1) {
+                  const replayed = await followCarriedRun({
+                    agent: target,
+                    join: joinThread(target),
+                    conversationId: channel.id,
+                    quietMs: quietRunPeriod.ms,
+                  });
+                  last = replayed.runId ?? last;
+                  lostTouch = replayed.ended === "unreachable";
+                  if (
+                    replayed.ended === "joined" &&
+                    !turnAnswered(target.messages)
+                  )
+                    last =
+                      (await followServerTurn({
+                        agent: target,
+                        conversationId: channel.id,
+                        heard: last ?? heardRunId,
+                        join: joinThread(target),
+                        quietMs: quietRunPeriod.ms,
+                        stopped: stoppedSince(stops),
+                      })) ?? last;
+                  // The run the turn is judged by: the last one the thread holds.
+                  const judged: string | null =
+                    last ?? carried ?? (silent ? heardRunId : null);
+                  if (judged === null || (judged === heardRunId && !silent))
+                    break;
+                  ending = await askRunEnding(channel.id, judged);
+                  if (
+                    !(lostTouch && ending === "going") ||
+                    round >= UNANSWERED_TRIES ||
+                    stoppedSince(stops)()
+                  )
+                    break;
+                }
               } finally {
                 quietReplay.current = false;
               }
-              last ??= carried ?? (silent ? heardRunId : null);
-              if (last !== null && (last !== heardRunId || silent))
-                ending = await askRunEnding(channel.id, last);
+              // The server says the run stopped: that is what is said, in touch or not.
+              if (ending === "stopped") lostTouch = false;
             }
             const whole = await readBackFromThread(target, existingMessageIds);
             if (whole) reportReadBack(target);
@@ -2309,9 +2348,15 @@ export function ChannelChat({
            * the conversation follows its next run as it appears (`carriedByServer`).
            */
           if (carriedByServerRef.current) break;
+          /*
+           * A run this browser lost touch with is not said to have stopped unless the server says it
+           * did: OpenBot lost touch with it, which is what happened.
+           */
           setRunError({
             message:
-              ended === "unreachable" ? RUN_UNREACHABLE : RUN_ENDED_UNHEARD,
+              ended === "unreachable" || lostTouch
+                ? RUN_UNREACHABLE
+                : RUN_ENDED_UNHEARD,
           });
           break;
         }
