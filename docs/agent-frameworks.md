@@ -293,6 +293,21 @@ messages for the Agent and turns OpenBot's tools into tools that hand the call b
 each message's id. Start from that file and give the Agent your own role, goal and tools. Tools you
 add run in your process as usual.
 
+Handing a call back needs a few more things that the file also does:
+
+- **The tool's name.** CrewAI shows the model `sanitize_tool_name(name)`, so `showBarChart` reaches
+  it as `show_bar_chart`, and the model calls it by that. The call goes back under the server's name.
+- **Its arguments.** CrewAI offers tools in strict mode, where every optional property is required
+  and nullable. The `null`s the tool's own schema did not allow are taken out of the handed-back call.
+- **The words with it.** CrewAI keeps a step that called tools with no content. The words the model
+  streamed in that step are the reply's content, so a line on a long job reaches the person.
+- **The client.** Name the provider (`LLM(model=..., provider="openai")`). Given `openai/<model>`,
+  CrewAI sends a model it has not heard of (a Gemini model on a gateway, `qwen/qwen3-8b` on a local
+  server) to LiteLLM, which offers it no tools at all.
+
+A `developer` message is an instruction too: ag-ui-crewai seeds it into the session, whose messages
+have no such role, so the state's validator leaves it out there.
+
 ## Claude Agent SDK
 
 `ag-ui-claude-sdk` sends Claude only the last message of a run, so the system messages never reach

@@ -28,6 +28,7 @@ The contract with the rest of OpenBot is the one every Bot meets: serve AG-UI on
 
 from __future__ import annotations
 
+import base64
 import hmac
 import json
 import mimetypes
@@ -44,18 +45,141 @@ from uuid import uuid4
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from model_providers import bot_settings
+from empty_turns import without_empty_turns
+from progress_reminder import with_litellm_reminders
+from model_providers import bot_settings, litellm_model_id
 from run_model_key import RunModelKey
+import gemini_signatures
+
+# A call the thread brings back with no thought signature goes to Gemini 3 with Google's
+# placeholder. One it brings back with its signature goes with that (`_signed_calls`).
+gemini_signatures.install()
+
+import httpx  # noqa: E402
+
+
+# --- Gemini's signatures, read off its answers -----------------------------------------------
+#
+# Google's OpenAI-compatible endpoint gives each call Gemini makes a thought signature
+# (`tool_calls[i].extra_content.google.thought_signature`), and CrewAI's OpenAI client keeps only a
+# call's id, type and function, so the signature never reached the turn's messages. It is read here
+# off the answer as it passes, at the HTTP request as `gemini_signatures` signs the request, and
+# kept by call id for the turn that hands the call back (`_thought_signatures`). Only a Gemini
+# model that checks signatures is read, and the answer goes on exactly as it came.
+_signatures_by_call: dict[str, str] = {}
+_signatures_lock = threading.Lock()
+# Calls a process keeps a signature for, oldest dropped first: one turn needs only its own.
+SIGNATURES_KEPT = 1024
+
+
+def _call_signature(call: Any) -> str | None:
+    extra = call.get("extra_content") if isinstance(call, dict) else None
+    google = extra.get("google") if isinstance(extra, dict) else None
+    signature = google.get("thought_signature") if isinstance(google, dict) else None
+    return signature if isinstance(signature, str) and signature else None
+
+
+def _note_signatures(answer: Any) -> None:
+    """Each signed call in one Chat Completions answer or streamed chunk, by its id."""
+    if not isinstance(answer, dict):
+        return
+    for choice in answer.get("choices") or []:
+        message = (choice.get("delta") or choice.get("message")) if isinstance(choice, dict) else None
+        for call in (message.get("tool_calls") or []) if isinstance(message, dict) else []:
+            signature = _call_signature(call)
+            if signature and isinstance(call.get("id"), str):
+                with _signatures_lock:
+                    _signatures_by_call[call["id"]] = signature
+                    while len(_signatures_by_call) > SIGNATURES_KEPT:
+                        _signatures_by_call.pop(next(iter(_signatures_by_call)))
+
+
+def _taken_signature(call_id: Any) -> str | None:
+    with _signatures_lock:
+        return _signatures_by_call.pop(call_id, None) if isinstance(call_id, str) else None
+
+
+def _asks_gemini(request: httpx.Request) -> bool:
+    if request.method.upper() != "POST" or not request.url.path.endswith("/chat/completions"):
+        return False
+    try:
+        body = json.loads(request.content)
+    except Exception:  # A streamed or unreadable body, which no model call sends.
+        return False
+    return isinstance(body, dict) and gemini_signatures.checks_signatures(body.get("model"))
+
+
+class _SseLines:
+    """Server-sent events fed in as bytes, each `data:` line's JSON noted as it completes."""
+
+    def __init__(self) -> None:
+        self._pending = b""
+
+    def feed(self, chunk: bytes) -> None:
+        *lines, self._pending = (self._pending + chunk).split(b"\n")
+        for line in lines:
+            line = line.strip()
+            if line.startswith(b"data:") and line[5:].strip() not in (b"", b"[DONE]"):
+                try:
+                    _note_signatures(json.loads(line[5:]))
+                except ValueError:
+                    pass
+
+
+def _observed(request: httpx.Request, response: httpx.Response, stream: bool) -> httpx.Response:
+    if not _asks_gemini(request):
+        return response
+    if not stream:
+        try:
+            _note_signatures(response.json())
+        except Exception:  # Not a JSON answer: an error, which carries no calls.
+            pass
+        return response
+    lines = _SseLines()
+    iter_bytes, aiter_bytes = response.iter_bytes, response.aiter_bytes
+
+    def observed_iter_bytes(*args: Any, **kwargs: Any) -> Iterator[bytes]:
+        for chunk in iter_bytes(*args, **kwargs):
+            lines.feed(chunk)
+            yield chunk
+
+    async def observed_aiter_bytes(*args: Any, **kwargs: Any):
+        async for chunk in aiter_bytes(*args, **kwargs):
+            lines.feed(chunk)
+            yield chunk
+
+    response.iter_bytes = observed_iter_bytes  # type: ignore[method-assign]
+    response.aiter_bytes = observed_aiter_bytes  # type: ignore[method-assign]
+    return response
+
+
+_sync_send, _async_send = httpx.Client.send, httpx.AsyncClient.send
+
+
+def _send(self, request, *args, **kwargs):
+    return _observed(request, _sync_send(self, request, *args, **kwargs), kwargs.get("stream", False))
+
+
+async def _asend(self, request, *args, **kwargs):
+    response = await _async_send(self, request, *args, **kwargs)
+    return _observed(request, response, kwargs.get("stream", False))
+
+
+httpx.Client.send = _send  # type: ignore[method-assign]
+httpx.AsyncClient.send = _asend  # type: ignore[method-assign]
 
 import ag_ui_crewai.endpoint as crewai_endpoint
 from ag_ui.core import Message, Tool
 from ag_ui_crewai import add_crewai_flow_fastapi_endpoint
 from crewai import LLM, Agent
 from crewai.agent.conversation import AgentConversationState
+from crewai.events.event_bus import crewai_event_bus
+from crewai.events.types.llm_events import LLMStreamChunkEvent
 from crewai.flow import ConversationConfig, Flow, listen
 from crewai.flow.conversational import ConversationMessage
 from crewai.tools import BaseTool
 from crewai.utilities.pydantic_schema_utils import create_model_from_schema
+from crewai.utilities.string_utils import sanitize_tool_name
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import (
@@ -101,13 +225,57 @@ def _model() -> str:
     `openai/openai/gpt-5.6-terra`. Treating a slash as "already a provider" dropped the prefix,
     and the call then either went to a provider nobody configured or sent only the second half to
     the endpoint.
+
+    OpenBot calls Google AI Studio `google` and LiteLLM calls it `gemini` (`litellm_model_id`).
+    CrewAI's own Gemini client takes either, and LiteLLM, which CrewAI calls for a Gemini model its
+    client does not know, takes only `gemini`.
     """
     settings = bot_settings("agent-crewai")
-    return f"{settings.provider}/{settings.model}"
+    return litellm_model_id(settings.provider, settings.model)
+
+
+# OpenBot's providers that CrewAI has a client of its own for, by CrewAI's name for each.
+_CREWAI_CLIENTS = {"openai": "openai", "anthropic": "anthropic", "google": "gemini"}
 
 
 def _llm() -> LLM:
-    return LLM(model=_model())
+    """The model, on CrewAI's own client for the provider OpenBot chose, whatever it is called.
+
+    Given `provider/model`, CrewAI uses its own client only for a model it has heard of, and sends
+    any other to LiteLLM, which does not know it either and says it cannot call functions. CrewAI
+    then never offers the model a tool: a Gemini model on OpenBot's model gateway, or any model on
+    an OpenAI-compatible server (`qwen/qwen3-8b`), answered every request for a tool in words. Named
+    as a provider here, the client is CrewAI's own, and the model is sent exactly as the endpoint
+    publishes it. A provider CrewAI has no client for still goes through LiteLLM.
+    """
+    settings = bot_settings("agent-crewai")
+    client = _CREWAI_CLIENTS.get(settings.provider)
+    if client is None:
+        return LLM(model=_model())
+    return LLM(model=settings.model, provider=client)
+
+
+def _drop_blank_base_urls() -> None:
+    """Compose exports missing overrides as ""; the SDKs only default an absent URL.
+
+    The model screen writes the endpoint it did not need as empty: `OPENAI_BASE_URL` for a plain
+    OpenAI key, `ANTHROPIC_BASE_URL` for an Anthropic key. CrewAI calls OpenAI and Anthropic through
+    their own SDKs, which read the variable themselves, so the empty value reached the SDK as the
+    address and every run failed with `APIConnectionError`. LiteLLM, which this Bot called before,
+    treated it as unset. Taking it out lets the SDK use its own endpoint; a real one is left as it
+    is. The same rule as `_drop_blank_base_urls` in `agent-pydantic-ai`.
+    """
+    for name in ("OPENAI_BASE_URL", "ANTHROPIC_BASE_URL"):
+        value = os.environ.get(name)
+        if value is None:
+            continue
+        if value.strip():
+            os.environ[name] = value.strip()
+        else:
+            os.environ.pop(name, None)
+
+
+_drop_blank_base_urls()
 
 
 # --- The run's system messages, kept for the Agent --------------------------------------------
@@ -180,45 +348,162 @@ class HandBack:
         with self._lock:
             self.names.append(name)
 
-    def calls(self, messages: list[Any], names: dict[str, str]) -> list[dict[str, Any]]:
+    def calls(self, messages: list[Any], tools: list[CallerTool]) -> list[dict[str, Any]]:
         """The calls to hand back, as the model made them: its own ids and arguments.
 
         The model's call id, not one made up here, because the next run carries the tool's result
-        under that id and CrewAI sends it to the model with the call it answers. `names` maps the
-        name the model was shown to the name the server knows.
+        under that id and CrewAI sends it to the model with the call it answers. The model calls a
+        tool by the name it was shown (`CallerTool.name`); the call goes back under the name the
+        server knows (`caller_name`).
         """
         if not self.names:
             return []
-        asked = next(
-            (
-                message.get("tool_calls")
-                for message in reversed(messages)
-                if isinstance(message, dict)
-                and message.get("role") == "assistant"
-                and message.get("tool_calls")
-            ),
-            None,
-        ) or []
+        step = _calling_step(messages)
+        by_name = {tool.name: tool for tool in tools}
+        signatures = _thought_signatures(step)
         handed_back = []
-        for call in asked:
+        for index, call in enumerate(step.get("tool_calls") or []):
             function = call.get("function") or {}
-            name = names.get(function.get("name"))
-            if name is None:
+            tool = by_name.get(function.get("name"))
+            if tool is None:
                 continue
-            arguments = function.get("arguments")
-            handed_back.append(
-                {
-                    "id": call.get("id") or f"call_{uuid4().hex}",
-                    "type": "function",
-                    "function": {
-                        "name": name,
-                        "arguments": arguments
-                        if isinstance(arguments, str)
-                        else json.dumps(arguments or {}),
-                    },
-                }
-            )
+            handed = {
+                "id": call.get("id") or f"call_{uuid4().hex}",
+                "type": "function",
+                "function": {
+                    "name": tool.caller_name,
+                    "arguments": tool.arguments_for_caller(function.get("arguments")),
+                },
+            }
+            if signatures[index]:
+                # Out with the call and back in the thread, which keeps a call's `encryptedValue`.
+                handed["encrypted_value"] = signatures[index]
+            handed_back.append(handed)
         return handed_back
+
+
+class StepWords:
+    """What the model said in each of its calls in one turn, from the words it streamed.
+
+    CrewAI keeps a step that called tools with `content: None`, whatever the model said with the
+    calls, so a line on a long job ("Ten records read so far") never reached the person, and the
+    progress reminder counted the step as silent. The words still stream past as the model's chunks,
+    which CrewAI sends in order, as they arrive (`call_id` tells its calls apart).
+    """
+
+    def __init__(self, agent: Agent) -> None:
+        self._agent_id = str(agent.id)
+        self._lock = threading.Lock()
+        self._by_call: dict[str, list[str]] = {}
+
+    def heard(self, source: Any, event: LLMStreamChunkEvent) -> None:
+        if str(getattr(event, "agent_id", None)) != self._agent_id:
+            return
+        if event.tool_call is not None or not event.chunk:
+            return
+        with self._lock:
+            self._by_call.setdefault(event.call_id, []).append(event.chunk)
+
+    def last_said(self) -> str | None:
+        """The words of the model's latest call that said any, or None."""
+        with self._lock:
+            calls = list(self._by_call.values())
+        return "".join(calls[-1]).strip() or None if calls else None
+
+
+@contextmanager
+def _listening(agent: Agent) -> Iterator[StepWords]:
+    words = StepWords(agent)
+    crewai_event_bus.on(LLMStreamChunkEvent)(words.heard)
+    try:
+        yield words
+    finally:
+        crewai_event_bus.off(LLMStreamChunkEvent, words.heard)
+
+
+def _calling_step(messages: list[Any]) -> dict[str, Any]:
+    """The model's last step that called tools, as CrewAI kept it, or an empty one."""
+    return next(
+        (
+            message
+            for message in reversed(messages)
+            if isinstance(message, dict)
+            and message.get("role") == "assistant"
+            and message.get("tool_calls")
+        ),
+        None,
+    ) or {}
+
+
+def _thought_signatures(step: dict[str, Any]) -> list[str | None]:
+    """The thought signature Gemini gave each call of a step, as text, or None per call.
+
+    Gemini 3 refuses the run that brings a tool's result unless the call comes back with the
+    signature it gave it. Google's OpenAI-compatible endpoint puts it on the call
+    (`extra_content.google.thought_signature`, text already), which CrewAI drops and this file
+    reads off the answer (`_note_signatures`); CrewAI's own Gemini client keeps Gemini's parts
+    beside the calls (`raw_tool_call_parts`), whose signature is bytes.
+    """
+    calls = step.get("tool_calls") or []
+    signatures: list[str | None] = [
+        _call_signature(call) or _taken_signature(call.get("id") if isinstance(call, dict) else None)
+        for call in calls
+    ]
+    parts = [
+        part
+        for part in step.get("raw_tool_call_parts") or []
+        if getattr(part, "function_call", None) is not None
+    ]
+    for index, part in enumerate(parts[: len(calls)]):
+        signature = getattr(part, "thought_signature", None)
+        if not signatures[index] and signature and signature != GEMINI_UNSIGNED_CALL:
+            signatures[index] = base64.b64encode(signature).decode("ascii")
+    return signatures
+
+
+def _allows_null(schema: Any) -> bool:
+    """Whether a JSON Schema accepts `null`. One it cannot read is taken to."""
+    if not isinstance(schema, dict):
+        return True
+    if "enum" in schema:
+        return None in schema["enum"]
+    if "const" in schema:
+        return schema["const"] is None
+    if schema.get("nullable") is True:
+        return True
+    kind = schema.get("type")
+    if kind is not None:
+        return kind == "null" or (isinstance(kind, list) and "null" in kind)
+    alternatives = [*(schema.get("anyOf") or []), *(schema.get("oneOf") or [])]
+    if alternatives:
+        return any(_allows_null(alternative) for alternative in alternatives)
+    return True
+
+
+def _without_unasked_nulls(value: Any, schema: Any) -> Any:
+    """`value` without the `null`s the tool's own schema did not ask for, at any depth.
+
+    CrewAI offers the model every tool in strict mode, which makes each optional property required
+    and nullable: the model has to send `"limit": null` for a limit it means to leave out. The tool
+    is the caller's, and its schema said the property is optional, not that it may be `null`, so a
+    caller that checks arguments against it refuses the call. Only a property the schema does not
+    require is dropped; a required one the model left `null` is passed on as it said it.
+    """
+    if not isinstance(schema, dict):
+        return value
+    if isinstance(value, dict):
+        properties = schema.get("properties") or {}
+        required = set(schema.get("required") or [])
+        kept = {}
+        for key, item in value.items():
+            item_schema = properties.get(key)
+            if item is None and key not in required and item_schema is not None and not _allows_null(item_schema):
+                continue
+            kept[key] = _without_unasked_nulls(item, item_schema)
+        return kept
+    if isinstance(value, list) and isinstance(schema.get("items"), dict):
+        return [_without_unasked_nulls(item, schema["items"]) for item in value]
+    return value
 
 
 class CallerTool(BaseTool):
@@ -231,16 +516,34 @@ class CallerTool(BaseTool):
 
     result_as_answer: bool = True
     _hand_back: HandBack = PrivateAttr()
+    # The name the server knows it by. `name` is the one the model is shown and calls it by.
     caller_name: str
+    # The tool's own JSON Schema, as the caller gave it.
+    caller_parameters: dict[str, Any] = Field(default_factory=dict)
 
     def __init__(self, *, hand_back: HandBack, **data: Any) -> None:
-        # The name the server knows it by, whatever CrewAI makes of `name` for the model.
-        super().__init__(caller_name=data["name"], **data)
+        super().__init__(**data)
         self._hand_back = hand_back
 
     def _run(self, **arguments: Any) -> str:
         self._hand_back.record(self.caller_name)
         return "Handed to the caller to run."
+
+    def arguments_for_caller(self, arguments: Any) -> str:
+        """The model's arguments as the caller's schema asks for them, as JSON text.
+
+        The model's own text when there is nothing to take out of it.
+        """
+        said = arguments if isinstance(arguments, str) else None
+        if said is not None:
+            try:
+                arguments = json.loads(said) if said.strip() else {}
+            except ValueError:
+                return said
+        kept = _without_unasked_nulls(arguments or {}, self.caller_parameters)
+        if said is not None and kept == arguments:
+            return said
+        return json.dumps(kept)
 
 
 # CrewAI reports every tool it runs, and ag-ui-crewai turns that report into a tool call with its
@@ -272,9 +575,8 @@ def _handing_back(agent: Agent, tools: list[CallerTool]) -> Iterator[None]:
     """While the Agent's turn runs, its reports of these tools stay here."""
     key = str(agent.id)
     with _caller_tools_lock:
-        _caller_tools_by_agent[key] = frozenset(
-            name for tool in tools for name in (tool.name, tool.caller_name)
-        )
+        # CrewAI reports a tool by the name the model called it by, which is `tool.name`.
+        _caller_tools_by_agent[key] = frozenset(tool.name for tool in tools)
     try:
         yield
     finally:
@@ -283,19 +585,36 @@ def _handing_back(agent: Agent, tools: list[CallerTool]) -> Iterator[None]:
 
 
 def _caller_tools(tools: list[dict[str, Any]], hand_back: HandBack) -> list[CallerTool]:
+    """The run's tools, each under the name CrewAI shows the model.
+
+    CrewAI offers a tool to the model as `sanitize_tool_name(tool.name)` (`showBarChart` as
+    `show_bar_chart`, `mcp__acme-wiki__search` as `mcp_acme_wiki_search`), and the model calls it by
+    that. Named so here already, the name the model calls, the name CrewAI reports and the name the
+    turn hands back by are one name; the server's own stays in `caller_name`. Two tools whose names
+    come out the same get a number, as CrewAI would number them.
+    """
     built: list[CallerTool] = []
+    shown: set[str] = set()
     for tool in tools:
         name = tool.get("name")
         if not isinstance(name, str) or not name:
             continue
+        model_name = base = sanitize_tool_name(name)
+        number = 1
+        while model_name in shown:
+            number += 1
+            model_name = f"{base}_{number}"
+        shown.add(model_name)
         parameters = tool.get("parameters") or {"type": "object", "properties": {}}
         built.append(
             CallerTool(
                 hand_back=hand_back,
-                name=name,
+                name=model_name,
+                caller_name=name,
+                caller_parameters=parameters,
                 description=tool.get("description") or name,
                 args_schema=create_model_from_schema(
-                    {"title": f"{name}_arguments", **parameters}
+                    {"title": f"{model_name}_arguments", **parameters}
                 ),
             )
         )
@@ -314,6 +633,14 @@ _MESSAGE_FIELDS = {
     "tool": {"role", "content", "name", "tool_call_id"},
 }
 _TOOL_CALL_FIELDS = ("id", "type", "function")
+# Where a call's thought signature waits between `_message_dict` and `_signed_calls`. Never sent.
+SIGNATURE_KEY = "openbot_thought_signature"
+
+
+def _sealed_value(call: dict[str, Any]) -> str | None:
+    """The `encryptedValue` a call came back with, under either spelling a dump gives it."""
+    sealed = call.get("encrypted_value") or call.get("encryptedValue")
+    return sealed if isinstance(sealed, str) and sealed else None
 
 
 def _message_dict(message: Any) -> dict[str, Any] | None:
@@ -335,7 +662,11 @@ def _message_dict(message: Any) -> dict[str, Any] | None:
     }
     if isinstance(kept.get("tool_calls"), list):
         kept["tool_calls"] = [
-            {key: call[key] for key in _TOOL_CALL_FIELDS if key in call}
+            {
+                **{key: call[key] for key in _TOOL_CALL_FIELDS if key in call},
+                # Gemini's signature, back from the thread; `_signed_calls` sends it or drops it.
+                **({SIGNATURE_KEY: sealed} if (sealed := _sealed_value(call)) else {}),
+            }
             for call in kept["tool_calls"]
             if isinstance(call, dict)
         ]
@@ -361,6 +692,23 @@ class OpenBotConversationState(AgentConversationState):
     messages: list[OpenBotConversationMessage] = Field(default_factory=list)
     openbot_instructions: list[str] = Field(default_factory=list)
     openbot_caller_tools: list[dict[str, Any]] = Field(default_factory=list)
+
+    @field_validator("messages", mode="before")
+    @classmethod
+    def developer_messages_are_instructions(cls, value: Any) -> Any:
+        """A `developer` message is the Bot's instructions, which the turn already holds.
+
+        ag-ui-crewai seeds the session with every message but `system`, and CrewAI's session message
+        has no `developer` role, so one refused the whole run. `_openbot_prepare_crewai_inputs`
+        keeps it with the system messages, in order, and the Agent is given it from there.
+        """
+        if isinstance(value, list):
+            return [
+                message
+                for message in value
+                if not (isinstance(message, dict) and message.get("role") == "developer")
+            ]
+        return value
 
     @field_validator("messages", mode="before")
     @classmethod
@@ -482,14 +830,26 @@ def _gemini_part(part: Any) -> Any:
 
 # Gemini 3 refuses a function call in the history that does not carry the thought signature it was
 # made with ("Function call is missing a thought_signature"). OpenBot runs each tool between two
-# runs, and AG-UI's tool call has no field for a signature, so a call always comes back without
-# its own. Keeping the real one would mean holding it between runs, on whichever replica answered
-# the first. Google documents this value for a history whose signatures are not available.
-GEMINI_UNSIGNED_CALL = b"skip_thought_signature_validator"
+# runs, so the signature goes out on the handed-back call as its `encryptedValue` and comes back
+# with it in the thread (`HandBack.calls`). A call that comes back without one (a thread from
+# before, or a call another provider's model made) goes with the value Google documents for a
+# history whose signatures are not available.
+GEMINI_UNSIGNED_CALL = gemini_signatures.GEMINI_SKIP_SIGNATURE.encode()
+
+
+def _gemini_signature(call: dict[str, Any]) -> bytes:
+    """The signature a call came back with, as Gemini's client takes it, or the placeholder."""
+    sealed = call.get(SIGNATURE_KEY)
+    if isinstance(sealed, str) and sealed:
+        try:
+            return base64.b64decode(sealed, validate=True)
+        except ValueError:
+            pass
+    return GEMINI_UNSIGNED_CALL
 
 
 def _gemini_tool_call_parts(message: dict[str, Any]) -> list[Any]:
-    """The assistant's tool calls as Gemini parts, each carrying the unsigned-call signature.
+    """The assistant's tool calls as Gemini parts, each carrying its signature.
 
     CrewAI's Gemini client sends `raw_tool_call_parts` as they are, in place of the parts it would
     build from `tool_calls` without a signature.
@@ -511,7 +871,7 @@ def _gemini_tool_call_parts(message: dict[str, Any]) -> list[Any]:
                     name=str(function.get("name") or ""),
                     args=arguments if isinstance(arguments, dict) else {},
                 ),
-                thought_signature=GEMINI_UNSIGNED_CALL,
+                thought_signature=_gemini_signature(call),
             )
         )
     return parts
@@ -529,6 +889,54 @@ def _for_provider(conversation: list[dict[str, Any]], provider: str) -> list[dic
             message = {**message, "raw_tool_call_parts": _gemini_tool_call_parts(message)}
         shaped.append(message)
     return shaped
+
+
+def _with_reminders(conversation: list[dict[str, Any]], model: str) -> list[dict[str, Any]]:
+    """The conversation with the progress reminder in it, where CrewAI keeps it in place.
+
+    `with_litellm_reminders` places it after the latest results: as a system message for OpenAI's
+    own models, and otherwise as a note in the person's turn, a user message. CrewAI takes the
+    newest user message for the turn's request ("Current Task"), so as a user message the note would
+    become the task and the person's request history. In that form it is added to the result it
+    follows instead, which Claude reads in the same turn as the results, as LiteLLM sends it.
+    """
+    originals = {id(message) for message in conversation}
+    sent: list[dict[str, Any]] = []
+    for message in with_litellm_reminders(conversation, model):
+        note = id(message) not in originals and message.get("role") == "user"
+        if note and sent and sent[-1].get("role") == "tool":
+            result = sent[-1]
+            words = result.get("content")
+            words = words if isinstance(words, str) else _text(words)
+            sent[-1] = {**result, "content": f"{words}\n\n{message['content']}"}
+            continue
+        sent.append(message)
+    return sent
+
+
+def _signed_calls(conversation: list[dict[str, Any]], model: str) -> list[dict[str, Any]]:
+    """Each call's thought signature where the model reads one, and on no other request.
+
+    A Gemini model on an OpenAI-compatible endpoint (a Gemini key saved in Settings, OpenBot's
+    model gateway) reads it as `extra_content.google.thought_signature`; CrewAI's own Gemini client
+    has it in `raw_tool_call_parts` already (`_for_provider`). Any other provider is sent the call
+    as it was, since a strict one refuses a field it does not know.
+    """
+    gemini = gemini_signatures.checks_signatures(model)
+    signed = []
+    for message in conversation:
+        calls = message.get("tool_calls")
+        if isinstance(calls, list) and any(isinstance(call, dict) and SIGNATURE_KEY in call for call in calls):
+            sent_calls = []
+            for call in calls:
+                call = dict(call)
+                sealed = call.pop(SIGNATURE_KEY, None)
+                if gemini and sealed and not message.get("raw_tool_call_parts"):
+                    call["extra_content"] = {"google": {"thought_signature": sealed}}
+                sent_calls.append(call)
+            message = {**message, "tool_calls": sent_calls}
+        signed.append(message)
+    return signed
 
 
 def _agent(tools: list[CallerTool]) -> Agent:
@@ -579,22 +987,34 @@ class OpenBotAgentFlow(Flow[OpenBotConversationState]):
         ]
         if not conversation:
             raise ValueError("A turn needs at least one message")
-        conversation = _for_provider(
-            _with_request_media(conversation), bot_settings("agent-crewai").provider
+        model = _model()
+        # Each step with only the words the model said (shared/empty_turns.py), and after five
+        # silent tool steps in a row a reminder to say a line, in what the model is sent only
+        # (shared/progress_reminder.py).
+        conversation = _with_reminders(
+            without_empty_turns(_with_request_media(conversation)), model
+        )
+        conversation = _signed_calls(
+            _for_provider(conversation, bot_settings("agent-crewai").provider), model
         )
         hand_back = HandBack()
         tools = _caller_tools(self.state.openbot_caller_tools, hand_back)
         agent = _agent(tools)
-        with self._conversation_streaming_enabled(agent.llm), _handing_back(agent, tools):
+        with (
+            self._conversation_streaming_enabled(agent.llm),
+            _handing_back(agent, tools),
+            _listening(agent) as words,
+        ):
             # CrewAI keeps every message before the newest user message as history, with its
             # role, after its own system prompt: the server's instructions lead it.
             result = await agent.kickoff_async(messages=[*instructions, *conversation])
-        calls = hand_back.calls(
-            result.messages, {tool.name: tool.caller_name for tool in tools}
-        )
+        calls = hand_back.calls(result.messages, tools)
         if calls:
-            # The turn's reply asks the caller to run its tools, and the run ends there.
-            self._reply(None, tool_calls=calls)
+            # The turn's reply asks the caller to run its tools, and the run ends there. With the
+            # words the model said in that step, if it said any: a line on a long job is how the
+            # person hears from it.
+            said = _text(_calling_step(result.messages).get("content")).strip() or words.last_said()
+            self._reply(said, tool_calls=calls)
             return None
         self._reply(result.raw)
         return result

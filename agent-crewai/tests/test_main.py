@@ -1,4 +1,5 @@
 import argparse
+import base64
 import ipaddress
 import json
 import os
@@ -76,6 +77,235 @@ def test_model_normalizes_blank_provider_and_model_before_defaults(
         monkeypatch.setenv("BOT_MODEL", model)
 
     assert main._model() == expected
+
+
+def test_blank_base_urls_are_dropped_and_real_ones_kept(monkeypatch):
+    monkeypatch.setenv("OPENAI_BASE_URL", "")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "  https://gateway.example/anthropic  ")
+
+    main._drop_blank_base_urls()
+
+    assert "OPENAI_BASE_URL" not in os.environ
+    assert os.environ["ANTHROPIC_BASE_URL"] == "https://gateway.example/anthropic"
+
+
+@pytest.mark.parametrize(
+    ("provider", "model", "client", "sent_as"),
+    [
+        # Models CrewAI has not heard of: it used to send these to LiteLLM, which offered no tools.
+        ("openai", "gemini-3.8-flash", "OpenAICompletion", "gemini-3.8-flash"),
+        ("openai", "qwen/qwen3-8b", "OpenAICompletion", "qwen/qwen3-8b"),
+        ("openai", "gpt-5.5", "OpenAICompletion", "gpt-5.5"),
+        ("anthropic", "claude-sonnet-5-5", "AnthropicCompletion", "claude-sonnet-5-5"),
+        ("google", "gemini-3.8-flash", "GeminiCompletion", "gemini-3.8-flash"),
+    ],
+)
+def test_the_model_runs_on_crewais_own_client_and_is_offered_tools(
+    monkeypatch, provider, model, client, sent_as
+):
+    monkeypatch.setenv("BOT_PROVIDER", provider)
+    monkeypatch.setenv("BOT_MODEL", model)
+    for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_API_KEY"):
+        monkeypatch.setenv(key, "test-key")
+
+    llm = main._llm()
+
+    assert type(llm).__name__ == client
+    assert llm.model == sent_as
+    assert llm.supports_function_calling()
+
+
+def test_a_tool_whose_name_crewai_changes_is_handed_back_under_the_servers_name():
+    """CrewAI shows the model `showNote` as `show_note`, and the model calls it by that."""
+    hand_back = main.HandBack()
+    tools = main._caller_tools(
+        [
+            {"name": "showNote", "description": "Show a note.", "parameters": {"type": "object", "properties": {}}},
+            {"name": "mcp__acme-wiki__search_pages", "parameters": {"type": "object", "properties": {}}},
+            {"name": "show-note", "parameters": {"type": "object", "properties": {}}},
+        ],
+        hand_back,
+    )
+    assert [tool.name for tool in tools] == ["show_note", "mcp_acme_wiki_search_pages", "show_note_2"]
+    assert [tool.caller_name for tool in tools] == ["showNote", "mcp__acme-wiki__search_pages", "show-note"]
+
+    tools[0]._run()
+    step = {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [
+            {"id": "call-1", "type": "function", "function": {"name": "show_note", "arguments": "{}"}},
+            {"id": "call-2", "type": "function", "function": {"name": "mcp_acme_wiki_search_pages", "arguments": "{}"}},
+            {"id": "call-3", "type": "function", "function": {"name": "show_note_2", "arguments": "{}"}},
+        ],
+    }
+
+    calls = hand_back.calls([{"role": "user", "content": "Hi"}, step], tools)
+
+    assert [(call["id"], call["function"]["name"]) for call in calls] == [
+        ("call-1", "showNote"),
+        ("call-2", "mcp__acme-wiki__search_pages"),
+        ("call-3", "show-note"),
+    ]
+
+
+def test_crewais_report_of_a_renamed_caller_tool_is_not_passed_on():
+    """CrewAI reports a tool by the name the model called; a caller's tool is never reported."""
+    from types import SimpleNamespace
+
+    tools = main._caller_tools(
+        [{"name": "showNote", "parameters": {"type": "object", "properties": {}}}], main.HandBack()
+    )
+    agent = main._agent(tools)
+    report = SimpleNamespace(agent_id=agent.id, tool_name="show_note")
+
+    with main._handing_back(agent, tools):
+        assert main._is_caller_tool_event(report)
+    assert not main._is_caller_tool_event(report)
+
+
+def test_handed_back_arguments_leave_out_the_nulls_the_tool_did_not_ask_for():
+    """CrewAI sends tools in strict mode, so the model writes `null` for every optional field."""
+    [tool] = main._caller_tools(
+        [
+            {
+                "name": "search",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string"},
+                        "limit": {"type": "integer"},
+                        "cursor": {"type": ["string", "null"]},
+                        "filter": {
+                            "type": "object",
+                            "properties": {"tag": {"type": "string"}, "since": {"type": "string"}},
+                            "required": ["tag"],
+                        },
+                        "owner": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                        "note": {"type": "string"},
+                    },
+                    "required": ["query", "note"],
+                },
+            }
+        ],
+        main.HandBack(),
+    )
+
+    arguments = tool.arguments_for_caller(
+        '{"query": "q", "limit": null, "cursor": null, "filter": {"tag": "t", "since": null},'
+        ' "owner": null, "note": null}'
+    )
+
+    # Optional and not nullable: left out. Nullable, or required: as the model said.
+    assert json.loads(arguments) == {
+        "query": "q",
+        "cursor": None,
+        "filter": {"tag": "t"},
+        "owner": None,
+        "note": None,
+    }
+    # Nothing to leave out: the model's own text, as it wrote it.
+    assert tool.arguments_for_caller('{"query":"q","note":"n"}') == '{"query":"q","note":"n"}'
+
+
+def test_a_developer_message_is_an_instruction_and_not_a_turn_of_the_session():
+    """CrewAI's session message has no `developer` role, and seeding one refused the whole run."""
+    from ag_ui.core import DeveloperMessage, UserMessage
+
+    inputs = main.crewai_endpoint.crewai_prepare_inputs(
+        state={},
+        messages=[
+            DeveloperMessage(id="d1", role="developer", content="Answer in French."),
+            UserMessage(id="u1", role="user", content="Hello"),
+        ],
+        tools=[],
+        context=[],
+        forwarded_props={},
+    )
+    state = main.OpenBotConversationState.model_validate(
+        {
+            "messages": [
+                {"id": "d1", "role": "developer", "content": "Answer in French."},
+                {"id": "u1", "role": "user", "content": "Hello"},
+            ]
+        }
+    )
+
+    assert inputs[main.INSTRUCTIONS_KEY] == ["Answer in French."]
+    assert [message.role for message in state.messages] == ["user"]
+
+
+def test_the_model_s_words_in_a_step_that_called_tools_are_kept():
+    """CrewAI keeps such a step with no content; its streamed words are what the person hears."""
+    from types import SimpleNamespace
+
+    from crewai.events.types.llm_events import LLMStreamChunkEvent
+
+    tools = main._caller_tools([{"name": "read_record", "parameters": {"type": "object"}}], main.HandBack())
+    agent = main._agent(tools)
+
+    def chunk(text, call_id, agent_id=agent.id, tool_call=None):
+        return SimpleNamespace(agent_id=agent_id, call_id=call_id, chunk=text, tool_call=tool_call)
+
+    words = main.StepWords(agent)
+    for event in [
+        chunk("Thinking", "call-a"),
+        chunk("Ten records read", "call-b"),
+        chunk("; two are overdue.", "call-b"),
+        chunk('{"id"', "call-b", tool_call=object()),
+        chunk("Not this Agent's.", "call-c", agent_id="another"),
+    ]:
+        words.heard(None, event)
+
+    assert words.last_said() == "Ten records read; two are overdue."
+    assert main.StepWords(agent).last_said() is None
+    # What the words are told apart by, on the event CrewAI sends.
+    assert {"call_id", "chunk", "tool_call", "agent_id"} <= set(LLMStreamChunkEvent.model_fields)
+
+
+def test_gemini_s_own_signature_goes_out_on_the_call_and_comes_back_with_it():
+    """CrewAI's Gemini client keeps Gemini's parts, signature included, beside the calls."""
+    from google.genai import types
+
+    signature = b"gemini-signature-1"
+    step = {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [
+            {"id": "call-1", "type": "function", "function": {"name": "look_up_order", "arguments": "{}"}},
+        ],
+        "raw_tool_call_parts": [
+            types.Part(
+                function_call=types.FunctionCall(name="look_up_order", args={}),
+                thought_signature=signature,
+            )
+        ],
+    }
+    [sealed] = main._thought_signatures(step)
+    assert sealed == base64.b64encode(signature).decode()
+
+    # Back in the thread as the call's `encryptedValue`: Gemini gets its own signature, and a call
+    # with none (or one that is not base64) gets Google's placeholder.
+    back = main._message_dict(
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {**step["tool_calls"][0], "encrypted_value": sealed},
+                {"id": "call-2", "type": "function", "function": {"name": "look_up_order", "arguments": "{}"}},
+                {"id": "call-3", "type": "function", "function": {"name": "x", "arguments": "{}"}, "encryptedValue": "%%"},
+            ],
+        }
+    )
+    [shaped] = main._for_provider([back], "google")
+    assert [part.thought_signature for part in shaped["raw_tool_call_parts"]] == [
+        signature,
+        main.GEMINI_UNSIGNED_CALL,
+        main.GEMINI_UNSIGNED_CALL,
+    ]
+    # Never sent as a field of its own, to Gemini or to anyone else.
+    for sent in (main._signed_calls([shaped], "gemini/gemini-3.8-flash"), main._signed_calls([back], "openai/gpt-5.5")):
+        assert all(main.SIGNATURE_KEY not in call for call in sent[0]["tool_calls"])
 
 
 def test_session_messages_are_projected_to_provider_fields_without_mutating_state():
