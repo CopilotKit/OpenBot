@@ -401,9 +401,14 @@ export function createArtifactsServer(options: {
       });
     }
 
-    // Somebody outside is refused by the real server's sign-in everywhere but the few reads an
-    // artifact's link makes (api/artifact-outside.ts on the server): 401, whatever the artifact.
-    if (options.outside && !outsideRead(method, path)) {
+    // Somebody outside is refused by the real server's sign-in everywhere in the artifacts area but
+    // the few reads an artifact's link makes: 401, whatever the artifact. (The rest of the
+    // organization's address is the app's frame's, answered in artifacts-browser.ts.)
+    if (
+      options.outside &&
+      (path === ARTIFACTS_PATH || path.startsWith(`${ARTIFACTS_PATH}/`)) &&
+      !outsideRead(method, path)
+    ) {
       outsideRefusals.push(`${method} ${path}`);
       return problem(401, "AUTH_UNAUTHENTICATED", "Authentication required.");
     }

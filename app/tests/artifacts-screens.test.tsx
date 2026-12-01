@@ -778,6 +778,10 @@ describe.skipIf(!asked)("the artifacts host", () => {
       // The fake answers as the real server does: the list, the history, sharing and every write
       // are the sign-in's 401 to somebody outside, whatever the artifact.
       const refused = await page.evaluate(async (id) => {
+        // A second version, so the first is one somebody outside can't read.
+        const artifact = window.artifactsServer.store.get(id);
+        const first = artifact?.versions[0];
+        if (artifact && first) artifact.versions.push({ ...first });
         const base = `/api/v2/organizations/default/artifacts/${id}`;
         const status = async (path: string, init?: RequestInit) =>
           (await fetch(path, init)).status;
