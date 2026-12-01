@@ -1,3 +1,5 @@
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import {
   IconChevronRight,
   IconLayoutCollage,
@@ -6,8 +8,6 @@ import {
   IconPinFilled,
   IconSearch,
 } from "@/components/icons";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
 import { PageEmpty, PageRows, PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";

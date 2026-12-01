@@ -1,7 +1,7 @@
-import { IconAlertTriangle, IconArrowUpRight } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect } from "react";
+import { IconAlertTriangle, IconArrowUpRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { ArtifactSnapshot } from "@/lib/artifacts/card";

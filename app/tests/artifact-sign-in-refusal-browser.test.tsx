@@ -39,7 +39,8 @@ const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 const THEMES = ["light", "dark"] as const;
 type Theme = (typeof THEMES)[number];
-const ARTIFACTS = /^\/api\/v2\/organizations\/[^/]+\/artifacts(?:\/([^/]+))?(?:\/.*)?$/;
+const ARTIFACTS =
+  /^\/api\/v2\/organizations\/[^/]+\/artifacts(?:\/([^/]+))?(?:\/.*)?$/;
 
 /** The API's problem, as api/problem.ts on the server writes one. */
 function problem(
@@ -85,7 +86,9 @@ const NOT_FOUND = problem(
 
 async function bundle(): Promise<string> {
   const built = await Bun.build({
-    entrypoints: [join(import.meta.dir, "artifact-sign-in-refusal.fixture.tsx")],
+    entrypoints: [
+      join(import.meta.dir, "artifact-sign-in-refusal.fixture.tsx"),
+    ],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     // `@/lib/marks` is Vite's `import.meta.glob`, so no brand marks, as in the other browser tests.
@@ -195,7 +198,10 @@ async function open(engine: string, theme: Theme) {
       return route.fulfill({ path: font });
     const artifact = ARTIFACTS.exec(path);
     // The one that isn't there; every other artifact read is refused the sign-in, the list too.
-    if (artifact) return route.fulfill(artifact[1] === "gone-1" ? NOT_FOUND : SIGN_IN_REFUSED);
+    if (artifact)
+      return route.fulfill(
+        artifact[1] === "gone-1" ? NOT_FOUND : SIGN_IN_REFUSED,
+      );
     if (path.startsWith("/api/"))
       return route.fulfill(
         problem(404, "NOT_FOUND", "Not found.", "not_found", "Not found."),
@@ -256,7 +262,10 @@ describe.skipIf(!asked)("an artifact the sign-in may not see", () => {
             await still(page);
             mkdirSync(shots, { recursive: true });
             await page.screenshot({
-              path: join(shots, `artifact-sign-in-refusal-${engine}-${theme}.png`),
+              path: join(
+                shots,
+                `artifact-sign-in-refusal-${engine}-${theme}.png`,
+              ),
             });
           }
         } finally {
