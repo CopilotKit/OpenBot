@@ -118,6 +118,7 @@ import {
   askRunEnding,
   askRunGoing,
   askRunLiveness,
+  askTimes,
   type QuietEnding,
   quietRunPeriod,
   RUN_ENDED_UNHEARD,
@@ -1851,6 +1852,11 @@ export function ChannelChat({
    * The server's run goes on after the browser's copy of it fails, so the store can be a moment
    * behind: read again, a little later each time, until it holds every Bot message this turn drew
    * and none of them shorter than drawn here. A read that never gets there still merges what it has.
+   *
+   * Each read is given as long as an ask about the run is (`askTimes`), not the moment a message
+   * waiting to be sent can spare. Found on OpenBot Cloud with the server taking 10 to 30 seconds to
+   * answer anything: a run that finished could not be read back in a second and a half, four times
+   * over, and the turn said the Bot had stopped.
    */
   const readBackFromThread = async (
     target: typeof agent,
@@ -1858,7 +1864,13 @@ export function ChannelChat({
   ): Promise<boolean> => {
     for (const delayMs of READ_BACK_DELAYS_MS) {
       await afterMs(delayMs);
-      const stored = await readThreadMessages(channel.threadId, runtimeAgentId);
+      const stored = await readThreadMessages(
+        channel.threadId,
+        runtimeAgentId,
+        {
+          deadlineMs: askTimes.answerMs,
+        },
+      );
       if (stored.availability !== "ready") continue;
       const merged = mergeStoredMessages(target.messages, stored.messages, {
         readBack: true,

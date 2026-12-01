@@ -308,8 +308,11 @@ beforeAll(() => {
             )
           : NativeResponse.json({ stopped: true });
       }
-      if (url.pathname.match(/\/threads\/[^/]+\/messages$/))
+      if (url.pathname.match(/\/threads\/[^/]+\/messages$/)) {
+        // As slow as every other answer of a slow server, and read as it stands when it answers.
+        await after(slowAnswers(), request.signal);
         return NativeResponse.json({ messages: stored });
+      }
       // Which run is going in the conversation, as a join token names it.
       const ran = url.pathname.match(
         /^\/api\/v2\/organizations\/default\/conversations\/[^/]+\/runs\/([^/]+)$/,
@@ -948,9 +951,14 @@ test("a run whose subagents work for minutes on a server slow to answer ends wit
   atScale(SCALE);
   // Three minutes of subagents, four quiet periods.
   subagentRun(seconds(180));
-  // The server answers in 5 seconds for the subagents' first minute, and in 25 after that.
-  slowAnswers = () =>
-    live && Date.now() - handedOutAt > seconds(60) ? seconds(25) : seconds(5);
+  // The server answers in 5 seconds for the subagents' first minute, and in 25 after that, until
+  // half a minute after they are done.
+  slowAnswers = () => {
+    const since = Date.now() - handedOutAt;
+    return since > seconds(60) && since < seconds(210)
+      ? seconds(25)
+      : seconds(5);
+  };
   const view = render(app());
   await send(view, "When should I plant garlic, leeks and onions?");
   await answeredWithNoNotice(view);
