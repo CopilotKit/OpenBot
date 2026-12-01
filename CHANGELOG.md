@@ -31,12 +31,14 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   it, if you own it, or to leave it. The Delete account and Delete organization sheets follow. A
   list with nothing in it yet says so in the middle of the screen.
 - **Delete your account from OpenBot Mobile.** Account, then Delete account: type your email address
-  and "delete my account". The account goes in 14 days, or at once with Delete now, as in the web
-  app. A sign-in older than ten minutes is asked for again first. Somebody who signs in again before
-  the account goes sees when it goes and can cancel. An organization that stops the deletion has a
-  way on from the phone: the only owner of one can delete it there, by typing its name, and an owner
-  beside others can leave it. The App Store asks that an account can be deleted in the app it can
-  be made in.
+  and "delete my account". The Delete account button stays off until both match. It deletes the
+  account at once, as in the web app, and you cannot undo it. Then the phone signs you out. If your
+  sign-in is older than ten minutes, you sign in again first. If an organization stops the deletion
+  and you are its only owner, you can delete it on the phone by typing its name. If it has other
+  owners, you can leave it. If a deletion stopped part way, after sign-in you see only "Your account
+  is being deleted.", with Finish deleting and Sign out. Finish deleting opens Delete account again.
+  An OpenBot older than 1.2.4 also deletes at once, because the phone always asks for an immediate
+  deletion. The App Store asks that an account can be deleted in the app it can be made in.
 - **OpenBot Mobile follows a change of organization at once.** After you picked another organization
   in Account, Chats and the other screens went on showing the one before for up to ten seconds, so an
   organization with conversations could read "No chats yet". Every screen now reads again the moment
