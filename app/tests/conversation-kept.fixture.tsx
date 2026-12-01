@@ -88,7 +88,9 @@ queryClient.setQueryData<InfiniteData<ChannelPage>>(channelKeys.list(), {
         {
           ...PLAN,
           summary: "Launch plan",
-          lastMessage: "The plan has three steps.",
+          // The Bot's reply, as the server's list carries it. A line the opened conversation
+          // doesn't end on has it read the history again for that line (channel-chat.tsx).
+          lastMessage: "The plan has three steps: write, review, ship.",
           lastMessageAgentId: "plan-bot",
           createdAt: "2026-11-30T17:59:00.000Z",
           pinned: false,
