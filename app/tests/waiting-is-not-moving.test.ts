@@ -72,12 +72,12 @@ const group = (
     ],
   }) as unknown as GroupConversation;
 
-test("a group reply is read as it streams, up to a deadline, and a queued one waits for the conversation's events", () => {
+test("a group reply is read while it is owed, up to a deadline, and not after", () => {
   const now = Date.now();
   expect(streamingReply(group("running", 1, now), now)).toBe(true);
-  // A reply still running after ten minutes is one the server gave up on.
+  expect(streamingReply(group("queued", 0, now), now)).toBe(true);
+  // A reply still running or queued after ten minutes is one the server gave up on.
   expect(streamingReply(group("running", 11, now), now)).toBe(false);
-  // Queued: a Bot starting is an event on the conversation, which reads it again.
-  expect(streamingReply(group("queued", 0, now), now)).toBe(false);
+  expect(streamingReply(group("queued", 11, now), now)).toBe(false);
   expect(streamingReply(group("completed", 0, now), now)).toBe(false);
 });

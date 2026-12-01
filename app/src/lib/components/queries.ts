@@ -13,6 +13,7 @@ import type {
   ComponentListViewParameter,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { revalidated } from "@/lib/api/revalidated";
 import { ClientError } from "@/lib/client";
 import { hinted } from "@/lib/live/hinted";
 
@@ -133,22 +134,27 @@ function componentRecord(component: Component): ComponentRecord {
  * as `view` asks for (listComponents): `summary` leaves out every source and draft, `published` every
  * draft. A server from before `view` sends everything, which reads the same.
  *
- * Each page answers with an ETag and allows the browser to keep it only to ask again with it, so a
- * page read again unchanged comes back 304, with no body, and the browser hands back the copy it kept.
+ * Each page answers with an ETag, and is asked for again with it (`revalidated`): a page read again
+ * unchanged comes back 304, with no body, and the page already held stands.
  */
 async function everyComponent(
   options: { kind?: string; view?: ComponentListViewParameter } = {},
 ): Promise<Component[]> {
   return everyPage(async (cursor) => {
-    const page = await listComponents(
-      organizationId(),
-      {
-        limit: 100,
-        ...(options.kind === undefined ? {} : { kind: options.kind }),
-        ...(options.view === undefined ? {} : { view: options.view }),
-        ...(cursor === undefined ? {} : { cursor }),
-      },
-      { fallback: "The components could not be loaded." },
+    const organization = organizationId();
+    const params = {
+      limit: 100,
+      ...(options.kind === undefined ? {} : { kind: options.kind }),
+      ...(options.view === undefined ? {} : { view: options.view }),
+      ...(cursor === undefined ? {} : { cursor }),
+    };
+    const page = await revalidated(
+      JSON.stringify(["components", organization, params]),
+      (kept) =>
+        listComponents(organization, params, {
+          fallback: "The components could not be loaded.",
+          ...kept,
+        }),
     );
     return { items: page.components, nextCursor: page.nextCursor };
   });
@@ -184,11 +190,18 @@ export function agentComponentsQueryOptions(agentId: string | undefined) {
     refetchOnWindowFocus: true,
     queryFn: async (): Promise<GrantedComponent[]> =>
       everyPage(async (cursor) => {
-        const page = await listBotComponents(
-          organizationId(),
-          agentId ?? "",
-          { limit: 100, ...(cursor === undefined ? {} : { cursor }) },
-          { fallback: "This Bot's components could not be loaded." },
+        const organization = organizationId();
+        const params = {
+          limit: 100,
+          ...(cursor === undefined ? {} : { cursor }),
+        };
+        const page = await revalidated(
+          JSON.stringify(["bot-components", organization, agentId, params]),
+          (kept) =>
+            listBotComponents(organization, agentId ?? "", params, {
+              fallback: "This Bot's components could not be loaded.",
+              ...kept,
+            }),
         );
         return { items: page.components, nextCursor: page.nextCursor };
       }),

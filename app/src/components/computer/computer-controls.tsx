@@ -82,9 +82,11 @@ export function ComputerChatControls({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  // Only a sign of the computer while it is closed: read on the server's hint, or slowly without one.
   const { control, someoneElse } = useComputerControl(
     computerId ?? "",
     Boolean(computerId) && !noComputers,
+    open,
   );
   const needsYou = Boolean(
     control &&

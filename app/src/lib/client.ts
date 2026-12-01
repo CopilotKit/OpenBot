@@ -332,6 +332,9 @@ export async function clientRequest(
   fallback?: string,
 ): Promise<Response> {
   const response = await request(path, init);
+  // A 304 is an answer only to a request that named the copy it holds (`If-None-Match`).
+  if (response.status === 304 && new Headers(init.headers).has("If-None-Match"))
+    return response;
   if (!response.ok) throw await refusal(response, fallback, { path, init });
   return response;
 }

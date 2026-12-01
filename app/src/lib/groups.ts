@@ -124,9 +124,10 @@ export const groupKeys = {
 };
 
 /**
- * The shared transcript. Bot turns run on the server with nobody's browser attached. A Bot starting,
- * finishing or queued moves the conversation's events, which read this again; while a reply streams
- * its words are read every second and a half, up to a deadline ({@link streamingReply}).
+ * The shared transcript. Bot turns run on the server with nobody's browser attached, so while a turn
+ * is owed an answer the page reads it every second and a half, up to a deadline
+ * ({@link streamingReply}), and stops once every Bot has spoken. Otherwise the conversation's own
+ * events read it again (`useChannelEvents`).
  */
 export function groupQueryOptions(channelId: string) {
   return queryOptions({
@@ -172,21 +173,23 @@ export function groupQueryOptions(channelId: string) {
 export const GROUP_STREAM_MS = 10 * 60_000;
 
 /**
- * Whether a Bot's reply is being written now, so its words are read again every second and a half
- * as they stream: a reply running, begun within {@link GROUP_STREAM_MS}. Nothing else is polled: a
- * Bot starting, finishing or being queued moves the conversation's own events, which read the
- * transcript again (`useChannelEvents`).
+ * Whether a turn is owed an answer now, so the transcript is read again every second and a half: a
+ * reply queued or running, begun within {@link GROUP_STREAM_MS}, or the person's last line not yet
+ * answered (`awaitingFirstReply`, bounded the same way). A reply that says it is running past the
+ * deadline is one the server gave up on; it used to be read for as long as it said so, for good.
  */
 export function streamingReply(
   data: GroupConversation | undefined,
   now = Date.now(),
 ): boolean {
   return (
-    data?.messages.some(
+    (data?.messages.some(
       (message) =>
-        message.status === "running" &&
+        (message.status === "running" || message.status === "queued") &&
         now - Date.parse(message.createdAt) < GROUP_STREAM_MS,
-    ) ?? false
+    ) ??
+      false) ||
+    awaitingFirstReply(data, now)
   );
 }
 
@@ -195,12 +198,15 @@ export function streamingReply(
  * so a turn the server gave up on before any Bot started does not poll for ever. The transcript
  * draws "Thinking" under that line for as long as this holds (`group-chat.tsx`).
  */
-export function awaitingFirstReply(data: GroupConversation | undefined) {
+export function awaitingFirstReply(
+  data: GroupConversation | undefined,
+  now = Date.now(),
+) {
   const last = data?.messages.at(-1);
   return (
     last !== undefined &&
     last.agentId === null &&
-    Date.now() - Date.parse(last.createdAt) < 10 * 60_000
+    now - Date.parse(last.createdAt) < GROUP_STREAM_MS
   );
 }
 

@@ -22,7 +22,7 @@ import {
  * Beside a wide conversation the cards are already in view, and nothing here does anything.
  *
  * The cards, by what each is waiting on: the Bot's request to be taken over (its computer's
- * wheel, read only while the sheet is open over the conversation), an approval for a step in this conversation (the approvals inbox), and a private sign-in
+ * wheel, watched while the sheet is open over the conversation), an approval for a step in this conversation (the approvals inbox), and a private sign-in
  * this conversation's Bot asked for (the sign-in requests, read only where the sheet covers).
  */
 export function useCardsFirst({
@@ -45,13 +45,14 @@ export function useCardsFirst({
   computers?: boolean;
 }): { cardWaiting: boolean } {
   /*
-   * The wheel matters here only while the Computer is open as a sheet over the conversation: that is
-   * when a take-over waiting under it closes it. Read only then, not on every conversation of a Bot
-   * with a computer.
+   * The wheel, as every view of this computer shares it (read on the server's hint). It is watched
+   * only while the Computer is open as a sheet over the conversation, which is when a take-over
+   * waiting under it closes it; otherwise this is only a sign of it.
    */
   const { control } = useComputerControl(
     botId ?? "",
-    Boolean(botId) && computers && covers && watching,
+    Boolean(botId) && computers,
+    covers && watching,
   );
   const inbox = useQuery(approvalQueueOptions());
   const signIns = useQuery({

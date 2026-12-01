@@ -209,5 +209,16 @@ export function retimeReads(queryClient: QueryClient): void {
  * server's resync, asks for, since any hint sent while the socket was down was never heard.
  */
 export function applyEveryHint(queryClient: QueryClient): void {
-  applyHint(queryClient, { changed: HINT_KINDS });
+  applyHint(queryClient, { changed: HINT_KINDS.filter(missedHintsReread) });
+}
+
+/**
+ * Every kind but `grants`. A Bot's grants are read for every Bot the home page draws, a few large
+ * apps whole being twenty pages each, and every tab reconnects at once after a deploy: read again
+ * for all of them then, they were the load that slowed OpenBot Cloud on 2026-11-30. They are taken
+ * as they stand for a minute and read again when the window is looked at (`plugins/queries.ts`),
+ * which a missed hint costs at most.
+ */
+function missedHintsReread(kind: HintKind): boolean {
+  return kind !== "grants";
 }
