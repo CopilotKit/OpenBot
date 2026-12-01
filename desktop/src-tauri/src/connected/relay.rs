@@ -586,7 +586,17 @@ async fn answer(mut request: Request<Incoming>, shared: Arc<Shared>) -> Response
         Err(error) => return unreachable(&shared, error),
     };
     // A 401 to a request that carried no sign-in is somebody else's refusal, and is handed back.
-    if let (Some(access), true) = (access, answered.status() == StatusCode::UNAUTHORIZED) {
+    // So is one that is not the token's (`for_the_token`).
+    let mut for_the_token = false;
+    if access.is_some() && answered.status() == StatusCode::UNAUTHORIZED {
+        let body;
+        (answered, body) = match held(answered).await {
+            Ok(held) => held,
+            Err(error) => return unreachable(&shared, error),
+        };
+        for_the_token = refused_for_the_token(answered.headers(), &body);
+    }
+    if let (Some(access), true) = (access, for_the_token) {
         // The token was refused. A new one, and the request once more when it had no body or
         // holds its body whole (a write with an Idempotency-Key, sent again with the same key); a
         // body that streamed is answered as it was, and the next request is signed in.
@@ -671,6 +681,33 @@ async fn answer(mut request: Request<Incoming>, shared: Arc<Shared>) -> Response
                 "OpenBot's answer could not be passed on.",
             )
         })
+}
+
+/// The code a hosted OpenBot answers when an admin's proof from OpenBot by CopilotKit has run out:
+/// the session is fine, and the page renews the proof itself (`app/src/lib/auth/renewal.ts`).
+const RENEWAL_REQUIRED: &str = "HOSTED_SIGN_IN_RENEWAL_REQUIRED";
+/// The header that names where that renewal goes.
+const RENEWAL_HEADER: &str = "openbot-sign-in";
+
+/**
+Whether OpenBot's 401 is the token's: `WWW-Authenticate: Bearer error="invalid_token"`, or no
+challenge at all, as an OpenBot from before it said which. Never the hosted proof needing renewal
+(`OpenBot-Sign-In`, or its code in the body), which is the page's to handle while the sign-in is
+fine, and never a 401 with some other challenge.
+*/
+fn refused_for_the_token(headers: &HeaderMap, body: &[u8]) -> bool {
+    let renewal = headers.contains_key(RENEWAL_HEADER)
+        || serde_json::from_slice::<serde_json::Value>(body)
+            .ok()
+            .and_then(|body| body.get("code")?.as_str().map(str::to_owned))
+            .is_some_and(|code| code == RENEWAL_REQUIRED);
+    if renewal {
+        return false;
+    }
+    if !headers.contains_key(header::WWW_AUTHENTICATE) {
+        return true;
+    }
+    super::sign_in::challenges(headers).any(|error| error == "invalid_token")
 }
 
 /// OpenBot's answer with its body read whole, to look into a refusal (they are small) before it is
@@ -1427,6 +1464,83 @@ mod tests {
         window.echo(window.get(ECHO));
         assert_eq!(refreshes(), 1);
         assert!(rig.ended.lock().unwrap().is_empty());
+    }
+
+    /**
+    Which 401s are the token's: OpenBot says so with `WWW-Authenticate: Bearer
+    error="invalid_token"`, and an older OpenBot says nothing at all. Only those lead to a refresh
+    and the request once more. A 401 that is the hosted sign-in's proof needing renewal
+    (`OpenBot-Sign-In`, or the code `HOSTED_SIGN_IN_RENEWAL_REQUIRED`) is the page's to handle and
+    the sign-in is fine, and a 401 with some other challenge is not the token's: both go back to
+    the page as they came, with no refresh.
+
+    Before: every 401 to a signed request used a refresh token and sent the request again, the
+    hosted renewal's included.
+    */
+    #[test]
+    fn only_a_401_for_the_token_leads_to_a_refresh() {
+        let refreshes = |rig: &Rig| {
+            rig.openbot
+                .token_requests()
+                .iter()
+                .filter(|request| request["grant_type"] == "refresh_token")
+                .count()
+        };
+        let renewal = serde_json::json!({
+            "status": 401,
+            "code": "HOSTED_SIGN_IN_RENEWAL_REQUIRED",
+            "detail": "Sign in again to keep going.",
+        });
+        let plain = serde_json::json!({ "error": "unauthorized" });
+        let invalid_token: &[(&str, &str)] =
+            &[("www-authenticate", "Bearer error=\"invalid_token\"")];
+        let sign_in_header: &[(&str, &str)] = &[("openbot-sign-in", "/api/auth/hosted/start")];
+        let other_challenge: &[(&str, &str)] = &[("www-authenticate", "Basic realm=\"proxy\"")];
+        let expired_both_ways: &[(&str, &str)] = &[
+            ("www-authenticate", "Bearer error=\"invalid_token\""),
+            ("openbot-sign-in", "/api/auth/hosted/start"),
+        ];
+        for (what, headers, body, refreshed) in [
+            ("invalid_token", invalid_token, plain.clone(), true),
+            (
+                "no challenge at all (an older OpenBot)",
+                &[][..],
+                plain.clone(),
+                true,
+            ),
+            ("OpenBot-Sign-In", sign_in_header, renewal.clone(), false),
+            ("the renewal code alone", &[][..], renewal.clone(), false),
+            (
+                "the renewal beside invalid_token",
+                expired_both_ways,
+                renewal.clone(),
+                false,
+            ),
+            ("another challenge", other_challenge, plain.clone(), false),
+        ] {
+            let rig = rig();
+            let window = rig.window();
+            rig.openbot.echo_refuses(Some((401, headers, body.clone())));
+            let answered = window.get(ECHO).send().unwrap();
+            assert_eq!(answered.status(), 401, "{what}");
+            let headers_back = answered.headers().clone();
+            let body_back: serde_json::Value = answered.json().unwrap();
+            assert_eq!(body_back, body, "{what}: the body as it came");
+            for (name, value) in headers {
+                assert_eq!(headers_back[*name], *value, "{what}: {name}");
+            }
+            assert_eq!(refreshes(&rig), usize::from(refreshed), "{what}");
+            assert_eq!(
+                rig.openbot.seen_at(ECHO).len(),
+                if refreshed { 2 } else { 1 },
+                "{what}"
+            );
+            assert!(rig.ended.lock().unwrap().is_empty(), "{what}");
+            assert!(
+                rig.store.get(&rig.openbot.address()).unwrap().is_some(),
+                "{what}"
+            );
+        }
     }
 
     /**

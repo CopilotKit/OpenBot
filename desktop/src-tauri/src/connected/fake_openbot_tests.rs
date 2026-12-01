@@ -197,8 +197,14 @@ struct State {
     echo_scope: Option<ScopeRefusal>,
     /// What `/api/v2/echo` answers a token it takes instead of echoing, if anything
     /// (`echo_refuses`): a status, and headers and a JSON body.
-    echo_forced: Option<(u16, Vec<(String, String)>, serde_json::Value)>,
+    echo_forced: Option<Forced>,
 }
+
+/// An answer given whatever the request: its status, headers and JSON body.
+type Forced = (u16, Vec<(String, String)>, serde_json::Value);
+
+/// The same, as a test gives it (`echo_refuses`).
+pub type Refusal<'a> = (u16, &'a [(&'a str, &'a str)], serde_json::Value);
 
 /// How OpenBot says a token it takes lacks a scope the address needs: 403 `insufficient_scope`,
 /// in RFC 6750's `WWW-Authenticate` header, or only in the JSON body.
@@ -406,6 +412,18 @@ impl FakeOpenBot {
     /// The same for `/api/v2/echo`, an address the window's page asks.
     pub fn echo_wants_more_scope(&self, how: Option<ScopeRefusal>) {
         self.state.lock().unwrap().echo_scope = how;
+    }
+
+    /// From now on `/api/v2/echo` answers a token it takes with `status`, these headers and this
+    /// JSON body, instead of echoing. `None` brings it back.
+    pub fn echo_refuses(&self, answer: Option<Refusal<'_>>) {
+        self.state.lock().unwrap().echo_forced = answer.map(|(status, headers, body)| {
+            let headers = headers
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                .collect();
+            (status, headers, body)
+        });
     }
 
     /// How long a rotated refresh token, used again, gets the same answer back. Zero is an OpenBot
