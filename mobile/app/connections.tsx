@@ -1,8 +1,6 @@
 import { Redirect, router, Stack, useFocusEffect } from "expo-router";
-import { Button } from "heroui-native/button";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, View } from "react-native";
-import { useCSSVariable } from "uniwind";
+import { Alert, View } from "react-native";
 import { ME, ORGANIZATION_ID } from "../src/api";
 import { createApp, deleteApp, getApp } from "../src/api/generated/apps/apps";
 import {
@@ -13,6 +11,7 @@ import type { DirectoryAppEntry } from "../src/api/generated/model";
 import { authClient } from "../src/auth";
 import {
   AppLogo,
+  AppStateIcon,
   EmptyState,
   Notice,
   Row,
@@ -100,7 +99,6 @@ const SETTLE_MS = 250;
 export default function Connections() {
   const { data: session, isPending } = authClient.useSession();
   const person = session?.user.id;
-  const muted = useCSSVariable("--color-muted") as string | undefined;
   const action = useAction();
   const [search, setSearch] = useState("");
   // biome-ignore lint/correctness/useExhaustiveDependencies: read again for whoever is signed in now
@@ -273,19 +271,15 @@ export default function Connections() {
         ),
     };
   }
-  const busyButton = (id: string, label: string, onPress: () => void) =>
-    action.busy === id ? (
-      <ActivityIndicator color={muted} />
-    ) : (
-      <Button
-        size="sm"
-        variant="secondary"
-        isDisabled={Boolean(action.busy)}
-        onPress={onPress}
-      >
-        {label}
-      </Button>
-    );
+  /** The round icon a row to add ends with: + to add (or ask for), a spinner while it works. */
+  const addIcon = (id: string, label: string, onPress: () => void) => (
+    <AppStateIcon
+      state={action.busy === id ? "busy" : "add"}
+      label={label}
+      disabled={Boolean(action.busy)}
+      onPress={onPress}
+    />
+  );
   const browse = directoryAvailable && !query;
   const connectAnApp = toAdd.length + fromDirectory.length > 0 || browse;
   const searching = Boolean(query);
@@ -369,10 +363,8 @@ export default function Connections() {
                 icon={IconPlug}
                 title={app.title}
                 description={app.summary}
-                trailing={busyButton(
-                  app.entryId,
-                  app.signIn ? "Connect" : "Add",
-                  () => addAndConnect(app),
+                trailing={addIcon(app.entryId, `Connect ${app.title}`, () =>
+                  addAndConnect(app),
                 )}
               />
             ))}
@@ -387,12 +379,17 @@ export default function Connections() {
                   description={directorySummary(entry)}
                   trailing={
                     requested ? (
-                      <Text tone="muted" className="text-sm">
-                        Requested
-                      </Text>
+                      <AppStateIcon
+                        state="requested"
+                        label={`${entry.title}, requested from an admin`}
+                      />
                     ) : (
-                      busyButton(entry.id, mayAdd ? "Connect" : "Request", () =>
-                        pressFound(entry),
+                      addIcon(
+                        entry.id,
+                        mayAdd
+                          ? `Connect ${entry.title}`
+                          : `Request ${entry.title}`,
+                        () => pressFound(entry),
                       )
                     )
                   }

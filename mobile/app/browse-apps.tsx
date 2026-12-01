@@ -1,5 +1,4 @@
-import { Redirect } from "expo-router";
-import { Button } from "heroui-native/button";
+import { Redirect, router } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { useCSSVariable } from "uniwind";
@@ -7,6 +6,7 @@ import type { DirectoryAppEntry } from "../src/api/generated/model";
 import { authClient } from "../src/auth";
 import {
   AppLogo,
+  AppStateIcon,
   EmptyState,
   Notice,
   Screen,
@@ -107,29 +107,51 @@ export default function BrowseApps() {
         );
     });
   }
+  // Where each added app stands for the person: connected, or added and waiting for their account.
+  const standing = new Map(
+    (about.data?.apps ?? []).map((app) => [app.id, app.standing]),
+  );
   const trailing = (entry: DirectoryAppEntry) => {
-    if (entry.appId !== null)
-      return (
-        <Text tone="muted" className="text-sm">
-          Added
-        </Text>
+    if (action.busy === entry.id)
+      return <AppStateIcon state="busy" label={`${entry.title}, working`} />;
+    if (entry.appId !== null) {
+      const connected =
+        standing.get(entry.appId) === "connected" ||
+        entry.connectsWith === "nothing";
+      return connected ? (
+        <AppStateIcon state="connected" label={`${entry.title} is set up`} />
+      ) : (
+        <AppStateIcon
+          state="connect"
+          label={`Connect ${entry.title}`}
+          disabled={Boolean(action.busy)}
+          onPress={() =>
+            router.push({
+              pathname: "/connection",
+              params: {
+                appId: entry.appId ?? "",
+                title: entry.title,
+                connect: entry.connectsWith === "key" ? "key" : "sign-in",
+              },
+            })
+          }
+        />
       );
+    }
     if (!mayAdd && requested.has(slugOf(entry.id)))
       return (
-        <Text tone="muted" className="text-sm">
-          Requested
-        </Text>
+        <AppStateIcon
+          state="requested"
+          label={`${entry.title}, requested from an admin`}
+        />
       );
-    if (action.busy === entry.id) return <ActivityIndicator color={muted} />;
     return (
-      <Button
-        size="sm"
-        variant="secondary"
-        isDisabled={Boolean(action.busy)}
+      <AppStateIcon
+        state="add"
+        label={mayAdd ? `Connect ${entry.title}` : `Request ${entry.title}`}
+        disabled={Boolean(action.busy)}
         onPress={() => press(entry)}
-      >
-        {mayAdd ? "Connect" : "Request"}
-      </Button>
+      />
     );
   };
   const personal = about.data?.personal ?? false;

@@ -4,6 +4,7 @@
  * (docs/app-guidelines.md).
  */
 export { AppLogo } from "./app-logo";
+export { type AppState, AppStateIcon } from "./app-state";
 export { BotIntro } from "./bot-intro";
 export { BotOrb } from "./bot-orb";
 export { BotTile } from "./bot-tile";
