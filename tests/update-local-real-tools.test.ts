@@ -174,7 +174,12 @@ function imageRunner(
       writeFileSync(commandOptions.stdoutFile, "PGDMP fixture backup");
     if (command.includes("exec") && command.includes("bun"))
       return JSON.stringify(f.identity);
-    if (command.includes("ps")) return "fixture-container\n";
+    // The server runs; this installation runs no computer or supervisor of its own.
+    if (command.includes("ps"))
+      return command.includes("agent-computer") ||
+        command.includes("supervisor")
+        ? ""
+        : "fixture-container\n";
     if (command[0] === "docker" && command[1] === "inspect")
       return command.includes("{{.State.Running}}")
         ? "true\n"
