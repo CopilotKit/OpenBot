@@ -19,6 +19,25 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
     Send the ids in the body of `POST /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read`
     (`readRecordingTitles`) instead.
 
+**Signing in.**
+
+- **A bad or missing network no longer signs anybody out.** In a browser and in OpenBot Desktop, an
+  answer that isn't OpenBot's own refusal (no network, a timeout, a 5xx, a 429, a Wi-Fi sign-in page
+  or a proxy's error page) keeps the sign-in: one line says "You're offline, or {host} isn't
+  answering. OpenBot will reconnect by itself.", the screens keep what they show, and everything is
+  asked again when OpenBot answers. Only OpenBot answering 401 (or, in Desktop, refusing the sign-in
+  itself) signs out.
+- **OpenBot Desktop keeps its sign-in through a refresh whose answer was lost.** It asks again at once
+  and keeps asking for up to 110 seconds, inside the two minutes the server (with the matching
+  openbot-backend release) answers a repeated refresh the same way. Launched offline, it waits on
+  its opening screen and reconnects by itself, with Stop reconnecting as the way out. Its token
+  expiry now survives the computer sleeping, a held write is sent once more after a refresh, and it
+  refreshes only on a 401 about the token, never on a hosted sign-in that needs renewing. When a
+  sign-in truly ends, Desktop says so: "The OpenBot at {host} ended your sign-in. You may have signed
+  out somewhere else, or an admin changed your access. Sign in again to keep going."
+- **A write interrupted by a hosted sign-in renewal is sent again whatever its body**, JSON, form
+  fields or files up to 2 MB, with an Idempotency-Key so it is never done twice.
+
 **OpenBot Desktop.**
 
 - **Desktop's backend log no longer holds your email address.** Signing in wrote the signed-in
