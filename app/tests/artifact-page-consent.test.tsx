@@ -20,7 +20,7 @@ import { PagePermissions } from "@/components/artifacts/page-consent/page-permis
 import type {
   ConsentAnswer,
   ConsentInfo,
-} from "@/lib/artifacts/bridge/capabilities/host";
+} from "@/lib/artifacts/bridge/capabilities/page-capabilities";
 import { toolOutcome } from "@/lib/copilot/artifact-comment-tools";
 import { queryClient } from "@/query-client";
 import {

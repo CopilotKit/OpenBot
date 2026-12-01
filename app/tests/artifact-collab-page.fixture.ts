@@ -1,13 +1,13 @@
-import { createOpenBotPage } from "@openbot/shared/artifacts/page-runtime";
+import type { OpenBotPageApi } from "@/lib/artifacts/bridge/page-runtime";
 
 /**
- * The page artifact artifact-collab-browser.test.tsx runs inside a real `<iframe sandbox="allow-scripts">`:
- * a lunch poll, written as a Bot would write one against the in-page API (window.openbot). It saves
- * votes where every viewer sees them, says who is viewing, asks the model for a summary, and looks up
- * a file through the viewer's apps. Every capability may be refused, and the page says so in place.
+ * The page artifact artifact-collab-browser.test.tsx serves at its page's address: a lunch poll,
+ * written as a Bot would write one against the in-page API (`window.openbot.use`). It saves votes
+ * where every viewer sees them, says who is viewing, asks the model for a summary, and looks up a
+ * file through the viewer's apps. Every capability may be refused, and the page says so in place.
  *
- * Bundled with the real page runtime (shared/artifacts/page-runtime.ts), and given the bridge's port
- * by the viewer around it.
+ * Runs after the real page runtime (app/src/lib/artifacts/bridge/page-runtime.ts, the artifacts
+ * kit's runtime.js), which the viewer's bridge connects to.
  */
 
 const html = String.raw;
@@ -17,19 +17,8 @@ function text(id: string, value: string) {
   if (element) element.textContent = value;
 }
 
-window.addEventListener("message", (event) => {
-  const port = event.ports[0];
-  if (!port || (window as unknown as { openbot?: unknown }).openbot) return;
-  port.start();
-  const openbot = createOpenBotPage({
-    postMessage: (message) => port.postMessage(message),
-    listen: (handler) => {
-      const listener = (message: MessageEvent) => handler(message.data);
-      port.addEventListener("message", listener);
-      return () => port.removeEventListener("message", listener);
-    },
-  });
-  (window as unknown as { openbot: unknown }).openbot = openbot;
+{
+  const openbot = (window as unknown as { openbot: OpenBotPageApi }).openbot;
   const me = Math.random().toString(36).slice(2, 10);
 
   document.body.innerHTML = html`
@@ -136,4 +125,4 @@ window.addEventListener("message", (event) => {
     });
 
   void results();
-});
+}

@@ -1,13 +1,13 @@
 import type { PageCapability } from "@openbot/shared/artifacts/page-protocol";
+import { useQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { BotOrb } from "@/components/agents/bot-orb";
 import {
   IconDatabase,
   IconPlug,
   IconSparkles,
   IconUserCircle,
-} from "@tabler/icons-react";
-import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { BotOrb } from "@/components/agents/bot-orb";
+} from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -29,7 +29,7 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import type {
   ConsentAnswer,
   ConsentInfo,
-} from "@/lib/artifacts/bridge/capabilities/host";
+} from "@/lib/artifacts/bridge/capabilities/page-capabilities";
 
 /**
  * What a page artifact is asking for, in the person's words: the question, the one sentence of what

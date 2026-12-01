@@ -1,6 +1,6 @@
-import { IconPointer, IconQuote } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { IconPointer, IconQuote } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import type {

@@ -80,6 +80,13 @@ export const callMessage = z.strictObject({
   args: z.unknown(),
 });
 
+/** The page no longer wants the answer to a call it made: the host stops it (a model's stream). */
+export const cancelMessage = z.strictObject({
+  v: version,
+  type: z.literal("cancel"),
+  id: name,
+});
+
 /** Everything a page may send on its port. */
 export const pageMessage = z.discriminatedUnion("type", [
   readyMessage,
@@ -87,6 +94,7 @@ export const pageMessage = z.discriminatedUnion("type", [
   errorMessage,
   openLinkMessage,
   callMessage,
+  cancelMessage,
 ]);
 export type PageMessage = z.infer<typeof pageMessage>;
 export type CallMessage = z.infer<typeof callMessage>;
@@ -106,8 +114,18 @@ export const themeMessage = z.strictObject({
 export type ThemeMessage = z.infer<typeof themeMessage>;
 export type Theme = Pick<ThemeMessage, "mode" | "tokens">;
 
-/** Why a call failed. Grows: a page treats a code it doesn't know as `failed`. */
-export type CallErrorCode = "unavailable" | "invalid" | "failed";
+/**
+ * Why a call failed. Grows: a page treats a code it doesn't know as `failed`. A capability may name
+ * its own: `denied` (the person said no), `conflict` (a document changed since it was read),
+ * `cancelled` (the page stopped it).
+ */
+export type CallErrorCode =
+  | "unavailable"
+  | "invalid"
+  | "failed"
+  | "denied"
+  | "conflict"
+  | "cancelled";
 
 /** The answer to a `call`. */
 export const resultMessage = z.discriminatedUnion("ok", [
@@ -131,8 +149,37 @@ export const resultMessage = z.discriminatedUnion("ok", [
 ]);
 export type ResultMessage = z.infer<typeof resultMessage>;
 
+/**
+ * One piece of a call's answer before its `result`, for a capability that streams (the model's
+ * answer): the page hands each to the call's `onChunk`.
+ */
+export const chunkMessage = z.strictObject({
+  v: version,
+  type: z.literal("chunk"),
+  id: name,
+  chunk: z.unknown(),
+});
+export type ChunkMessage = z.infer<typeof chunkMessage>;
+
+/**
+ * Something a capability tells the page without being asked: another viewer wrote a shared
+ * document (`storage`, `shared-changed`). The page hands it to whoever listens with `openbot.on`.
+ */
+export const eventMessage = z.strictObject({
+  v: version,
+  type: z.literal("event"),
+  capability: name,
+  event: name,
+  data: z.unknown(),
+});
+export type EventMessage = z.infer<typeof eventMessage>;
+
 /** Everything a host may send on the port. */
-export type HostMessage = ThemeMessage | ResultMessage;
+export type HostMessage =
+  | ThemeMessage
+  | ResultMessage
+  | ChunkMessage
+  | EventMessage;
 
 /** The `connect` message, as the host posts it. */
 export function connect(): ConnectMessage {

@@ -30,7 +30,10 @@ export function ArtifactPreview({
   title,
   files,
   mode = "view",
+  collaborate = false,
 }: {
+  /** Somebody signed in to the organization: a page may ask them for its capabilities. */
+  collaborate?: boolean;
   /** `thumbnail`: the kinds' own small still picture, for a card or a list. */
   mode?: "view" | "thumbnail";
   artifactId?: string;
@@ -75,6 +78,7 @@ export function ArtifactPreview({
       return artifactId ? (
         <PageFrame
           artifactId={artifactId}
+          collaborate={collaborate}
           contentUrl={contentUrl}
           conversationId={conversationId}
           title={title}

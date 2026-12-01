@@ -27,6 +27,8 @@ export type ArtifactBridgeState = {
   error: BridgeError | null;
   /** Send OpenBot's theme to the page again now. */
   pushTheme: () => void;
+  /** Tell the page something a capability heard, for whoever listens there with `openbot.on`. */
+  emit: (capability: string, event: string, data: unknown) => void;
 };
 
 /**
@@ -88,5 +90,7 @@ export function useArtifactBridge(
     height,
     error,
     pushTheme: () => host.current?.pushTheme(),
+    emit: (capability, event, data) =>
+      host.current?.emit(capability, event, data),
   };
 }

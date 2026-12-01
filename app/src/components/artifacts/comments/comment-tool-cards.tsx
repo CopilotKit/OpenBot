@@ -2,11 +2,13 @@ import type {
   ArtifactCommentsReadOutcome,
   ArtifactCommentToolOutcome,
 } from "@openbot/shared/artifacts/comment-tools";
+import { useNavigate } from "@tanstack/react-router";
 import {
   IconCircleCheck,
   IconMessageCircle,
   IconMessages,
-} from "@tabler/icons-react";
+} from "@/components/icons";
+import { Button } from "@/components/ui/button";
 
 /**
  * What a Bot did with an artifact's comments, as it sits in the conversation: the card each comment
@@ -21,11 +23,27 @@ function CardHeading({
   icon,
   title,
   artifactTitle,
+  artifactId,
 }: {
   icon: React.ReactNode;
   title: string;
   artifactTitle: string | null;
+  artifactId: string;
 }) {
+  const navigate = useNavigate();
+  // Opens the artifact in the panel beside the conversation (`?artifact=<id>`), as its card does.
+  const open = () =>
+    void navigate({
+      to: ".",
+      search: (previous: Record<string, unknown>) => ({
+        ...previous,
+        artifact: artifactId,
+        artifactVersion: undefined,
+        settings: undefined,
+        watch: undefined,
+        details: undefined,
+      }),
+    } as never);
   return (
     <div className="flex items-center gap-3">
       <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-border bg-background text-muted-foreground">
@@ -42,6 +60,14 @@ function CardHeading({
           </span>
         ) : null}
       </span>
+      <Button
+        aria-label={`Open ${artifactTitle ?? "the artifact"}`}
+        onClick={open}
+        size="sm"
+        variant="outline"
+      >
+        Open
+      </Button>
     </div>
   );
 }
@@ -66,6 +92,7 @@ export function ArtifactCommentCard({ outcome }: { outcome: Done }) {
       data-comment-thread={outcome.threadId}
     >
       <CardHeading
+        artifactId={outcome.artifactId}
         artifactTitle={outcome.artifactTitle}
         icon={
           replied ? (
@@ -115,6 +142,7 @@ export function ArtifactCommentsReadCard({ outcome }: { outcome: Read }) {
       className="my-2 flex w-full max-w-md flex-col gap-3 rounded-xl border border-border bg-muted/40 p-3"
     >
       <CardHeading
+        artifactId={outcome.artifactId}
         artifactTitle={outcome.artifactTitle}
         icon={<IconMessages className="size-4" />}
         title={title}

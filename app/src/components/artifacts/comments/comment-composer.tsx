@@ -1,5 +1,5 @@
-import { IconX } from "@tabler/icons-react";
 import { type ReactNode, useId, useState } from "react";
+import { IconX } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import type { CommentAnchor } from "@/lib/artifacts/comments/queries";

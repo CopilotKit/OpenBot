@@ -59,6 +59,11 @@ export type FakeArtifactServer = {
   threads: unknown[];
   viewers: unknown[];
   collaboration: { presence: boolean; appsInPages: boolean };
+  /** The artifacts the viewer can open, by id: a title, a kind, its content and a page's address. */
+  artifacts: Record<
+    string,
+    { title: string; kind: string; content: unknown; contentUrl?: string }
+  >;
 };
 
 const ORG = "/api/v2/organizations/default";
@@ -127,6 +132,7 @@ export function fakeArtifactServer(
     threads: [],
     viewers: [],
     collaboration: { presence: true, appsInPages: true },
+    artifacts: {},
     fetch: async (input, init, who = me) => {
       // Each person's own answers; the first person's are the server's own fields.
       const theirs =
@@ -350,8 +356,104 @@ export function fakeArtifactServer(
         return json({ ...who, isOwner: false });
       }
 
+      // The artifacts themselves, as the viewer reads them (artifacts.yaml), and the policy.
+      const record = path.match(
+        new RegExp(`^${ORG}/artifacts/([^/]+)(/versions(?:/(\\d+))?)?$`),
+      );
+      const held = record ? server.artifacts[record[1] as string] : undefined;
+      if (record && held && method === "GET") {
+        const id = record[1] as string;
+        const version = {
+          number: 1,
+          author: { kind: "bot", id: "atlas", name: "Atlas" },
+          note: null,
+          createdAt: new Date(Date.now() - 3_600_000).toISOString(),
+          bytes: 512,
+          current: true,
+        };
+        if (!record[2])
+          return json({
+            artifact: {
+              id,
+              title: held.title,
+              kind: held.kind,
+              visibility: "organization",
+              owner: { id: me.id, name: me.name },
+              source: { conversationId: "conv_1", turnId: null },
+              pinned: false,
+              canEdit: true,
+              canDelete: true,
+              canShare: true,
+              createdAt: version.createdAt,
+              updatedAt: version.createdAt,
+              currentVersion: 1,
+              contentUrl: held.contentUrl ?? null,
+            },
+          });
+        if (!record[3]) return json({ versions: [version], nextCursor: null });
+        return json({
+          artifactId: id,
+          kind: held.kind,
+          version,
+          content: held.content,
+          contentUrl: held.contentUrl ?? null,
+        });
+      }
+      if (path === `${ORG}/settings/artifacts`)
+        return json({
+          publicLinks: true,
+          outsideInvites: true,
+          connectedApps: server.collaboration.appsInPages,
+          retentionDays: null,
+          publicLinksAvailable: true,
+        });
+
       // Comments, presence and the admin's switches (artifact-comments.yaml).
       if (path === `${ORG}/artifacts/${artifactId}/comment-threads`) {
+        if (method === "POST") {
+          const body = JSON.parse(String(init?.body)) as {
+            version: number;
+            body: string;
+            anchor?: unknown;
+          };
+          const author = {
+            kind: "person",
+            personId: who.id,
+            name: who.name,
+            image: who.image,
+            botId: null,
+            botName: null,
+          };
+          const now = new Date().toISOString();
+          const id = `thread_${server.threads.length + 1}`;
+          const thread = {
+            id,
+            artifactId,
+            version: body.version,
+            anchor: body.anchor ?? null,
+            status: "open",
+            createdBy: author,
+            createdAt: now,
+            updatedAt: now,
+            resolvedAt: null,
+            resolvedBy: null,
+            botRequest: null,
+            comments: [
+              {
+                id: `${id}_1`,
+                threadId: id,
+                body: body.body,
+                author,
+                createdAt: now,
+                canDelete: true,
+              },
+            ],
+            canResolve: true,
+          };
+          server.threads = [thread, ...server.threads];
+          announce({ artifactChanged: ["comments"] });
+          return json(thread, 201);
+        }
         if (method === "GET") {
           const status = url.searchParams.get("status") ?? "open";
           return json({

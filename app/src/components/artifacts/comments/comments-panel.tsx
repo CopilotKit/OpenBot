@@ -1,6 +1,6 @@
-import { IconMessageCircle } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { IconMessageCircle } from "@/components/icons";
 import { PageEmpty } from "@/components/layout/page-shell";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { onArtifactActivity, onArtifactResync } from "@/lib/artifacts/activity";
@@ -26,8 +26,10 @@ export type CommentsPanelProps = {
   artifactId: string;
   /** The version on screen: a new thread is left on it, and older threads say which they were on. */
   currentVersion: number;
-  /** The Bot that made the artifact, offered first by Send to Bot. Null when no Bot did. */
+  /** A Bot the person may use to offer first by Send to Bot, when the viewer knows one. */
   artifactBotId?: string | null;
+  /** A Bot made the artifact (it was made in a conversation): Send to Bot asks that one by default. */
+  madeByBot?: boolean;
   /** What the person picked on the artifact, if anything: the next thread is left on it. */
   selection?: CommentSelection | null;
   /** The person dropped the picked words, to comment on the whole artifact. */
@@ -52,6 +54,7 @@ export function CommentsPanel({
   artifactId,
   currentVersion,
   artifactBotId = null,
+  madeByBot = false,
   selection = null,
   onClearSelection,
   onSelectAnchor,
@@ -130,6 +133,7 @@ export function CommentsPanel({
           <SendToBotButton
             defaultBotId={artifactBotId}
             disabled={body.trim() === "" || create.isPending}
+            madeByBot={madeByBot}
             onSend={(botId) =>
               void start(body, botId ? { botId } : {}).then(
                 (saved) => saved && clear(),
@@ -174,6 +178,7 @@ export function CommentsPanel({
               artifactBotId={artifactBotId}
               currentVersion={currentVersion}
               key={thread.id}
+              madeByBot={madeByBot}
               onSelectAnchor={onSelectAnchor}
               thread={thread}
             />

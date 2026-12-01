@@ -6,134 +6,70 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ArtifactCollaborationSection } from "@/components/admin/controls/artifact-collaboration-section";
+import { ArtifactPolicyPage } from "@/components/artifacts/admin/artifact-policy-page";
 import {
   ArtifactCommentCard,
   ArtifactCommentsReadCard,
 } from "@/components/artifacts/comments/comment-tool-cards";
-import { CommentsPanel } from "@/components/artifacts/comments/comments-panel";
-import {
-  PageConsentDialog,
-  usePageConsent,
-} from "@/components/artifacts/page-consent/page-consent-dialog";
+import { PageConsentDialog } from "@/components/artifacts/page-consent/page-consent-dialog";
 import { PagePermissions } from "@/components/artifacts/page-consent/page-permissions";
-import { ArtifactPresence } from "@/components/artifacts/presence/presence-avatars";
+import { ArtifactViewer } from "@/components/artifacts/viewer/artifact-viewer";
 import { SentFileCard } from "@/components/channels/sent-file-card";
 import { ToolLine } from "@/components/channels/tool-line";
-import { PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { createPageCapabilityHost } from "@/lib/artifacts/bridge/capabilities/host";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
 /**
- * The slice's screens as a viewer would mount them, for artifact-collab-browser.test.tsx to load in a
- * real browser before the artifact viewer itself lands. The server is whatever the test routes to:
- * one stand-in shared by every browser the test opens, so two people see each other.
+ * The slice's screens as the app mounts them, for artifact-collab-browser.test.tsx to load in a real
+ * browser. The server is whatever the test routes to: one stand-in shared by every browser the test
+ * opens, so two people see each other.
  *
- * `?view=viewer` (the default): the artifact's header with who has it open, the page artifact in a
- * real `<iframe sandbox="allow-scripts">` wired to the capability host through a MessageChannel, the
- * consent dialog, and the comments panel beside it. The conversation events socket is the app's own
- * hook, so artifactActivity moves the avatars, the comments and the page's shared data.
+ * `?view=viewer` (the default): the app's own artifact viewer (ArtifactViewer) for `?artifact=<id>`,
+ * full screen (`?place=page`, the default) or as the panel beside a conversation draws it
+ * (`?place=panel`), with `?outside` for somebody on a public link. A page artifact runs in the
+ * viewer's real sandboxed frame and bridge; the conversation events socket is the app's own hook, so
+ * artifactActivity moves the avatars, the comments and the page's shared data. Close unmounts the
+ * viewer, as the detail panel does.
  * `?view=cards`: the comment tools' chat cards, beside a file a Bot sent for comparison.
  * `?view=admin`: Admin, Artifacts. `?view=permissions`: Page permissions.
+ * `?view=consent`: the question a page's first ask for apps puts.
  */
 
-const ARTIFACT = "art_1";
-
-function PageFrame() {
-  const frame = useRef<HTMLIFrameElement>(null);
-  const { askConsent, dialog } = usePageConsent();
-  useEffect(() => {
-    const element = frame.current;
-    if (!element) return;
-    let host: { dispose(): void } | undefined;
-    let stopped = false;
-    void fetch("/page.js")
-      .then((answer) => answer.text())
-      .then((script) => {
-        if (stopped) return;
-        element.addEventListener(
-          "load",
-          () => {
-            const channel = new MessageChannel();
-            host = createPageCapabilityHost({
-              artifactId: ARTIFACT,
-              port: channel.port1,
-              askConsent,
-            });
-            element.contentWindow?.postMessage(
-              { type: "openbot.bridge" },
-              "*",
-              [channel.port2],
-            );
-          },
-          { once: true },
-        );
-        // As the server serves a page: no network of its own, inline script only.
-        element.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'"><style>body{font-family:system-ui,sans-serif;margin:24px;color:#0f172a;background:#fff}h1{font-size:20px;margin:0 0 8px}.row{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}button{font:inherit;padding:6px 12px;border:1px solid #cbd5e1;border-radius:6px;background:#fff}ul{padding-left:20px}</style></head><body><script>${script.replaceAll("</script", "<\\/script")}</script></body></html>`;
-      });
-    return () => {
-      stopped = true;
-      host?.dispose();
-    };
-  }, [askConsent]);
-  return (
-    <>
-      <iframe
-        className="h-full min-h-96 w-full rounded-lg border border-border bg-background"
-        ref={frame}
-        sandbox="allow-scripts"
-        title="Team lunch"
-      />
-      {dialog}
-    </>
-  );
-}
+const search = new URLSearchParams(location.search);
+const ARTIFACT = search.get("artifact") ?? "page_1";
 
 /** The viewer, and the way a person closes it (as the app's DetailPanel unmounts it). */
 function Viewer() {
   useChannelEvents();
   const [open, setOpen] = useState(true);
   if (!open) return <p className="p-4 text-sm">Closed.</p>;
-  return <OpenViewer onClose={() => setOpen(false)} />;
-}
-
-function OpenViewer({ onClose }: { onClose: () => void }) {
+  const panel = search.get("place") === "panel";
   return (
     <div className="flex h-dvh flex-col bg-background text-foreground">
-      <header className="flex items-center gap-3 border-border border-b px-4 py-3">
-        <h1 className="min-w-0 flex-1 truncate font-medium text-sm">
-          Team lunch
-        </h1>
-        <ArtifactPresence artifactId={ARTIFACT} />
-        <Button onClick={onClose} size="sm" variant="ghost">
+      <div className="flex items-center justify-end px-3 pt-2">
+        <Button onClick={() => setOpen(false)} size="sm" variant="ghost">
           Close
         </Button>
-      </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 lg:flex-row">
-        <div className="min-h-96 min-w-0 flex-1">
-          <PageFrame />
-        </div>
-        <aside className="w-full shrink-0 lg:w-96">
-          <CommentsPanel
-            artifactBotId="atlas"
-            artifactId={ARTIFACT}
-            currentVersion={4}
-            selection={
-              new URLSearchParams(location.search).has("selection")
-                ? {
-                    kind: "text",
-                    exact: "Which day works for lunch?",
-                  }
-                : null
-            }
-          />
-        </aside>
+      </div>
+      <div
+        className={
+          panel
+            ? "mx-auto flex min-h-0 w-full max-w-[560px] flex-1 flex-col border-border border-x"
+            : "flex min-h-0 flex-1 flex-col"
+        }
+      >
+        <ArtifactViewer
+          artifactId={ARTIFACT}
+          onVersionChange={() => {}}
+          outside={search.has("outside")}
+          place={panel ? "panel" : "page"}
+          version={undefined}
+        />
       </div>
     </div>
   );
@@ -220,12 +156,7 @@ function Cards() {
 function Admin() {
   return (
     <div className="flex h-dvh flex-col bg-background text-foreground">
-      <PageShell
-        description="Choose how people work together on artifacts. Each switch applies to everybody, and changes appear in Activity."
-        title="Artifacts"
-      >
-        <ArtifactCollaborationSection />
-      </PageShell>
+      <ArtifactPolicyPage />
     </div>
   );
 }

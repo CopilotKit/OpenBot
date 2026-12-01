@@ -1,3 +1,6 @@
+import { useMutation } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 import {
   IconAlertTriangle,
   IconCircleCheck,
@@ -5,10 +8,7 @@ import {
   IconMessageCircle,
   IconSparkles,
   IconTrash,
-} from "@tabler/icons-react";
-import { useMutation } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+} from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -47,11 +47,13 @@ export function CommentThreadCard({
   thread,
   currentVersion,
   artifactBotId,
+  madeByBot = false,
   onSelectAnchor,
 }: {
   thread: CommentThread;
   currentVersion: number;
   artifactBotId: string | null;
+  madeByBot?: boolean;
   onSelectAnchor?: (anchor: CommentAnchor) => void;
 }) {
   const [replying, setReplying] = useState(false);
@@ -157,6 +159,7 @@ export function CommentThreadCard({
             <div className="ml-auto">
               <SendToBotButton
                 defaultBotId={thread.botRequest?.botId ?? artifactBotId}
+                madeByBot={madeByBot}
                 disabled={busy || waiting}
                 onSend={(botId) =>
                   send.mutate({
