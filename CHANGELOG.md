@@ -25,6 +25,15 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   deletion finishes. A deletion already stopped this way finishes on the person's next try, or on
   the backstop's next pass without them. A failure that may pass, such as the sign-in service out of
   reach, still stops the deletion to be finished later.
+- **Deleting your account while you're the only admin of a shared organization tells you first,
+  and deletes nothing.** On OpenBot Cloud an organization with other members can't lose its only
+  admin, and that was found out only at the last step, after most of the account was already
+  deleted, with a 503 on every try. When the person is the only admin of an organization that has
+  other members, including members who have never opened OpenBot, Settings now lists it before
+  they press anything ("You're its only admin: make someone else an admin."), and asking anyway is
+  refused at once ("You're the only admin of <organization>. Make someone else an admin, then try
+  again.") with nothing deleted. Once someone else is an admin there, the deletion goes ahead and
+  they keep the organization.
 
 **Conversations.**
 
