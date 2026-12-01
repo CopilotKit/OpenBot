@@ -32,6 +32,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   through the same permissions, approvals and audit trail as any call. A change's answer is
   still cut at 20,000 characters, since reading the rest would make the change again. One answer
   is kept up to 2,000,000 characters.
+- **A Bot that finished while its subagents worked says it finished.** A Bot that handed its work
+  to subagents went quiet for minutes, and with the server slow to answer meanwhile, the
+  conversation said "The Bot stopped before it finished" with Carry on under a run that went on to
+  its answer. The app now gives the server a minute to answer instead of 15 seconds, asks again how
+  the run ended for about twenty seconds when the server has not written it yet, and follows a run
+  still going again rather than calling it stopped. When it does lose touch with a run, it says so
+  ("OpenBot lost touch with the Bot") instead of saying the Bot stopped.
 - **Over the request limit, a save says it is saved, and a conversation keeps its history.** A
   save that worked kept its button on "Saving…" for up to a minute when the refresh after it was
   refused for too many requests; it now says it is saved at once and refreshes quietly after. A
@@ -157,6 +164,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   the same process answers the result. Where an engine cannot keep it, the call goes with Google's
   documented placeholder for a call whose signature is not available. Requests to every other
   provider and model are sent as before.
+- **Rounder corners, the same in every skin.** Corners are a touch rounder: 10px on cards, 8px on
+  buttons and fields, 14px on menus and dialogs, as OpenBot Desktop's setup window already had.
+  OpenDuet, OpenFuse and OpenDots take the same corners instead of their own.
 - **A Conversations page, and the web app inside a phone app.** `/conversations` lists every
   conversation, pinned first, with search and New conversation, as the sidebar's Conversations
   panel does. Nothing links to it from the sidebar. Inside a phone app that shows the web app in a

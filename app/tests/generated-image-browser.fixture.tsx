@@ -12,12 +12,17 @@ import {
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { GroupChat } from "@/components/channels/group-chat";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { GenerateImageTool } from "@/lib/copilot/generate-image-tool";
 import { readableTurns } from "@/lib/copilot/thread-messages";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { ME_PATH, meResponse } from "./accounts-api";
+import { approvalInboxResponse } from "./approvals-api";
+import { answerBotsList } from "./bots-api";
+import { answerGroupRead, type GroupFixture } from "./conversations-api";
 import { PICTURES } from "./generated-image-browser.data";
 
 /**
@@ -29,7 +34,8 @@ import { PICTURES } from "./generated-image-browser.data";
  *
  * The turns are in the history store's own dialect and read through `readableTurns`, as a reload
  * reads them. `?only=making` draws only the turn still being made, for its paint-in, and
- * `?only=streaming` that turn with its arguments still arriving.
+ * `?only=streaming` that turn with its arguments still arriving. `?only=handoff`, `?only=no-model`
+ * and `?only=group` are described where they are built.
  */
 setCurrentOrganization("default");
 
@@ -240,7 +246,132 @@ const stored: unknown[] =
         ...making,
       ];
 
-const { messages } = readableTurns(stored);
+/*
+ * `?only=handoff`: the General Assistant asked the Stock Picture Agent for a picture, and the asked
+ * Bot's answer came back into the conversation as the server writes one: its words and the picture
+ * call it made, under one message whose id names it (`answerMessageId`).
+ */
+const GA = "general-assistant";
+const STOCK = "stock-picture-agent";
+const BOTS = [
+  { id: GA, name: "General Assistant", avatarSeed: GA },
+  { id: STOCK, name: "Stock Picture Agent", avatarSeed: STOCK },
+];
+const STICKER_PROMPT =
+  "A round retro sticker in a teal colour that says OFFSITE, with a slightly worn texture";
+const ANSWER = `bot-answer:${STOCK}:4c6f2c7f-3ad1-4163-9d24-ac1d28641c14`;
+const handoff = [
+  {
+    id: "u-handoff",
+    role: "user",
+    content:
+      "Ask the Stock Picture Agent for a round retro sticker that says OFFSITE.",
+  },
+  {
+    id: ANSWER,
+    role: "assistant",
+    content:
+      'Here is the picture of a round retro teal sticker that says "OFFSITE". It has a vintage look with a slightly worn texture.',
+    toolCalls: [
+      {
+        id: "call_8f0c1d2e3a4b5c6d7e8f9a0b_0",
+        name: GENERATE_IMAGE_TOOL,
+        args: { prompt: STICKER_PROMPT },
+      },
+    ],
+  },
+  {
+    id: "call_8f0c1d2e3a4b5c6d7e8f9a0b_0:result",
+    role: "tool",
+    toolCallId: "call_8f0c1d2e3a4b5c6d7e8f9a0b_0",
+    content: JSON.stringify({
+      ok: true,
+      image: picture("logo"),
+      model: GPT,
+      prompt: STICKER_PROMPT,
+    }),
+  },
+];
+
+/*
+ * `?only=no-model`: an organization whose AI reaches no image model, with the way to fix it on
+ * OpenBot's own settings page, as the server gives it.
+ */
+const noModel = call(
+  "Make a retro logo badge for our offsite.",
+  GENERATE_IMAGE_TOOL,
+  { prompt: LOGO_PROMPT },
+  {
+    ok: false,
+    reason: "no_image_model",
+    message:
+      "None of the AI you use in OpenBot can make images. Connect an OpenAI or Gemini key in Settings, under AI providers, to make them.",
+    fixUrl: `${location.origin}/settings/ai-providers`,
+  },
+);
+
+/*
+ * `?only=group`: a group conversation, as its API answers it, where a Bot made a picture and its
+ * reply carries the file the server stored, with no size: the real GroupChat draws it.
+ */
+const GROUP = "group-1";
+const group: GroupFixture = {
+  bots: BOTS.map(({ id, name }) => ({ id, name })),
+  people: [
+    { userId: "dana", email: "dana@acme.test", name: "Dana", creator: true },
+  ],
+  messages: [
+    {
+      id: "g-1",
+      ownerUserId: "dana",
+      agentId: null,
+      text: "General Assistant, please make a picture of a retro teal poster for our offsite.",
+      status: "completed",
+      createdAt: "2026-12-01T09:00:00.000Z",
+    },
+    {
+      id: `g-1:${GA}`,
+      ownerUserId: "dana",
+      agentId: GA,
+      text: "Your retro teal offsite poster is ready.",
+      status: "completed",
+      createdAt: "2026-12-01T09:00:40.000Z",
+      files: [
+        {
+          id: PICTURES.poster.id,
+          name: PICTURES.poster.name,
+          mimeType: "image/png",
+          sizeBytes: PICTURES.poster.sizeBytes,
+        },
+      ],
+    },
+  ],
+};
+
+const original = window.fetch.bind(window);
+window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const path = new URL(String(input), location.origin).pathname;
+  const answered =
+    answerGroupRead(input, init, GROUP, group) ??
+    answerBotsList(input, init, { visible: BOTS }) ??
+    approvalInboxResponse(path, {
+      enabled: true,
+      requests: [],
+      rules: [],
+      teamRules: [],
+      questions: [],
+    });
+  if (answered) return answered;
+  if (path === ME_PATH)
+    return meResponse({
+      user: { id: "dana", email: "dana@acme.test", role: "user" },
+    });
+  return original(input, init);
+}) as typeof fetch;
+
+const { messages } = readableTurns(
+  only === "handoff" ? handoff : only === "no-model" ? noModel : stored,
+);
 
 function Conversation() {
   // Streaming: the test asks for the next piece with `window.nextPiece()`.
@@ -249,10 +380,17 @@ function Conversation() {
     (window as { nextPiece?: () => void }).nextPiece = () =>
       setPiece((at) => at + 1);
   }, []);
+  if (only === "group")
+    return (
+      <div className="flex h-svh flex-col bg-background text-foreground">
+        <GroupChat channelId={GROUP} />
+      </div>
+    );
   return (
     <div className="flex h-svh flex-col bg-background text-foreground">
       <ChatTranscript
-        busy
+        // A finished conversation, except where a picture is still being made.
+        busy={only !== "handoff" && only !== "no-model"}
         messages={
           (only === "streaming" ? streamed(piece) : messages) as Message[]
         }
@@ -267,6 +405,9 @@ const router = createRouter({
   routeTree: rootRoute,
   history: createMemoryHistory({ initialEntries: ["/"] }),
 });
+// Where the app is, for the test: a link to a page of OpenBot moves this, not the browser's tab.
+(window as { appPath?: () => string }).appPath = () =>
+  router.state.location.pathname;
 
 const root = document.getElementById("root");
 if (root) {

@@ -197,7 +197,7 @@ A change to a token or a primitive changes every screen, so it lands differently
 | [`app/tests/ui-look-theme.test.ts`](../app/tests/ui-look-theme.test.ts) | The one radius, the icons' line, and every line at one strength. |
 | [`app/tests/icon-set.test.ts`](../app/tests/icon-set.test.ts) | One icon set in the web app, the extension and OpenBot Desktop, taken from its module. |
 | [`tokens/tests/slate.test.ts`](../tokens/tests/slate.test.ts) | The grays are one family, in light and in dark. |
-| [`app/tests/skins.test.ts`](../app/tests/skins.test.ts) | A skin sets every light token for dark too. |
+| [`app/tests/skins.test.ts`](../app/tests/skins.test.ts) | A skin sets every light token for dark too, and no radius of its own. |
 | [`app/tests/checkbox-contrast.test.tsx`](../app/tests/checkbox-contrast.test.tsx) | A checkbox's edge can be seen. |
 
 ## Before you ask for a review

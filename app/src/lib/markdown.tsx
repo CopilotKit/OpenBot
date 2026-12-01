@@ -119,6 +119,15 @@ export function inAppPath(
 }
 
 /**
+ * The page of the app a link names, as a path, or null for a link that leaves the app or names the
+ * server: any address under /api is the server's, not a page, and the router has nothing to open.
+ */
+export function appPagePath(href: string | undefined): string | null {
+  const path = inAppPath(href);
+  return path !== null && !path.startsWith("/api/") ? path : null;
+}
+
+/**
  * A link to a page of the app, opened in place the way the app's own links open. Sent to a new tab
  * it opened a second window inside OpenBot Desktop, and lost the conversation the person was in.
  * A modified click still does what the browser does with it.
@@ -356,9 +365,10 @@ export const markdownComponents = {
         </FileLink>
       );
     // Any other address under /api is the server's, not a page: the router has nothing to open.
-    if (path !== null && !path.startsWith("/api/"))
+    const page = appPagePath(href);
+    if (page !== null)
       return (
-        <AppLink {...rest} path={path}>
+        <AppLink {...rest} path={page}>
           {children}
         </AppLink>
       );

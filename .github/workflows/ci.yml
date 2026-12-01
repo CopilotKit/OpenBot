@@ -7,7 +7,8 @@ on:
   # The merge queue: main's merge queue builds each pull request on top of main and the pull
   # requests ahead of it (a gh-readonly-queue/main/* ref), and merges it only once `verify` passes
   # there. Like any event but a pull request, a merge group runs everything (scripts/ci-changes.ts),
-  # since its tree is one no run has checked yet.
+  # since its tree is one no run has checked yet. The commit main then moves to is the one it tested,
+  # so main's run of that push does not run the checks a second time (see `changes`).
   merge_group:
   # Callable, so publishing a release runs these same checks against the release commit rather than
   # trusting that they ran somewhere earlier.
@@ -44,8 +45,11 @@ jobs:
   # What this push has to run (scripts/ci-changes.ts). On a pull request, a job whose inputs are
   # unchanged since a commit where it passed is skipped, and `verify` reads the skip as a pass: test
   # files alone run just those tests, docs alone run only the tests that name them, and a release PR
-  # of only the release files runs the checks publishing re-runs on it. Main, a merge group, the
-  # release's own call of these checks and a pull request labelled `full-ci` run everything.
+  # of only the release files runs the checks publishing re-runs on it. main's run of a commit the
+  # merge queue merged skips the checks the queue's run already passed on that same commit, and runs
+  # only `component dockerfile` and any job whose cache key the push changed, which write the caches
+  # pull requests read. A push to main the queue did not pass, a merge group, the release's own call
+  # of these checks and a pull request labelled `full-ci` run everything.
   changes:
     name: changes
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
@@ -69,6 +73,7 @@ jobs:
       browser_tests: ${{ steps.decide.outputs.browser_tests }}
       webkit_tests: ${{ steps.decide.outputs.webkit_tests }}
       desktop_browser_tests: ${{ steps.decide.outputs.desktop_browser_tests }}
+      queue_run: ${{ steps.decide.outputs.queue_run }}
     steps:
       # A pull request's history, without file contents (a diff of names needs only the trees); any
       # other event needs none.
@@ -85,6 +90,9 @@ jobs:
         name: Decide what runs
         env:
           GH_TOKEN: ${{ github.token }}
+          # The caller's name in the release's call of these checks, so that call is told from
+          # main's own run of the same push.
+          WORKFLOW_NAME: ${{ github.workflow }}
         run: bun scripts/ci-changes.ts ci
 
   # Formatting, linting, typing and tests are independent checks, so each reports its own result.
@@ -926,9 +934,14 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           CHANGES: ${{ needs.changes.result }}
+          QUEUE_RUN: ${{ needs.changes.outputs.queue_run }}
         run: |
           set -euo pipefail
           echo "$RESULTS"
+          if [ -n "$QUEUE_RUN" ]; then
+            echo "::notice::Tested in the merge queue: $QUEUE_RUN"
+            echo "Tested in the merge queue: $QUEUE_RUN" >> "$GITHUB_STEP_SUMMARY"
+          fi
           if [ "$CHANGES" != success ]; then
             echo "::error::Deciding what runs reported $CHANGES, so the skipped checks are not passes."
             exit 1

@@ -41,6 +41,7 @@ import { ChannelAvatar } from "./avatar";
 import { RestoringTranscript } from "./chat-transcript";
 import { Composer, toAgentOptions } from "./composer";
 import { ComposerColumn, transcriptColumn } from "./conversation-columns";
+import { PictureFileCard } from "./generated-image-card";
 import { SentFileCard } from "./sent-file-card";
 import { TeamBotConsentCard } from "./team-bot-consent";
 
@@ -415,11 +416,16 @@ function GroupLine({
             {/*
              * The files the Bot sent from its computer with this reply, each as the card a
              * conversation of its own draws, under its words: the reply is all a group keeps of a
-             * turn, so without them the file was a name in the words and nothing to open.
+             * turn, so without them the file was a name in the words and nothing to open. A picture
+             * is the picture card, as a picture a Bot makes is in a conversation of its own.
              */}
-            {message.files?.map((file) => (
-              <SentFileCard file={file} key={file.attachmentId} />
-            ))}
+            {message.files?.map((file) =>
+              file.mimeType.toLowerCase().startsWith("image/") ? (
+                <PictureFileCard file={file} key={file.attachmentId} />
+              ) : (
+                <SentFileCard file={file} key={file.attachmentId} />
+              ),
+            )}
           </>
         )}
       </MessageContent>
