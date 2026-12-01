@@ -49,6 +49,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   again.") with nothing deleted. Once someone else is an admin there, the deletion goes ahead and
   they keep the organization.
 
+**Desktop setup.**
+
+- **Windows self-contained setup no longer waits on Docker Hub for the engine check.** OpenBot
+  loads the image used for that check from its own mirror first.
+
 **Conversations.**
 
 - **A long conversation opens at its newest message.** Opened again, it could show its history

@@ -4815,9 +4815,9 @@ fn run_update(
     normalize(Action::Update, code, &bytes)
 }
 
-/// What `cli` pulls, read from its own bytes (`local_images::cli_images`): the script a runtime
-/// runs, or the program itself. Larger than this is not a CLI it can read.
-fn cli_images_of(cli: &PinnedCli) -> Option<crate::local_images::CliImages> {
+/// The CLI's own bytes, as the images it pulls are read from them. Larger than this is not a CLI
+/// this build can read.
+fn cli_source(cli: &PinnedCli) -> Option<String> {
     const MAX_SOURCE: u64 = 128 << 20;
     let mut bytes = Vec::new();
     std::fs::File::open(cli.entry.as_ref().unwrap_or(&cli.program))
@@ -4825,7 +4825,13 @@ fn cli_images_of(cli: &PinnedCli) -> Option<crate::local_images::CliImages> {
         .take(MAX_SOURCE)
         .read_to_end(&mut bytes)
         .ok()?;
-    crate::local_images::cli_images(&String::from_utf8_lossy(&bytes))
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// What `cli` pulls, read from its own bytes (`local_images::cli_images`): the script a runtime
+/// runs, or the program itself. Larger than this is not a CLI it can read.
+fn cli_images_of(cli: &PinnedCli) -> Option<crate::local_images::CliImages> {
+    crate::local_images::cli_images(&cli_source(cli)?)
 }
 
 /// What the CLI this app runs pulls when it updates a stack (`cli_images_of`), for `update_ready`,
@@ -5699,6 +5705,97 @@ pub(crate) fn setup_with(
     })
 }
 
+/// The image the CLI measures the engine with, and whether it is still to be loaded: `None` when
+/// the CLI does not say which image that is, or when the engine already has it.
+fn probe_image_to_load(source: &str, present: impl Fn(&str) -> bool) -> Option<String> {
+    let image = crate::local_images::cli_probe_image(source)?;
+    (!present(&image)).then_some(image)
+}
+
+struct ProbeProgress<'a>(&'a Cancel);
+
+impl crate::early_downloads::Progress for ProbeProgress<'_> {
+    fn cancelled(&self) -> bool {
+        self.0.requested()
+    }
+}
+
+/**
+The image the CLI runs to measure the engine's memory and disk before a first setup, loaded into
+Podman before the setup runs.
+
+The CLI runs that image by its digest (`docker.io/rancher/k3s@sha256:...`). Pulling it from the
+mirror under the mirror's name is not enough: Podman resolves a digest reference only in the same
+repository, so the CLI would still ask Docker Hub. The image is therefore downloaded from the
+mirror and loaded under the CLI's exact digest reference. Podman resolves that name locally, and
+k3d records the digest reference on its node, as the CLI's runtime check requires.
+
+Windows Podman is the only engine changed here. Docker and Podman on other platforms are left to
+the CLI, as they were. A download or load that fails is left to the CLI too: the setup says what
+the CLI said.
+*/
+fn prepare_probe_image(source: &str, cancel: &Cancel) {
+    let Some(engine) = cli_engine() else {
+        return;
+    };
+    if !cfg!(windows) || engine.engine != crate::engine::Engine::Podman {
+        return;
+    }
+    if cancel.requested() {
+        return;
+    }
+    let Some(image) = probe_image_to_load(source, |image| {
+        crate::preparation::image_present(&engine, image).unwrap_or(false)
+    }) else {
+        return;
+    };
+    let folder = crate::early_downloads::cache().join("probe-image");
+    log::info!("[local setup] loading {image} from the mirror for the engine check");
+    let downloaded = crate::early_images::download(
+        std::slice::from_ref(&image),
+        &crate::early_images::Registries::openbot(),
+        crate::registry::host_architecture(),
+        &folder,
+        &ProbeProgress(cancel),
+    );
+    let records = match downloaded {
+        Ok(records) => records,
+        Err(error) => {
+            if !cancel.requested() {
+                log::warn!(
+                    "[local setup] {image} could not be downloaded, so the CLI pulls it: {error}"
+                );
+            }
+            return;
+        }
+    };
+    for record in records {
+        if cancel.requested() {
+            return;
+        }
+        if let Err(error) =
+            crate::early_images::load_named(&engine, &record, &folder, &image, &|| {
+                cancel.requested()
+            })
+        {
+            log::warn!("[local setup] {image} could not be loaded, so the CLI pulls it: {error}");
+            return;
+        }
+    }
+    if crate::preparation::image_present(&engine, &image).unwrap_or(false) {
+        if let Err(error) = std::fs::remove_dir_all(&folder) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                log::warn!(
+                    "[local setup] could not remove {}: {error}",
+                    folder.display()
+                );
+            }
+        }
+    } else {
+        log::warn!("[local setup] {image} did not load under the name the CLI uses");
+    }
+}
+
 /// `setup_with`, without the engine check.
 fn setup_downloading(
     cli: &PinnedCli,
@@ -5709,7 +5806,8 @@ fn setup_downloading(
     cancel: &Cancel,
     images_limits: crate::local_images::Limits,
 ) -> Result<Report, Failure> {
-    let downloaded = match cli_images_of(cli) {
+    let source = cli_source(cli);
+    let downloaded = match source.as_deref().and_then(crate::local_images::cli_images) {
         Some(images) => match stack_set_up_in(cli, installation, cancel)? {
             Some((stack, release, _)) => download_images(
                 &images,
@@ -5723,6 +5821,11 @@ fn setup_downloading(
             // A first setup: its node does not exist until the CLI makes it, so its download is
             // followed while the CLI pulls (`local_images::follow_new_stack`).
             None => {
+                // The CLI measures the engine with an image before it makes anything. On Podman,
+                // load it from the mirror under the exact digest name the CLI and k3d use.
+                if let Some(source) = source.as_deref() {
+                    prepare_probe_image(source, cancel);
+                }
                 let first = setup_followed(
                     cli,
                     installation,
@@ -9797,13 +9900,30 @@ fn main() {
 }
 "#;
 
+    #[test]
+    fn chooses_a_probe_only_when_it_is_known_and_missing() {
+        let source = include_str!("../test-fixtures/local-images/cli-48a3863-excerpt.txt");
+        let image = probe_image_to_load(source, |_| false).unwrap();
+        assert!(image.starts_with("docker.io/rancher/k3s@sha256:"));
+        assert_eq!(
+            probe_image_to_load(source, |candidate| candidate == image),
+            None
+        );
+        assert_eq!(probe_image_to_load("unknown CLI", |_| false), None);
+
+        use crate::early_downloads::Progress;
+        let cancel = Cancel::default();
+        assert!(!ProbeProgress(&cancel).cancelled());
+        cancel.cancel();
+        assert!(ProbeProgress(&cancel).cancelled());
+    }
+
     /**
-    A first setup leaves the k3s node image and k3d's tools and proxy to k3d. The CLI hands k3d
-    them by digest and, after the cluster is made, checks the node's `Config.Image` is exactly that
-    digest reference. Pulled first and tagged by OpenBot, Podman on Windows recorded the node's
-    image as the tag (`docker.io/rancher/k3s:sha256-...`) with no digest, and every fresh install
-    failed right after the CLI inspected its runtime. So the engine is never asked to pull or tag
-    any of them, before or during the setup.
+    A first setup leaves the k3s node image and k3d's tools and proxy to k3d on Docker. The CLI
+    hands k3d them by digest and checks the node's `Config.Image` is exactly that digest reference.
+    Podman on Windows recorded an upstream tag when OpenBot created one, so Podman's probe is
+    loaded separately under its digest name. Docker and other platforms are not asked to pull or
+    tag any of them.
     */
     #[test]
     fn a_first_setup_leaves_the_k3s_and_k3d_images_for_k3d_to_pull_by_digest() {

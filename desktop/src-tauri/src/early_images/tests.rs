@@ -290,6 +290,63 @@ fn a_loaded_image_has_the_name_its_pull_would_give_it() {
     );
 }
 
+#[test]
+fn a_layout_can_keep_the_digest_name_the_cli_uses() {
+    let folder = temp_root("early-images-digest-name").join("images");
+    std::fs::create_dir_all(blobs(&folder)).unwrap();
+    let manifest = br#"{"schemaVersion":2}"#;
+    let config = br#"{"architecture":"amd64","os":"linux"}"#;
+    let layer = br"layer";
+    let record = Downloaded {
+        image: "docker.io/rancher/k3s@sha256:53cf744fe2fabf140cee240d2db70d13a4f2d98f1a13c98f58f457f423096917".to_string(),
+        manifest: Blob {
+            digest: digest_of(manifest),
+            size: manifest.len() as u64,
+        },
+        media_type: MANIFEST_TYPES[0].to_string(),
+        config: Blob {
+            digest: digest_of(config),
+            size: config.len() as u64,
+        },
+        layers: vec![Blob {
+            digest: digest_of(layer),
+            size: layer.len() as u64,
+        }],
+    };
+    let parts: [(&str, &[u8]); 3] = [
+        (record.manifest.digest.as_str(), manifest),
+        (record.config.digest.as_str(), config),
+        (record.layers[0].digest.as_str(), layer),
+    ];
+    for (blob, bytes) in parts {
+        std::fs::write(
+            blobs(&folder).join(blob.trim_start_matches("sha256:")),
+            bytes,
+        )
+        .unwrap();
+    }
+    let name = "docker.io/rancher/k3s@sha256:53cf744fe2fabf140cee240d2db70d13a4f2d98f1a13c98f58f457f423096917";
+    let mut tar = Vec::new();
+    write_layout_named(&record, &folder, name, &mut tar).unwrap();
+    let mut archive = tar::Archive::new(tar.as_slice());
+    let mut index = Vec::new();
+    for entry in archive.entries().unwrap() {
+        let mut entry = entry.unwrap();
+        if entry.path().unwrap() == std::path::Path::new("index.json") {
+            entry.read_to_end(&mut index).unwrap();
+        }
+    }
+    let laid: serde_json::Value = serde_json::from_slice(&index).unwrap();
+    assert_eq!(
+        laid["manifests"][0]["annotations"]["io.containerd.image.name"],
+        name
+    );
+    assert_eq!(
+        laid["manifests"][0]["annotations"]["org.opencontainers.image.ref.name"],
+        name
+    );
+}
+
 /**
 OpenBot's images downloaded with no engine, loaded into a real one, then Install's own pull: it
 finds the image's layers and config there and moves only manifests.
