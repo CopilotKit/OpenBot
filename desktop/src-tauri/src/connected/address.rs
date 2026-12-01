@@ -7,7 +7,7 @@
 //! whether this app is new enough for that OpenBot (`client_version`). Each way that can go wrong
 //! is one `Kind`, so the window can say what to do next.
 
-use super::{host_of, http, transport, Kind};
+use super::{cloud, host_of, http, transport, Kind};
 use crate::client_version;
 use crate::problem::Problem;
 
@@ -73,6 +73,9 @@ pub fn normalise(typed: &str) -> Result<String, Problem> {
     }
     Ok(match url.port() {
         Some(port) => format!("{}://{host}:{port}", url.scheme()),
+        // OpenBot Cloud's name for browsers (`my.open.bot`, or its staging copy's) is behind an
+        // edge that turns this app's check away: the app connects to its name for programs.
+        None if url.scheme() == "https" => format!("https://{}", cloud::for_programs(host)),
         None => format!("{}://{host}", url.scheme()),
     })
 }
@@ -301,6 +304,18 @@ mod tests {
             ),
             ("http://127.0.0.1:4000/", "http://127.0.0.1:4000"),
             ("http://[::1]:4000", "http://[::1]:4000"),
+            // OpenBot Cloud and its staging copy, typed by either name: the name for programs.
+            ("https://api.open.bot", "https://api.open.bot"),
+            ("my.open.bot", "https://api.open.bot"),
+            ("https://My.Open.Bot/settings", "https://api.open.bot"),
+            (
+                "https://api-staging.open.bot/",
+                "https://api-staging.open.bot",
+            ),
+            ("my-staging.open.bot", "https://api-staging.open.bot"),
+            // Another name that starts with my. is its own.
+            ("my.openbot.example.com", "https://my.openbot.example.com"),
+            ("my.open.bot:8443", "https://my.open.bot:8443"),
         ] {
             assert_eq!(normalise(typed).as_deref(), Ok(kept), "{typed}");
         }
@@ -548,6 +563,51 @@ mod tests {
             metadata.revocation_endpoint.as_deref(),
             Some("https://api.openbot.example/api/auth/oauth2/revoke")
         );
+    }
+
+    /// OpenBot Cloud and its staging copy, with the metadata each publishes: the browser signs in on
+    /// the name for people (where the hosted sign-in hands off), and the code, the refresh token and
+    /// sign-out's revocation stay on the name for programs. Staging's two names are siblings exactly
+    /// as production's are, so nothing about it is special to the app.
+    #[test]
+    fn openbot_cloud_and_its_staging_copy_sign_in_in_the_browser_on_the_name_for_people() {
+        for (api, web) in [
+            ("api.open.bot", "my.open.bot"),
+            ("api-staging.open.bot", "my-staging.open.bot"),
+        ] {
+            let address = normalise(web).unwrap();
+            assert_eq!(address, format!("https://{api}"));
+            let mut published = document(
+                &format!("https://{web}/api/auth/oauth2/authorize"),
+                &format!("https://{api}/api/auth/oauth2/token"),
+            );
+            published.insert(
+                "end_session_endpoint".into(),
+                format!("https://{web}/api/auth/hosted/sign-out").into(),
+            );
+            let metadata = metadata_from(&address, &published).unwrap();
+            assert_eq!(
+                metadata.authorization_endpoint,
+                format!("https://{web}/api/auth/oauth2/authorize")
+            );
+            assert_eq!(
+                metadata.token_endpoint,
+                format!("https://{api}/api/auth/oauth2/token")
+            );
+            assert_eq!(
+                metadata.end_session_endpoint,
+                Some(format!("https://{web}/api/auth/hosted/sign-out"))
+            );
+        }
+        // Staging's code never goes to production's name for programs, sibling or not.
+        assert!(metadata_from(
+            "https://api-staging.open.bot",
+            &document(
+                "https://my-staging.open.bot/api/auth/oauth2/authorize",
+                "https://api.open.bot/api/auth/oauth2/token",
+            ),
+        )
+        .is_err());
     }
 
     #[test]
