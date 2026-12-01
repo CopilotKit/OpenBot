@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { errors } from "jose";
 import {
+  EMBED_SESSION_TOKEN_TYPE,
   __embedTokenInternals,
   claimsIssuer,
   EMBED_MAX_LIFETIME_SECONDS,
@@ -40,6 +41,7 @@ function settings(
   overrides: Partial<EmbedTokenSettings> = {},
 ): EmbedTokenSettings {
   return {
+    use: "session",
     issuer: ISSUER,
     audience: AUDIENCE,
     keys: remoteEmbedKeys(jwks.url),
@@ -330,7 +332,7 @@ describe("verifyEmbedToken refuses", () => {
   test("alg none", async () => {
     const now = Math.floor(Date.now() / 1000);
     const token = unsignedToken(
-      { alg: "none", kid: "es-1", typ: "JWT" },
+      { alg: "none", kid: "es-1", typ: EMBED_SESSION_TOKEN_TYPE },
       {
         iss: ISSUER,
         aud: AUDIENCE,
@@ -349,7 +351,7 @@ describe("verifyEmbedToken refuses", () => {
   test("HS256", async () => {
     const now = Math.floor(Date.now() / 1000);
     const token = unsignedToken(
-      { alg: "HS256", kid: "es-1", typ: "JWT" },
+      { alg: "HS256", kid: "es-1", typ: EMBED_SESSION_TOKEN_TYPE },
       {
         iss: ISSUER,
         aud: AUDIENCE,
@@ -445,6 +447,63 @@ describe("verifyEmbedToken refuses", () => {
   });
 });
 
+describe("verifyEmbedToken and the token's typ", () => {
+  test("a session token, typed as one, starts a session", async () => {
+    const token = await signEmbedToken(es256);
+    expect((await verifyEmbedToken(token, settings())).subject).toBe(
+      "host-user-1",
+    );
+  });
+
+  test("the typ is read without regard to case or an application/ prefix", async () => {
+    for (const typ of [
+      "OpenBot-Embed-Session+JWT",
+      `application/${EMBED_SESSION_TOKEN_TYPE}`,
+    ]) {
+      const token = await signEmbedToken(es256, {}, { typ });
+      expect((await verifyEmbedToken(token, settings())).subject).toBe(
+        "host-user-1",
+      );
+    }
+  });
+
+  test("a token with no typ does not start a session", async () => {
+    const token = await signEmbedToken(es256, {}, { typ: undefined });
+    const refused = await refusal(verifyEmbedToken(token, settings()));
+    expect(codes(refused)).toEqual(["EMBED_INVALID"]);
+    expect(refused.problems[0]?.message).toContain(EMBED_SESSION_TOKEN_TYPE);
+  });
+
+  test("a token typed for API calls does not start a session", async () => {
+    const token = await signEmbedToken(es256, {}, { typ: "JWT" });
+    const refused = await refusal(verifyEmbedToken(token, settings()));
+    expect(codes(refused)).toEqual(["EMBED_INVALID"]);
+    expect(refused.problems[0]?.message).toContain(
+      "this token is for API calls, not for starting a session",
+    );
+  });
+
+  test("a bearer token may have any other typ, or none", async () => {
+    for (const typ of [undefined, "JWT", "at+jwt"]) {
+      const token = await signEmbedToken(es256, {}, { typ });
+      expect(
+        (await verifyEmbedToken(token, settings({ use: "bearer" }))).subject,
+      ).toBe("host-user-1");
+    }
+  });
+
+  test("a session token is refused as a bearer token", async () => {
+    const token = await signEmbedToken(es256);
+    const refused = await refusal(
+      verifyEmbedToken(token, settings({ use: "bearer" })),
+    );
+    expect(codes(refused)).toEqual(["EMBED_INVALID"]);
+    expect(refused.problems[0]?.message).toContain(
+      "this token only starts a session",
+    );
+  });
+});
+
 describe("verifyEmbedToken and the JWKS", () => {
   test("a rotated key verifies after one refetch", async () => {
     const first = await makeKey("ES256", "rot-1");
@@ -469,6 +528,7 @@ describe("verifyEmbedToken and the JWKS", () => {
 
   test("remoteEmbedKeys gives keys the verifier accepts", async () => {
     const claims = await verifyEmbedToken(await signEmbedToken(es256), {
+      use: "session",
       issuer: ISSUER,
       audience: AUDIENCE,
       keys: remoteEmbedKeys(jwks.url, { timeoutDuration: 5000 }),

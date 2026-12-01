@@ -50,7 +50,22 @@ export const EMBED_CLOCK_SKEW_SECONDS = 60;
  */
 export const EMBED_MAX_LIFETIME_SECONDS = 300;
 
+/**
+ * The JWT header `typ` of a token that starts a web session (RFC 8725 §3.11, explicit typing). A
+ * token sent as `Authorization: Bearer` must not carry it: a bearer token lives five minutes, a
+ * session far longer, so a leaked bearer token must never be traded for a session.
+ */
+export const EMBED_SESSION_TOKEN_TYPE = "openbot-embed-session+jwt";
+
+/**
+ * What a token is being checked for: starting a web session (`session`, which requires
+ * {@link EMBED_SESSION_TOKEN_TYPE}), or one API call (`bearer`, which refuses it).
+ */
+export type EmbedTokenUse = "session" | "bearer";
+
 export type EmbedTokenSettings = {
+  /** Required, so every caller says which kind of token it expects. */
+  use: EmbedTokenUse;
   issuer: string;
   audience: string;
   keys: JWTVerifyGetKey;
@@ -136,6 +151,19 @@ export async function verifyEmbedToken(
   return toClaims(payload, settings);
 }
 
+/**
+ * Whether a header `typ` names {@link EMBED_SESSION_TOKEN_TYPE}. A media type is compared without
+ * regard to case, and may be written with or without its `application/` prefix (RFC 7515 §4.1.9).
+ */
+function isSessionType(typ: unknown): boolean {
+  if (typeof typ !== "string") return false;
+  const lower = typ.toLowerCase();
+  return (
+    lower === EMBED_SESSION_TOKEN_TYPE ||
+    lower === `application/${EMBED_SESSION_TOKEN_TYPE}`
+  );
+}
+
 function precheck(
   header: ProtectedHeaderParameters,
   payload: JWTPayload,
@@ -149,6 +177,22 @@ function precheck(
     problems.push({
       code: "EMBED_BAD_ALGORITHM",
       message: `alg is ${quoted(header.alg)}, expected one of ${EMBED_ALGORITHMS.join(", ")}`,
+    });
+  }
+  const sessionTyped = isSessionType(header.typ);
+  if (settings.use === "session" && !sessionTyped) {
+    problems.push({
+      code: "EMBED_INVALID",
+      message:
+        header.typ === undefined
+          ? `the header has no typ: a token that starts a session must have typ ${quoted(EMBED_SESSION_TOKEN_TYPE)}`
+          : `typ is ${quoted(header.typ)}: this token is for API calls, not for starting a session (expected ${quoted(EMBED_SESSION_TOKEN_TYPE)})`,
+    });
+  }
+  if (settings.use === "bearer" && sessionTyped) {
+    problems.push({
+      code: "EMBED_INVALID",
+      message: `typ is ${quoted(header.typ)}: this token only starts a session and can't be used as a bearer token`,
     });
   }
   if (typeof header.kid !== "string" || header.kid === "") {

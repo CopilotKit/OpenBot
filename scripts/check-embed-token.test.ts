@@ -10,7 +10,7 @@ import { checkEmbedToken } from "./check-embed-token";
 
 const ISSUER = "https://app.example.com";
 const AUDIENCE = "https://openbot.example.com";
-const ACCEPTED = "OpenBot would accept this token.";
+const ACCEPTED = "OpenBot would accept this token to start a session.";
 const JTI_NOTE = "Not checked here: whether this token's jti was already used.";
 
 let key: EmbedKey;
@@ -113,6 +113,45 @@ describe("checkEmbedToken", () => {
       "--token",
       token,
     ]);
+    expect(code).toBe(2);
+  });
+
+  test("checks a session token by default and says so", async () => {
+    const token = await signEmbedToken(key);
+    const { code, text } = await run([...flags(), "--token", token]);
+    expect(code).toBe(0);
+    expect(text).toContain("use: session");
+  });
+
+  test("refuses a token without the session typ unless --use bearer", async () => {
+    const token = await signEmbedToken(key, {}, { typ: undefined });
+    const session = await run([...flags(), "--token", token]);
+    expect(session.code).toBe(1);
+    expect(session.text).toContain("openbot-embed-session+jwt");
+    const bearer = await run([...flags(), "--use", "bearer", "--token", token]);
+    expect(bearer.code).toBe(0);
+    expect(bearer.lines[0]).toBe(
+      "OpenBot would accept this token as a bearer token.",
+    );
+    expect(bearer.text).toContain("use: bearer");
+  });
+
+  test("refuses a session token with --use bearer", async () => {
+    const token = await signEmbedToken(key);
+    const { code, text } = await run([
+      ...flags(),
+      "--use",
+      "bearer",
+      "--token",
+      token,
+    ]);
+    expect(code).toBe(1);
+    expect(text).toContain("this token only starts a session");
+  });
+
+  test("an unknown --use exits 2", async () => {
+    const token = await signEmbedToken(key);
+    const { code } = await run([...flags(), "--use", "api", "--token", token]);
     expect(code).toBe(2);
   });
 

@@ -2,8 +2,12 @@
  * Tells a host's engineers whether OpenBot would accept a sign-in token they signed.
  *
  *   bun scripts/check-embed-token.ts --jwks <url> --issuer <iss> --audience <aud> [--token <jwt>]
- *     [--claim-email <name>] [--claim-name <name>] [--claim-org <name>] [--claim-role <name>]
+ *     [--use session|bearer] [--claim-email <name>] [--claim-name <name>] [--claim-org <name>]
+ *     [--claim-role <name>]
  *
+ * `--use` is what the token is for: `session` (the default), the token `getAssertion` returns, which
+ * must have header `typ` "openbot-embed-session+jwt"; or `bearer`, a token sent as
+ * `Authorization: Bearer`, which must not.
  * Without `--token` the token is read from stdin. The `--claim-*` flags name the claims that carry
  * each field, as `OPENBOT_EMBED_CLAIM_*` does on the server; each defaults to the field's own name. It uses the same signature and claims checker the
  * server does, but a pass here is not a promise: at sign-in the server also enforces single-use jti,
@@ -30,7 +34,7 @@ export type CheckIo = {
 };
 
 const USAGE =
-  "Usage: bun scripts/check-embed-token.ts --jwks <url> --issuer <iss> --audience <aud> [--token <jwt>] [--claim-email <name>] [--claim-name <name>] [--claim-org <name>] [--claim-role <name>]";
+  "Usage: bun scripts/check-embed-token.ts --jwks <url> --issuer <iss> --audience <aud> [--token <jwt>] [--use session|bearer] [--claim-email <name>] [--claim-name <name>] [--claim-org <name>] [--claim-role <name>]";
 
 const JTI_NOTE =
   "Not checked here: whether this token's jti was already used. OpenBot accepts each jti once at sign-in; reuse a token only as a bearer.";
@@ -60,6 +64,7 @@ export async function checkEmbedToken(
     issuer?: string;
     audience?: string;
     token?: string;
+    use?: string;
     "claim-email"?: string;
     "claim-name"?: string;
     "claim-org"?: string;
@@ -73,6 +78,7 @@ export async function checkEmbedToken(
         issuer: { type: "string" },
         audience: { type: "string" },
         token: { type: "string" },
+        use: { type: "string" },
         "claim-email": { type: "string" },
         "claim-name": { type: "string" },
         "claim-org": { type: "string" },
@@ -88,6 +94,9 @@ export async function checkEmbedToken(
   if (!jwks) return usage("--jwks is missing");
   if (!issuer) return usage("--issuer is missing");
   if (!audience) return usage("--audience is missing");
+  const use = values.use ?? "session";
+  if (use !== "session" && use !== "bearer")
+    return usage("--use must be session or bearer");
   const url = jwksUrl(jwks);
   if (!url) {
     return usage("--jwks must be an https URL, or http on a loopback address");
@@ -103,6 +112,7 @@ export async function checkEmbedToken(
       return usage("No token: pass --token or send it on stdin");
     }
     const claims = await verifyEmbedToken(token, {
+      use,
       issuer,
       audience,
       keys: remoteEmbedKeys(url),
@@ -117,7 +127,12 @@ export async function checkEmbedToken(
     const secondsLeft = Math.round(
       (claims.expiresAt.getTime() - Date.now()) / 1000,
     );
-    io.out("OpenBot would accept this token.");
+    io.out(
+      use === "session"
+        ? "OpenBot would accept this token to start a session."
+        : "OpenBot would accept this token as a bearer token.",
+    );
+    io.out(`use: ${use}`);
     io.out(`sub: ${claims.subject}`);
     io.out(`email: ${claims.email}`);
     io.out(
