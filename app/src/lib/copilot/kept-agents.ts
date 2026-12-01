@@ -7,6 +7,7 @@ import {
 } from "@copilotkit/react-core/v2";
 import { LRUCache } from "lru-cache";
 import { useEffect, useRef, useState } from "react";
+import { type Observable, tap } from "rxjs";
 import { followLastRun } from "@/lib/copilot/stopped-turn";
 import {
   onOrganizationChange,
@@ -66,6 +67,82 @@ function positionOf(event: unknown): { runId: string; seq: number } | null {
   if (typeof runId !== "string" || runId === "") return null;
   if (typeof seq !== "number" || !Number.isFinite(seq)) return null;
   return { runId, seq };
+}
+
+/** Kept agents whose last join was told the gateway could not find where it left off. */
+const cursorLost = new WeakSet<AbstractAgent>();
+
+/** A `replay_complete` saying the gateway could not find the join's `last_seen_event_id`. */
+function saysCursorNotFound(payload: unknown): boolean {
+  if (typeof payload !== "object" || payload === null) return false;
+  const fields = payload as { cursorFound?: unknown; cursor_found?: unknown };
+  return fields.cursorFound === false || fields.cursor_found === false;
+}
+
+/**
+ * HEARD WHEN THE GATEWAY CANNOT FIND THE PLACE. A kept agent joins naming where it left off, and a
+ * gateway that cannot find that event says so on its `replay_complete` (`cursorFound: false`,
+ * Intelligence #2594) and sends nothing more of the past. What the agent holds may then be out of
+ * date in ways no later event corrects, so the join is ended there (`detachActiveRun`) and
+ * `joinKept` starts the conversation again from a join that names no place.
+ *
+ * The SDK (1.88) hands that payload to no subscriber, and its Intelligence delegate is private,
+ * built by the proxy the first time it joins. So the proxy's own delegate-maker is wrapped, for this
+ * agent only, and the delegate it builds reports a `replay_complete` that says so. Nothing is
+ * changed in what it delivers. A gateway without #2594 says nothing of the kind, and nothing
+ * changes. Should the SDK rename what is wrapped here, the agent simply joins as before, and
+ * conversation-resume.test.tsx fails in CI.
+ */
+function hearsCursorLost(agent: AbstractAgent): void {
+  const proxy = agent as unknown as { createIntelligenceDelegate?: unknown };
+  const make = proxy.createIntelligenceDelegate;
+  if (typeof make !== "function") return;
+  proxy.createIntelligenceDelegate = function (this: unknown) {
+    const delegate = make.call(this) as { observeChannelEvent$?: unknown };
+    const observe = delegate.observeChannelEvent$;
+    if (typeof observe === "function")
+      delegate.observeChannelEvent$ = function (
+        this: unknown,
+        channel: unknown,
+        name: string,
+      ) {
+        const heard = observe.call(this, channel, name) as Observable<unknown>;
+        if (name !== "replay_complete") return heard;
+        return heard.pipe(
+          tap((payload) => {
+            if (!saysCursorNotFound(payload)) return;
+            cursorLost.add(agent);
+            // Nothing more of the past is coming on this join: end it, and join again from nothing.
+            void agent.detachActiveRun();
+          }),
+        );
+      };
+    return delegate;
+  };
+}
+
+/**
+ * `copilotkit.connectAgent` for a conversation's agent, started again from nothing when the gateway
+ * could not find where a kept agent left off (`hearsCursorLost`): what it showed is dropped, its
+ * place forgotten, and the thread joined as a new agent joins it, every event replayed. Never a
+ * view kept that the gateway could not bring up to date.
+ */
+export async function joinKept(
+  copilotkit: {
+    connectAgent: (input: { agent: AbstractAgent }) => Promise<unknown>;
+  },
+  agent: AbstractAgent,
+): Promise<unknown> {
+  cursorLost.delete(agent);
+  const joined = await copilotkit.connectAgent({ agent });
+  if (!cursorLost.has(agent)) return joined;
+  cursorLost.delete(agent);
+  agent.setMessages([]);
+  agent.setState({});
+  const forget = (agent as { clearReplayCursor?: unknown }).clearReplayCursor;
+  if (typeof forget === "function" && agent.threadId)
+    forget.call(agent, agent.threadId);
+  return copilotkit.connectAgent({ agent });
 }
 
 /**
@@ -190,6 +267,8 @@ export function keptAgent(
     runtimeAgentId: key.runtimeAgentId,
   });
   agent.threadId = key.threadId;
+  // Before its first join builds the delegate that joins.
+  hearsCursorLost(agent);
   // Heard from before its first run or join, so it knows every run the agent ever heard.
   const story = followLastRun(agent);
   stories.set(agent, story);

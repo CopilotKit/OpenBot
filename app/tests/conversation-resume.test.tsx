@@ -53,17 +53,28 @@ const answerOf = (run: number) =>
 const questionOf = (run: number) =>
   `Question number ${run} about the landing page.`;
 
+/** The last answer as the thread holds it once it has been stored again while the person was away. */
+const REVISED_LAST_ANSWER = `Answer number ${RUNS - 1}, revised, about the landing page.`;
+
+/**
+ * Whether the design thread has been stored again since it was first opened: its last answer
+ * revised, and every event under a new id, so the place a kept agent names is no longer there.
+ */
+let restored = false;
+const lastAnswer = () => (restored ? REVISED_LAST_ANSWER : answerOf(RUNS - 1));
+
 /** One finished run of a thread, as the gateway stores and replays it. */
 function runEvents(threadId: string, run: number, answer: string) {
   const runId = `${threadId}-run-${run}`;
   const messageId = `${threadId}-answer-${run}`;
+  const stored = threadId === DESIGN_THREAD && restored ? "-restored" : "";
   const at = (seq: number, fields: Record<string, unknown>) => ({
     ...fields,
     threadId,
     runId,
     run_id: runId,
     metadata: {
-      cpki_event_id: `${threadId}-${run}-${seq}`,
+      cpki_event_id: `${threadId}${stored}-${run}-${seq}`,
       cpki_event_seq: seq,
     },
   });
@@ -76,18 +87,22 @@ function runEvents(threadId: string, run: number, answer: string) {
   ];
 }
 
-/** Every event each thread holds, in the order the gateway delivers them. */
-const THREADS: Record<string, ReturnType<typeof runEvents>> = {
-  [DESIGN_THREAD]: Array.from({ length: RUNS }, (_, run) =>
-    runEvents(DESIGN_THREAD, run, answerOf(run)),
-  ).flat(),
-  [NOTES_THREAD]: runEvents(NOTES_THREAD, 0, "Here are the notes."),
-};
+/** Every event a thread holds, in the order the gateway delivers them. */
+function threadEvents(threadId: string): ReturnType<typeof runEvents> {
+  if (threadId === NOTES_THREAD)
+    return runEvents(NOTES_THREAD, 0, "Here are the notes.");
+  return Array.from({ length: RUNS }, (_, run) =>
+    runEvents(
+      DESIGN_THREAD,
+      run,
+      run === RUNS - 1 ? lastAnswer() : answerOf(run),
+    ),
+  ).flat();
+}
 const eventId = (event: { metadata: { cpki_event_id: string } }) =>
   event.metadata.cpki_event_id;
-const LAST_DESIGN_EVENT = eventId(
-  THREADS[DESIGN_THREAD][THREADS[DESIGN_THREAD].length - 1],
-);
+/** The design thread's last event as it was first opened, which a kept agent resumes from. */
+const LAST_DESIGN_EVENT = `${DESIGN_THREAD}-${RUNS - 1}-4`;
 
 /** The thread's store: each question and its answer. */
 function storedMessages(threadId: string) {
@@ -105,47 +120,63 @@ function storedMessages(threadId: string) {
     {
       id: `${DESIGN_THREAD}-answer-${run}`,
       role: "assistant",
-      content: answerOf(run),
+      content: run === RUNS - 1 ? lastAnswer() : answerOf(run),
     },
   ]).flat();
 }
 
-/** Each join of a thread: the cursor it named, and how many of the thread's events it was sent. */
-type Join = { cursor: string | null; replayed: number };
+/**
+ * Each join of a thread: the cursor it named, how many of the thread's events it was sent, and
+ * `found: false` where the gateway said it could not find that cursor.
+ */
+type Join = { cursor: string | null; replayed: number; found?: false };
 let joins: Record<string, Join[]> = {};
 /** The cursor each `/connect` request named, by thread. */
 let connectCursors: Record<string, (string | null)[]> = {};
 
 /**
- * Whether the gateway knows the cursors it is handed. One that has forgotten them (or predates
- * resuming) replays every event whatever the join names.
+ * What the gateway does with the cursor a join names.
+ *
+ * - `resumes`: sends the events after it.
+ * - `replays-all`: a gateway older than resuming, which replays every event whatever is named.
+ * - `cursor-not-found`: Intelligence #2594. A cursor it does not have gets no events of the past and
+ *   `cursorFound: false` on `replay_complete`; a join that names none is sent every event.
  */
-let knowsCursors = true;
+type Gateway = "resumes" | "replays-all" | "cursor-not-found";
+let gatewayIs: Gateway = "resumes";
 
-/**
- * What the gateway sends a join: the thread's events after the cursor the join names, every one
- * when it names none or one the gateway does not have, then that the replay is complete and the
- * thread idle, at its latest event.
- */
+/** What the gateway sends a join, then that the replay is complete and the thread idle. */
 function replay(
   threadId: string,
   cursor: string | null,
   send: (name: string, payload: unknown) => void,
 ) {
-  const events = THREADS[threadId] ?? [];
-  const at =
-    cursor === null || !knowsCursors
-      ? -1
-      : events.findIndex((e) => eventId(e) === cursor);
-  const after = events.slice(at + 1);
+  const events = threadEvents(threadId);
+  const found =
+    cursor === null ? -1 : events.findIndex((e) => eventId(e) === cursor);
+  const lost = cursor !== null && found === -1;
+  const after =
+    gatewayIs === "replays-all" || cursor === null
+      ? events
+      : lost && gatewayIs === "cursor-not-found"
+        ? []
+        : events.slice(found + 1);
   for (const one of after) send("ag_ui_event", one);
+  const said = lost && gatewayIs === "cursor-not-found";
   joins[threadId] = [
     ...(joins[threadId] ?? []),
-    { cursor, replayed: after.length },
+    {
+      cursor,
+      replayed: after.length,
+      ...(said ? { found: false as const } : {}),
+    },
   ];
   const latest = events[events.length - 1];
   const latestEventId = latest ? eventId(latest) : null;
-  send("replay_complete", { latestEventId });
+  send("replay_complete", {
+    latestEventId,
+    ...(said ? { cursorFound: false } : {}),
+  });
   send("stream_idle", { latestEventId });
 }
 
@@ -496,18 +527,49 @@ async function switchTo(page: Page, summary: string) {
 }
 
 /*
- * And against a gateway that does not know where the conversation left off, and replays all of it
- * anyway: the conversation the agent already holds is drawn again from that replay, not doubled by
- * it, as it was for a new agent.
+ * Against each gateway:
+ *
+ * - one that resumes from the place named, which sends nothing of the past again;
+ * - one that replays all of it anyway (older than resuming): the conversation the agent already
+ *   holds is drawn again from that replay, not doubled by it, as it was for a new agent;
+ * - one that cannot find the place, because the thread was stored again while the person was away,
+ *   and says so (`cursorFound: false`, Intelligence #2594): the view the agent held is dropped and
+ *   the thread joined again from nothing, so the conversation reads as the thread holds it now.
  */
-const GATEWAYS = [
-  { knows: true, title: "replays only what is new, not every run of it again" },
+const GATEWAYS: readonly {
+  is: Gateway;
+  title: string;
+  /** Each join of the conversation, from the opening to the return. */
+  joins: Join[];
+}[] = [
   {
-    knows: false,
+    is: "resumes",
+    title: "replays only what is new, not every run of it again",
+    joins: [
+      { cursor: null, replayed: RUNS * 5 },
+      { cursor: LAST_DESIGN_EVENT, replayed: 0 },
+    ],
+  },
+  {
+    is: "replays-all",
     title:
       "draws each answer once, from a gateway that has forgotten the place and replays it all",
+    joins: [
+      { cursor: null, replayed: RUNS * 5 },
+      { cursor: LAST_DESIGN_EVENT, replayed: RUNS * 5 },
+    ],
   },
-] as const;
+  {
+    is: "cursor-not-found",
+    title:
+      "drops what it showed and joins again from nothing, when the gateway cannot find the place",
+    joins: [
+      { cursor: null, replayed: RUNS * 5 },
+      { cursor: LAST_DESIGN_EVENT, replayed: 0, found: false },
+      { cursor: null, replayed: RUNS * 5 },
+    ],
+  },
+];
 
 describe.skipIf(!asked)("going back to a conversation", () => {
   for (const gateway of GATEWAYS)
@@ -516,7 +578,8 @@ describe.skipIf(!asked)("going back to a conversation", () => {
         test(`${gateway.title}, in ${engine}, ${theme}`, async () => {
           joins = {};
           connectCursors = {};
-          knowsCursors = gateway.knows;
+          gatewayIs = gateway.is;
+          restored = false;
           const browser = browsers.get(engine);
           if (!browser) throw new Error(`no ${engine}`);
           const page = await browser.newPage({
@@ -525,7 +588,7 @@ describe.skipIf(!asked)("going back to a conversation", () => {
             reducedMotion: "reduce",
           });
           page.on("pageerror", (error) => console.error(error));
-          const name = `${gateway.knows ? "resumes" : "replays-all"}-${engine}-${theme}`;
+          const name = `${gateway.is}-${engine}-${theme}`;
           try {
             // Opened: the whole thread, every run of it, as there is nothing on this page yet.
             await page.goto(
@@ -545,9 +608,13 @@ describe.skipIf(!asked)("going back to a conversation", () => {
             // To another conversation, and back.
             await switchTo(page, "Meeting notes");
             await page.getByText("Here are the notes.").waitFor();
+            // Stored again meanwhile, where the gateway cannot find the place: its last answer revised.
+            restored = gateway.is === "cursor-not-found";
             await switchTo(page, "Three landing page directions");
-            await until(() => (joins[DESIGN_THREAD]?.length ?? 0) >= 2);
-            await page.getByText(answerOf(RUNS - 1)).waitFor();
+            await until(
+              () => (joins[DESIGN_THREAD]?.length ?? 0) >= gateway.joins.length,
+            );
+            await page.getByText(lastAnswer()).waitFor();
             // Past any read of the history or join the return may still make.
             await sleep(1_500);
             await style(page);
@@ -561,27 +628,30 @@ describe.skipIf(!asked)("going back to a conversation", () => {
               "connect cursors:",
               JSON.stringify(connectCursors[DESIGN_THREAD]),
             );
-            expect(joins[DESIGN_THREAD]).toHaveLength(2);
-            expect(joins[DESIGN_THREAD]?.[1]).toEqual({
-              cursor: LAST_DESIGN_EVENT,
-              replayed: gateway.knows ? 0 : RUNS * 5,
-            });
+            expect(joins[DESIGN_THREAD]).toEqual(gateway.joins);
             expect(connectCursors[DESIGN_THREAD]?.[1]).toBe(LAST_DESIGN_EVENT);
-            // And it reads as a conversation opened again always has: its newest page, each answer once.
+            // And it reads as a conversation opened again always has: its newest page, each answer
+            // once, the last as the thread holds it now and never as it was.
             expect(await answersDrawn(page)).toEqual(
               Array.from({ length: RUNS }, (_, run) =>
-                run >= RUNS - PAGE_ROWS / 2 ? 1 : 0,
+                run === RUNS - 1 && restored
+                  ? 0
+                  : run >= RUNS - PAGE_ROWS / 2
+                    ? 1
+                    : 0,
               ),
             );
+            expect(await page.getByText(lastAnswer()).count()).toBe(1);
 
             // A reload has nothing kept: the thread is replayed whole, as on any first opening.
+            const before = joins[DESIGN_THREAD]?.length ?? 0;
             await page.reload();
-            await until(() => (joins[DESIGN_THREAD]?.length ?? 0) >= 3);
-            expect(joins[DESIGN_THREAD]?.[2]).toEqual({
+            await until(() => (joins[DESIGN_THREAD]?.length ?? 0) > before);
+            expect(joins[DESIGN_THREAD]?.[before]).toEqual({
               cursor: null,
               replayed: RUNS * 5,
             });
-            await page.getByText(answerOf(RUNS - 1)).waitFor();
+            await page.getByText(lastAnswer()).waitFor();
           } finally {
             await page.close();
           }

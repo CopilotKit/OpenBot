@@ -111,7 +111,7 @@ import {
 } from "@/lib/copilot/carried-turn";
 import { ConversationProvider } from "@/lib/copilot/conversation";
 import { afterMs, joinWithin } from "@/lib/copilot/join-thread";
-import { heardRuns, useKeptAgent } from "@/lib/copilot/kept-agents";
+import { heardRuns, joinKept, useKeptAgent } from "@/lib/copilot/kept-agents";
 import {
   keepTranscript,
   keptTranscript,
@@ -1017,9 +1017,7 @@ export function ChannelChat({
         // Bounded, and finished when it returns; `join-thread.ts` has why that matters.
         joined = await joinWithin({
           // A turn too: restoring a thread can run the calls it left unanswered.
-          connect: whileObserved(agent, () =>
-            copilotkit.connectAgent({ agent }),
-          ),
+          connect: whileObserved(agent, () => joinKept(copilotkit, agent)),
           deadline: afterMs(JOIN_DEADLINE_MS),
           detach: () => agent.detachActiveRun(),
           /*
@@ -1274,9 +1272,7 @@ export function ChannelChat({
               following = true;
               void setChannelBusy({ channelId: channel.id, busy: true });
             }
-            return whileObserved(agent, () =>
-              copilotkit.connectAgent({ agent }),
-            );
+            return whileObserved(agent, () => joinKept(copilotkit, agent));
           },
           quietMs: quietRunPeriod.ms,
           stopped: () => !current || turnsRef.current > 0,
@@ -1569,9 +1565,7 @@ export function ChannelChat({
         const target = agentRef.current;
         if (!current || turnsRef.current > 0 || target.isRunning) return;
         try {
-          await whileObserved(target, () =>
-            copilotkit.connectAgent({ agent: target }),
-          );
+          await whileObserved(target, () => joinKept(copilotkit, target));
         } catch {
           // A join that fails leaves the read at the turn's end (`onTurnFinishedAway`) to bring its answer in.
         }
@@ -1847,9 +1841,7 @@ export function ChannelChat({
               conversationId: channel.id,
               heard: null,
               join: () =>
-                whileObserved(target, () =>
-                  copilotkit.connectAgent({ agent: target }),
-                ),
+                whileObserved(target, () => joinKept(copilotkit, target)),
               quietMs: quietRunPeriod.ms,
               stopped: () =>
                 !current || !carriedByServerRef.current || turnsRef.current > 0,
@@ -1926,7 +1918,7 @@ export function ChannelChat({
 
   /** Join the thread on this agent, as a turn of its own: see `carried-turn.ts`. */
   const joinThread = (target: typeof agent) => () =>
-    whileObserved(target, () => copilotkit.connectAgent({ agent: target }));
+    whileObserved(target, () => joinKept(copilotkit, target));
 
   /** Whether the person stopped the turn since `stops`, or left the conversation it is in. */
   const stoppedSince = (stops: number) => () =>
