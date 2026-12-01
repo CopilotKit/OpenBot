@@ -860,6 +860,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 **Routines.**
 
+- **Finish keeps the time zone a sentence already named.** Completing New routine from Finish
+  saved the time you picked in the browser's time zone, even when the sentence had named another.
+  The form now shows and saves that zone, the same one the box uses when it makes the routine
+  itself. A routine started from the form, with no sentence, still uses the browser's zone.
+
 - **Routines is one box.** Routines in the main menu opens on a box: say what a Bot should do and
   when ("Every weekday at 9, send me yesterday's new leads"), naming the Bot with @, or leaving
   OpenBot to pick it as Home does. OpenBot makes what the sentence says: a routine, a goal on a

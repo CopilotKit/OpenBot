@@ -172,7 +172,10 @@ export function NewRoutinePage({
   const eventSources = personal
     ? EVENT_SOURCES.filter((source) => source !== "slack")
     : EVENT_SOURCES;
-  const timeZone = browserTimeZone();
+  // Finish opens this page with the zone the sentence named. The box writes that
+  // zone when it makes the routine itself, so the time added here is shown and
+  // saved in the same one. With no draft, the browser's zone stays.
+  const timeZone = draft?.timezone?.trim() || browserTimeZone();
   // A write was saved, or its answer was lost. Lock the form to prevent duplicate work.
   const saved = createFromPlan.error instanceof SavedButRefused;
   const plan = createFromPlan.variables;
