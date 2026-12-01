@@ -385,12 +385,9 @@ for (const status of [409, 500]) {
     const client = queryClientWithAgents([
       agent({ id: "default", name: "Default", visibility: "public" }),
     ]);
-    client.setQueryData(pluginKeys.forAgent("default"), {
-      tools: [],
-      skills: [
-        { slug: "first", title: "First skill", instructions: "Use first" },
-      ],
-    });
+    client.setQueryData(pluginKeys.skillsForAgent("default"), [
+      { slug: "first", title: "First skill", summary: "" },
+    ]);
     const view = renderHome(client);
     const user = userEvent.setup({ document: view.container.ownerDocument });
     await user.click(await view.findByRole("textbox", { name: "Message" }));

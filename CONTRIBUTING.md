@@ -22,6 +22,10 @@ migration never breaks a running server. CI enforces most of it; the page says w
   nothing about your change.
 - **A new push starts a new run.** If you push again while a run is waiting, the newer commit is
   the one that gets checked.
+- **It merges through a merge queue.** Once it is approved and CI passes, a maintainer adds it to
+  `main`'s merge queue, which runs CI once more on top of `main` and the pull requests queued ahead
+  of it, and merges it when that passes. You never need to update your branch from `main` for it
+  to merge.
 
 Locally, `bun install` and then `bun test` runs the suite, `bun run lint` and `bun run format:check`
 run the linters, and `bun run typecheck` checks the types.

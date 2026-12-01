@@ -24,7 +24,7 @@ from langchain.chat_models import init_chat_model
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import START, MessagesState, StateGraph
 
-from . import chatgpt_models, progress_updates
+from . import chatgpt_images, chatgpt_models, progress_updates
 from .thought_signatures import SignedChatOpenAI, is_gemini, signed
 from .tool_runtime import (
     ToolAwareAgent,
@@ -453,6 +453,73 @@ async def plan_models():
             {"error": "The ChatGPT plan's model list could not be read."}, status_code=502
         )
     return {"object": "list", "data": [model.as_entry() for model in models]}
+
+
+def _plan_token_provider():
+    """The signed-in plan's token store and None, or None and a JSONResponse saying why not."""
+    store = (os.environ.get("CHATGPT_AUTH_FILE") or "").strip()
+    if not store:
+        return None, JSONResponse(
+            {"error": "This Bot is not signed in to a ChatGPT plan."}, status_code=404
+        )
+    from .chatgpt_store import ChatGptTokenStore
+
+    try:
+        return ChatGptTokenStore(path=_chatgpt_auth_file(store)), None
+    except OSError:
+        return None, JSONResponse(
+            {"error": "This Bot's ChatGPT sign-in could not be read."}, status_code=502
+        )
+
+
+@app.get("/images")
+async def plan_images():
+    """The image model the signed-in ChatGPT plan makes pictures with, for the server's catalog.
+
+    `{"object": "list", "data": [{"id", "label", "vendor", "edits"}]}`, or an empty `data` with
+    `unavailable: {reason, planType?}` when the plan makes none: `not_included` for a plan that
+    never has pictures (Free), `refused` once the backend said this plan doesn't include them. The
+    plan's token never leaves this engine. See `chatgpt_images`.
+    """
+    from langchain_openai.chatgpt_oauth import _ChatGPTOAuthRefreshError
+
+    provider, refusal = _plan_token_provider()
+    if refusal:
+        return refusal
+    try:
+        return await chatgpt_images.availability(provider)
+    except _ChatGPTOAuthRefreshError:
+        return JSONResponse(
+            {"error": "This Bot's ChatGPT sign-in has to be done again."}, status_code=502
+        )
+
+
+@app.post("/images")
+async def plan_image(request: Request):
+    """One picture made on the signed-in ChatGPT plan.
+
+    Takes `{prompt, aspect?: square|portrait|landscape, inputImages?: [{data, mimeType}]}`, where
+    `data` is base64 and any input image makes it an edit. Answers 200 with
+    `{image: {data, mimeType, width?, height?}, model: {id, label, vendor, edits}, generationId?}`,
+    400 for a body it can't send on, and 502 with `{error: {reason, message?, resetsAt?, fixUrl?,
+    status?}}` when the plan made no picture (the reasons are `chatgpt_images.ImageFailure`'s).
+    """
+    provider, refusal = _plan_token_provider()
+    if refusal:
+        return refusal
+    try:
+        body = await request.json()
+    except ValueError:
+        return JSONResponse({"error": "The body must be JSON."}, status_code=400)
+    try:
+        image_request = chatgpt_images.parse_request(body)
+    except chatgpt_images.ImageRequestError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+    try:
+        made = await chatgpt_images.make_image(provider, image_request)
+    except chatgpt_images.ImageFailure as failure:
+        return JSONResponse(failure.as_entry(), status_code=502)
+    return made.as_entry()
 
 
 # No count ends a run. A call the caller owns ends the run on its own, so there a run is one model

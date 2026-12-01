@@ -1,5 +1,6 @@
 import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
+import { GENERATE_IMAGE_TOOL } from "./generate-image";
 import {
   DELEGATE_TOOL,
   FOLLOW_UP_TOOL,
@@ -7,6 +8,7 @@ import {
   REACT_TOOL,
   STOP_TOOL,
 } from "./orchestration";
+import { READ_RESULT_PART } from "./read-result-part";
 import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
 import { SUBAGENT_TOOL } from "./subagent";
@@ -686,6 +688,11 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Reread an earlier result",
     answersTheModel: true,
   },
+  // The next part of an app's long answer: the app's own text, so its step opens like the app's.
+  [READ_RESULT_PART]: {
+    running: "Reading the next part of an answer",
+    done: "Read the next part of an answer",
+  },
   // Claude Code's own search over the tools a Claude Agent SDK Bot holds, the same step as the one
   // above (`TOOL_SEARCH` in agent-claude-sdk/src/adapter.py).
   ToolSearch: {
@@ -880,6 +887,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Sent a file",
     attempted: "Send a file",
     subject: "path",
+  },
+  [GENERATE_IMAGE_TOOL]: {
+    running: "Making an image",
+    done: "Made an image",
+    attempted: "Make an image",
+    failed: "Didn't make an image",
   },
   computer_run_command: {
     running: "Running a command",

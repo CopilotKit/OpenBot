@@ -2,21 +2,21 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 
 /**
- * A real-browser test the browser's renderer crashed in runs once more; nothing else does.
+ * A real-browser test the browser's renderer crashed in runs again, up to twice; nothing else does.
  *
  * The real-browser files take `test` from renderer-crash.ts, because WebKit on Linux crashes its own
  * renderer under CI's load and failed tests for nothing they check. This runs tests written that way
  * (renderer-crash.fixture.ts) in a process of their own, in Chromium, whose `chrome://crash` crashes
  * the renderer on purpose, and reads what ran: a test the renderer crashed in once passes on its
- * second go, a test that fails any other way fails on its first, and one that crashes every time
- * fails after two.
+ * second go, one it crashed in twice on its third, a test that fails any other way fails on its
+ * first, and one that crashes every time fails after three.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/renderer-crash.test.ts
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 
 describe.skipIf(!asked)("a renderer crash in a real-browser test", () => {
-  test("is run once more; any other failure is not", async () => {
+  test("is run again, up to twice; any other failure is not", async () => {
     const run = Bun.spawn(
       ["bun", "test", join(import.meta.dir, "renderer-crash.fixture.ts")],
       {
@@ -44,14 +44,20 @@ describe.skipIf(!asked)("a renderer crash in a real-browser test", () => {
     expect(goes("crashes once")).toBe(2);
     expect(result("crashes once, through skipIf")).toBe("pass");
     expect(goes("crashes once, through skipIf")).toBe(2);
+    // Twice in a row, as WebKit's home tests have on CI: the third go passes.
+    expect(result("crashes twice")).toBe("pass");
+    expect(goes("crashes twice")).toBe(3);
     // An assertion that fails is the test's, at once.
     expect(result("fails without a crash")).toBe("fail");
     expect(goes("fails without a crash")).toBe(1);
-    // A second crash is not run again.
+    // A crash on the last go is not run again.
     expect(result("crashes every time")).toBe("fail");
-    expect(goes("crashes every time")).toBe(2);
+    expect(goes("crashes every time")).toBe(3);
     expect(said).toContain(
-      "The browser's renderer crashed during this test, so it runs once more.",
+      "The browser's renderer crashed during this test, so it runs again (1 of 2).",
+    );
+    expect(said).toContain(
+      "The browser's renderer crashed during this test, so it runs again (2 of 2).",
     );
   }, 120_000);
 });

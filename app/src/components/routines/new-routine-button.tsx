@@ -1,5 +1,5 @@
-import { IconPlus } from "@tabler/icons-react";
 import { Link, useRouter } from "@tanstack/react-router";
+import { IconPlus } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 
 /**

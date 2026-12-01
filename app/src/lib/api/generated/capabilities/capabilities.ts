@@ -43,6 +43,7 @@ import type {
   SavedCapabilityChanges,
   ServerErrorResponse,
   StopPersonComputersHeaders,
+  TooManyRequestsResponse,
   TranslateCapabilityChangesHeaders,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
@@ -130,6 +131,7 @@ export const getListCapabilitiesQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -177,6 +179,7 @@ export type ListCapabilitiesQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -187,6 +190,7 @@ export function useListCapabilities<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -221,6 +225,7 @@ export function useListCapabilities<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -255,6 +260,7 @@ export function useListCapabilities<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -285,6 +291,7 @@ export function useListCapabilities<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -406,6 +413,7 @@ export const getUpdateCapabilityMutationOptions = <
     | AdminOnlyResponse
     | CapabilityNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -460,6 +468,7 @@ export type UpdateCapabilityMutationError =
   | AdminOnlyResponse
   | CapabilityNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateCapabilityMutationVariables = {
@@ -491,6 +500,7 @@ export const useUpdateCapability = <
     | AdminOnlyResponse
     | CapabilityNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -573,6 +583,7 @@ export const getBatchUpdateCapabilitiesMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -626,6 +637,7 @@ export type BatchUpdateCapabilitiesMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type BatchUpdateCapabilitiesMutationVariables = {
@@ -644,6 +656,7 @@ export const useBatchUpdateCapabilities = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -729,6 +742,7 @@ export const getTranslateCapabilityChangesMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -784,6 +798,7 @@ export type TranslateCapabilityChangesMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ModelFailedResponse
   | ModelNotConfiguredResponse
@@ -804,6 +819,7 @@ export const useTranslateCapabilityChanges = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -891,6 +907,7 @@ export const getPreviewCapabilityChangesMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -944,6 +961,7 @@ export type PreviewCapabilityChangesMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type PreviewCapabilityChangesMutationVariables = {
@@ -962,6 +980,7 @@ export const usePreviewCapabilityChanges = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1028,6 +1047,7 @@ export const getGetPersonCapabilitiesQueryOptions = <
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1082,6 +1102,7 @@ export type GetPersonCapabilitiesQueryError =
   | UnauthenticatedResponse
   | PersonForbiddenResponse
   | PersonNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1092,6 +1113,7 @@ export function useGetPersonCapabilities<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1126,6 +1148,7 @@ export function useGetPersonCapabilities<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1160,6 +1183,7 @@ export function useGetPersonCapabilities<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1190,6 +1214,7 @@ export function useGetPersonCapabilities<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1281,6 +1306,7 @@ export const getStopPersonComputersMutationOptions = <
     | AdminOnlyResponse
     | PersonNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1334,6 +1360,7 @@ export type StopPersonComputersMutationError =
   | AdminOnlyResponse
   | PersonNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type StopPersonComputersMutationVariables = {
@@ -1352,6 +1379,7 @@ export const useStopPersonComputers = <
     | AdminOnlyResponse
     | PersonNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

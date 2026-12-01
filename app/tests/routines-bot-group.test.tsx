@@ -160,7 +160,7 @@ test("a routine that is off shows the pause icon even when its last run failed",
   const fact = await view.findByText(/^Failed /);
   const row = fact.closest("a");
   expect(row?.querySelector("svg")?.getAttribute("class")).toContain(
-    "tabler-icon-player-pause",
+    "icon-player-pause",
   );
   expect(row?.className).not.toContain("opacity-60");
 });

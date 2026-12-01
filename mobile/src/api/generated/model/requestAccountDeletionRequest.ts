@@ -17,6 +17,6 @@ export interface RequestAccountDeletionRequest {
    * @pattern ^[^\x00]*$
    */
   confirmPhrase: string;
-  /** true deletes the account now instead of after the wait, and it can't be cancelled. */
+  /** Must be true: the person confirmed the account is deleted now. Deleting is always immediate. Absent or false, the request is refused with 422 (ACCOUNT_DELETION_NOT_CONFIRMED) and deletes nothing: it comes from an app from before deleting was immediate, whose Delete in 14 days sent no immediate. */
   immediate?: boolean;
 }

@@ -31,6 +31,7 @@ import type {
   ServerErrorResponse,
   SignInUnavailableResponse,
   SignedInOwnOnlyResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -118,6 +119,7 @@ export const getListApiKeysQueryOptions = <
     | UnauthenticatedResponse
     | SignedInOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -170,6 +172,7 @@ export type ListApiKeysQueryError =
   | UnauthenticatedResponse
   | SignedInOwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | SignInUnavailableResponse
   | UnexpectedErrorResponse;
@@ -181,6 +184,7 @@ export function useListApiKeys<
     | UnauthenticatedResponse
     | SignedInOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -213,6 +217,7 @@ export function useListApiKeys<
     | UnauthenticatedResponse
     | SignedInOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -245,6 +250,7 @@ export function useListApiKeys<
     | UnauthenticatedResponse
     | SignedInOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -273,6 +279,7 @@ export function useListApiKeys<
     | UnauthenticatedResponse
     | SignedInOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -368,6 +375,7 @@ export const getCreateApiKeyMutationOptions = <
     | SignedInOwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -423,6 +431,7 @@ export type CreateApiKeyMutationError =
   | SignedInOwnOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | SignInUnavailableResponse
   | UnexpectedErrorResponse;
@@ -443,6 +452,7 @@ export const useCreateApiKey = <
     | SignedInOwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -525,6 +535,7 @@ export const getDeleteApiKeyMutationOptions = <
     | SignedInOwnOnlyResponse
     | ApiKeyNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -580,6 +591,7 @@ export type DeleteApiKeyMutationError =
   | SignedInOwnOnlyResponse
   | ApiKeyNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | SignInUnavailableResponse
   | UnexpectedErrorResponse;
@@ -600,6 +612,7 @@ export const useDeleteApiKey = <
     | SignedInOwnOnlyResponse
     | ApiKeyNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,

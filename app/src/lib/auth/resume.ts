@@ -7,9 +7,14 @@
  *
  * THE HANDLE IS A VALUE, NEVER A DESTINATION. `flow_id` arrives in a URL and is therefore somebody
  * else's input. It is encoded into a path this code builds, on an origin this code was given. It is
- * never used as a redirect target, never concatenated into one, and there is no `next=`: a return
- * address somebody else gets a say in is an open redirect, and a handle that can only ever be a
+ * never used as a redirect target, never concatenated into one: a handle that can only ever be a
  * query value on this deployment's own verifier cannot be pointed anywhere else.
+ *
+ * `/sign?next=` is the one return address sign-in takes: the page a signed-out person opened, which
+ * the signed-in gate (`routes/_authed.tsx`) sends along so they land back on it. It is somebody
+ * else's input too, so only a path on this app's own origin is followed ({@link signInReturnPath}),
+ * joined to the origin this code was given. Anything else is no return address at all, and the
+ * person lands on home as they always did.
  */
 
 /**
@@ -41,14 +46,58 @@ export function verifierPathFor(flowId: string | undefined): string | null {
     : null;
 }
 
+/** Longer than any page's address in this app, short enough to fit the server's own cap on `returnTo`. */
+const MAX_RETURN_PATH_LENGTH = 2000;
+
+/** A character a browser drops or rewrites inside an address: `/\t/evil.test` opens `//evil.test`. */
+function unsafeInPath(path: string): boolean {
+  for (let index = 0; index < path.length; index += 1) {
+    const code = path.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f || code === 0x5c) return true;
+  }
+  return false;
+}
+
+/** Stands in for this app's origin while a path is read, so nothing about the real one matters. */
+const PROBE_ORIGIN = "http://openbot.invalid";
+
 /**
- * Where sign-in should send the browser back to: the verifier carrying the handle, or the origin
- * itself when there is none. Pure, so the resume is pinned without a DOM, a router or Better Auth.
+ * The page somebody was on when they were sent to sign in, as a path on this app (path, query and
+ * fragment), or undefined when `next` is not one.
+ *
+ * Only a path that starts with a single `/` is one: never an address with a scheme or a host, never
+ * `//host` (another origin, to a browser), never a backslash or a control character a browser
+ * would read its way to another origin through. Home (`/`) and the sign-in screen itself are no
+ * return address either: home is where sign-in lands anyway, and sign-in returning to sign-in
+ * would go round.
+ */
+export function signInReturnPath(next: unknown): string | undefined {
+  if (typeof next !== "string") return undefined;
+  if (next.length === 0 || next.length > MAX_RETURN_PATH_LENGTH)
+    return undefined;
+  if (!next.startsWith("/") || next.startsWith("//")) return undefined;
+  if (unsafeInPath(next)) return undefined;
+  let url: URL;
+  try {
+    url = new URL(next, PROBE_ORIGIN);
+  } catch {
+    return undefined;
+  }
+  if (url.origin !== PROBE_ORIGIN) return undefined;
+  if (url.pathname === "/" || url.pathname === "/sign") return undefined;
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+/**
+ * Where sign-in should send the browser back to: the verifier carrying the handle; else the page
+ * the person was on (`next`, when {@link signInReturnPath} takes it), on this origin; else the
+ * origin itself. Pure, so the resume is pinned without a DOM, a router or Better Auth.
  */
 export function resumeUrlFor(
   origin: string,
   flowId: string | undefined,
+  next?: string,
 ): string {
-  const path = verifierPathFor(flowId);
-  return path === null ? origin : `${origin}${path}`;
+  const path = verifierPathFor(flowId) ?? signInReturnPath(next);
+  return path === undefined || path === null ? origin : `${origin}${path}`;
 }

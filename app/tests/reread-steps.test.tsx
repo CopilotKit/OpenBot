@@ -102,9 +102,14 @@ test("a run of rereads is one row that counts them, and a different step between
   // One on its own keeps its own words.
   expect(view.getAllByText("Reread an earlier result")).toHaveLength(1);
   // Each row's own line, as it reads with nothing opened.
-  const rows = [...view.container.querySelectorAll("ol > li")].map((row) =>
-    (row.querySelector("summary") ?? row).textContent?.replace(/^▸/, ""),
-  );
+  const rows = [...view.container.querySelectorAll("ol > li")].map((row) => {
+    const line = (row.querySelector("summary") ?? row).cloneNode(
+      true,
+    ) as Element;
+    for (const decoration of line.querySelectorAll("[aria-hidden]"))
+      decoration.remove();
+    return line.textContent;
+  });
   expect(rows).toEqual([
     "Fetch emailsGmail",
     "Reread 12 earlier results",
