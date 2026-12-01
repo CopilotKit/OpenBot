@@ -238,8 +238,9 @@ paths:
       description: >-
         Change an artifact's title, or pin or unpin it for the caller. A
         field that is absent stays as it is. Renaming needs the right to edit
-        it and makes no new version; pinning is the caller's own and needs
-        only the right to open it.
+        it and makes no new version, so it takes no If-Match; its open
+        viewers are told on the artifact's events socket and read it again.
+        Pinning is the caller's own and needs only the right to open it.
       security:
         - webSession: []
         - appOAuth: [artifacts:write]
@@ -1370,6 +1371,39 @@ components:
           $ref: '#/components/schemas/ArtifactContent'
         contentUrl:
           $ref: '#/components/schemas/ArtifactContentUrl'
+        thumbnail:
+          description: >-
+            For a page, a still picture of this version, to show where the
+            page itself isn't run (a card, a list). Null while the picture is
+            being made after a save, where this OpenBot can't draw pictures,
+            and for a typed kind, which OpenBot draws with its own components.
+            Absent from servers that don't make pictures.
+          oneOf:
+            - $ref: '#/components/schemas/ArtifactThumbnail'
+            - type: 'null'
+    ArtifactThumbnail:
+      type: object
+      description: >-
+        A still picture of one version of a page: the top of the page as a
+        1280 by 720 screen shows it, once in OpenBot's light look and once in
+        its dark one. Each is a file of the artifact, stored by the SHA-256 of
+        its bytes and read with downloadArtifactAsset, so only somebody who
+        can open the artifact can read it. A version never changes, so
+        neither does its picture.
+      required: [width, height, light, dark]
+      properties:
+        width:
+          type: integer
+          minimum: 1
+          description: Each picture's width, in pixels.
+        height:
+          type: integer
+          minimum: 1
+          description: Each picture's height, in pixels.
+        light:
+          $ref: '#/components/schemas/ArtifactAsset'
+        dark:
+          $ref: '#/components/schemas/ArtifactAsset'
     ArtifactWriteResult:
       type: object
       description: An artifact after a write, and the version the write made.
@@ -1379,6 +1413,18 @@ components:
           $ref: '#/components/schemas/Artifact'
         version:
           $ref: '#/components/schemas/ArtifactVersion'
+        warnings:
+          type: array
+          maxItems: 20
+          description: >-
+            For a page, what its build warned about, at most 20, each in the
+            page's own file by line and column where the build said where. The
+            version is saved and the page works; a warning is something that is
+            probably a mistake, such as a key written twice in one object.
+            Absent when the build warned about nothing, and for every other
+            kind.
+          items:
+            $ref: '#/components/schemas/ArtifactContentIssue'
     ArtifactTitle:
       type: string
       minLength: 1
@@ -1676,6 +1722,20 @@ components:
           type: string
           maxLength: 2000
           description: What is wrong there.
+        file:
+          type: string
+          maxLength: 1000
+          description: >-
+            For a page's build, the file it is in, by its path. A package's own
+            file starts node_modules/.
+        line:
+          type: integer
+          minimum: 1
+          description: For a page's build, the line in file, counted from 1.
+        column:
+          type: integer
+          minimum: 1
+          description: For a page's build, the column on that line, counted from 1.
     ArtifactContentProblem:
       description: Content that doesn't fit the artifact's kind, with every problem by its path.
       allOf:

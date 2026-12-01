@@ -275,6 +275,7 @@ export * from "./artifactsUnavailableResponse";
 export * from "./artifactTeamGrant";
 export * from "./artifactTeamGrantTeam";
 export * from "./artifactTextChange";
+export * from "./artifactThumbnail";
 export * from "./artifactTitle";
 export * from "./artifactVersion";
 export * from "./artifactVersionConflictProblem";

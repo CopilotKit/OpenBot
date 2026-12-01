@@ -16,13 +16,17 @@ import {
   type AssetResolver,
   mergeThemes,
 } from "./theme";
-import { ScaledThumbnail } from "./thumbnail";
 import type { KindViewProps } from "./types";
 
 export { ArtifactChart } from "./chart";
 export { DashboardView } from "./dashboard";
 export { Diagram, MermaidDiagram, SvgDiagram } from "./diagram";
-export { DocumentView } from "./document";
+export { DirectiveView, DocumentView } from "./document";
+export {
+  type ArtifactMedium,
+  ArtifactMediumContext,
+  useArtifactMedium,
+} from "./medium";
 export { MetricFigure } from "./metric";
 export { SheetView } from "./sheet";
 export { SLIDE_HEIGHT, SLIDE_WIDTH, SlideCanvas, SlidesView } from "./slides";
@@ -43,14 +47,19 @@ export function DiagramView({
 }: KindViewProps<DiagramContent>) {
   const merged = mergeThemes(theme);
   if (mode === "thumbnail") {
+    // The whole diagram, however tall or wide, fitted inside the box it is given, so a card shorter
+    // than 16:9 never cuts it. Given no height, a 16:9 box as wide as the room.
     return (
-      <ArtifactThemeScope theme={merged}>
-        <ScaledThumbnail kind="diagram" width={720}>
-          {/* The whole diagram, however tall: fitted inside the picture's 16:9. */}
-          <div style={{ height: (720 * 9) / 16 - 32 }}>
-            <Diagram className="h-full" content={content} fit="contain" />
-          </div>
-        </ScaledThumbnail>
+      <ArtifactThemeScope className="h-full" theme={merged}>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none flex aspect-video max-h-full w-full items-center justify-center bg-background p-3 select-none"
+          data-kind="diagram"
+          data-mode="thumbnail"
+          inert
+        >
+          <Diagram className="h-full w-full" content={content} fit="contain" />
+        </div>
       </ArtifactThemeScope>
     );
   }
@@ -62,7 +71,7 @@ export function DiagramView({
         data-kind="diagram"
         data-mode="view"
       >
-        <Diagram content={content} />
+        <Diagram content={content} failExport />
       </section>
     </ArtifactThemeScope>
   );

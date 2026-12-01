@@ -251,6 +251,16 @@ export const createArtifactResponseArtifactTwoContentUrlMax = 4096;
 
 export const createArtifactResponseVersionBytesMin = 0;
 
+export const createArtifactResponseWarningsItemPathMax = 1000;
+
+export const createArtifactResponseWarningsItemPointerMax = 1000;
+
+export const createArtifactResponseWarningsItemMessageMax = 2000;
+
+export const createArtifactResponseWarningsItemFileMax = 1000;
+
+export const createArtifactResponseWarningsMax = 20;
+
 export const CreateArtifactResponse = zod
   .object({
     artifact: zod
@@ -405,6 +415,55 @@ export const CreateArtifactResponse = zod
           .describe("Whether it is the artifact's current version."),
       })
       .describe("One saved version of an artifact. It never changes."),
+    warnings: zod
+      .array(
+        zod
+          .object({
+            path: zod
+              .string()
+              .max(createArtifactResponseWarningsItemPathMax)
+              .describe(
+                "Where, as a JSON path such as slides[3].blocks[0].src. Empty for the content itself.",
+              ),
+            pointer: zod
+              .string()
+              .max(createArtifactResponseWarningsItemPointerMax)
+              .describe(
+                "The same place as a JSON Pointer (RFC 6901), for a JSON Patch that fixes it.",
+              ),
+            message: zod
+              .string()
+              .max(createArtifactResponseWarningsItemMessageMax)
+              .describe("What is wrong there."),
+            file: zod
+              .string()
+              .max(createArtifactResponseWarningsItemFileMax)
+              .optional()
+              .describe(
+                "For a page's build, the file it is in, by its path. A package's own file starts node_modules/.",
+              ),
+            line: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the line in file, counted from 1.",
+              ),
+            column: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the column on that line, counted from 1.",
+              ),
+          })
+          .describe("One problem with content, and where it is."),
+      )
+      .max(createArtifactResponseWarningsMax)
+      .optional()
+      .describe(
+        "For a page, what its build warned about, at most 20, each in the page's own file by line and column where the build said where. The version is saved and the page works; a warning is something that is probably a mistake, such as a key written twice in one object. Absent when the build warned about nothing, and for every other kind.",
+      ),
   })
   .describe("An artifact after a write, and the version the write made.");
 
@@ -524,7 +583,7 @@ export const GetArtifactResponse = zod.object({
 });
 
 /**
- * Change an artifact's title, or pin or unpin it for the caller. A field that is absent stays as it is. Renaming needs the right to edit it and makes no new version; pinning is the caller's own and needs only the right to open it.
+ * Change an artifact's title, or pin or unpin it for the caller. A field that is absent stays as it is. Renaming needs the right to edit it and makes no new version, so it takes no If-Match; its open viewers are told on the artifact's events socket and read it again. Pinning is the caller's own and needs only the right to open it.
  * @summary Rename an artifact, or pin it
  */
 
@@ -746,6 +805,21 @@ export const getArtifactContentResponseVersionBytesMin = 0;
 
 export const getArtifactContentResponseContentUrlMax = 4096;
 
+export const getArtifactContentResponseThumbnailOneLightSha256RegExp =
+  new RegExp("^[0-9a-f]{64}$");
+export const getArtifactContentResponseThumbnailOneLightBytesMin = 0;
+
+export const getArtifactContentResponseThumbnailOneLightRefRegExp = new RegExp(
+  "^asset:[0-9a-f]{64}$",
+);
+export const getArtifactContentResponseThumbnailOneDarkSha256RegExp =
+  new RegExp("^[0-9a-f]{64}$");
+export const getArtifactContentResponseThumbnailOneDarkBytesMin = 0;
+
+export const getArtifactContentResponseThumbnailOneDarkRefRegExp = new RegExp(
+  "^asset:[0-9a-f]{64}$",
+);
+
 export const GetArtifactContentResponse = zod
   .object({
     artifactId: zod.string(),
@@ -833,6 +907,80 @@ export const GetArtifactContentResponse = zod
       .describe(
         "Where a page artifact's page runs, sandboxed, on the artifacts host: the address to frame, with a signed ticket of a few minutes naming the caller (the app's own session never reaches the artifacts host). Read it again for a fresh ticket rather than keeping it. Null for a typed kind, which OpenBot draws with its own components, and where this OpenBot has no artifacts host.",
       ),
+    thumbnail: zod
+      .union([
+        zod
+          .object({
+            width: zod
+              .int()
+              .min(1)
+              .describe("Each picture's width, in pixels."),
+            height: zod
+              .int()
+              .min(1)
+              .describe("Each picture's height, in pixels."),
+            light: zod
+              .object({
+                sha256: zod
+                  .string()
+                  .regex(
+                    getArtifactContentResponseThumbnailOneLightSha256RegExp,
+                  ),
+                contentType: zod
+                  .string()
+                  .describe("The type it was uploaded as."),
+                bytes: zod
+                  .int()
+                  .min(getArtifactContentResponseThumbnailOneLightBytesMin),
+                url: zod
+                  .string()
+                  .describe("Its address here (downloadArtifactAsset)."),
+                ref: zod
+                  .string()
+                  .regex(getArtifactContentResponseThumbnailOneLightRefRegExp)
+                  .describe(
+                    "How content names it: asset: and its SHA-256. A renderer turns a ref into the address of this artifact's asset wherever it shows the artifact, so content never holds an address and a duplicate or a moved artifact keeps its files.",
+                  ),
+              })
+              .describe(
+                "A file an artifact uses, stored by the SHA-256 of its bytes.",
+              ),
+            dark: zod
+              .object({
+                sha256: zod
+                  .string()
+                  .regex(
+                    getArtifactContentResponseThumbnailOneDarkSha256RegExp,
+                  ),
+                contentType: zod
+                  .string()
+                  .describe("The type it was uploaded as."),
+                bytes: zod
+                  .int()
+                  .min(getArtifactContentResponseThumbnailOneDarkBytesMin),
+                url: zod
+                  .string()
+                  .describe("Its address here (downloadArtifactAsset)."),
+                ref: zod
+                  .string()
+                  .regex(getArtifactContentResponseThumbnailOneDarkRefRegExp)
+                  .describe(
+                    "How content names it: asset: and its SHA-256. A renderer turns a ref into the address of this artifact's asset wherever it shows the artifact, so content never holds an address and a duplicate or a moved artifact keeps its files.",
+                  ),
+              })
+              .describe(
+                "A file an artifact uses, stored by the SHA-256 of its bytes.",
+              ),
+          })
+          .describe(
+            "A still picture of one version of a page: the top of the page as a 1280 by 720 screen shows it, once in OpenBot's light look and once in its dark one. Each is a file of the artifact, stored by the SHA-256 of its bytes and read with downloadArtifactAsset, so only somebody who can open the artifact can read it. A version never changes, so neither does its picture.",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "For a page, a still picture of this version, to show where the page itself isn't run (a card, a list). Null while the picture is being made after a save, where this OpenBot can't draw pictures, and for a typed kind, which OpenBot draws with its own components. Absent from servers that don't make pictures.",
+      ),
   })
   .describe("One version of an artifact and its content.");
 
@@ -911,6 +1059,16 @@ export const SaveArtifactContentBody = zod.object({
 export const saveArtifactContentResponseArtifactTwoContentUrlMax = 4096;
 
 export const saveArtifactContentResponseVersionBytesMin = 0;
+
+export const saveArtifactContentResponseWarningsItemPathMax = 1000;
+
+export const saveArtifactContentResponseWarningsItemPointerMax = 1000;
+
+export const saveArtifactContentResponseWarningsItemMessageMax = 2000;
+
+export const saveArtifactContentResponseWarningsItemFileMax = 1000;
+
+export const saveArtifactContentResponseWarningsMax = 20;
 
 export const SaveArtifactContentResponse = zod
   .object({
@@ -1066,6 +1224,55 @@ export const SaveArtifactContentResponse = zod
           .describe("Whether it is the artifact's current version."),
       })
       .describe("One saved version of an artifact. It never changes."),
+    warnings: zod
+      .array(
+        zod
+          .object({
+            path: zod
+              .string()
+              .max(saveArtifactContentResponseWarningsItemPathMax)
+              .describe(
+                "Where, as a JSON path such as slides[3].blocks[0].src. Empty for the content itself.",
+              ),
+            pointer: zod
+              .string()
+              .max(saveArtifactContentResponseWarningsItemPointerMax)
+              .describe(
+                "The same place as a JSON Pointer (RFC 6901), for a JSON Patch that fixes it.",
+              ),
+            message: zod
+              .string()
+              .max(saveArtifactContentResponseWarningsItemMessageMax)
+              .describe("What is wrong there."),
+            file: zod
+              .string()
+              .max(saveArtifactContentResponseWarningsItemFileMax)
+              .optional()
+              .describe(
+                "For a page's build, the file it is in, by its path. A package's own file starts node_modules/.",
+              ),
+            line: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the line in file, counted from 1.",
+              ),
+            column: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the column on that line, counted from 1.",
+              ),
+          })
+          .describe("One problem with content, and where it is."),
+      )
+      .max(saveArtifactContentResponseWarningsMax)
+      .optional()
+      .describe(
+        "For a page, what its build warned about, at most 20, each in the page's own file by line and column where the build said where. The version is saved and the page works; a warning is something that is probably a mistake, such as a key written twice in one object. Absent when the build warned about nothing, and for every other kind.",
+      ),
   })
   .describe("An artifact after a write, and the version the write made.");
 
@@ -1174,6 +1381,16 @@ export const ApplyArtifactEditsBody = zod.object({
 export const applyArtifactEditsResponseArtifactTwoContentUrlMax = 4096;
 
 export const applyArtifactEditsResponseVersionBytesMin = 0;
+
+export const applyArtifactEditsResponseWarningsItemPathMax = 1000;
+
+export const applyArtifactEditsResponseWarningsItemPointerMax = 1000;
+
+export const applyArtifactEditsResponseWarningsItemMessageMax = 2000;
+
+export const applyArtifactEditsResponseWarningsItemFileMax = 1000;
+
+export const applyArtifactEditsResponseWarningsMax = 20;
 
 export const ApplyArtifactEditsResponse = zod
   .object({
@@ -1329,6 +1546,55 @@ export const ApplyArtifactEditsResponse = zod
           .describe("Whether it is the artifact's current version."),
       })
       .describe("One saved version of an artifact. It never changes."),
+    warnings: zod
+      .array(
+        zod
+          .object({
+            path: zod
+              .string()
+              .max(applyArtifactEditsResponseWarningsItemPathMax)
+              .describe(
+                "Where, as a JSON path such as slides[3].blocks[0].src. Empty for the content itself.",
+              ),
+            pointer: zod
+              .string()
+              .max(applyArtifactEditsResponseWarningsItemPointerMax)
+              .describe(
+                "The same place as a JSON Pointer (RFC 6901), for a JSON Patch that fixes it.",
+              ),
+            message: zod
+              .string()
+              .max(applyArtifactEditsResponseWarningsItemMessageMax)
+              .describe("What is wrong there."),
+            file: zod
+              .string()
+              .max(applyArtifactEditsResponseWarningsItemFileMax)
+              .optional()
+              .describe(
+                "For a page's build, the file it is in, by its path. A package's own file starts node_modules/.",
+              ),
+            line: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the line in file, counted from 1.",
+              ),
+            column: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the column on that line, counted from 1.",
+              ),
+          })
+          .describe("One problem with content, and where it is."),
+      )
+      .max(applyArtifactEditsResponseWarningsMax)
+      .optional()
+      .describe(
+        "For a page, what its build warned about, at most 20, each in the page's own file by line and column where the build said where. The version is saved and the page works; a warning is something that is probably a mistake, such as a key written twice in one object. Absent when the build warned about nothing, and for every other kind.",
+      ),
   })
   .describe("An artifact after a write, and the version the write made.");
 
@@ -1432,6 +1698,16 @@ export const ApplyArtifactPatchBody = zod.object({
 export const applyArtifactPatchResponseArtifactTwoContentUrlMax = 4096;
 
 export const applyArtifactPatchResponseVersionBytesMin = 0;
+
+export const applyArtifactPatchResponseWarningsItemPathMax = 1000;
+
+export const applyArtifactPatchResponseWarningsItemPointerMax = 1000;
+
+export const applyArtifactPatchResponseWarningsItemMessageMax = 2000;
+
+export const applyArtifactPatchResponseWarningsItemFileMax = 1000;
+
+export const applyArtifactPatchResponseWarningsMax = 20;
 
 export const ApplyArtifactPatchResponse = zod
   .object({
@@ -1587,6 +1863,55 @@ export const ApplyArtifactPatchResponse = zod
           .describe("Whether it is the artifact's current version."),
       })
       .describe("One saved version of an artifact. It never changes."),
+    warnings: zod
+      .array(
+        zod
+          .object({
+            path: zod
+              .string()
+              .max(applyArtifactPatchResponseWarningsItemPathMax)
+              .describe(
+                "Where, as a JSON path such as slides[3].blocks[0].src. Empty for the content itself.",
+              ),
+            pointer: zod
+              .string()
+              .max(applyArtifactPatchResponseWarningsItemPointerMax)
+              .describe(
+                "The same place as a JSON Pointer (RFC 6901), for a JSON Patch that fixes it.",
+              ),
+            message: zod
+              .string()
+              .max(applyArtifactPatchResponseWarningsItemMessageMax)
+              .describe("What is wrong there."),
+            file: zod
+              .string()
+              .max(applyArtifactPatchResponseWarningsItemFileMax)
+              .optional()
+              .describe(
+                "For a page's build, the file it is in, by its path. A package's own file starts node_modules/.",
+              ),
+            line: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the line in file, counted from 1.",
+              ),
+            column: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the column on that line, counted from 1.",
+              ),
+          })
+          .describe("One problem with content, and where it is."),
+      )
+      .max(applyArtifactPatchResponseWarningsMax)
+      .optional()
+      .describe(
+        "For a page, what its build warned about, at most 20, each in the page's own file by line and column where the build said where. The version is saved and the page works; a warning is something that is probably a mistake, such as a key written twice in one object. Absent when the build warned about nothing, and for every other kind.",
+      ),
   })
   .describe("An artifact after a write, and the version the write made.");
 
@@ -1775,6 +2100,21 @@ export const getArtifactVersionResponseVersionBytesMin = 0;
 
 export const getArtifactVersionResponseContentUrlMax = 4096;
 
+export const getArtifactVersionResponseThumbnailOneLightSha256RegExp =
+  new RegExp("^[0-9a-f]{64}$");
+export const getArtifactVersionResponseThumbnailOneLightBytesMin = 0;
+
+export const getArtifactVersionResponseThumbnailOneLightRefRegExp = new RegExp(
+  "^asset:[0-9a-f]{64}$",
+);
+export const getArtifactVersionResponseThumbnailOneDarkSha256RegExp =
+  new RegExp("^[0-9a-f]{64}$");
+export const getArtifactVersionResponseThumbnailOneDarkBytesMin = 0;
+
+export const getArtifactVersionResponseThumbnailOneDarkRefRegExp = new RegExp(
+  "^asset:[0-9a-f]{64}$",
+);
+
 export const GetArtifactVersionResponse = zod
   .object({
     artifactId: zod.string(),
@@ -1862,6 +2202,80 @@ export const GetArtifactVersionResponse = zod
       .describe(
         "Where a page artifact's page runs, sandboxed, on the artifacts host: the address to frame, with a signed ticket of a few minutes naming the caller (the app's own session never reaches the artifacts host). Read it again for a fresh ticket rather than keeping it. Null for a typed kind, which OpenBot draws with its own components, and where this OpenBot has no artifacts host.",
       ),
+    thumbnail: zod
+      .union([
+        zod
+          .object({
+            width: zod
+              .int()
+              .min(1)
+              .describe("Each picture's width, in pixels."),
+            height: zod
+              .int()
+              .min(1)
+              .describe("Each picture's height, in pixels."),
+            light: zod
+              .object({
+                sha256: zod
+                  .string()
+                  .regex(
+                    getArtifactVersionResponseThumbnailOneLightSha256RegExp,
+                  ),
+                contentType: zod
+                  .string()
+                  .describe("The type it was uploaded as."),
+                bytes: zod
+                  .int()
+                  .min(getArtifactVersionResponseThumbnailOneLightBytesMin),
+                url: zod
+                  .string()
+                  .describe("Its address here (downloadArtifactAsset)."),
+                ref: zod
+                  .string()
+                  .regex(getArtifactVersionResponseThumbnailOneLightRefRegExp)
+                  .describe(
+                    "How content names it: asset: and its SHA-256. A renderer turns a ref into the address of this artifact's asset wherever it shows the artifact, so content never holds an address and a duplicate or a moved artifact keeps its files.",
+                  ),
+              })
+              .describe(
+                "A file an artifact uses, stored by the SHA-256 of its bytes.",
+              ),
+            dark: zod
+              .object({
+                sha256: zod
+                  .string()
+                  .regex(
+                    getArtifactVersionResponseThumbnailOneDarkSha256RegExp,
+                  ),
+                contentType: zod
+                  .string()
+                  .describe("The type it was uploaded as."),
+                bytes: zod
+                  .int()
+                  .min(getArtifactVersionResponseThumbnailOneDarkBytesMin),
+                url: zod
+                  .string()
+                  .describe("Its address here (downloadArtifactAsset)."),
+                ref: zod
+                  .string()
+                  .regex(getArtifactVersionResponseThumbnailOneDarkRefRegExp)
+                  .describe(
+                    "How content names it: asset: and its SHA-256. A renderer turns a ref into the address of this artifact's asset wherever it shows the artifact, so content never holds an address and a duplicate or a moved artifact keeps its files.",
+                  ),
+              })
+              .describe(
+                "A file an artifact uses, stored by the SHA-256 of its bytes.",
+              ),
+          })
+          .describe(
+            "A still picture of one version of a page: the top of the page as a 1280 by 720 screen shows it, once in OpenBot's light look and once in its dark one. Each is a file of the artifact, stored by the SHA-256 of its bytes and read with downloadArtifactAsset, so only somebody who can open the artifact can read it. A version never changes, so neither does its picture.",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "For a page, a still picture of this version, to show where the page itself isn't run (a card, a list). Null while the picture is being made after a save, where this OpenBot can't draw pictures, and for a typed kind, which OpenBot draws with its own components. Absent from servers that don't make pictures.",
+      ),
   })
   .describe("One version of an artifact and its content.");
 
@@ -1941,6 +2355,16 @@ export const RestoreArtifactVersionBody = zod.object({
 export const restoreArtifactVersionResponseArtifactTwoContentUrlMax = 4096;
 
 export const restoreArtifactVersionResponseVersionBytesMin = 0;
+
+export const restoreArtifactVersionResponseWarningsItemPathMax = 1000;
+
+export const restoreArtifactVersionResponseWarningsItemPointerMax = 1000;
+
+export const restoreArtifactVersionResponseWarningsItemMessageMax = 2000;
+
+export const restoreArtifactVersionResponseWarningsItemFileMax = 1000;
+
+export const restoreArtifactVersionResponseWarningsMax = 20;
 
 export const RestoreArtifactVersionResponse = zod
   .object({
@@ -2096,6 +2520,55 @@ export const RestoreArtifactVersionResponse = zod
           .describe("Whether it is the artifact's current version."),
       })
       .describe("One saved version of an artifact. It never changes."),
+    warnings: zod
+      .array(
+        zod
+          .object({
+            path: zod
+              .string()
+              .max(restoreArtifactVersionResponseWarningsItemPathMax)
+              .describe(
+                "Where, as a JSON path such as slides[3].blocks[0].src. Empty for the content itself.",
+              ),
+            pointer: zod
+              .string()
+              .max(restoreArtifactVersionResponseWarningsItemPointerMax)
+              .describe(
+                "The same place as a JSON Pointer (RFC 6901), for a JSON Patch that fixes it.",
+              ),
+            message: zod
+              .string()
+              .max(restoreArtifactVersionResponseWarningsItemMessageMax)
+              .describe("What is wrong there."),
+            file: zod
+              .string()
+              .max(restoreArtifactVersionResponseWarningsItemFileMax)
+              .optional()
+              .describe(
+                "For a page's build, the file it is in, by its path. A package's own file starts node_modules/.",
+              ),
+            line: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the line in file, counted from 1.",
+              ),
+            column: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the column on that line, counted from 1.",
+              ),
+          })
+          .describe("One problem with content, and where it is."),
+      )
+      .max(restoreArtifactVersionResponseWarningsMax)
+      .optional()
+      .describe(
+        "For a page, what its build warned about, at most 20, each in the page's own file by line and column where the build said where. The version is saved and the page works; a warning is something that is probably a mistake, such as a key written twice in one object. Absent when the build warned about nothing, and for every other kind.",
+      ),
   })
   .describe("An artifact after a write, and the version the write made.");
 
@@ -2278,6 +2751,16 @@ export const duplicateArtifactResponseArtifactTwoContentUrlMax = 4096;
 
 export const duplicateArtifactResponseVersionBytesMin = 0;
 
+export const duplicateArtifactResponseWarningsItemPathMax = 1000;
+
+export const duplicateArtifactResponseWarningsItemPointerMax = 1000;
+
+export const duplicateArtifactResponseWarningsItemMessageMax = 2000;
+
+export const duplicateArtifactResponseWarningsItemFileMax = 1000;
+
+export const duplicateArtifactResponseWarningsMax = 20;
+
 export const DuplicateArtifactResponse = zod
   .object({
     artifact: zod
@@ -2432,6 +2915,55 @@ export const DuplicateArtifactResponse = zod
           .describe("Whether it is the artifact's current version."),
       })
       .describe("One saved version of an artifact. It never changes."),
+    warnings: zod
+      .array(
+        zod
+          .object({
+            path: zod
+              .string()
+              .max(duplicateArtifactResponseWarningsItemPathMax)
+              .describe(
+                "Where, as a JSON path such as slides[3].blocks[0].src. Empty for the content itself.",
+              ),
+            pointer: zod
+              .string()
+              .max(duplicateArtifactResponseWarningsItemPointerMax)
+              .describe(
+                "The same place as a JSON Pointer (RFC 6901), for a JSON Patch that fixes it.",
+              ),
+            message: zod
+              .string()
+              .max(duplicateArtifactResponseWarningsItemMessageMax)
+              .describe("What is wrong there."),
+            file: zod
+              .string()
+              .max(duplicateArtifactResponseWarningsItemFileMax)
+              .optional()
+              .describe(
+                "For a page's build, the file it is in, by its path. A package's own file starts node_modules/.",
+              ),
+            line: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the line in file, counted from 1.",
+              ),
+            column: zod
+              .int()
+              .min(1)
+              .optional()
+              .describe(
+                "For a page's build, the column on that line, counted from 1.",
+              ),
+          })
+          .describe("One problem with content, and where it is."),
+      )
+      .max(duplicateArtifactResponseWarningsMax)
+      .optional()
+      .describe(
+        "For a page, what its build warned about, at most 20, each in the page's own file by line and column where the build said where. The version is saved and the page works; a warning is something that is probably a mistake, such as a key written twice in one object. Absent when the build warned about nothing, and for every other kind.",
+      ),
   })
   .describe("An artifact after a write, and the version the write made.");
 

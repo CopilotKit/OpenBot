@@ -2,7 +2,9 @@ import type { DiagramContent } from "@openbot/shared/artifacts/kinds";
 import { IconAlertTriangle } from "@/components/icons";
 import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { useArtifactMedium, usePrintFailure, usePrintHold } from "./medium";
 import { sanitizeMermaidSvg, sanitizeSvg } from "./sanitize";
+import { selfContained } from "./svg-file";
 import { useDarkMode } from "./theme";
 
 /**
@@ -130,21 +132,31 @@ export function MermaidDiagram({
   className,
   label,
   fit = "width",
+  failExport = false,
 }: {
   source: string;
   className?: string;
   label?: string;
   fit?: Fit;
+  /**
+   * On paper, a diagram that can't be drawn fails the export (a diagram artifact, which is nothing
+   * else) rather than saying so in its place (one diagram in a document).
+   */
+  failExport?: boolean;
 }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const dark = useDarkMode();
+  const onPaper = useArtifactMedium() === "print";
+  const failPrint = usePrintFailure();
   const host = useRef<HTMLDivElement>(null);
   const [drawn, setDrawn] = useState<Drawn>({ state: "drawing" });
+  usePrintHold(drawn.state === "drawing");
 
   useEffect(() => {
     let current = true;
     const element = host.current;
     if (!element) return;
+    setDrawn({ state: "drawing" });
     void serial(async () => {
       const mermaid = await loadMermaid();
       mermaid.initialize({
@@ -155,7 +167,9 @@ export function MermaidDiagram({
         look: "classic",
         themeVariables: mermaidTheme(element),
         htmlLabels: false,
-        flowchart: { useMaxWidth: true },
+        // On paper the drawing is its own size, a file of its own (svg-file.ts).
+        flowchart: { useMaxWidth: !onPaper },
+        ...(onPaper ? { suppressErrorRendering: true } : {}),
       });
       try {
         await mermaid.parse(source);
@@ -164,23 +178,31 @@ export function MermaidDiagram({
           `artifact-mermaid-${id}-${dark ? "dark" : "light"}`,
           source,
         );
-        if (current) setDrawn({ state: "drawn", svg: sanitizeMermaidSvg(svg) });
+        const clean = sanitizeMermaidSvg(svg);
+        if (current)
+          setDrawn({
+            state: "drawn",
+            svg: onPaper ? (selfContained(clean) ?? clean) : clean,
+          });
       } catch (error) {
         // Mermaid leaves its error drawing in the page; it isn't ours to show.
         document
           .getElementById(`dartifact-mermaid-${id}-${dark ? "dark" : "light"}`)
           ?.remove();
-        if (current)
-          setDrawn({
-            state: "failed",
-            message: error instanceof Error ? error.message : String(error),
-          });
+        const message = error instanceof Error ? error.message : String(error);
+        if (current && onPaper && failExport) {
+          const reason = (message.split("\n")[0] ?? "").replace(/\.$/, "");
+          failPrint(
+            `Couldn't draw this Mermaid diagram${reason ? `: ${reason}` : ""}.`,
+          );
+        }
+        if (current) setDrawn({ state: "failed", message });
       }
     });
     return () => {
       current = false;
     };
-  }, [source, id, dark]);
+  }, [source, id, dark, onPaper, failExport, failPrint]);
 
   return (
     <div
@@ -195,6 +217,8 @@ export function MermaidDiagram({
       {drawn.state === "drawn" ? (
         <div
           className={cn("flex justify-center", FIT[fit])}
+          // Where the export reads the diagram's SVG file (artifact-print/contract.ts).
+          data-print-diagram={onPaper ? "mermaid" : undefined}
           // biome-ignore lint/security/noDangerouslySetInnerHtml: Mermaid's SVG, drawn in strict mode and sanitised again with DOMPurify.
           dangerouslySetInnerHTML={{ __html: drawn.svg }}
         />
@@ -235,13 +259,25 @@ export function SvgDiagram({
   className,
   label,
   fit = "width",
+  failExport = false,
 }: {
   source: string;
   className?: string;
   label?: string;
   fit?: Fit;
+  /** On paper, an SVG with nothing to draw fails the export. */
+  failExport?: boolean;
 }) {
-  const clean = sanitizeSvg(source);
+  const onPaper = useArtifactMedium() === "print";
+  const failPrint = usePrintFailure();
+  const sanitized = sanitizeSvg(source, { offline: onPaper });
+  // On paper, a file of its own: sized, with nothing tying it to the page (svg-file.ts).
+  const clean = onPaper ? selfContained(sanitized) : sanitized;
+  const empty = !clean || !/<svg[\s>]/i.test(clean);
+  useEffect(() => {
+    if (onPaper && failExport && empty)
+      failPrint("This SVG diagram has nothing to draw.");
+  }, [onPaper, failExport, empty, failPrint]);
   return (
     <div
       aria-label={label ?? "Diagram"}
@@ -250,10 +286,12 @@ export function SvgDiagram({
         FIT[fit],
         className,
       )}
+      // Where the export reads the diagram's SVG file (artifact-print/contract.ts).
+      data-print-diagram={onPaper ? "svg" : undefined}
       data-slot="artifact-diagram"
       data-state="drawn"
       // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitised with DOMPurify's SVG profile.
-      dangerouslySetInnerHTML={{ __html: clean }}
+      dangerouslySetInnerHTML={{ __html: clean ?? "" }}
       role="img"
     />
   );
@@ -263,14 +301,26 @@ export function Diagram({
   content,
   className,
   fit,
+  failExport,
 }: {
   content: DiagramContent;
   className?: string;
   fit?: Fit;
+  failExport?: boolean;
 }) {
   return content.format === "mermaid" ? (
-    <MermaidDiagram className={className} fit={fit} source={content.source} />
+    <MermaidDiagram
+      className={className}
+      failExport={failExport}
+      fit={fit}
+      source={content.source}
+    />
   ) : (
-    <SvgDiagram className={className} fit={fit} source={content.source} />
+    <SvgDiagram
+      className={className}
+      failExport={failExport}
+      fit={fit}
+      source={content.source}
+    />
   );
 }

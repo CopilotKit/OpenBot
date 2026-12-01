@@ -12,7 +12,8 @@ import { artifactToolView } from "@/lib/artifacts/tool-view";
 
 /*
  * How a Bot's artifact calls read in the conversation: a write or a read is the artifact's card,
- * pinned to the version the answer names; a search is the artifacts it found; a history is the
+ * pinned to the version the answer names, with what a page's build warned about; a rename is the old
+ * name struck through beside the new one; a search is the artifacts it found; a history is the
  * versions; a share is who can open it now; an export is the file. A refusal is one sentence the
  * person understands, never the answer's JSON.
  *
