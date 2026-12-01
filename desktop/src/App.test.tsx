@@ -188,6 +188,33 @@ function setupEvents() {
     .map((call) => call.args);
 }
 
+/**
+ * The first screen's connections to an OpenBot elsewhere, as counted: screen and outcome, and
+ * whether a time came with them (how long varies from run to run).
+ */
+function connectEvents() {
+  return setupEvents()
+    .map(
+      (call) =>
+        (call as { event: Record<string, unknown> }).event as {
+          kind: string;
+          screen?: string;
+          outcome?: string;
+          duration_ms?: unknown;
+        },
+    )
+    .filter((event) => event.kind === "openbot_connect")
+    .map(({ screen, outcome, duration_ms, ...rest }) => {
+      expect(rest).toEqual({ kind: "openbot_connect" });
+      if (duration_ms !== undefined) {
+        expect(Number.isInteger(duration_ms) && Number(duration_ms) >= 0).toBe(
+          true,
+        );
+      }
+      return { screen, outcome, timed: duration_ms !== undefined };
+    });
+}
+
 /** Install on the first screen, past the account step, to the AI provider screen. */
 async function reachAi(view: Awaited<ReturnType<typeof renderApp>>) {
   await installLocal(view);
@@ -1426,12 +1453,24 @@ test("a good address signs in through the browser, and nothing on this computer 
       command: "check_openbot_address",
       args: { address: "openbot.example.com" },
     },
-    { command: "connect_to_openbot", args: { address: ELSEWHERE } },
+    {
+      command: "connect_to_openbot",
+      args: {
+        address: ELSEWHERE,
+        screen: "connect_openbot",
+        waitedMs: expect.any(Number),
+      },
+    },
   ]);
   // The screen is counted, and the address never is.
   expect(setupEvents()).toContainEqual({
     event: { kind: "step_viewed", step: "connect_openbot" },
   });
+  // Started when Connect was pressed. Completed is the shell's to count, from the screen and the
+  // time it was handed above: this page has gone to OpenBot by the time the shell answers.
+  expect(connectEvents()).toEqual([
+    { screen: "connect_openbot", outcome: "started", timed: false },
+  ]);
   expect(JSON.stringify(setupEvents())).not.toContain("openbot.example.com");
 });
 
@@ -1682,8 +1721,16 @@ test("a launch after the sign-in ended says so once, with the address filled in 
     "check_openbot_address",
     "connect_to_openbot",
   ]);
+  // Sign in again is a new go at connecting: started, and still waiting on the browser.
   expect(setupEvents()).toEqual([
     { event: { kind: "step_viewed", step: "connect_openbot" } },
+    {
+      event: {
+        kind: "openbot_connect",
+        screen: "connect_openbot",
+        outcome: "started",
+      },
+    },
   ]);
   expect(strays).toEqual([]);
 });
@@ -2021,7 +2068,10 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     await view.findByText("Finish signing in in your browser.");
     expect(asked(from)).toEqual([
       { command: "check_openbot_address", args: { address: CLOUD } },
-      { command: "connect_to_openbot", args: { address: CLOUD } },
+      {
+        command: "connect_to_openbot",
+        args: { address: CLOUD, screen: "cloud", waitedMs: expect.any(Number) },
+      },
     ]);
     // While the browser is waited on, Cancel is the way out: the rows and the links hold still.
     expect(
@@ -2076,6 +2126,121 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     await view.findByText("Opening OpenBot…");
     expect(view.queryByRole("alert")).toBeNull();
     expect(checks).toBe(2);
+  });
+
+  /*
+   * Signing in to OpenBot Cloud from the first screen used to say nothing. Each go says it started
+   * when Sign in is pressed, then how it ended, by the screen and nothing else: never the address
+   * or the sentence about what went wrong.
+   */
+  test("signing in to OpenBot Cloud is counted from the first screen: started, then failed, completed or cancelled", async () => {
+    setupRootConfiguration("/tmp/cloud-sign-in-counted", async () =>
+      emptyConfiguration(),
+    );
+    const said =
+      "OpenBot couldn't reach api.open.bot. Check the address and your network, then try again.";
+    let checks = 0;
+    const signIn = deferred<null>();
+    withLocalCli({
+      connection: THIS_COMPUTER,
+      record_setup_event: null,
+      check_openbot_address: (args: { address: string }) => {
+        checks += 1;
+        if (checks === 1) throw { said, kind: "unreachable" };
+        return { address: args.address };
+      },
+      connect_to_openbot: () => signIn.promise,
+    });
+    const view = await renderApp();
+    await userEvent.click(
+      view.getByRole("button", { name: "Sign in to OpenBot Cloud" }),
+    );
+    expect((await view.findByRole("alert")).textContent).toBe(said);
+    expect(connectEvents()).toEqual([
+      { screen: "cloud", outcome: "started", timed: false },
+      { screen: "cloud", outcome: "failed", timed: true },
+    ]);
+    await userEvent.click(view.getByRole("button", { name: "Try again" }));
+    await view.findByText("Finish signing in in your browser.");
+    await act(async () => signIn.resolve(null));
+    await view.findByText("Opening OpenBot…");
+    // Completed is the shell's to count: it is told which screen asked, and nothing else.
+    expect(connectEvents()).toEqual([
+      { screen: "cloud", outcome: "started", timed: false },
+      { screen: "cloud", outcome: "failed", timed: true },
+      { screen: "cloud", outcome: "started", timed: false },
+    ]);
+    const signIns = invokeCalls.filter(
+      (call) => call.command === "connect_to_openbot",
+    );
+    expect(signIns.map((call) => call.args)).toEqual([
+      {
+        address: "https://api.open.bot",
+        screen: "cloud",
+        waitedMs: expect.any(Number),
+      },
+    ]);
+    expect(JSON.stringify(setupEvents())).not.toContain("open.bot");
+    expect(JSON.stringify(setupEvents())).not.toContain("couldn't reach");
+  });
+
+  test("a Cloud sign-in cancelled from the first screen is counted once as cancelled, and its end afterwards says nothing", async () => {
+    setupRootConfiguration("/tmp/cloud-sign-in-cancelled", async () =>
+      emptyConfiguration(),
+    );
+    const signIn = deferred<null>();
+    withLocalCli({
+      connection: THIS_COMPUTER,
+      record_setup_event: null,
+      check_openbot_address: (args: { address: string }) => ({
+        address: args.address,
+      }),
+      connect_to_openbot: () => signIn.promise,
+      cancel_connect: null,
+    });
+    const view = await renderApp();
+    await userEvent.click(
+      view.getByRole("button", { name: "Sign in to OpenBot Cloud" }),
+    );
+    await view.findByText("Finish signing in in your browser.");
+    await userEvent.click(view.getByRole("button", { name: "Cancel" }));
+    // The browser's sign-in ends later, as the shell stops it: that go was cancelled already.
+    await act(async () =>
+      signIn.reject({ said: "Cancelled.", kind: "sign-in-cancelled" }),
+    );
+    expect(connectEvents()).toEqual([
+      { screen: "cloud", outcome: "started", timed: false },
+      { screen: "cloud", outcome: "cancelled", timed: true },
+    ]);
+  });
+
+  test("a Cloud sign-in left behind when the screen goes says only that it started", async () => {
+    setupRootConfiguration("/tmp/cloud-sign-in-left", async () =>
+      emptyConfiguration(),
+    );
+    const signIn = deferred<null>();
+    withLocalCli({
+      connection: THIS_COMPUTER,
+      record_setup_event: null,
+      check_openbot_address: (args: { address: string }) => ({
+        address: args.address,
+      }),
+      connect_to_openbot: () => signIn.promise,
+      cancel_connect: null,
+    });
+    const view = await renderApp();
+    await userEvent.click(
+      view.getByRole("button", { name: "Sign in to OpenBot Cloud" }),
+    );
+    await view.findByText("Finish signing in in your browser.");
+    view.unmount();
+    await act(async () =>
+      signIn.reject({ said: "Cancelled.", kind: "sign-in-cancelled" }),
+    );
+    expect(invokeCalls.map((call) => call.command)).toContain("cancel_connect");
+    expect(connectEvents()).toEqual([
+      { screen: "cloud", outcome: "started", timed: false },
+    ]);
   });
 
   test("a build pointed at another OpenBot Cloud signs in there", async () => {
@@ -2189,7 +2354,11 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
         },
         {
           command: "connect_to_openbot",
-          args: { address: "https://api.cloud-test.example.com" },
+          args: {
+            address: "https://api.cloud-test.example.com",
+            screen: "cloud",
+            waitedMs: expect.any(Number),
+          },
         },
       ]);
     } finally {
@@ -2363,6 +2532,8 @@ test("a saved sign-in that can't open OpenBot says why on the connect screen, an
     "show_connected",
     "show_connected",
   ]);
+  // Opened with the sign-in this computer had: not a go at connecting, so nothing is counted.
+  expect(connectEvents()).toEqual([]);
   expect(strays).toEqual([]);
 });
 

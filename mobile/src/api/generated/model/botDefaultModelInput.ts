@@ -3,10 +3,10 @@
  */
 
 /**
- * A model from the connected provider and its thinking level. Null resets to the deployment default. Omit to keep the current setting.
+ * A model from the connected provider, as the model catalogue names it, and its thinking level.
  * @nullable
  */
-export type BotFieldsDefaultModel = {
+export type BotDefaultModelInput = {
   /**
    * @minLength 1
    * @maxLength 500

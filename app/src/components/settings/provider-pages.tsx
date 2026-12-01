@@ -4,7 +4,7 @@ import {
   IconPlugConnectedX,
   IconSparkles,
   IconStar,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ComponentProps, Fragment, useState } from "react";
@@ -26,6 +26,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { useCanConnectProviders } from "@/lib/ai-connection/can-connect";
 import {
   type AiConnectionOwner,
   connectionName,
@@ -61,7 +62,6 @@ import {
   type PersonalAiConnection,
   personalAiConnectionQueryOptions,
 } from "@/lib/ai-connection/queries";
-import { desktopShell } from "@/lib/desktop/shell";
 import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 import { AiModelSection } from "./ai-connection";
@@ -127,11 +127,8 @@ export function ProvidersSettingsPage() {
    * Nothing to set here: a member of a team OpenBot, whose admin sets the AI, in a plain browser.
    * Inside OpenBot Desktop the section draws the row from before on its own.
    */
-  const nothingHere =
-    settled &&
-    !cloud &&
-    connection.data?.editable !== true &&
-    desktopShell() === null;
+  const canConnect = useCanConnectProviders();
+  const nothingHere = settled && !canConnect;
   return (
     <PageShell
       description={
