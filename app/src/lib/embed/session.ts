@@ -103,7 +103,10 @@ export function embedRefusalSaid(code: string | undefined): string {
   );
 }
 
-let inFlight: Promise<"ok" | EmbedRefusal> | undefined;
+/** The renewal under way, and the configuration it was started under (`embedConfigGeneration`). */
+let inFlight:
+  | { generation: number; attempt: Promise<"ok" | EmbedRefusal> }
+  | undefined;
 /** Reads under way that must not renew (`withoutEmbedRenewal`). */
 let held = 0;
 /** The configuration the person signed out under (`markEmbeddedSignedOut`). */
@@ -124,6 +127,9 @@ async function renew(): Promise<"ok" | EmbedRefusal> {
   };
   const config = embedConfig();
   if (!config) return noAssertion;
+  const startedUnder = embedConfigGeneration();
+  /** The host configured the app afresh since this began: what it asked for is not for the new one. */
+  const stale = () => embedConfigGeneration() !== startedUnder;
   let assertion: string;
   try {
     assertion = await config.getAssertion();
@@ -132,6 +138,7 @@ async function renew(): Promise<"ok" | EmbedRefusal> {
   }
   // Signed out while the host was asked: nothing is traded in.
   if (embeddedSignedOut()) return SIGNED_OUT;
+  if (stale()) return UNAVAILABLE;
   let response: Response;
   try {
     response = await fetch(apiUrl(EMBED_SESSION_PATH), {
@@ -152,6 +159,14 @@ async function renew(): Promise<"ok" | EmbedRefusal> {
       await discard();
       return SIGNED_OUT;
     }
+    /*
+     * Configured afresh meanwhile, perhaps for another person or another OpenBot: the session is
+     * the old configuration's, so it is ended, and the next request renews under the new one.
+     */
+    if (stale()) {
+      await discard();
+      return UNAVAILABLE;
+    }
     return "ok";
   }
   try {
@@ -165,15 +180,21 @@ async function renew(): Promise<"ok" | EmbedRefusal> {
 }
 
 /**
- * Start a session from the host's assertion. Callers at the same moment share one attempt. After the
+ * Start a session from the host's assertion. Callers at the same moment, under the same
+ * configuration, share one attempt. After the
  * person signed out here it is refused at once, without asking the host (`embeddedSignedOut`).
  */
 export function renewEmbedSession(): Promise<"ok" | EmbedRefusal> {
   if (embeddedSignedOut()) return Promise.resolve(SIGNED_OUT);
-  inFlight ??= renew().finally(() => {
-    inFlight = undefined;
-  });
-  return inFlight;
+  const generation = embedConfigGeneration();
+  // Shared only within one configuration: a renewal begun under an earlier one is not this one's.
+  if (inFlight?.generation !== generation) {
+    const attempt: Promise<"ok" | EmbedRefusal> = renew().finally(() => {
+      if (inFlight?.attempt === attempt) inFlight = undefined;
+    });
+    inFlight = { generation, attempt };
+  }
+  return inFlight.attempt;
 }
 
 /**

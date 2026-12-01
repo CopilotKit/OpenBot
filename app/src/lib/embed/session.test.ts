@@ -256,3 +256,22 @@ test("resetting the configuration in tests forgets a renewal left under way", as
   answer.release(new Response("{}", { status: 200 }));
   await abandoned;
 });
+
+test("a renewal begun under an earlier configuration is not shared with the new one, and its session is not kept", async () => {
+  embed();
+  const first = held<Response>();
+  fakeFetch(() => first.promise);
+  const earlier = renewEmbedSession();
+  while (posts.length === 0) await Promise.resolve();
+  // The host signs another person in and configures the app afresh while the first renewal is out.
+  embed(async () => "second-assertion");
+  fakeFetch(() => new Response("{}", { status: 200 }));
+  expect(await renewEmbedSession()).toBe("ok");
+  expect(posts.map((post) => post.init?.body)).toEqual([
+    JSON.stringify({ assertion: "host-assertion" }),
+    JSON.stringify({ assertion: "second-assertion" }),
+  ]);
+  first.release(new Response("{}", { status: 200 }));
+  expect(await earlier).toMatchObject({ code: "EMBED_UNAVAILABLE" });
+  expect(discarded).toBe(1);
+});
