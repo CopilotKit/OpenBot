@@ -20,6 +20,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useAnythingCut } from "@/hooks/use-anything-cut";
+import { embedConfig } from "@/lib/embed/config";
 import type {
   OrganizationSummary,
   OwnOrganizations,
@@ -35,6 +36,10 @@ import { cn } from "@/lib/utils";
  * everybody else the menu is the one it always was. The rows take the menu's own item spacing from
  * `itemClassName`. The account menu grows to a long name (`accountMenuClassName`), and a name too
  * long even for that reads whole in a tooltip.
+ *
+ * Embedded, only the organization's settings: the sign-in is pinned to the organization the host
+ * app's assertion names, and OpenBot refuses to switch it, to create another or to join one, so
+ * there is no list to switch in, no Invitations and no New organization.
  */
 export function OrganizationMenuItems({
   choices,
@@ -58,25 +63,22 @@ export function OrganizationMenuItems({
    */
   switching: { pending: boolean; run: (organizationId: string) => void };
 }) {
+  const embedded = embedConfig() !== undefined;
   return (
     <>
       <DropdownMenuGroup>
-        <DropdownMenuLabel className="px-2">Organizations</DropdownMenuLabel>
-        <DropdownMenuRadioGroup
-          onValueChange={(organizationId: string) =>
-            switching.run(organizationId)
-          }
-          value={choices.currentId}
-        >
-          {choices.organizations.map((organization) => (
-            <OrganizationRow
+        {embedded ? null : (
+          <>
+            <DropdownMenuLabel className="px-2">
+              Organizations
+            </DropdownMenuLabel>
+            <OrganizationRows
+              choices={choices}
               className={itemClassName}
-              disabled={switching.pending}
-              key={organization.id}
-              organization={organization}
+              switching={switching}
             />
-          ))}
-        </DropdownMenuRadioGroup>
+          </>
+        )}
         {choices.organizations.length > 0 ? (
           <DropdownMenuItem
             className={itemClassName}
@@ -87,7 +89,8 @@ export function OrganizationMenuItems({
             Organization settings
           </DropdownMenuItem>
         ) : null}
-        {invitationsWaiting === null || invitationsWaiting > 0 ? (
+        {!embedded &&
+        (invitationsWaiting === null || invitationsWaiting > 0) ? (
           <DropdownMenuItem
             className={itemClassName}
             nativeButton={false}
@@ -106,7 +109,7 @@ export function OrganizationMenuItems({
             )}
           </DropdownMenuItem>
         ) : null}
-        {choices.canCreate ? (
+        {choices.canCreate && !embedded ? (
           <DropdownMenuItem className={itemClassName} onClick={onNew}>
             <IconPlus />
             New organization
@@ -115,6 +118,33 @@ export function OrganizationMenuItems({
       </DropdownMenuGroup>
       <DropdownMenuSeparator />
     </>
+  );
+}
+
+/** The organizations to switch between, the one the person works in checked. */
+function OrganizationRows({
+  choices,
+  className,
+  switching,
+}: {
+  choices: OwnOrganizations;
+  className: string;
+  switching: { pending: boolean; run: (organizationId: string) => void };
+}) {
+  return (
+    <DropdownMenuRadioGroup
+      onValueChange={(organizationId: string) => switching.run(organizationId)}
+      value={choices.currentId}
+    >
+      {choices.organizations.map((organization) => (
+        <OrganizationRow
+          className={className}
+          disabled={switching.pending}
+          key={organization.id}
+          organization={organization}
+        />
+      ))}
+    </DropdownMenuRadioGroup>
   );
 }
 
