@@ -6,6 +6,7 @@ import {
   failedJobs,
   type Run,
   STOP_ARTIFACT,
+  stillFinishing,
   toCancel,
   watchedRuns,
   watchIsOver,
@@ -94,23 +95,40 @@ describe("a pull request's checks stop at the first failure", () => {
     ).toEqual([3, 2]);
   });
 
-  test("the log names the failed job while it is still running its mark, as the jobs API shows it then", () => {
-    expect(
-      failedJobs([
-        {
-          name: "tests (shard 5 of 5)",
-          conclusion: null,
-          steps: [
-            { conclusion: "success" },
-            { conclusion: "failure" },
-            { conclusion: null },
-          ],
-        },
-        { name: "tests (shard 1 of 5)", conclusion: null, steps: [] },
-        { name: "API spec", conclusion: "success" },
-        { name: "static", conclusion: "failure" },
-      ]),
-    ).toEqual(["tests (shard 5 of 5)", "static"]);
+  // The jobs API while a failed shard runs its mark: in progress, a failed step, no conclusion yet.
+  const finishing = {
+    name: "tests (shard 5 of 5)",
+    status: "in_progress",
+    conclusion: null,
+    steps: [
+      { conclusion: "success" },
+      { conclusion: "failure" },
+      { conclusion: null },
+    ],
+  };
+  const others = [
+    { name: "tests (shard 1 of 5)", status: "in_progress", conclusion: null },
+    { name: "API spec", status: "completed", conclusion: "success" },
+  ];
+
+  test("the log names the failed job while it is still running its mark", () => {
+    const failed = {
+      name: "static",
+      status: "completed",
+      conclusion: "failure",
+    };
+    expect(failedJobs([finishing, ...others, failed])).toEqual([
+      "tests (shard 5 of 5)",
+      "static",
+    ]);
+  });
+
+  // Cancelled while it ran its last steps, a failed job is recorded as cancelled, and the pull
+  // request shows no red job naming the failure (seen on the first live run).
+  test("the run is not cancelled while its failed job is still finishing", () => {
+    expect(stillFinishing([finishing, ...others])).toBe(true);
+    const done = { ...finishing, status: "completed", conclusion: "failure" };
+    expect(stillFinishing([done, ...others])).toBe(false);
   });
 
   test("the watch ends once every run is over or cancelled, and not before a late run could appear", () => {

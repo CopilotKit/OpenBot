@@ -38,6 +38,13 @@ export const POLL_SECONDS = 5;
 /** How often a run's status is read, to know when the watch is over. */
 export const STATUS_SECONDS = 30;
 
+/**
+ * How long a marked run's failing job is given to finish before the run is cancelled. Cancelling
+ * while it still runs its last steps would record it as cancelled rather than failed, and the pull
+ * request would show no red job naming the failure. Its last steps take seconds.
+ */
+export const SETTLE_SECONDS = 45;
+
 /** The repository's requests this leaves for everything else. */
 export const RESERVE = 200;
 
@@ -78,9 +85,19 @@ export function watchedRuns(
 
 export type Job = {
   name: string;
+  status: string;
   conclusion: string | null;
   steps?: { conclusion: string | null }[];
 };
+
+/** A job with a failed step that is still running its last steps, so not yet recorded as failed. */
+export function stillFinishing(jobs: Job[]): boolean {
+  return jobs.some(
+    (job) =>
+      job.status !== "completed" &&
+      (job.steps ?? []).some((step) => step.conclusion === "failure"),
+  );
+}
 
 /**
  * The jobs that failed, by name, for the log. A job that has just left its mark is usually still
@@ -253,12 +270,21 @@ async function main() {
       );
       if (!marks.body?.total_count) continue;
 
-      const jobs = await api.request<{ jobs: Job[] }>(
-        "GET",
-        `actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
-        false,
-      );
-      const names = failedJobs(jobs.body?.jobs ?? []);
+      const readJobs = async () =>
+        (
+          await api.request<{ jobs: Job[] }>(
+            "GET",
+            `actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
+            false,
+          )
+        ).body?.jobs ?? [];
+      let jobs = await readJobs();
+      const settle = Date.now() + SETTLE_SECONDS * 1000;
+      while (stillFinishing(jobs) && Date.now() < settle) {
+        await Bun.sleep(3000);
+        jobs = await readJobs();
+      }
+      const names = failedJobs(jobs);
       const why = names.length ? names.join(", ") : "a job";
       for (const target of toCancel(run, watched, primary, cancelled)) {
         const answer = await api.request(
