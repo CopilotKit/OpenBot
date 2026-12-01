@@ -27,6 +27,7 @@ import { OpenBotVersion } from "@/components/layout/openbot-version";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
+import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
 import {
   COMMAND_MENU_KEYS,
   openCommandMenu,
@@ -521,6 +522,7 @@ export function OpenDotsFrame({ children }: { children: ReactNode }) {
         />
         <ConnectionBanner />
         <MovedAppsBanner />
+        <MovedBotKeysBanner />
         <UpdateBanner />
         <SelfHostBanner />
         <div className="relative flex min-h-0 flex-1">

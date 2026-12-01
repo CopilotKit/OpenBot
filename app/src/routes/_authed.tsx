@@ -11,6 +11,7 @@ import { CommandMenu } from "../components/navigation/command-menu";
 import { NewOrganizationDialog } from "../components/organizations/new-organization-dialog";
 import { OrganizationBoundary } from "../components/organizations/organization-boundary";
 import { CardNeededDialog } from "../components/plan/card-needed-dialog";
+import { AccessRequestWatch } from "../components/plugins/access-request-watch";
 import { ResumeAccountDeletion } from "../components/settings/delete-account";
 import { showBeingDeleted } from "../lib/account-deletion/being-deleted";
 import { deletionUnfinished } from "../lib/account-deletion/queries";
@@ -208,6 +209,8 @@ function AuthedApp() {
           <AppHotkeys />
           {/* This browser's push subscription, saved again in each organization OpenBot starts in. */}
           <WebPushKeeper />
+          {/* For an admin: requests for apps kept counted, and a notice for a new one while OpenBot is out of sight. */}
+          <AccessRequestWatch />
           {/* The skin saved on the account, drawn over the browser's cached one once it loads. */}
           <SkinAccountSync />
           {/* Opened by the "OpenBot for Business" entry (personal edition and OpenBot Cloud), from whichever skin draws it. */}

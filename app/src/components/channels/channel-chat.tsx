@@ -24,6 +24,7 @@ import {
   shownAnswer,
   useConversationQuestion,
 } from "@/components/approvals/question-notice";
+import { BotKeyRefusedNotice } from "@/components/channels/bot-key-refused-notice";
 import { ChannelWorkRows } from "@/components/channels/channel-work";
 import { attachmentModality } from "@/components/channels/chat-messages";
 import { toAgentOptions } from "@/components/channels/composer";
@@ -49,6 +50,7 @@ import {
 import { VoiceCallWidget } from "@/components/channels/voice-call-widget";
 import { HandoffResumeNotice } from "@/components/computer/handoff-resume-notice";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
+import { BOT_KEY_REFUSED } from "@/lib/agents/key-link";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   answerPersonQuestionMutationOptions,
@@ -139,9 +141,11 @@ import {
   followLastRun,
   laterRunFailure,
   laterRunReason,
+  type RunFailure,
   refusedForPerson,
   refusedRun,
   requestNotMade,
+  runErrorCode,
   stoppedReason,
   TURN_CUT_OFF,
 } from "@/lib/copilot/stopped-turn";
@@ -884,8 +888,11 @@ export function ChannelChat({
    * ends in a failed run (`followLastRun`), so the failure is still there after a reload. Cleared by
    * the next turn.
    */
-  // Its sentence, or the server's refusal kept whole when it is OpenBot holding off (drawn calmly).
-  const [runError, setRunError] = useState<Failure | null>(null);
+  /*
+   * Its sentence, or the server's refusal kept whole when it is OpenBot holding off (drawn calmly),
+   * with the RUN_ERROR's code where it carried one (`BOT_KEY_REFUSED` draws the way to the key).
+   */
+  const [runError, setRunError] = useState<RunFailure | null>(null);
   // A hold is about now: said until the organization answers again, then gone (lib/held-ends.ts).
   useClearWhenHoldEnds(runError, () =>
     setRunError((shown) => (shown === runError ? null : shown)),
@@ -1111,7 +1118,10 @@ export function ChannelChat({
        */
       const failed = joined === "connected" ? lastRun.failure() : null;
       if (failed !== null && current && turnsRef.current === 0) {
-        setRunError((shown) => shown ?? { message: failed });
+        const code = lastRun.failureCode();
+        setRunError(
+          (shown) => shown ?? { message: failed, ...(code ? { code } : {}) },
+        );
       }
 
       /*
@@ -1392,15 +1402,22 @@ export function ChannelChat({
            * asked again: nothing here holds a message back, so a read that is only slow is not a
            * failure. "Unavailable" is now the store refusing, or not answering in all that time.
            */
-          const stored = await readThreadMessages(
-            channel.threadId,
-            runtimeAgentId,
-            {
+          const read = () =>
+            readThreadMessages(channel.threadId, runtimeAgentId, {
               share: historyShare,
               fresh: !opening,
               deadlineMs: HISTORY_READ_CEILING_MS,
-            },
-          );
+            });
+          let stored = await read();
+          /*
+           * REFUSED FOR TOO MANY REQUESTS (429), IT IS ASKED AGAIN, NOT SAID TO BE GONE. Nothing is
+           * lost: the store says to come back a little later. The next read waits the Retry-After it
+           * gave, doubled for each refusal in a row (`sharedRead`), for as long as it is refused, and
+           * what is on screen stays. It used to count as a failed try, and three tries inside one
+           * Retry-After said "Couldn't load earlier messages" about a conversation that had lost
+           * nothing, and never read it again.
+           */
+          while (stored.tooManyRequests && isCurrent()) stored = await read();
           if (!isCurrent()) return;
           // A turn of this tab's began while the read was out: it is read again once that ends.
           if (ownTurnGoing()) return;
@@ -1667,6 +1684,14 @@ export function ChannelChat({
    * does, and the box is left empty: handed back with Send ready, it only asked to be refused again.
    */
   const turnRefused = useRef(false);
+  /**
+   * The run going now already said why it failed, in its RUN_ERROR. The runtime's client then fails
+   * the run as well (`onRunFailed`, carrying the same words), which for a turn still counted here
+   * said the failure a second time and, said without the RUN_ERROR's code, dropped the way on that
+   * code draws: found in OpenBot Cloud's real product, where a Bot's agent refusing its key ended
+   * the turn with no link to the key. Cleared as each run starts.
+   */
+  const runErrorSaid = useRef(false);
   /** A run of the turn going here failed because its stream reached this browser out of shape. */
   const streamBroke = useRef(false);
   /** The person stopped the turn going here (Stop, or Send now): a run it aborted is not a failure. */
@@ -2491,6 +2516,8 @@ export function ChannelChat({
       truer?: Promise<Failure>,
       /** The server refused the run for the person; see `turnRefused`. */
       refused = false,
+      /** The code the RUN_ERROR that ended it carried, kept with the sentence (`RunFailure`). */
+      code?: string,
     ) => {
       if (quietReplay.current) return;
       if (!awaitingReply.current && !(laterRun && turnsRef.current > 0)) return;
@@ -2505,7 +2532,15 @@ export function ChannelChat({
        */
       const refusedMessage = refused ? turnMessageId.current : null;
       const say = (sentence: Failure) => {
-        if (refusedMessage === null) return setRunError(sentence);
+        if (refusedMessage === null)
+          // The same failure said again without its code keeps the code (`RunFailure`).
+          return setRunError((shown) =>
+            shown?.code &&
+            shown.message === sentence.message &&
+            !(sentence as RunFailure).code
+              ? shown
+              : sentence,
+          );
         setRefusals((now) =>
           new Map(now).set(refusedMessage, sentence.message),
         );
@@ -2514,7 +2549,7 @@ export function ChannelChat({
           queryKey: channelKeys.refusedTurns(channel.id),
         });
       };
-      if (!truer) return say({ message });
+      if (!truer) return say({ message, ...(code ? { code } : {}) });
       void truer.then((sentence) => {
         // The next turn clears the failure; a sentence about the one before it is dropped.
         if (turnFailure.current !== message) return;
@@ -2525,15 +2560,20 @@ export function ChannelChat({
     const subscription = agent.subscribe?.({
       // Both surfaces fall back to the same sentence, from the same place, so a person who uses
       // both is not told two different things about the same silence.
+      onRunInitialized: () => {
+        runErrorSaid.current = false;
+      },
       onRunErrorEvent: ({ event }) => {
         // Seen failing here is read, though the roster never hears of it (mark-read.ts).
         runEndedIn(channel.id);
+        runErrorSaid.current = true;
         fail(
           stoppedReason(event?.message),
           true,
           undefined,
           // Or a turn the server keeps as refused: its Bot's engine couldn't take it.
           refusedForPerson(event?.message) || refusedRun(event),
+          runErrorCode(event),
         );
       },
       onRunFailed: ({ error }) => {
@@ -2562,6 +2602,8 @@ export function ChannelChat({
            * after one, and said again here it was the refusal a second time, as the turn's last line.
            */
           if (stoppedHere.current || turnRefused.current) return;
+          // Nor a run whose RUN_ERROR already said why, code and all (`runErrorSaid`).
+          if (runErrorSaid.current) return;
           const said = laterRunFailure(error);
           // A request refused may be OpenBot holding off, which the server is asked about first.
           if (said)
@@ -3105,15 +3147,29 @@ export function ChannelChat({
              * the conversation's connection stopped.
              */
             stoppedNotice={
-              (runError !== null || refused.refusals.size > 0) && picksModel ? (
-                <StoppedConnectionNotice
-                  channelId={channel.id}
-                  onChooseModel={() => openComposerModelPicker()}
-                  said={[
-                    ...(runError !== null ? [runError.message] : []),
-                    ...refused.refusals.values(),
-                  ]}
-                />
+              runError?.code === BOT_KEY_REFUSED ||
+              ((runError !== null || refused.refusals.size > 0) &&
+                picksModel) ? (
+                <>
+                  {/*
+                   * The Bot's agent refused its key: the way to the key, under the turn, for
+                   * whoever manages the Bot. The run that ended is this conversation's Bot's.
+                   */}
+                  {runError?.code === BOT_KEY_REFUSED ? (
+                    <BotKeyRefusedNotice botId={runtimeAgentId} />
+                  ) : null}
+                  {(runError !== null || refused.refusals.size > 0) &&
+                  picksModel ? (
+                    <StoppedConnectionNotice
+                      channelId={channel.id}
+                      onChooseModel={() => openComposerModelPicker()}
+                      said={[
+                        ...(runError !== null ? [runError.message] : []),
+                        ...refused.refusals.values(),
+                      ]}
+                    />
+                  ) : null}
+                </>
               ) : undefined
             }
             /*

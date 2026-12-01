@@ -428,6 +428,22 @@ export function requestNotMade(reported: unknown): boolean {
  */
 export const BOT_ENGINE_UNAVAILABLE = "BOT_ENGINE_UNAVAILABLE";
 
+/**
+ * Why a turn ended, as a conversation keeps it to draw under the turn: its sentence, and the code
+ * the RUN_ERROR that ended it carried, where one says what the person can do about it
+ * (`BOT_KEY_REFUSED`: the Bot's agent refused its key, and the way on is the Bot's Key setting).
+ */
+export type RunFailure = Failure & { readonly code?: string };
+
+/** The code a RUN_ERROR carries, if it carries one. */
+export function runErrorCode(event: unknown): string | undefined {
+  const code =
+    event && typeof event === "object"
+      ? (event as { code?: unknown }).code
+      : undefined;
+  return typeof code === "string" && code ? code : undefined;
+}
+
 /** Whether a RUN_ERROR ended a turn the server keeps as refused (`BOT_ENGINE_UNAVAILABLE`). */
 export function refusedRun(event: unknown): boolean {
   return (
@@ -470,6 +486,8 @@ export function refusedRun(event: unknown): boolean {
 export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
   /** The last run's failure, in its own words, or null when it did not fail. */
   failure: () => string | null;
+  /** The code the last run's RUN_ERROR carried, so a reload draws the way on a live turn drew. */
+  failureCode: () => string | undefined;
   /** Whether the last run the join has heard of started and has not ended yet. */
   running: () => boolean;
   /** The id of the last run the join heard start, to ask the server how it ended. */
@@ -477,21 +495,26 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
   stop: () => void;
 } {
   let failure: string | null = null;
+  let code: string | undefined;
   let broken = false;
   let running = false;
   let runId: string | null = null;
   const subscription = agent.subscribe({
     onRunStartedEvent: ({ event }) => {
       failure = null;
+      code = undefined;
       running = true;
       runId = startedRunId(event) ?? runId;
     },
     onRunFinishedEvent: () => {
       failure = null;
+      code = undefined;
       running = false;
     },
     onRunErrorEvent: ({ event }) => {
-      failure = refusedRun(event) ? null : stoppedReason(event?.message);
+      const refused = refusedRun(event);
+      failure = refused ? null : stoppedReason(event?.message);
+      code = refused ? undefined : runErrorCode(event);
       running = false;
     },
     onRunFailed: () => {
@@ -501,6 +524,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
   });
   return {
     failure: () => (broken ? null : failure),
+    failureCode: () => (broken || failure === null ? undefined : code),
     running: () => !broken && running,
     runId: () => runId,
     stop: () => subscription.unsubscribe(),
