@@ -253,8 +253,10 @@ test("typing filters pages and Bots here, and one character asks for one more be
   expect(options("Pages")).toEqual(["Bots"]);
   expect(options("Bots")).toEqual(["Budget Buddy"]);
   expect(
+    // The visible hint, not the screen reader's status line, which now says the same words.
     within(document.body).getByText(
-      "Type at least 2 characters to search history.",
+      "Type at least 2 characters to search conversations.",
+      { ignore: '[role="status"], script, style' },
     ),
   ).toBeTruthy();
   await act(async () => {

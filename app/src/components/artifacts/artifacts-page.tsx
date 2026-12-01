@@ -227,7 +227,7 @@ export function ArtifactsPage({
         narrowed ? (
           <PageEmpty icon={IconSearch} title="No matches">
             {filter.search
-              ? `No artifact matches “${filter.search}”.`
+              ? `No artifact matches “${filter.search}”. Clear the search to see them all.`
               : `There are no ${kindName(filter.kind ?? "").toLowerCase()} artifacts here.`}
           </PageEmpty>
         ) : (

@@ -459,7 +459,9 @@ function ConversationsNote({
   const line = "px-2 py-1.5 text-muted-foreground text-sm";
   if (shortQuery)
     return (
-      <p className={line}>Type at least 2 characters to search history.</p>
+      <p className={line}>
+        Type at least 2 characters to search conversations.
+      </p>
     );
   if (pending) return <p className={line}>Searching conversations…</p>;
   if (failed)
