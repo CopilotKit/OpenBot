@@ -469,6 +469,74 @@ export function install(): void {
   window.addEventListener("click", onLink);
   window.addEventListener("auxclick", onLink);
 
+  /*
+   * A form can't be submitted in the sandbox (it has no allow-forms): the browser drops the
+   * submission before the page's own `submit` handler ever hears of it, so a page that handles its
+   * form in script (as a Bot's page does) would do nothing at all. The runtime gives the page its
+   * submit event itself, after the browser's own checks of the fields, the way a submission would.
+   * Nothing is sent anywhere: there is no navigation, and the policy's form-action 'none' stands.
+   */
+  function fireSubmit(form: HTMLFormElement, submitter: HTMLElement | null) {
+    const skipChecks =
+      form.noValidate || (submitter?.hasAttribute("formnovalidate") ?? false);
+    if (!skipChecks && !form.reportValidity()) return;
+    const event =
+      typeof SubmitEvent === "function"
+        ? new SubmitEvent("submit", {
+            bubbles: true,
+            cancelable: true,
+            submitter,
+          })
+        : new Event("submit", { bubbles: true, cancelable: true });
+    form.dispatchEvent(event);
+  }
+  function submitterIn(
+    event: Event,
+  ): HTMLButtonElement | HTMLInputElement | null {
+    for (const node of event.composedPath()) {
+      if (node instanceof HTMLButtonElement)
+        return node.type === "submit" && node.form ? node : null;
+      if (node instanceof HTMLInputElement)
+        return (node.type === "submit" || node.type === "image") && node.form
+          ? node
+          : null;
+    }
+    return null;
+  }
+  // A press on a form's submit button, and Enter in a field (the browser presses the form's first
+  // submit button for it), are a submission.
+  window.addEventListener("click", (event: MouseEvent) => {
+    if (event.defaultPrevented) return;
+    const submitter = submitterIn(event);
+    if (!submitter?.form) return;
+    event.preventDefault();
+    fireSubmit(submitter.form, submitter);
+  });
+  // Enter in the field of a form with no submit button submits it too.
+  window.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.key !== "Enter" || event.isComposing)
+      return;
+    const field = event.target;
+    if (!(field instanceof HTMLInputElement) || !field.form) return;
+    const form = field.form;
+    const hasButton = [...form.elements].some(
+      (element) =>
+        (element instanceof HTMLButtonElement && element.type === "submit") ||
+        (element instanceof HTMLInputElement &&
+          (element.type === "submit" || element.type === "image")),
+    );
+    if (hasButton) return;
+    event.preventDefault();
+    fireSubmit(form, null);
+  });
+  // `form.requestSubmit()` from the page's own code, the same way.
+  HTMLFormElement.prototype.requestSubmit = function requestSubmit(
+    this: HTMLFormElement,
+    submitter?: HTMLElement | null,
+  ) {
+    fireSubmit(this, submitter ?? null);
+  };
+
   // `window.open` can't open anything in the sandbox: it asks the host instead.
   window.open = (url?: string | URL) => {
     if (url !== undefined) openLink(String(url));
