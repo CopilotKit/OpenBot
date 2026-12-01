@@ -1725,6 +1725,8 @@ function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
       <img
         alt={filename ? `Attachment: ${filename}` : "Attachment"}
         className="size-32 rounded-xl object-cover"
+        decoding="async"
+        loading="lazy"
         onError={() => setFailedToLoad(true)}
         src={address}
       />
