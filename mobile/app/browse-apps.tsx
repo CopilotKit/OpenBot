@@ -8,8 +8,6 @@ import type { DirectoryAppEntry } from "../src/api/generated/model";
 import { authClient } from "../src/auth";
 import {
   EmptyState,
-  ListRow,
-  Monogram,
   Notice,
   Screen,
   ScreenList,
@@ -26,34 +24,32 @@ import { loadYourConnections } from "../src/your-apps";
 /** How long the typing settles before the directory is searched: each distinct term is a request to its vendor. */
 const SETTLE_MS = 250;
 
+/** How big an app's logo is drawn beside its name. */
+const LOGO = 20;
+
 /**
- * An app's logo from the directory, as the web app shows it, on the quiet tile the app's rows use: an SVG drawn by
- * react-native-svg (most directory logos are SVG, which an Image can't draw), anything else as an image, and the app's
- * first letter where it has none or it doesn't load.
+ * An app's logo from the directory, as the web app shows it, small beside its name. Directory logos are SVG, served
+ * from addresses with no .svg at the end, so it is drawn by react-native-svg first; one that isn't SVG is tried as an
+ * image, and an app whose logo doesn't load shows none.
  */
-function AppLogo({ logo, name }: { logo: string | null; name: string }) {
-  const [failed, setFailed] = useState(false);
-  if (!logo || failed) return <Monogram name={name} />;
-  const svg = /\.svg($|\?)/i.test(logo);
-  return (
-    <View className="size-10 items-center justify-center overflow-hidden rounded-xl bg-fill">
-      {svg ? (
-        <SvgUri
-          uri={logo}
-          width={24}
-          height={24}
-          onError={() => setFailed(true)}
-        />
-      ) : (
-        <Image
-          source={{ uri: logo }}
-          style={{ width: 24, height: 24 }}
-          resizeMode="contain"
-          onError={() => setFailed(true)}
-          accessibilityIgnoresInvertColors
-        />
-      )}
-    </View>
+function AppLogo({ logo }: { logo: string | null }) {
+  const [as, setAs] = useState<"svg" | "image" | "none">("svg");
+  if (!logo || as === "none") return null;
+  return as === "svg" ? (
+    <SvgUri
+      uri={logo}
+      width={LOGO}
+      height={LOGO}
+      onError={() => setAs("image")}
+    />
+  ) : (
+    <Image
+      source={{ uri: logo }}
+      style={{ width: LOGO, height: LOGO }}
+      resizeMode="contain"
+      onError={() => setAs("none")}
+      accessibilityIgnoresInvertColors
+    />
   );
 }
 
@@ -218,12 +214,26 @@ export default function BrowseApps() {
           </View>
         }
         renderItem={({ item: entry }) => (
-          <ListRow
-            leading={<AppLogo logo={entry.logo} name={entry.title} />}
-            title={entry.title}
-            description={directorySummary(entry)}
-            trailing={trailing(entry)}
-          />
+          // Two columns, as the phone's own app lists: the app (its logo beside its name, what it does under them),
+          // and what a press does.
+          <View className="flex-row items-center gap-4 px-4 py-3">
+            <View className="flex-1 gap-1">
+              <View className="flex-row items-center gap-2">
+                <AppLogo logo={entry.logo} />
+                <Text variant="label" numberOfLines={1} className="shrink">
+                  {entry.title}
+                </Text>
+              </View>
+              <Text
+                tone="muted"
+                numberOfLines={2}
+                className="text-sm leading-5"
+              >
+                {directorySummary(entry)}
+              </Text>
+            </View>
+            {trailing(entry)}
+          </View>
         )}
         ListEmptyComponent={
           listing?.search === term && !loading && !error ? (

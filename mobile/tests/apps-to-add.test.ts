@@ -3,7 +3,12 @@
  * and the same people, as the web app's Connect an app (app/src/lib/connections/rows.ts `catalogueToAddRows`).
  */
 import { expect, test } from "bun:test";
-import { addsApps, appsToAdd, type CatalogueToAdd } from "../src/connect-app";
+import {
+  addsApps,
+  appsToAdd,
+  type CatalogueToAdd,
+  removableApps,
+} from "../src/connect-app";
 
 const entry = (key: string, more: Partial<CatalogueToAdd> = {}) => ({
   id: `catalogue:${key}`,
@@ -49,4 +54,36 @@ test("anybody adds on a personal OpenBot; in an organization, only while apps ar
   // Unread, nobody is offered what the server might refuse.
   expect(addsApps("team", undefined)).toBe(false);
   expect(addsApps(undefined, undefined)).toBe(false);
+});
+
+test("who may remove an app: a personal OpenBot's person, an admin, and while apps are open the one who added it", () => {
+  const apps = [
+    { id: "notion", addedBy: "me@example.com" },
+    { id: "linear", addedBy: "someone@example.com" },
+    { id: "slack", addedBy: null },
+  ];
+  const ids = (who: Parameters<typeof removableApps>[1]) => [
+    ...removableApps(apps, who),
+  ];
+  expect(ids({ personal: true, admin: false, open: false })).toEqual([
+    "notion",
+    "linear",
+    "slack",
+  ]);
+  expect(ids({ personal: false, admin: true, open: false })).toEqual([
+    "notion",
+    "linear",
+    "slack",
+  ]);
+  expect(
+    ids({ personal: false, admin: false, open: true, email: "Me@Example.com" }),
+  ).toEqual(["notion"]);
+  expect(
+    ids({
+      personal: false,
+      admin: false,
+      open: false,
+      email: "me@example.com",
+    }),
+  ).toEqual([]);
 });

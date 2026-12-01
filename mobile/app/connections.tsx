@@ -1,10 +1,14 @@
 import { Redirect, router, Stack, useFocusEffect } from "expo-router";
 import { Button } from "heroui-native/button";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator } from "react-native";
+import { ActivityIndicator, Alert } from "react-native";
 import { useCSSVariable } from "uniwind";
-import { ORGANIZATION_ID } from "../src/api";
-import { createApp, getApp } from "../src/api/generated/apps/apps";
+import { ME, ORGANIZATION_ID } from "../src/api";
+import { createApp, deleteApp, getApp } from "../src/api/generated/apps/apps";
+import {
+  disconnectApp,
+  getConnectionDisconnectPreview,
+} from "../src/api/generated/connections/connections";
 import type { DirectoryAppEntry } from "../src/api/generated/model";
 import { authClient } from "../src/auth";
 import {
@@ -15,6 +19,8 @@ import {
   ScrollScreen,
   SearchField,
   Section,
+  type SwipeAction,
+  SwipeRow,
   Text,
 } from "../src/components";
 import {
@@ -22,11 +28,20 @@ import {
   type AppToAdd,
   connectAccount,
   directorySummary,
+  disconnectWarning,
   slugOf,
+  type YourApp,
 } from "../src/connect-app";
 import { pressDirectory, searchDirectory } from "../src/directory";
 import { headerActions } from "../src/header";
-import { IconLayoutGrid, IconLock, IconPlug, IconPlus } from "../src/icons";
+import {
+  IconLayoutGrid,
+  IconLock,
+  IconPlug,
+  IconPlugOff,
+  IconPlus,
+  IconTrash,
+} from "../src/icons";
 import { PHONE_CONNECT } from "../src/phone-connect";
 import { useAction } from "../src/use-action";
 import { useLoad } from "../src/use-load";
@@ -171,6 +186,71 @@ export default function Connections() {
       }
     });
   }
+  /**
+   * What an added app's row offers when swiped, asked about first: Disconnect for the person's own account, saying
+   * what else it ends; otherwise Remove, which turns the app off for everyone, for somebody who may.
+   */
+  function swipe(app: YourApp): SwipeAction | undefined {
+    if (app.standing === "connected" || app.standing === "reconnect")
+      return {
+        label: `Disconnect ${app.title}`,
+        icon: IconPlugOff,
+        tone: "danger",
+        onPress: () =>
+          void action.run(`swipe:${app.id}`, async () => {
+            const warning = disconnectWarning(
+              await getConnectionDisconnectPreview(
+                ORGANIZATION_ID,
+                ME,
+                app.id,
+              ).catch(() => undefined),
+            );
+            Alert.alert(
+              `Disconnect ${app.title}?`,
+              [`Your Bots stop using ${app.title} as you.`, warning]
+                .filter(Boolean)
+                .join(" "),
+              [
+                { text: "Cancel", style: "cancel" },
+                {
+                  text: "Disconnect",
+                  style: "destructive",
+                  onPress: () =>
+                    void action.run(app.id, async () => {
+                      await disconnectApp(ORGANIZATION_ID, ME, app.id);
+                      await refresh();
+                    }),
+                },
+              ],
+            );
+          }),
+      };
+    if (!data?.removable.has(app.id)) return undefined;
+    return {
+      label: `Remove ${app.title}`,
+      icon: IconTrash,
+      tone: "danger",
+      onPress: () =>
+        Alert.alert(
+          `Remove ${app.title}?`,
+          data.personal
+            ? `Your Bots stop using ${app.title}.`
+            : `It's removed for everyone in your organization, along with every Bot's access to its tools.`,
+          [
+            { text: "Cancel", style: "cancel" },
+            {
+              text: "Remove",
+              style: "destructive",
+              onPress: () =>
+                void action.run(app.id, async () => {
+                  await deleteApp(ORGANIZATION_ID, app.id);
+                  await refresh();
+                }),
+            },
+          ],
+        ),
+    };
+  }
   const busyButton = (id: string, label: string, onPress: () => void) =>
     action.busy === id ? (
       <ActivityIndicator color={muted} />
@@ -229,26 +309,31 @@ export default function Connections() {
       {apps?.length ? (
         <Rows>
           {apps.map((app) => (
-            <Row
+            <SwipeRow
               key={app.id}
-              icon={IconPlug}
-              title={app.title}
-              description={STANDING[app.standing]}
-              // The organization's shared account, and an app with no account, have nothing here to open.
-              onPress={
-                app.connect
-                  ? () =>
-                      router.push({
-                        pathname: "/connection",
-                        params: {
-                          appId: app.id,
-                          title: app.title,
-                          connect: app.connect ?? "",
-                        },
-                      })
-                  : undefined
-              }
-            />
+              action={swipe(app)}
+              disabled={Boolean(action.busy)}
+            >
+              <Row
+                icon={IconPlug}
+                title={app.title}
+                description={STANDING[app.standing]}
+                // The organization's shared account, and an app with no account, have nothing here to open.
+                onPress={
+                  app.connect
+                    ? () =>
+                        router.push({
+                          pathname: "/connection",
+                          params: {
+                            appId: app.id,
+                            title: app.title,
+                            connect: app.connect ?? "",
+                          },
+                        })
+                    : undefined
+                }
+              />
+            </SwipeRow>
           ))}
         </Rows>
       ) : null}

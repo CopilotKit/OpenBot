@@ -22,6 +22,7 @@ import {
   addsApps,
   appsToAdd,
   type ReturnTo,
+  removableApps,
   returnToFor,
   type YourApp,
   yourApps,
@@ -57,6 +58,8 @@ export type YourConnections = {
   personal: boolean;
   /** Whether this OpenBot has a directory of more apps to search and browse (Composio or Arcade). */
   directoryAvailable: boolean;
+  /** The added apps the person may turn off for the organization, by id (src/connect-app.ts `removableApps`). */
+  removable: Set<string>;
   /** The directory apps the person already asked an admin for, by slug. Empty for somebody who adds apps. */
   requested: Set<string>;
 };
@@ -110,6 +113,12 @@ export async function loadYourConnections(): Promise<YourConnections> {
     mayAdd,
     mayGiveKey,
     personal: edition === "personal",
+    removable: removableApps(apps, {
+      personal: edition === "personal",
+      admin,
+      open: lockedDown === false,
+      email: person?.person.email,
+    }),
     directoryAvailable: setup.directoryAvailable,
     // Only somebody who asks for apps has requests to show.
     requested:

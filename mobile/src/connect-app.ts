@@ -445,6 +445,30 @@ export function directorySummary(
     : entry.summary;
 }
 
+/**
+ * The apps the person may turn off for the organization (deleteApp), as the web app's app page decides it: on a
+ * personal OpenBot its one person; in an organization an admin, and while apps are open the member who added it.
+ * The server holds the same rule.
+ */
+export function removableApps(
+  apps: readonly Pick<App, "id" | "addedBy">[],
+  who: { personal: boolean; admin: boolean; open: boolean; email?: string },
+): Set<string> {
+  const email = who.email?.toLocaleLowerCase();
+  return new Set(
+    apps
+      .filter(
+        (app) =>
+          who.personal ||
+          who.admin ||
+          (who.open &&
+            Boolean(email) &&
+            app.addedBy?.toLocaleLowerCase() === email),
+      )
+      .map((app) => app.id),
+  );
+}
+
 /** What disconnecting would also end, as the web app says it, or null when nothing. */
 export function disconnectWarning(
   preview: Partial<DisconnectPreview> | undefined,

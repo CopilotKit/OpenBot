@@ -53,6 +53,7 @@ export { default as IconPin } from "@tabler/icons-react-native/IconPin";
 export { default as IconPlayerPause } from "@tabler/icons-react-native/IconPlayerPause";
 export { default as IconPlayerStopFilled } from "@tabler/icons-react-native/IconPlayerStopFilled";
 export { default as IconPlug } from "@tabler/icons-react-native/IconPlug";
+export { default as IconPlugOff } from "@tabler/icons-react-native/IconPlugOff";
 export { default as IconPlus } from "@tabler/icons-react-native/IconPlus";
 export { default as IconRefresh } from "@tabler/icons-react-native/IconRefresh";
 export { default as IconRobot } from "@tabler/icons-react-native/IconRobot";
