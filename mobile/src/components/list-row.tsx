@@ -74,6 +74,87 @@ export function ListRow({
 }
 
 /**
+ * A row of a list of settings, edge to edge as `ListRow` is but shorter, as the phone's own Settings and the web
+ * app's settings list are drawn: the part's glyph, its name, what it is set to now when that says something (the
+ * organization worked in) under it, and a chevron. A row that acts where it is (Sign out) has no chevron, and one that
+ * can't be taken back is in the scheme's red.
+ */
+export function SettingRow({
+  icon,
+  title,
+  value,
+  onPress,
+  tone = "default",
+  chevron = true,
+  disabled,
+  accessibilityLabel,
+}: {
+  icon: TablerIcon;
+  title: string;
+  /** What the part is set to now, small and quiet under its name. */
+  value?: string;
+  onPress: () => void;
+  tone?: "default" | "danger";
+  chevron?: boolean;
+  disabled?: boolean;
+  accessibilityLabel?: string;
+}) {
+  const danger = tone === "danger";
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={
+        accessibilityLabel ?? (value ? `${title}, ${value}` : title)
+      }
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      className="active:bg-fill"
+    >
+      <View className="min-h-[52px] flex-row items-center gap-4 px-4 py-2">
+        <Icon
+          icon={icon}
+          size={22}
+          strokeWidth={1.75}
+          color={danger ? "accent-danger" : "accent-foreground"}
+        />
+        <View className="flex-1">
+          <Text
+            tone={danger ? "danger" : "default"}
+            numberOfLines={1}
+            className="text-base"
+          >
+            {title}
+          </Text>
+          {value ? (
+            <Text tone="muted" numberOfLines={1} className="text-sm leading-5">
+              {value}
+            </Text>
+          ) : null}
+        </View>
+        {chevron ? (
+          <Icon icon={IconChevronRight} size={16} color="accent-muted" />
+        ) : null}
+      </View>
+    </Pressable>
+  );
+}
+
+/** The name over a group of rows on a top-level list, on the line the rows' glyphs start on. */
+export function ListHeading({ children }: { children: string }) {
+  return (
+    <Text
+      variant="caption"
+      tone="muted"
+      accessibilityRole="header"
+      className="px-4 pt-7 pb-1 font-medium"
+    >
+      {children}
+    </Text>
+  );
+}
+
+/**
  * What leads a row for an organization: its first letter on a quiet rounded square. A person is a circle
  * (`PersonAvatar`) and a Bot is its orb, so the shape alone says which of the three a row is.
  */

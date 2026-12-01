@@ -220,6 +220,15 @@ function Layout() {
             />
             <Stack.Screen name="routine" options={{ title: "Routine" }} />
             <Stack.Screen name="rules" options={{ title: "Custom rules" }} />
+            <Stack.Screen name="general" options={{ title: "General" }} />
+            <Stack.Screen
+              name="notification-settings"
+              options={{ title: "Notifications" }}
+            />
+            <Stack.Screen
+              name="organizations"
+              options={{ title: "Organizations" }}
+            />
             <Stack.Screen name="plugins" options={{ title: "Apps" }} />
             <Stack.Screen name="bot-setup" options={{ title: "Setup" }} />
             <Stack.Screen name="bot-sharing" options={{ title: "Sharing" }} />

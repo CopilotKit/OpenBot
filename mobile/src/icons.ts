@@ -59,6 +59,7 @@ export { default as IconSearch } from "@tabler/icons-react-native/IconSearch";
 export { default as IconSelector } from "@tabler/icons-react-native/IconSelector";
 export { default as IconSettings } from "@tabler/icons-react-native/IconSettings";
 export { default as IconShieldLock } from "@tabler/icons-react-native/IconShieldLock";
+export { default as IconSparkles } from "@tabler/icons-react-native/IconSparkles";
 export { default as IconTool } from "@tabler/icons-react-native/IconTool";
 export { default as IconTrash } from "@tabler/icons-react-native/IconTrash";
 export { default as IconUsersGroup } from "@tabler/icons-react-native/IconUsersGroup";
