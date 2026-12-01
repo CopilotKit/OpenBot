@@ -193,6 +193,19 @@ function Layout() {
               }}
             />
             <Stack.Screen
+              name="browse-apps"
+              options={{ title: "Browse apps" }}
+            />
+            <Stack.Screen name="vault" options={{ title: "Vault" }} />
+            <Stack.Screen
+              name="add-server"
+              options={{
+                title: "Add custom MCP",
+                ...SHEET,
+                sheetAllowedDetents: [SHEET_FULL],
+              }}
+            />
+            <Stack.Screen
               name="connections"
               options={{ title: "Connections" }}
             />

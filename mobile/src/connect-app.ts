@@ -17,6 +17,7 @@ import type {
   ConnectionField,
   ConnectionKeyGuide,
   ConnectionStart,
+  DirectoryAppEntry,
   DisconnectPreview,
 } from "./api/generated/model";
 
@@ -27,11 +28,25 @@ import type {
  */
 export const RETURN_ADDRESS = "openbotmobile://connections/returned";
 
-/** Whether this OpenBot lets the phone connect an app: only where its `deployment` says so, never by its version. */
+/** Whether this OpenBot sends an app's sign-in back to the phone: only where its `deployment` says so, never by its version. */
 export function phoneConnects(
   deployment: { mobileConnections?: unknown } | undefined,
 ): boolean {
   return deployment?.mobileConnections === true;
+}
+
+/**
+ * Where an app's sign-in page sends the browser once it is done. `mobile`, back to the phone, where this OpenBot
+ * offers it ({@link phoneConnects}). Elsewhere `connections`, the web app's own Connections page, as the web app's
+ * sign-in ends: the person closes the browser there, and the phone asks the app whether the account is connected,
+ * which it is either way, since the app's sign-in keeps the account on OpenBot itself.
+ */
+export type ReturnTo = "mobile" | "connections";
+
+export function returnToFor(
+  deployment: { mobileConnections?: unknown } | undefined,
+): ReturnTo {
+  return phoneConnects(deployment) ? "mobile" : "connections";
 }
 
 /** What the address the browser came back to says: which app, and the server's code when it didn't go through. */
@@ -89,7 +104,7 @@ export type ConnectSteps = {
   start: (
     appId: string,
     body: {
-      returnTo: "mobile";
+      returnTo: ReturnTo;
       anotherAccount?: true;
       values?: Record<string, string>;
     },
@@ -153,11 +168,15 @@ export const NOT_HERE =
  */
 export async function connectAccount(
   appId: string,
-  request: { anotherAccount?: boolean; values?: Record<string, string> },
+  request: {
+    anotherAccount?: boolean;
+    values?: Record<string, string>;
+    returnTo?: ReturnTo;
+  },
   steps: ConnectSteps,
 ): Promise<ConnectOutcome> {
   const started = await steps.start(appId, {
-    returnTo: "mobile",
+    returnTo: request.returnTo ?? "mobile",
     ...(request.anotherAccount ? { anotherAccount: true as const } : {}),
     ...(request.values ? { values: request.values } : {}),
   });
@@ -412,6 +431,18 @@ export function addsApps(
 ): boolean {
   if (edition === "personal") return true;
   return lockedDown === false;
+}
+
+/** An entry's slug: its id without `directory:`, which an access request names. */
+export const slugOf = (entryId: string) => entryId.replace(/^directory:/, "");
+
+/** What a directory app's row says under its name. */
+export function directorySummary(
+  entry: Pick<DirectoryAppEntry, "title" | "summary" | "connectsWith">,
+): string {
+  return entry.connectsWith === "key"
+    ? `Needs a key from ${entry.title}`
+    : entry.summary;
 }
 
 /** What disconnecting would also end, as the web app says it, or null when nothing. */

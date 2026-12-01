@@ -18,6 +18,7 @@ export default defineConfig({
       target: "../api/openapi.yaml",
       filters: {
         tags: [
+          "App access requests",
           "Approval rules",
           "Approvals",
           "Apps",
@@ -39,6 +40,7 @@ export default defineConfig({
           "People",
           "Reactions",
           "Routines",
+          "Saved logins",
           "Shared use",
           "Skills",
           "Tasks",

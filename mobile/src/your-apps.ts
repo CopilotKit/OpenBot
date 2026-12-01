@@ -16,14 +16,17 @@ import type {
   Connection,
 } from "./api/generated/model";
 import { getAppsSetting } from "./api/generated/organization-settings/organization-settings";
+import { getPerson } from "./api/generated/people/people";
 import {
   type AppToAdd,
   addsApps,
   appsToAdd,
-  phoneConnects,
+  type ReturnTo,
+  returnToFor,
   type YourApp,
   yourApps,
 } from "./connect-app";
+import { requestedApps } from "./directory";
 
 /** Every connection the person holds, page by page. */
 export function everyConnection(): Promise<Connection[]> {
@@ -36,12 +39,26 @@ export function everyConnection(): Promise<Connection[]> {
 export type YourConnections = {
   apps: YourApp[];
   setup: AppSetup;
-  /** Whether the phone may connect an app here (`mobileConnections`). */
-  phoneConnects: boolean;
+  /** Where an app's sign-in sends the browser back to (src/connect-app.ts `returnToFor`). */
+  returnTo: ReturnTo;
   /** The catalogue's apps the person can add and connect in one press; empty where they can't add apps. */
   toAdd: AppToAdd[];
   /** Whether the organization's apps are locked down, so only an admin adds one. */
   lockedDown: boolean;
+  /**
+   * Whether the person adds an app from the directory or by its address, as the web app's `mayAddApps` and apps-open
+   * rule decide it: anybody on a personal OpenBot, an organization's owner or admin, and anybody while its apps are open.
+   * Anybody else asks an admin for a directory app.
+   */
+  mayAdd: boolean;
+  /** Whether the person may give a server's key when adding it: a personal OpenBot's one person, or an admin. */
+  mayGiveKey: boolean;
+  /** Whether this is a personal OpenBot (OpenBot Desktop's), whose one person is its admin. */
+  personal: boolean;
+  /** Whether this OpenBot has a directory of more apps to search and browse (Composio or Arcade). */
+  directoryAvailable: boolean;
+  /** The directory apps the person already asked an admin for, by slug. Empty for somebody who adds apps. */
+  requested: Set<string>;
 };
 
 /**
@@ -49,7 +66,7 @@ export type YourConnections = {
  * person's connections would say Connect over accounts they already have.
  */
 export async function loadYourConnections(): Promise<YourConnections> {
-  const [apps, catalogue, setup, connections, deployment, appsSetting] =
+  const [apps, catalogue, setup, connections, deployment, appsSetting, person] =
     await Promise.all([
       everyPage(
         (page) => listApps(ORGANIZATION_ID, page),
@@ -67,14 +84,20 @@ export async function loadYourConnections(): Promise<YourConnections> {
       // Whether anybody may add an app in the press that connects it: the organization's switch. Unread, nobody is
       // offered what the server might refuse.
       getAppsSetting(ORGANIZATION_ID).catch(() => undefined),
+      // The person's role here, for who adds apps. Unread, they are taken as a member.
+      getPerson(ORGANIZATION_ID, ME).catch(() => undefined),
     ]);
   const edition = deployment?.edition;
   const lockedDown = edition === "personal" ? false : appsSetting?.lockedDown;
   const added = new Set(apps.map((app) => app.id));
+  const role = person?.person.role;
+  const admin = role === "owner" || role === "admin";
+  const mayGiveKey = edition === "personal" || admin;
+  const mayAdd = mayGiveKey || lockedDown === false;
   return {
     apps: yourApps({ apps, catalogue, setup, connections }),
     setup,
-    phoneConnects: phoneConnects(deployment),
+    returnTo: returnToFor(deployment),
     toAdd: addsApps(edition, lockedDown)
       ? appsToAdd(
           catalogue.filter(
@@ -84,5 +107,14 @@ export async function loadYourConnections(): Promise<YourConnections> {
         )
       : [],
     lockedDown: lockedDown !== false,
+    mayAdd,
+    mayGiveKey,
+    personal: edition === "personal",
+    directoryAvailable: setup.directoryAvailable,
+    // Only somebody who asks for apps has requests to show.
+    requested:
+      mayAdd || !setup.directoryAvailable
+        ? new Set()
+        : await requestedApps().catch(() => new Set<string>()),
   };
 }

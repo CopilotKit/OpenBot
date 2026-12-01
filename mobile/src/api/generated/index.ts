@@ -1,3 +1,4 @@
+export * from "./app-access-requests/app-access-requests";
 export * from "./approval-rules/approval-rules";
 export * from "./approvals/approvals";
 export * from "./apps/apps";
@@ -19,6 +20,7 @@ export * from "./organizations/organizations";
 export * from "./people/people";
 export * from "./reactions/reactions";
 export * from "./routines/routines";
+export * from "./saved-logins/saved-logins";
 export * from "./shared-use/shared-use";
 export * from "./skills/skills";
 export * from "./tasks/tasks";
