@@ -1,4 +1,3 @@
-import { IconTrash } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
@@ -6,6 +5,7 @@ import {
   hasConnection,
   setupLink,
 } from "@/components/bot-profile/setup-fields";
+import { IconTrash } from "@/components/icons";
 import {
   PageCard,
   PageRows,
