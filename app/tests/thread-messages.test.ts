@@ -573,6 +573,28 @@ describe("reading only what is new", () => {
     );
   });
 
+  test("what is known with an unreadable message in it is read again whole", async () => {
+    await answering({ messages: [] }, async (asked) => {
+      await readThreadMessages("thread-1", "agent-1", {
+        known,
+        knownUnreadable: 1,
+      });
+
+      expect(asked[0]?.searchParams.has("after")).toBe(false);
+    });
+  });
+
+  test("what is known with nothing unreadable in it asks after the anchor", async () => {
+    await answering({ messages: [] }, async (asked) => {
+      await readThreadMessages("thread-1", "agent-1", {
+        known,
+        knownUnreadable: 0,
+      });
+
+      expect(asked[0]?.searchParams.get("after")).toBe("a1");
+    });
+  });
+
   test("without what is known, nothing is asked after", async () => {
     await answering({ messages: [] }, async (asked) => {
       await readThreadMessages("thread-1", "agent-1");

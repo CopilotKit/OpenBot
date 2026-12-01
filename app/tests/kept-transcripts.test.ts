@@ -30,10 +30,17 @@ describe("keptTranscript", () => {
   test("gives back what was kept for the thread", () => {
     keepTranscript("thread-a", [turn("1"), turn("2")]);
 
-    expect(keptTranscript("thread-a")?.map((message) => message.id)).toEqual([
-      "1",
-      "2",
-    ]);
+    expect(
+      keptTranscript("thread-a")?.messages.map((message) => message.id),
+    ).toEqual(["1", "2"]);
+  });
+
+  test("gives back how many of its messages could not be read", () => {
+    keepTranscript("thread-a", [turn("1")], { unreadable: 2 });
+    keepTranscript("thread-b", [turn("1")]);
+
+    expect(keptTranscript("thread-a")?.unreadable).toBe(2);
+    expect(keptTranscript("thread-b")?.unreadable).toBe(0);
   });
 
   test("has nothing for a thread never kept", () => {
@@ -45,7 +52,7 @@ describe("keptTranscript", () => {
     keepTranscript("thread-a", live);
     live.push(turn("2"));
 
-    expect(keptTranscript("thread-a")?.length).toBe(1);
+    expect(keptTranscript("thread-a")?.messages.length).toBe(1);
   });
 
   test("an empty transcript is not kept, and forgets the one kept before", () => {
@@ -108,7 +115,7 @@ describe("keptTranscript", () => {
   test("a conversation opened before a sign-out is not kept as it closes after it", () => {
     const openedIn = transcriptEra();
     forgetTranscripts();
-    keepTranscript("thread-a", [turn("1")], openedIn);
+    keepTranscript("thread-a", [turn("1")], { openedIn });
 
     expect(keptTranscript("thread-a")).toBeNull();
   });
@@ -116,7 +123,7 @@ describe("keptTranscript", () => {
   test("a conversation opened after a sign-out is kept", () => {
     forgetTranscripts();
     const openedIn = transcriptEra();
-    keepTranscript("thread-a", [turn("1")], openedIn);
+    keepTranscript("thread-a", [turn("1")], { openedIn });
 
     expect(keptTranscript("thread-a")).not.toBeNull();
   });
@@ -125,7 +132,7 @@ describe("keptTranscript", () => {
     setCurrentOrganization("org-1");
     const openedIn = transcriptEra();
     setCurrentOrganization("org-2");
-    keepTranscript("thread-a", [turn("1")], openedIn);
+    keepTranscript("thread-a", [turn("1")], { openedIn });
 
     expect(keptTranscript("thread-a")).toBeNull();
   });

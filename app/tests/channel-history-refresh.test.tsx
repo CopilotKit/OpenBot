@@ -1586,3 +1586,30 @@ test("a conversation open while everything kept is let go is not kept as it clos
   await act(async () => answer(stored([initial])));
   expect(await view.findByText("Stored opening")).toBeTruthy();
 });
+
+/*
+ * THE NOTICE OF AN UNREADABLE MESSAGE STAYS ON REOPEN. A read after the anchor counts only what
+ * follows it, and the kept copy holds only the readable messages, so a message before the anchor that
+ * could not be read went uncounted and the notice under the history went with it. A conversation
+ * kept with any unreadable message reads its whole history again, which counts them.
+ */
+test("a conversation with an unreadable message still says so when it is opened again", async () => {
+  forgetTranscripts();
+  const whole = async () => stored([initial, broken, local]);
+  const first = mounting(whole);
+  await first.findByText(oneHole);
+  first.unmount();
+
+  const view = mounting(async () =>
+    historyAsked.at(-1)?.searchParams.has("after")
+      ? NativeResponse.json({
+          messages: [local, fresh],
+          after: { messageId: initial.id, found: true },
+        })
+      : stored([initial, broken, local, fresh]),
+  );
+
+  expect(await view.findByText("Fresh stored reply")).toBeTruthy();
+  expect(await view.findByText(oneHole)).toBeTruthy();
+  expect(historyAsked[0]?.searchParams.has("after")).toBe(false);
+});

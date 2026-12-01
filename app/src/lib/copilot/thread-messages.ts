@@ -129,6 +129,13 @@ type ReadThreadMessagesOptions = {
    * history is read.
    */
   known?: readonly Message[] | null;
+  /**
+   * How many of the stored messages behind `known` could not be read. Above zero, the whole history
+   * is read, as without `known`: a read after the anchor counts only the unreadable messages after
+   * it, and which turn the others were in is not known, so adding the two could count one twice.
+   * Conversations with an unreadable message are few, so reading them whole costs little.
+   */
+  knownUnreadable?: number;
 };
 
 /** One request for a thread's stored messages. Never rejects: a failure is unavailable history. */
@@ -418,7 +425,10 @@ export async function readThreadMessages(
   const deadlineMs = options.deadlineMs ?? THREAD_MESSAGES_DEADLINE_MS;
   const ceilingMs = options.ceilingMs ?? HISTORY_READ_CEILING_MS;
   // Only what is newer than the history this screen already has, when it has any (`historyAnchor`).
-  const anchor = options.known ? historyAnchor(options.known) : null;
+  const anchor =
+    options.known && !(options.knownUnreadable ?? 0)
+      ? historyAnchor(options.known)
+      : null;
   const read = options.share
     ? sharedRead(options.share, threadId, agentId, {
         ceilingMs,
