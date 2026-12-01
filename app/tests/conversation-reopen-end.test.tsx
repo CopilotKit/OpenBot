@@ -870,9 +870,11 @@ async function restingPlace(page: Page): Promise<Place> {
   }
 }
 
-/** The view at rest at the end of the conversation. */
-async function expectAtTheEnd(page: Page) {
-  expect(await restingPlace(page)).toEqual(AT_THE_END);
+/** The view at rest at the end of the conversation, photographed at rest as `step` (see `shoot`). */
+async function expectAtTheEnd(page: Page, step: string) {
+  const place = await restingPlace(page);
+  await shoot(page, step);
+  expect(place).toEqual(AT_THE_END);
 }
 
 /** The words the long conversation ends on now: see `longThread`. */
@@ -956,8 +958,7 @@ describe.skipIf(!asked)("a long conversation opened again", () => {
       const page = await open(engine, "long-conversation");
       try {
         await settled(page);
-        await shoot(page, `loaded-${engine}`);
-        await expectAtTheEnd(page);
+        await expectAtTheEnd(page, `loaded-${engine}`);
       } finally {
         await page.close();
       }
@@ -973,8 +974,7 @@ describe.skipIf(!asked)("a long conversation opened again", () => {
           .waitFor({ timeout: 20_000 });
         await switchTo(page, "Quarter review");
         await settled(page);
-        await shoot(page, `first-open-${engine}`);
-        await expectAtTheEnd(page);
+        await expectAtTheEnd(page, `first-open-${engine}`);
       } finally {
         await page.close();
       }
@@ -993,8 +993,7 @@ describe.skipIf(!asked)("a long conversation opened again", () => {
       const page = await open(engine, "long-conversation");
       try {
         await settled(page);
-        await shoot(page, `loaded-read-behind-${engine}`);
-        await expectAtTheEnd(page);
+        await expectAtTheEnd(page, `loaded-read-behind-${engine}`);
       } finally {
         longThread.lagOnce = false;
         await page.close();
@@ -1007,14 +1006,13 @@ describe.skipIf(!asked)("a long conversation opened again", () => {
       const page = await open(engine, "long-conversation");
       try {
         await settled(page);
-        await expectAtTheEnd(page);
+        await expectAtTheEnd(page, `before-back-${engine}`);
         // What was kept is drawn at once, and the read follows.
         await awayAndBack(page);
         await settled(page);
         await sleep(READ_MS * 2);
         await still(page);
-        await shoot(page, `back-${engine}`);
-        await expectAtTheEnd(page);
+        await expectAtTheEnd(page, `back-${engine}`);
       } finally {
         await page.close();
       }
@@ -1030,7 +1028,7 @@ describe.skipIf(!asked)("a long conversation opened again", () => {
       const page = await open(engine, "long-conversation");
       try {
         await settled(page);
-        await expectAtTheEnd(page);
+        await expectAtTheEnd(page, `before-phone-turn-${engine}`);
         await switchTo(page, "Meeting notes");
         await page
           .getByText("Here are the notes from today.")
@@ -1040,8 +1038,7 @@ describe.skipIf(!asked)("a long conversation opened again", () => {
         await settled(page);
         await sleep(READ_MS * 2);
         await still(page);
-        await shoot(page, `back-phone-turn-${engine}`);
-        await expectAtTheEnd(page);
+        await expectAtTheEnd(page, `back-phone-turn-${engine}`);
       } finally {
         longThread.phone = false;
         await page.close();
