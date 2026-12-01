@@ -152,9 +152,9 @@ body {
   --text-base: 0.9375rem; /* 15px */
   --text-conversation: 0.9375rem; /* 15px */
   --text-conversation--line-height: 1.5;
-  /* The message box stays at 16px: iPhone Safari zooms the page into a field set any smaller. */
-  --text-composer: 1rem; /* 16px */
-  --text-composer--line-height: 1.5;
+  /* The message box on a touch screen: iPhone Safari zooms the page into a field under 16px. */
+  --text-composer-touch: 1rem; /* 16px */
+  --text-composer-touch--line-height: 1.5;
   --text-lg: 1.0546875rem; /* 16.875px */
   --text-xl: 1.171875rem; /* 18.75px */
   --text-2xl: 1.40625rem; /* 22.5px */

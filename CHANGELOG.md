@@ -59,8 +59,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   Drive file or Notion page was a small bordered pill; it is now underlined like any other link,
   with a small glyph for its kind in front. Screen readers still hear its kind.
 - **A conversation's text is 15px.** The person's messages and the Bot's replies are set at the
-  size the rest of the app's text uses, down from 16px. The message box stays at 16px, so an iPhone
-  doesn't zoom the page when it's tapped.
+  size the rest of the app's text uses, down from 16px, and so is the message box on a computer. On
+  a phone or a tablet the message box stays at 16px, so Safari doesn't zoom the page when it's
+  tapped.
 - **A Bot keeps a plan on a long job, and the person watches it fill in.** On a job of three or more
   steps, a Bot whose server offers the `update_plan` tool writes a short checklist and ticks it off
   as it goes. It is drawn as a quiet list under the question while the job runs, and folds with the
