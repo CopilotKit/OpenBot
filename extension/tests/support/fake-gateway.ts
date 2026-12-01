@@ -5,6 +5,7 @@
  * It mirrors what Intelligence v0.13.14 answers a trajectory client: the same limits, refusals,
  * acknowledgements and join errors, as a client sees them on the wire.
  */
+import { joinTokenFromProtocols } from "@openbot/shared/recorder-api";
 import type { ServerWebSocket } from "bun";
 
 const MAX_EVENT_BYTES = 16_384;
@@ -539,12 +540,19 @@ export async function startFakeGateway(
           refuseSocket = false;
           return new Response("forbidden", { status: 403 });
         }
-        const token = url.searchParams.get("join_token") ?? "";
+        // In the query, as the gateway takes it; or in the socket's subprotocols, as OpenBot takes it where it carries
+        // the socket on to the gateway itself (a pass with `joinTokenIn: "protocol"`), answering `phoenix`.
+        const offered = request.headers.get("sec-websocket-protocol");
+        const fromProtocol = joinTokenFromProtocols(offered);
+        const token = url.searchParams.get("join_token") ?? fromProtocol ?? "";
         const claims = tokens.get(token);
         tokens.delete(token); // one use, even when expired
         if (!claims || Date.now() > claims.expiresAt)
           return new Response("forbidden", { status: 403 });
         const upgraded = bunServer.upgrade(request, {
+          ...(offered
+            ? { headers: { "Sec-WebSocket-Protocol": "phoenix" } }
+            : {}),
           data: {
             claims: {
               trajectoryId: claims.trajectoryId,

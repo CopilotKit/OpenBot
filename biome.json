@@ -155,7 +155,8 @@
         "mobile/app/computer.tsx",
         "mobile/src/security-floor.ts",
         "extension/src/shared/openbot-client.ts",
-        "extension/src/main-world/network-hook.ts"
+        "extension/src/main-world/network-hook.ts",
+        "extension/src/offscreen/phoenix-session.ts"
       ],
       "linter": {
         "rules": {

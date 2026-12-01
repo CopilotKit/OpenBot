@@ -71,8 +71,12 @@ export type StreamerDeps = {
   /** The OpenBot this recording is sent through, as the Recorder was connected to it: a socket on its own address is
    * refused by OpenBot, and one anywhere else by the backend. */
   openbotUrl?: () => string | undefined;
-  /** Test seam. */
-  socketFactory?: (url: string, params: Record<string, string>) => PhoenixLike;
+  /** Test seam. `joinToken`: carried in the socket's subprotocols rather than in `params` (the pass's `joinTokenIn`). */
+  socketFactory?: (
+    url: string,
+    params: Record<string, string>,
+    options?: { joinToken?: string },
+  ) => PhoenixLike;
   /** Test seams: the clock the streamer measures windows and timestamps with, and its timers. */
   now?: () => number;
   timers?: Timers;
@@ -458,8 +462,11 @@ export async function createStreamer(
   const rolloverAt = deps.rolloverAt ?? TRAJECTORY_ROLLOVER_AT;
   const socketFactory =
     deps.socketFactory ??
-    ((url: string, params: Record<string, string>) =>
-      createPhoenixSession(url, params));
+    ((
+      url: string,
+      params: Record<string, string>,
+      options?: { joinToken?: string },
+    ) => createPhoenixSession(url, params, options));
   const { outbox } = deps;
   let allowedGatewayUrls = deps.allowedGatewayUrls;
 
@@ -1123,9 +1130,18 @@ export async function createStreamer(
   };
 
   const open = (lane: Lane, conn: Connection, grant: TrajectoryGrant) => {
-    const socket = socketFactory(grant.realtime.clientUrl, {
-      join_token: grant.joinToken,
-    });
+    // Where OpenBot carries the socket on itself it reads the token from the socket's subprotocols, and the address,
+    // which a load balancer in front of it logs, holds none of it. Anywhere else the gateway reads it from the query.
+    const socket =
+      grant.realtime.joinTokenIn === "protocol"
+        ? socketFactory(
+            grant.realtime.clientUrl,
+            {},
+            { joinToken: grant.joinToken },
+          )
+        : socketFactory(grant.realtime.clientUrl, {
+            join_token: grant.joinToken,
+          });
     conn.socket = socket;
     conn.socketRefs.push(
       socket.onOpen(() => {

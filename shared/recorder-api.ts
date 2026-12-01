@@ -127,8 +127,64 @@ export function joinedLearningContainer(
 export type RecorderLearningResponse = { learning: LearningSpaceState };
 export type TrajectoryGrant = {
   joinToken: string;
-  realtime: { clientUrl: string; topic: string };
+  realtime: {
+    clientUrl: string;
+    topic: string;
+    /**
+     * Where the socket carries the join token. Absent: in its address's query (`join_token`), as the gateway itself
+     * takes it. `protocol`: in the socket's subprotocol list ({@link joinTokenProtocols}), which OpenBot reads where it
+     * carries the socket on to the gateway itself, so the token is never in an address that a load balancer in front
+     * of OpenBot writes to its access log. Only OpenBot says `protocol`, and only for a socket it carries; a Recorder
+     * that does not know the field puts the token in the query, which OpenBot still takes.
+     */
+    joinTokenIn?: "protocol";
+  };
 };
+
+/** The subprotocol that carries a join token: Phoenix's own name for a bearer token in a socket's protocols. */
+export const JOIN_TOKEN_PROTOCOL_PREFIX = "base64url.bearer.phx.";
+
+/**
+ * The subprotocols a socket offers to carry `joinToken` (`joinTokenIn: "protocol"`): `phoenix`, which the server
+ * answers with, and the token in base64url without padding. Base64url, not phoenix.js's own `btoa`, whose `+` and `/`
+ * a subprotocol may not hold.
+ */
+export function joinTokenProtocols(joinToken: string): string[] {
+  const bytes = new TextEncoder().encode(joinToken);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  const encoded = btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+  return ["phoenix", `${JOIN_TOKEN_PROTOCOL_PREFIX}${encoded}`];
+}
+
+/** The join token a socket's `Sec-WebSocket-Protocol` header carries ({@link joinTokenProtocols}), or null. */
+export function joinTokenFromProtocols(header: string | null): string | null {
+  if (!header) return null;
+  for (const offered of header.split(",")) {
+    const protocol = offered.trim();
+    if (!protocol.startsWith(JOIN_TOKEN_PROTOCOL_PREFIX)) continue;
+    const encoded = protocol.slice(JOIN_TOKEN_PROTOCOL_PREFIX.length);
+    if (!/^[A-Za-z0-9_-]+$/.test(encoded)) return null;
+    try {
+      const binary = atob(
+        encoded
+          .replace(/-/g, "+")
+          .replace(/_/g, "/")
+          .padEnd(Math.ceil(encoded.length / 4) * 4, "="),
+      );
+      const token = new TextDecoder("utf-8", { fatal: true }).decode(
+        Uint8Array.from(binary, (char) => char.charCodeAt(0)),
+      );
+      return token === "" ? null : token;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
 /**
  * A refusal as the Recorder reads it: the API's problem details (RFC 9457). `detail` is the sentence a person reads,
  * `code` the refusal's stable name (`RECORDER_SIGNED_OUT`, `RECORDER_AUTHORITY_UNAVAILABLE`), and `reason` why a

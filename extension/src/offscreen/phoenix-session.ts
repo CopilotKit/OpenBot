@@ -1,3 +1,4 @@
+import { joinTokenProtocols } from "@openbot/shared/recorder-api";
 import { type Channel, Socket } from "phoenix";
 
 /** The part of phoenix.js's Push the streamer uses. */
@@ -39,6 +40,16 @@ export const PHOENIX_TIMEOUT_MS = 10_000;
 
 type Transport = new (endpoint: string, protocols?: string[]) => object;
 
+/** `base`, opened with `joinToken` in its subprotocols whatever phoenix.js asks for. */
+function carrying(joinToken: string, base: Transport): Transport {
+  const protocols = joinTokenProtocols(joinToken);
+  return class extends base {
+    constructor(endpoint: string) {
+      super(endpoint, protocols);
+    }
+  };
+}
+
 function wrapChannel(channel: Channel): ChannelLike {
   return {
     join: (timeoutMs) => channel.join(timeoutMs),
@@ -56,16 +67,23 @@ function wrapChannel(channel: Channel): ChannelLike {
   };
 }
 
-/** A phoenix.js Socket for one capture pass: `<url>/websocket?join_token=...&vsn=2.0.0`. `transport` is a test seam. */
+/**
+ * A phoenix.js Socket for one capture pass: `<url>/websocket?join_token=...&vsn=2.0.0`, or, given `joinToken`, the
+ * token in the socket's subprotocols (`joinTokenProtocols`) and nothing of it in the address. phoenix.js's own
+ * `authToken` would do the same with `btoa`, whose `+` and `/` a subprotocol may not hold. `transport` is a test seam.
+ */
 export function createPhoenixSession(
   url: string,
   params: Record<string, string>,
-  options: { transport?: Transport } = {},
+  options: { transport?: Transport; joinToken?: string } = {},
 ): PhoenixLike {
+  const transport: Transport | undefined = options.joinToken
+    ? carrying(options.joinToken, options.transport ?? WebSocket)
+    : options.transport;
   const socket = new Socket(url, {
     params,
     timeout: PHOENIX_TIMEOUT_MS,
-    ...(options.transport ? { transport: options.transport } : {}),
+    ...(transport ? { transport } : {}),
   });
   return {
     get connect() {

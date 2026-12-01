@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
+  joinTokenFromProtocols,
+  joinTokenProtocols,
   RECORDER_SIGNED_OUT,
   type TrajectoryGrant,
 } from "@openbot/shared/recorder-api";
@@ -244,6 +246,10 @@ type Harness = {
   factoryCalls: number;
   sockets: WebSocket[];
   socketUrls: string[];
+  /** The subprotocols each socket offered, in order (empty: none). */
+  socketProtocols: string[][];
+  /** What the passes say of where the socket carries its token (`TrajectoryGrant.realtime.joinTokenIn`). */
+  joinTokenIn: "protocol" | undefined;
   statuses: { at: number; status: StreamerStatus }[];
   kept: KeptReport[];
   signedOut: string[];
@@ -313,6 +319,8 @@ async function setup(options: { eventCap?: number } = {}): Promise<Harness> {
     factoryCalls: 0,
     sockets: [],
     socketUrls: [],
+    socketProtocols: [],
+    joinTokenIn: undefined,
     statuses: [],
     kept: [],
     signedOut: [],
@@ -333,6 +341,13 @@ async function setup(options: { eventCap?: number } = {}): Promise<Harness> {
           super(url, protocols);
           h.sockets.push(this);
           h.socketUrls.push(String(url));
+          h.socketProtocols.push(
+            protocols === undefined
+              ? []
+              : typeof protocols === "string"
+                ? [protocols]
+                : protocols,
+          );
         }
       }
       return {
@@ -349,6 +364,7 @@ async function setup(options: { eventCap?: number } = {}): Promise<Harness> {
             realtime: {
               clientUrl: `${gateway.url}/client`,
               topic: `trajectory:${trajectoryId}`,
+              ...(h.joinTokenIn ? { joinTokenIn: h.joinTokenIn } : {}),
             },
           };
         },
@@ -364,11 +380,18 @@ async function setup(options: { eventCap?: number } = {}): Promise<Harness> {
         onSignedOut: (reason: string) => h.signedOut.push(reason),
         onKept: (kept: KeptReport) => h.kept.push(kept),
         randomUUID: () => crypto.randomUUID(),
-        socketFactory: (url: string, params: Record<string, string>) => {
+        socketFactory: (
+          url: string,
+          params: Record<string, string>,
+          options?: { joinToken?: string },
+        ) => {
           h.factoryCalls += 1;
           return (
             h.scripted.shift() ??
-            createPhoenixSession(url, params, { transport: CountingWebSocket })
+            createPhoenixSession(url, params, {
+              transport: CountingWebSocket,
+              ...options,
+            })
           );
         },
         now: clock.now,
@@ -532,6 +555,49 @@ describe("streamer", () => {
     expect(h.grants).toHaveLength(2);
     expect(new Set(h.tokens).size).toBe(2);
     expect(clicks(h.stored(h.trajectoryId))).toEqual(range(20));
+  });
+
+  /*
+   * The join token went in the socket's address (`?join_token=`), and on OpenBot Cloud the load balancer in front of
+   * OpenBot writes every request's address, query included, to its access log: each capture pass's token sat there for
+   * the log's 90 days. A token works once and for 30 s, so the ones there were spent, but a credential is still not
+   * something to write to a log. Where OpenBot carries the socket on itself, its pass says so, and the token goes in the
+   * socket's subprotocols, which no access log writes.
+   */
+  test("a pass that takes its token in the socket's protocols keeps it out of every socket's address, through reconnects", async () => {
+    const h = await setup();
+    h.joinTokenIn = "protocol";
+    const s = await h.start();
+    await started(h);
+    for (let i = 0; i < 10; i++) s.push(click(i));
+    await until(() => h.stored(h.trajectoryId).length === 12, "the first ten");
+    h.gateway.dropConnections();
+    for (let i = 10; i < 20; i++) s.push(click(i));
+    await until(() => h.stored(h.trajectoryId).length === 22, "the second ten");
+    expect(clicks(h.stored(h.trajectoryId))).toEqual(range(20));
+    expect(h.tokens).toHaveLength(2);
+    expect(h.socketUrls).toHaveLength(2);
+    for (const [index, url] of h.socketUrls.entries()) {
+      const token = h.tokens[index] ?? "";
+      expect(url).not.toContain(token);
+      expect(new URL(url).searchParams.has("join_token")).toBe(false);
+      expect(h.socketProtocols[index]).toEqual(joinTokenProtocols(token));
+      expect(
+        joinTokenFromProtocols(h.socketProtocols[index]?.join(", ") ?? null),
+      ).toBe(token);
+    }
+  });
+
+  test("a pass that says nothing of where its token goes puts it in the query, as every gateway takes it", async () => {
+    const h = await setup();
+    const s = await h.start();
+    await started(h);
+    s.push(click(0));
+    await until(() => h.stored(h.trajectoryId).length === 3, "the click");
+    expect(
+      h.socketUrls.map((url) => new URL(url).searchParams.get("join_token")),
+    ).toEqual(h.tokens);
+    expect(h.socketProtocols).toEqual([[]]);
   });
 
   test("an unacknowledged batch is resent and stored once", async () => {
