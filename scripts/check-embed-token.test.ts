@@ -64,6 +64,58 @@ describe("checkEmbedToken", () => {
     expect(lines.at(-1)).toContain(JTI_NOTE);
   });
 
+  test("reads the email from the claim --claim-email names, and refuses it without the flag", async () => {
+    const token = await signEmbedToken(key, {
+      email: undefined,
+      upn: "ada@example.com",
+    });
+    const named = await run([
+      ...flags(),
+      "--claim-email",
+      "upn",
+      "--token",
+      token,
+    ]);
+    expect(named.code).toBe(0);
+    expect(named.text).toContain("email: ada@example.com");
+    const unnamed = await run([...flags(), "--token", token]);
+    expect(unnamed.code).toBe(1);
+    expect(unnamed.text).toContain("email");
+  });
+
+  test("reads the name, organization and role from the claims the flags name", async () => {
+    const token = await signEmbedToken(key, {
+      org: undefined,
+      role: undefined,
+      tenant: { id: "org-2", name: "Other Org" },
+      groupRole: "admin",
+    });
+    const { code, text } = await run([
+      ...flags(),
+      "--claim-name",
+      "displayName",
+      "--claim-org",
+      "tenant",
+      "--claim-role",
+      "groupRole",
+      "--token",
+      token,
+    ]);
+    expect(code).toBe(0);
+    expect(text).toContain("org: org-2 (Other Org)");
+    expect(text).toContain("role: admin");
+  });
+
+  test("keys that cannot be fetched exit 2: the check could not run", async () => {
+    const token = await signEmbedToken(key);
+    const { code } = await run([
+      ...flags({ jwks: "http://127.0.0.1:1/.well-known/jwks.json" }),
+      "--token",
+      token,
+    ]);
+    expect(code).toBe(2);
+  });
+
   test("says org is none when the token has no organization", async () => {
     const token = await signEmbedToken(key, { org: undefined });
     const { code, text } = await run([...flags(), "--token", token]);

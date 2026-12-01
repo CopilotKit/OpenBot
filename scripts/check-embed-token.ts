@@ -2,11 +2,15 @@
  * Tells a host's engineers whether OpenBot would accept a sign-in token they signed.
  *
  *   bun scripts/check-embed-token.ts --jwks <url> --issuer <iss> --audience <aud> [--token <jwt>]
+ *     [--claim-email <name>] [--claim-name <name>] [--claim-org <name>] [--claim-role <name>]
  *
- * Without `--token` the token is read from stdin. It uses the same signature and claims checker the
+ * Without `--token` the token is read from stdin. The `--claim-*` flags name the claims that carry
+ * each field, as `OPENBOT_EMBED_CLAIM_*` does on the server; each defaults to the field's own name. It uses the same signature and claims checker the
  * server does, but a pass here is not a promise: at sign-in the server also enforces single-use jti,
  * allowed email domains, revocation and organization rules. Usage errors and unexpected failures go
- * to stderr. Exit code: 0 accepted, 1 refused, 2 usage error or the check could not run.
+ * to stderr. Exit code: 0 accepted, 1 refused, 2 usage error or the check could not run (including
+ * when the issuer's keys could not be fetched, `EMBED_KEYS_UNAVAILABLE`: that says nothing about the
+ * token).
  */
 
 import { parseArgs } from "node:util";
@@ -26,7 +30,7 @@ export type CheckIo = {
 };
 
 const USAGE =
-  "Usage: bun scripts/check-embed-token.ts --jwks <url> --issuer <iss> --audience <aud> [--token <jwt>]";
+  "Usage: bun scripts/check-embed-token.ts --jwks <url> --issuer <iss> --audience <aud> [--token <jwt>] [--claim-email <name>] [--claim-name <name>] [--claim-org <name>] [--claim-role <name>]";
 
 const JTI_NOTE =
   "Not checked here: whether this token's jti was already used. OpenBot accepts each jti once at sign-in; reuse a token only as a bearer.";
@@ -56,6 +60,10 @@ export async function checkEmbedToken(
     issuer?: string;
     audience?: string;
     token?: string;
+    "claim-email"?: string;
+    "claim-name"?: string;
+    "claim-org"?: string;
+    "claim-role"?: string;
   };
   try {
     values = parseArgs({
@@ -65,6 +73,10 @@ export async function checkEmbedToken(
         issuer: { type: "string" },
         audience: { type: "string" },
         token: { type: "string" },
+        "claim-email": { type: "string" },
+        "claim-name": { type: "string" },
+        "claim-org": { type: "string" },
+        "claim-role": { type: "string" },
       },
       strict: true,
     }).values;
@@ -94,6 +106,13 @@ export async function checkEmbedToken(
       issuer,
       audience,
       keys: remoteEmbedKeys(url),
+      // The claim names the server may be configured with (OPENBOT_EMBED_CLAIM_*); unset, the defaults.
+      claims: {
+        email: values["claim-email"],
+        name: values["claim-name"],
+        org: values["claim-org"],
+        role: values["claim-role"],
+      },
     });
     const secondsLeft = Math.round(
       (claims.expiresAt.getTime() - Date.now()) / 1000,
@@ -117,7 +136,14 @@ export async function checkEmbedToken(
       return 2;
     }
     for (const problem of error.problems) io.out(problem.message);
-    code = 1;
+    // The keys could not be read: nothing was learned about the token, so the check did not run.
+    code =
+      error.problems.length > 0 &&
+      error.problems.every(
+        (problem) => problem.code === "EMBED_KEYS_UNAVAILABLE",
+      )
+        ? 2
+        : 1;
   }
   io.out(JTI_NOTE);
   return code;
