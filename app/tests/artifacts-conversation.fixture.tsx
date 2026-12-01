@@ -33,8 +33,13 @@ import { queryClient } from "@/query-client";
 import {
   ARTIFACTS_HOST,
   DASHBOARD_ID,
+  DECK_ID,
+  DIAGRAM_ID,
   PAGE_ID,
+  PAGE_LATER_ID,
+  PAGE_MAKING_ID,
   PLAN_ID,
+  SHEET_ID,
 } from "./artifacts-api";
 
 /**
@@ -85,6 +90,41 @@ const ANSWERS: { args: unknown; result: string }[] = [
     result: JSON.stringify({
       ok: true,
       artifact: ref(PAGE_ID, "Pricing calculator", "page", 1),
+    }),
+  },
+  {
+    args: { kind: "slides", title: "Board update, November" },
+    result: JSON.stringify({
+      ok: true,
+      artifact: ref(DECK_ID, "Board update, November", "slides", 1),
+    }),
+  },
+  {
+    args: { kind: "sheet", title: "Hiring tracker" },
+    result: JSON.stringify({
+      ok: true,
+      artifact: ref(SHEET_ID, "Hiring tracker", "sheet", 1),
+    }),
+  },
+  {
+    args: { kind: "diagram", title: "Signup flow" },
+    result: JSON.stringify({
+      ok: true,
+      artifact: ref(DIAGRAM_ID, "Signup flow", "diagram", 1),
+    }),
+  },
+  {
+    args: { kind: "page", title: "Mortgage calculator" },
+    result: JSON.stringify({
+      ok: true,
+      artifact: ref(PAGE_MAKING_ID, "Mortgage calculator", "page", 1),
+    }),
+  },
+  {
+    args: { kind: "page", title: "Launch countdown" },
+    result: JSON.stringify({
+      ok: true,
+      artifact: ref(PAGE_LATER_ID, "Launch countdown", "page", 1),
     }),
   },
 ];
@@ -202,6 +242,17 @@ function Conversation() {
             <BotSays>Both are ready.</BotSays>
             <Card index={2} />
             <Card index={3} />
+            <YouSay>
+              Now the board deck, the hiring tracker and the signup flow.
+            </YouSay>
+            <BotSays>Here they are.</BotSays>
+            <Card index={4} />
+            <Card index={5} />
+            <Card index={6} />
+            <YouSay>And a mortgage calculator, and a launch countdown.</YouSay>
+            <BotSays>Both pages are built.</BotSays>
+            <Card index={7} />
+            <Card index={8} />
           </div>
         </div>
       </div>

@@ -803,6 +803,21 @@ export const getArtifactContentResponseVersionBytesMin = 0;
 
 export const getArtifactContentResponseContentUrlMax = 4096;
 
+export const getArtifactContentResponseThumbnailOneLightSha256RegExp =
+  new RegExp("^[0-9a-f]{64}$");
+export const getArtifactContentResponseThumbnailOneLightBytesMin = 0;
+
+export const getArtifactContentResponseThumbnailOneLightRefRegExp = new RegExp(
+  "^asset:[0-9a-f]{64}$",
+);
+export const getArtifactContentResponseThumbnailOneDarkSha256RegExp =
+  new RegExp("^[0-9a-f]{64}$");
+export const getArtifactContentResponseThumbnailOneDarkBytesMin = 0;
+
+export const getArtifactContentResponseThumbnailOneDarkRefRegExp = new RegExp(
+  "^asset:[0-9a-f]{64}$",
+);
+
 export const GetArtifactContentResponse = zod
   .object({
     artifactId: zod.string(),
@@ -889,6 +904,80 @@ export const GetArtifactContentResponse = zod
       .nullish()
       .describe(
         "Where a page artifact's page runs, sandboxed, on the artifacts host: the address to frame, with a signed ticket of a few minutes naming the caller (the app's own session never reaches the artifacts host). Read it again for a fresh ticket rather than keeping it. Null for a typed kind, which OpenBot draws with its own components, and where this OpenBot has no artifacts host.",
+      ),
+    thumbnail: zod
+      .union([
+        zod
+          .object({
+            width: zod
+              .int()
+              .min(1)
+              .describe("Each picture's width, in pixels."),
+            height: zod
+              .int()
+              .min(1)
+              .describe("Each picture's height, in pixels."),
+            light: zod
+              .object({
+                sha256: zod
+                  .string()
+                  .regex(
+                    getArtifactContentResponseThumbnailOneLightSha256RegExp,
+                  ),
+                contentType: zod
+                  .string()
+                  .describe("The type it was uploaded as."),
+                bytes: zod
+                  .int()
+                  .min(getArtifactContentResponseThumbnailOneLightBytesMin),
+                url: zod
+                  .string()
+                  .describe("Its address here (downloadArtifactAsset)."),
+                ref: zod
+                  .string()
+                  .regex(getArtifactContentResponseThumbnailOneLightRefRegExp)
+                  .describe(
+                    "How content names it: asset: and its SHA-256. A renderer turns a ref into the address of this artifact's asset wherever it shows the artifact, so content never holds an address and a duplicate or a moved artifact keeps its files.",
+                  ),
+              })
+              .describe(
+                "A file an artifact uses, stored by the SHA-256 of its bytes.",
+              ),
+            dark: zod
+              .object({
+                sha256: zod
+                  .string()
+                  .regex(
+                    getArtifactContentResponseThumbnailOneDarkSha256RegExp,
+                  ),
+                contentType: zod
+                  .string()
+                  .describe("The type it was uploaded as."),
+                bytes: zod
+                  .int()
+                  .min(getArtifactContentResponseThumbnailOneDarkBytesMin),
+                url: zod
+                  .string()
+                  .describe("Its address here (downloadArtifactAsset)."),
+                ref: zod
+                  .string()
+                  .regex(getArtifactContentResponseThumbnailOneDarkRefRegExp)
+                  .describe(
+                    "How content names it: asset: and its SHA-256. A renderer turns a ref into the address of this artifact's asset wherever it shows the artifact, so content never holds an address and a duplicate or a moved artifact keeps its files.",
+                  ),
+              })
+              .describe(
+                "A file an artifact uses, stored by the SHA-256 of its bytes.",
+              ),
+          })
+          .describe(
+            "A still picture of one version of a page: the top of the page as a 1280 by 720 screen shows it, once in OpenBot's light look and once in its dark one. Each is a file of the artifact, stored by the SHA-256 of its bytes and read with downloadArtifactAsset, so only somebody who can open the artifact can read it. A version never changes, so neither does its picture.",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "For a page, a still picture of this version, to show where the page itself isn't run (a card, a list). Null while the picture is being made after a save, where this OpenBot can't draw pictures, and for a typed kind, which OpenBot draws with its own components. Absent from servers that don't make pictures.",
       ),
   })
   .describe("One version of an artifact and its content.");
@@ -2009,6 +2098,21 @@ export const getArtifactVersionResponseVersionBytesMin = 0;
 
 export const getArtifactVersionResponseContentUrlMax = 4096;
 
+export const getArtifactVersionResponseThumbnailOneLightSha256RegExp =
+  new RegExp("^[0-9a-f]{64}$");
+export const getArtifactVersionResponseThumbnailOneLightBytesMin = 0;
+
+export const getArtifactVersionResponseThumbnailOneLightRefRegExp = new RegExp(
+  "^asset:[0-9a-f]{64}$",
+);
+export const getArtifactVersionResponseThumbnailOneDarkSha256RegExp =
+  new RegExp("^[0-9a-f]{64}$");
+export const getArtifactVersionResponseThumbnailOneDarkBytesMin = 0;
+
+export const getArtifactVersionResponseThumbnailOneDarkRefRegExp = new RegExp(
+  "^asset:[0-9a-f]{64}$",
+);
+
 export const GetArtifactVersionResponse = zod
   .object({
     artifactId: zod.string(),
@@ -2095,6 +2199,80 @@ export const GetArtifactVersionResponse = zod
       .nullish()
       .describe(
         "Where a page artifact's page runs, sandboxed, on the artifacts host: the address to frame, with a signed ticket of a few minutes naming the caller (the app's own session never reaches the artifacts host). Read it again for a fresh ticket rather than keeping it. Null for a typed kind, which OpenBot draws with its own components, and where this OpenBot has no artifacts host.",
+      ),
+    thumbnail: zod
+      .union([
+        zod
+          .object({
+            width: zod
+              .int()
+              .min(1)
+              .describe("Each picture's width, in pixels."),
+            height: zod
+              .int()
+              .min(1)
+              .describe("Each picture's height, in pixels."),
+            light: zod
+              .object({
+                sha256: zod
+                  .string()
+                  .regex(
+                    getArtifactVersionResponseThumbnailOneLightSha256RegExp,
+                  ),
+                contentType: zod
+                  .string()
+                  .describe("The type it was uploaded as."),
+                bytes: zod
+                  .int()
+                  .min(getArtifactVersionResponseThumbnailOneLightBytesMin),
+                url: zod
+                  .string()
+                  .describe("Its address here (downloadArtifactAsset)."),
+                ref: zod
+                  .string()
+                  .regex(getArtifactVersionResponseThumbnailOneLightRefRegExp)
+                  .describe(
+                    "How content names it: asset: and its SHA-256. A renderer turns a ref into the address of this artifact's asset wherever it shows the artifact, so content never holds an address and a duplicate or a moved artifact keeps its files.",
+                  ),
+              })
+              .describe(
+                "A file an artifact uses, stored by the SHA-256 of its bytes.",
+              ),
+            dark: zod
+              .object({
+                sha256: zod
+                  .string()
+                  .regex(
+                    getArtifactVersionResponseThumbnailOneDarkSha256RegExp,
+                  ),
+                contentType: zod
+                  .string()
+                  .describe("The type it was uploaded as."),
+                bytes: zod
+                  .int()
+                  .min(getArtifactVersionResponseThumbnailOneDarkBytesMin),
+                url: zod
+                  .string()
+                  .describe("Its address here (downloadArtifactAsset)."),
+                ref: zod
+                  .string()
+                  .regex(getArtifactVersionResponseThumbnailOneDarkRefRegExp)
+                  .describe(
+                    "How content names it: asset: and its SHA-256. A renderer turns a ref into the address of this artifact's asset wherever it shows the artifact, so content never holds an address and a duplicate or a moved artifact keeps its files.",
+                  ),
+              })
+              .describe(
+                "A file an artifact uses, stored by the SHA-256 of its bytes.",
+              ),
+          })
+          .describe(
+            "A still picture of one version of a page: the top of the page as a 1280 by 720 screen shows it, once in OpenBot's light look and once in its dark one. Each is a file of the artifact, stored by the SHA-256 of its bytes and read with downloadArtifactAsset, so only somebody who can open the artifact can read it. A version never changes, so neither does its picture.",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "For a page, a still picture of this version, to show where the page itself isn't run (a card, a list). Null while the picture is being made after a save, where this OpenBot can't draw pictures, and for a typed kind, which OpenBot draws with its own components. Absent from servers that don't make pictures.",
       ),
   })
   .describe("One version of an artifact and its content.");

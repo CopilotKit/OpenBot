@@ -339,10 +339,13 @@ export function ScaledSlide({
   children,
   fitHeight = false,
   className,
+  frameClassName,
 }: {
   children: ReactNode;
   fitHeight?: boolean;
   className?: string;
+  /** For the box the slide fills exactly (its edge, its corners), not the room around it. */
+  frameClassName?: string;
 }) {
   const [measure, bounds] = useMeasure({ offsetSize: true });
   const scale = bounds.width
@@ -361,7 +364,7 @@ export function ScaledSlide({
       style={fitHeight ? undefined : { aspectRatio: "16 / 9" }}
     >
       <div
-        className="overflow-hidden"
+        className={cn("shrink-0 overflow-hidden", frameClassName)}
         style={{
           width: SLIDE_WIDTH * scale,
           height: SLIDE_HEIGHT * scale,
@@ -625,13 +628,19 @@ export function SlidesView({
 
   if (mode === "thumbnail") {
     const first = content.slides[0] as Slide;
+    // The whole first slide, drawn at its own 960 by 540 and scaled to fit the box it is given, so a
+    // card shorter than 16:9 shows all of it, title to last line, on the surface around it. Given no
+    // height, it is as tall as its width makes it.
     return (
       <div
-        className="overflow-hidden rounded-md ring-1 ring-border"
+        className="flex h-full items-center justify-center bg-muted p-3"
         data-kind="slides"
         data-mode="thumbnail"
       >
-        <ScaledSlide>
+        <ScaledSlide
+          fitHeight
+          frameClassName="rounded-sm shadow-sm ring-1 ring-border"
+        >
           <SlideCanvas
             content={content}
             index={0}
