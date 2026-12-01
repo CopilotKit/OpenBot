@@ -575,17 +575,25 @@ async fn answer(mut request: Request<Incoming>, shared: Arc<Shared>) -> Response
         upgrading,
         idempotent,
     };
+    // What can be sent again after a refused token: nothing, or a body held whole.
+    let again = match &body {
+        Outgoing::Empty => Some(Outgoing::Empty),
+        Outgoing::Whole(whole) => Some(Outgoing::Whole(whole.clone())),
+        Outgoing::Streamed(_) => None,
+    };
     let mut answered = match forward.send(&shared, access.as_deref(), body).await {
         Ok(answered) => answered,
         Err(error) => return unreachable(&shared, error),
     };
     // A 401 to a request that carried no sign-in is somebody else's refusal, and is handed back.
     if let (Some(access), true) = (access, answered.status() == StatusCode::UNAUTHORIZED) {
-        // The token was refused. A new one, and the request once more when it had no body to
-        // send again; a request with a body is answered as it was, and the next one is signed in.
+        // The token was refused. A new one, and the request once more when it had no body or
+        // holds its body whole (a write with an Idempotency-Key, sent again with the same key); a
+        // body that streamed is answered as it was, and the next request is signed in.
         match token(&shared, Some(access.clone())).await {
-            Ok(newer) if no_body && newer != access => {
-                answered = match forward.send(&shared, Some(&newer), Outgoing::Empty).await {
+            Ok(newer) if again.is_some() && newer != access => {
+                let again = again.unwrap_or(Outgoing::Empty);
+                answered = match forward.send(&shared, Some(&newer), again).await {
                     Ok(answered) => answered,
                     Err(error) => return unreachable(&shared, error),
                 };
@@ -1389,6 +1397,55 @@ mod tests {
         // And the next request needs no refresh.
         window.echo(window.get(ECHO));
         assert_eq!(refreshes(), 1);
+        assert!(rig.ended.lock().unwrap().is_empty());
+    }
+
+    /**
+    The same for a write that is safe to send twice: one with an Idempotency-Key whose body the
+    relay holds whole. Refused for a token that ran out, it goes again once with the new token,
+    the same body and the same key, and the page sees only the answer. A write without the key,
+    or one whose body streams, is still answered as it was.
+
+    Before: such a write failed on the stale token's 401, and the page showed the person an error
+    for something that would have worked.
+    */
+    #[test]
+    fn a_write_held_whole_goes_again_once_with_the_new_token_after_a_401() {
+        let rig = rig();
+        let window = rig.window();
+        let first = rig.session.access().unwrap();
+        rig.openbot.expire_access_tokens();
+
+        let sent = window.echo(
+            window
+                .request(reqwest::Method::POST, ECHO)
+                .header("content-type", "application/json")
+                .header("idempotency-key", "key-1")
+                .body(r#"{"name":"Ada"}"#),
+        );
+
+        let second = rig.session.access().unwrap();
+        assert_ne!(second, first);
+        assert_eq!(sent["headers"]["authorization"], format!("Bearer {second}"));
+        assert_eq!(sent["headers"]["idempotency-key"], "key-1");
+        assert_eq!(sent["body"], r#"{"name":"Ada"}"#);
+        let tries = rig.openbot.seen_at(ECHO);
+        assert_eq!(tries.len(), 2, "refused once, then answered");
+        assert_eq!(
+            tries[0].header("authorization"),
+            Some(format!("Bearer {first}").as_str())
+        );
+
+        // Without the key it may not be sent twice: the 401 goes back, and the next is signed in.
+        rig.openbot.expire_access_tokens();
+        let answered = window
+            .request(reqwest::Method::POST, ECHO)
+            .header("content-type", "application/json")
+            .body(r#"{"name":"Ada"}"#)
+            .send()
+            .unwrap();
+        assert_eq!(answered.status(), 401);
+        assert_eq!(rig.openbot.seen_at(ECHO).len(), 3, "sent once");
         assert!(rig.ended.lock().unwrap().is_empty());
     }
 
