@@ -21,6 +21,11 @@
  *    REASONING_ENCRYPTED_VALUE on the call, and `encryptedValue` on it in the snapshot, which the
  *    caller returns unchanged with the call (https://docs.ag-ui.com/spec/draft/events/reasoning).
  *  - Every run ends with RUN_FINISHED or one RUN_ERROR (`errors.ts`).
+ *  - No closing MESSAGES_SNAPSHOT. Every message a step adds is already in the caller's thread from
+ *    its events (TEXT_MESSAGE_*, TOOL_CALL_*, TOOL_CALL_RESULT, REASONING_ENCRYPTED_VALUE), and a
+ *    snapshot is the whole thread: each step of a long task sent the whole conversation back, N²/2
+ *    messages over a turn of N steps (FOUND IN THE WASTE AUDIT AFTER 1.2.7). A caller that takes
+ *    a run with no snapshot builds the same thread, as it does for any AG-UI agent that sends none.
  *
  * THE ONE OPENBOT EXTENSION: MODEL ROUTING. This engine has no model of its own, so the caller may
  * name one in `forwardedProps`, AG-UI's channel for what only the agent reads: `openbotModel`,
@@ -100,6 +105,14 @@ import {
   showsProgressUpdates,
   stopProgressUpdates,
 } from "./progress-updates.ts";
+import {
+  cachedTools,
+  cachesPrompt,
+  EPHEMERAL,
+  refusesPromptCache,
+  stopPromptCache,
+  withCachedInstructions,
+} from "./prompt-cache.ts";
 import {
   signatureOf,
   signatureOfDelta,
@@ -453,12 +466,22 @@ async function answer(state: StateType, config: RunnableConfig) {
     const sent = run.reminder
       ? withReminders(room, places, run.reminder)
       : room;
+    // On Claude, the tools, the instructions and the conversation so far are marked for Anthropic's
+    // prompt cache, so each step reads back what the step before it wrote (prompt-cache.ts).
+    const cached = cachesPrompt(run.model);
     const messages =
       run.model instanceof ChatGoogle
         ? signedSteps(forGemini(sent), run.model.model)
-        : sent;
-    const model =
-      offered.length && run.model.bindTools
+        : cached
+          ? withCachedInstructions(sent)
+          : sent;
+    const model = cachesPrompt(run.model)
+      ? offered.length
+        ? run.model.bindTools(cachedTools(run.tools), {
+            cache_control: EPHEMERAL,
+          })
+        : run.model.withConfig({ cache_control: EPHEMERAL })
+      : offered.length && run.model.bindTools
         ? run.model.bindTools(offered)
         : run.model;
     try {
@@ -469,6 +492,11 @@ async function answer(state: StateType, config: RunnableConfig) {
       // A proxy in front of Claude that does not take context editing: clear here instead.
       if (clearsOnServer(run.model) && refusesContextEditing(error)) {
         stopContextEditing(run.model);
+        continue;
+      }
+      // One that does not take a prompt cache mark: asked as before, unmarked.
+      if (cached && refusesPromptCache(error)) {
+        stopPromptCache(run.model);
         continue;
       }
       // One that does not take Claude's progress updates: asked as before, with no lines.
@@ -574,56 +602,6 @@ export const graph = new StateGraph(State)
   .addConditionalEdges("answer", nextStep, ["tools", END])
   .addConditionalEdges("tools", afterRecall, ["answer", END])
   .compile();
-
-/**
- * A message the graph added, as AG-UI carries it, for the run's closing snapshot: its words as they
- * streamed, Claude's progress updates included where the run asked for them, so the snapshot keeps
- * the lines the person saw.
- */
-function asAgui(
-  message: BaseMessage,
-  progressUpdates: boolean,
-): Message | undefined {
-  const type = message.getType();
-  if (type === "ai") {
-    const ai = message as AIMessage;
-    const calls = ai.tool_calls ?? [];
-    return {
-      id: ai.id ?? randomUUID(),
-      role: "assistant",
-      content: progressUpdates ? progressWords(ai.content) : ai.text,
-      ...(calls.length
-        ? {
-            toolCalls: calls.map((call) => {
-              const sealed = signatureOf(call);
-              return {
-                id: call.id ?? "",
-                type: "function" as const,
-                function: {
-                  name: call.name,
-                  arguments: JSON.stringify(call.args ?? {}),
-                },
-                ...(sealed ? { encryptedValue: sealed } : {}),
-              };
-            }),
-          }
-        : {}),
-    } as Message;
-  }
-  if (type === "tool") {
-    const tool = message as ToolMessage;
-    return {
-      id: tool.id ?? randomUUID(),
-      role: "tool",
-      toolCallId: tool.tool_call_id,
-      content:
-        typeof tool.content === "string"
-          ? tool.content
-          : JSON.stringify(tool.content),
-    } as Message;
-  }
-  return undefined;
-}
 
 /**
  * The calls this run made and left for the caller, in the order the model made them: every call
@@ -746,15 +724,9 @@ export async function runAgent(
       },
     );
     keepStage(input.threadId, run.room.stage);
+    // No MESSAGES_SNAPSHOT: the step's events already built every message it added, in the
+    // caller's thread (see the module comment).
     const all = final.messages as BaseMessage[];
-    const added = all
-      .slice(thread.length)
-      .map((message) => asAgui(message, run.progressUpdates))
-      .filter((message): message is Message => !!message);
-    emit({
-      type: "MESSAGES_SNAPSHOT",
-      messages: [...(input.messages ?? []), ...added],
-    } as BaseEvent);
     const pending = pendingCalls(all.slice(thread.length));
     emit({
       type: "RUN_FINISHED",

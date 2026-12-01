@@ -455,7 +455,10 @@ async def test_anthropic_answers_a_conversation_in_which_a_skill_was_picked(
     )
 
     assert result["messages"][0].content == "anthropic proof"
-    assert captured[0]["body"]["system"] == "You are Ada, Analyst."
+    # One system prompt, marked as the end of the instructions for Anthropic's prompt cache.
+    assert captured[0]["body"]["system"] == [
+        {"type": "text", "text": "You are Ada, Analyst.", "cache_control": {"type": "ephemeral"}}
+    ]
     assert captured[0]["body"]["messages"] == [
         {"role": "user", "content": "Summarise the Q3 filing."},
         {"role": "assistant", "content": "Revenue rose 4%."},
