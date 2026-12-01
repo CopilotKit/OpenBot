@@ -164,6 +164,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   the same process answers the result. Where an engine cannot keep it, the call goes with Google's
   documented placeholder for a call whose signature is not available. Requests to every other
   provider and model are sent as before.
+- **Rounder corners, the same in every skin.** Corners are a touch rounder: 10px on cards, 8px on
+  buttons and fields, 14px on menus and dialogs, as OpenBot Desktop's setup window already had.
+  OpenDuet, OpenFuse and OpenDots take the same corners instead of their own.
 
 ## 1.2.3
 
