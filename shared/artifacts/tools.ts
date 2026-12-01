@@ -185,7 +185,9 @@ export const artifactEditParameters = z.object({
     .min(1)
     .max(500)
     .optional()
-    .describe("For a page, which file to edit. The page's entry when absent."),
+    .describe(
+      "Only for a page: which of its files to edit, the page's entry when absent. Leave it out for every other kind.",
+    ),
   note,
 });
 

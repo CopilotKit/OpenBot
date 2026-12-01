@@ -3,7 +3,7 @@ import type {
   DiagramContent,
   TypedArtifactKind,
 } from "@openbot/shared/artifacts/kinds";
-import { IconAlertTriangle } from "@tabler/icons-react";
+import { IconAlertTriangle } from "@/components/icons";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { DashboardView } from "./dashboard";
 import { Diagram } from "./diagram";

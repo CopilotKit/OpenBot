@@ -161,12 +161,36 @@ export function install(): void {
     }
   }
 
+  /*
+   * WHERE THE THEME'S TOKENS GO: a stylesheet of their own, right after this script, not the root
+   * element's inline style. The compiler writes the kit's CSS, then this script, then the page's
+   * own head, so the theme lands after the kit's token values (and wins over them) and before the
+   * page's own CSS (and loses to it). A page with a palette of its own (`--muted`, `--border`,
+   * `--accent` are everyday names) keeps it: an inline style on <html> outranks every rule the page
+   * writes, and turned its grey text the colour of OpenBot's muted background.
+   */
+  const here = document.currentScript;
+  let themeRule: CSSStyleRule | null = null;
+  function themeStyle(): CSSStyleDeclaration | null {
+    if (themeRule) return themeRule.style;
+    const element = document.createElement("style");
+    element.setAttribute("data-openbot-theme", "");
+    if (here?.parentNode)
+      here.parentNode.insertBefore(element, here.nextSibling);
+    else (document.head ?? document.documentElement).prepend(element);
+    const sheet = element.sheet;
+    if (!sheet) return null;
+    themeRule = sheet.cssRules[sheet.insertRule(":root {}", 0)] as CSSStyleRule;
+    return themeRule.style;
+  }
+
   function applyTheme(next: PageTheme) {
     const root = document.documentElement;
     root.classList.toggle("dark", next.mode === "dark");
     root.style.setProperty("color-scheme", next.mode);
+    const style = themeStyle();
     for (const [token, value] of Object.entries(next.tokens))
-      root.style.setProperty(`--${token}`, value);
+      style?.setProperty(`--${token}`, value);
     theme = next;
     for (const listener of listeners) {
       try {

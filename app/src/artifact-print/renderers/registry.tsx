@@ -1,5 +1,5 @@
 import type { DashboardFilter } from "@openbot/shared/artifacts/kinds";
-import { IconFilter } from "@tabler/icons-react";
+import { IconFilter } from "@/components/icons";
 import type { ComponentType } from "react";
 import {
   ArtifactThemeScope,

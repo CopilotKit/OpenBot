@@ -38,7 +38,9 @@ describe("artifacts first", () => {
     // OpenBot's design by default, the person's when they name one.
     expect(said).toContain("look like openbot by default");
     expect(said).toContain("shadcn");
-    expect(said).toContain("tabler icons");
+    expect(said).toContain("openbot's own icons");
+    expect(said).toContain("imported from @openbot/ui");
+    expect(said).not.toContain("tabler");
     expect(said).toContain("use theirs instead");
     // A real file only when asked for, through export.
     expect(said).toContain(

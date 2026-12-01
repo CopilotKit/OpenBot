@@ -1,6 +1,7 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { updatePerson } from "@/lib/api/generated/people/people";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { forgetTranscripts } from "@/lib/copilot/kept-transcripts";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import {
   desktopConnectionQueryOptions,
@@ -110,6 +111,8 @@ export function signOutMutationOptions(queryClient: QueryClient) {
     onSuccess: () => {
       clearSkin();
       forgetSignedIn();
+      // What was on screen of each conversation, kept in memory, goes with the person.
+      forgetTranscripts();
       queryClient.removeQueries({ queryKey: authKeys.all });
     },
   });

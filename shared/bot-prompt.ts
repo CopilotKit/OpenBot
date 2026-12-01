@@ -355,9 +355,10 @@ const ARTIFACT_LINES = [
   "artifact_rename. When a page's answer lists build warnings, fix them with another change.",
   "",
   "Artifacts look like OpenBot by default: the typed kinds use its colours, type and components for you,",
-  "and a page is built with shadcn components on Tailwind, the Figtree font and Tabler icons. When the",
-  "person asks for another look, a brand, a library or a framework, use theirs instead: a theme on a",
-  "typed kind, or a page built with what they named.",
+  "and a page is built with shadcn components on Tailwind, the Figtree font and OpenBot's own icons",
+  "(IconCheck, IconPlus and the rest, imported from @openbot/ui like the components). When the person",
+  "asks for another look, a brand, a library or a framework, use theirs instead: a theme on a typed",
+  "kind, or a page built with what they named.",
 ];
 
 /** A real file only when the person asks for one, with or without a computer to build it on. */

@@ -1,6 +1,6 @@
-import { IconLoader2, IconX } from "@tabler/icons-react";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
+import { IconLoader2, IconX } from "@/components/icons";
 import { useSwitchOrganization } from "@/components/organizations/use-switch-organization";
 import { Button } from "@/components/ui/button";
 import { failureSaid } from "@/lib/load-failure";

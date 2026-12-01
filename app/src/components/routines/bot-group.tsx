@@ -1,13 +1,13 @@
+import { Link } from "@tanstack/react-router";
+import { AnimatePresence } from "motion/react";
+import { BotOrb } from "@/components/agents/bot-orb";
 import {
   IconClock,
   IconEye,
   IconLoader2,
   IconPlayerPause,
   IconTarget,
-} from "@tabler/icons-react";
-import { Link } from "@tanstack/react-router";
-import { AnimatePresence } from "motion/react";
-import { BotOrb } from "@/components/agents/bot-orb";
+} from "@/components/icons";
 import { KIND_LABEL } from "@/components/responsibilities/triggers";
 import { useGoalTriggers } from "@/components/responsibilities/use-goal-reads";
 import { Unfold } from "@/components/routines/unfold";

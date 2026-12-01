@@ -2,7 +2,7 @@ import {
   IconLayoutCollage,
   IconMessagePlus,
   IconSearch,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";

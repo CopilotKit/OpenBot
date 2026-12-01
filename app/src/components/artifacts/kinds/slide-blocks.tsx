@@ -5,7 +5,7 @@ import {
   IconInfoCircle,
   IconQuote,
   IconX,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import type { ReactNode } from "react";
 import { byPosition } from "@/components/gallery/positions";
 import { cn } from "@/lib/utils";

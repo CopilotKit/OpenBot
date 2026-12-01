@@ -1,5 +1,5 @@
 import type { ArtifactExportFormat } from "@openbot/shared/artifacts/export-formats";
-import { IconDownload, IconLoader2 } from "@tabler/icons-react";
+import { IconDownload, IconLoader2 } from "@/components/icons";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {

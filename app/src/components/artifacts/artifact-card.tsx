@@ -1,4 +1,4 @@
-import { IconAlertTriangle, IconArrowUpRight } from "@tabler/icons-react";
+import { IconAlertTriangle, IconArrowUpRight } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect } from "react";
@@ -115,7 +115,7 @@ export function ArtifactCard({
           </p>
           <p className="truncate text-muted-foreground text-xs">
             {kindName(artifact.kind)} · v{artifact.version}
-            {artifact.restoredFrom
+            {artifact.restoredFrom && !artifact.note
               ? ` · Restored v${artifact.restoredFrom}`
               : null}
           </p>

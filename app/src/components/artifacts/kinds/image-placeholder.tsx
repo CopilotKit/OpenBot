@@ -1,4 +1,4 @@
-import { IconPhotoOff } from "@tabler/icons-react";
+import { IconPhotoOff } from "@/components/icons";
 import { cn } from "@/lib/utils";
 
 /**
