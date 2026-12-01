@@ -1,3 +1,6 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
+import { Fragment, useState } from "react";
 import {
   IconCalendarTime,
   IconChevronRight,
@@ -10,9 +13,6 @@ import {
   IconRobot,
   IconWorld,
 } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
-import { Fragment, useState } from "react";
 import { LoadingRows } from "@/components/layout/loading-rows";
 import {
   PageRows,
@@ -26,6 +26,7 @@ import {
   RoutineDetailMissing,
   useDeletedHere,
 } from "@/components/routines/routine-detail-missing";
+import { MoreRuns } from "@/components/routines/routine-runs";
 import { useRoutineRuns } from "@/components/routines/use-routine-runs";
 import { Button } from "@/components/ui/button";
 import {
@@ -49,7 +50,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { deleteQuestion } from "@/lib/delete-question";
-import { loadFailure, failureSaid } from "@/lib/load-failure";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { relativeTime } from "@/lib/relative-time";
 import { routineDoes } from "@/lib/routines/merged";
@@ -65,8 +66,8 @@ import {
   routinesQueryOptions,
 } from "@/lib/routines/queries";
 import { runSourceLabel } from "@/lib/routines/run-source";
-import { cn } from "@/lib/utils";
 import { lastRunLabel } from "@/lib/routines/words";
+import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
 export {
@@ -114,7 +115,8 @@ export function runStatusOf(status: string) {
 /**
  * Every firing of one routine, newest first, each linking to the conversation it ran in. A run's
  * reason, a skipped one's included, is the server's own words under it; nothing is inferred from a
- * status. Polled with the routine's runs read, so the one Run now started appears without a reload.
+ * status. The newest page, read again when the server says a run started or ended, so the one Run now
+ * started appears without a reload; older runs on Show more.
  */
 function RoutineRuns({ routine }: { routine: RoutineRecord }) {
   const runs = useRoutineRuns(routine.id);
@@ -183,6 +185,7 @@ function RoutineRuns({ routine }: { routine: RoutineRecord }) {
       ) : (
         <p className="mt-4 text-muted-foreground text-sm">No runs yet.</p>
       )}
+      <MoreRuns runs={runs} />
     </PageSection>
   );
 }

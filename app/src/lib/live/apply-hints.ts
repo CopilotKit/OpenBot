@@ -1,0 +1,213 @@
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import { agentKeys } from "@/lib/agents/queries";
+import { approvalKeys } from "@/lib/approvals";
+import { artifactKeys } from "@/lib/artifacts/queries";
+import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import { componentKeys } from "@/lib/components/queries";
+import { computerKeys } from "@/lib/computers/queries";
+import { deliveryKeys } from "@/lib/delivery";
+import { memoryKeys } from "@/lib/memory";
+import { pluginKeys } from "@/lib/plugins/queries";
+import { sharedUseKeys } from "@/lib/plugins/shared-use";
+import { proactiveKeys } from "@/lib/proactive";
+import { responsibilityKeys } from "@/lib/responsibilities";
+import { routineKeys } from "@/lib/routines/queries";
+import { taskKeys } from "@/lib/tasks/queries";
+import { teamBotKeys } from "@/lib/team-bots";
+import {
+  HINT_KINDS,
+  type Hint,
+  type HintKind,
+  isHintKind,
+  tellHint,
+} from "./hinted";
+
+/**
+ * A `dataChanged` frame from the conversation events socket, or null for anything else.
+ *
+ * It names no conversation and carries `changed`, which tells it from a conversation's activity and
+ * from a resync (api/asyncapi.yaml, `DataChanged`). One about another organization than the one this
+ * tab works in is dropped: the socket is the person's, and its hint is about rows this tab does not
+ * hold. Kinds this app does not know are dropped too; a frame left with none is no hint.
+ */
+export function parseDataChanged(
+  data: unknown,
+  organization: string | undefined,
+): Hint | null {
+  if (typeof data !== "string") return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(data);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+    return null;
+  const frame = parsed as {
+    changed?: unknown;
+    organizationId?: unknown;
+    botId?: unknown;
+    channelId?: unknown;
+  };
+  if (!Array.isArray(frame.changed) || frame.channelId !== undefined)
+    return null;
+  if (
+    typeof frame.organizationId === "string" &&
+    organization !== undefined &&
+    frame.organizationId !== organization
+  )
+    return null;
+  const changed = frame.changed.filter(isHintKind);
+  if (changed.length === 0) return null;
+  return {
+    changed: [...new Set(changed)],
+    ...(typeof frame.botId === "string" && frame.botId
+      ? { botId: frame.botId }
+      : {}),
+  };
+}
+
+/** One set of reads a hint marks stale: a key prefix, narrowed by a predicate where it has to be. */
+type Reads = {
+  queryKey: QueryKey;
+  predicate?: (query: { queryKey: readonly unknown[] }) => boolean;
+};
+
+/** Whether a per-Bot key (`[..., botId]` at `at`) is about the Bot a hint names, or any Bot. */
+const ofBot =
+  (botId: string | undefined, at: number) =>
+  (query: { queryKey: readonly unknown[] }) =>
+    botId === undefined ||
+    query.queryKey.length <= at ||
+    query.queryKey[at] === botId;
+
+/**
+ * What each kind of change makes stale: the reads `DataChanged.changed` names for it, by the key
+ * factories that hold them. A hint about one Bot reaches only that Bot's per-Bot reads.
+ */
+export function readsFor(kind: HintKind, botId?: string): Reads[] {
+  switch (kind) {
+    case "approvals":
+      return [
+        { queryKey: approvalKeys.queue },
+        { queryKey: approvalKeys.conversations },
+        { queryKey: approvalKeys.grants },
+        { queryKey: botLifecycleKeys.attention },
+      ];
+    case "needsYou":
+      return [
+        // The task list and each task's card: not the reactions or the turns kept under the root.
+        {
+          queryKey: taskKeys.all,
+          predicate: (query) =>
+            query.queryKey[1] === "list" || query.queryKey[1] === "one",
+        },
+        { queryKey: proactiveKeys.suggestions },
+        { queryKey: botLifecycleKeys.attention },
+      ];
+    case "bots":
+      return [
+        { queryKey: agentKeys.all },
+        { queryKey: teamBotKeys.all },
+        {
+          queryKey: ["bot-lifecycle", "lifecycle"],
+          predicate: ofBot(botId, 2),
+        },
+        { queryKey: botLifecycleKeys.routing },
+        { queryKey: botLifecycleKeys.attention },
+      ];
+    case "activity":
+      return [
+        {
+          queryKey: ["bot-lifecycle", "activity"],
+          predicate: ofBot(botId, 2),
+        },
+        { queryKey: responsibilityKeys.all },
+        { queryKey: proactiveKeys.settings },
+      ];
+    case "routines":
+      return [
+        { queryKey: routineKeys.all },
+        { queryKey: responsibilityKeys.all },
+      ];
+    case "computers":
+      return [
+        {
+          queryKey: computerKeys.all,
+          predicate: (query) =>
+            query.queryKey[1] === "status" && ofBot(botId, 2)(query),
+        },
+      ];
+    case "artifacts":
+      return [
+        { queryKey: artifactKeys.lists() },
+        { queryKey: ["artifacts", "sharing"] },
+      ];
+    case "components":
+      return [
+        {
+          queryKey: componentKeys.all,
+          // One Bot's components changed: that Bot's list, and the lists of every component.
+          predicate: (query) =>
+            query.queryKey[1] !== "for-agent" || ofBot(botId, 2)(query),
+        },
+      ];
+    case "grants":
+      return [
+        {
+          queryKey: ["plugins", "for-agent"],
+          predicate: ofBot(botId, 2),
+        },
+        { queryKey: ["plugins", "app-access"] },
+        { queryKey: sharedUseKeys.requests() },
+        { queryKey: pluginKeys.connections() },
+      ];
+    case "deliveries":
+      return [{ queryKey: deliveryKeys.all }];
+    case "memory":
+      return [{ queryKey: memoryKeys.all }];
+  }
+}
+
+/**
+ * Mark stale what a hint says changed. Reads on screen are read again now, once; a read already under
+ * way is let finish (`cancelRefetch: false`), since the server sends at most one hint a second and
+ * gathers the rest into the next. Reads not on screen are only marked, and read when next shown.
+ */
+export function applyHint(queryClient: QueryClient, hint: Hint): void {
+  const seen = new Set<string>();
+  for (const kind of hint.changed)
+    for (const reads of readsFor(kind, hint.botId)) {
+      const id = JSON.stringify(reads.queryKey) + String(reads.predicate);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      void queryClient.invalidateQueries(
+        {
+          queryKey: reads.queryKey,
+          ...(reads.predicate ? { predicate: reads.predicate } : {}),
+        },
+        { cancelRefetch: false },
+      );
+    }
+  tellHint(hint);
+}
+
+/**
+ * Every read on screen works out again how often it polls. A hint-fed read's interval depends on
+ * whether the server sends its kind (`hintedInterval`), which is known only once the deployment
+ * answer is in, often after the read began; TanStack Query works an interval out again only when a
+ * read's options are set, so they are set again here, as they are. Nothing is read by it.
+ */
+export function retimeReads(queryClient: QueryClient): void {
+  for (const query of queryClient.getQueryCache().getAll())
+    for (const observer of query.observers)
+      observer.setOptions(observer.options);
+}
+
+/**
+ * Every hint-fed read marked stale, as for a hint of every kind: what the socket opening, or the
+ * server's resync, asks for, since any hint sent while the socket was down was never heard.
+ */
+export function applyEveryHint(queryClient: QueryClient): void {
+  applyHint(queryClient, { changed: HINT_KINDS });
+}

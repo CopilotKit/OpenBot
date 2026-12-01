@@ -1,12 +1,12 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment } from "react";
 import {
   IconChecklist,
   IconEyeCheck,
   IconHandStop,
   IconTerminal2,
 } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Fragment } from "react";
 import {
   PageEmpty,
   PageRows,
@@ -24,8 +24,8 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
-  approvalInboxOptions,
   approvalPreferencesMutationOptions,
+  approvalSettingsOptions,
   createApprovalRuleMutationOptions,
   revokeApprovalRuleMutationOptions,
   ruleCoversBot,
@@ -50,7 +50,7 @@ import { HOST_LABELS, LabelSelect, RuleForm, RuleRow } from "./rules";
  * administrators change them in Admin → Approvals. Rules for a single Bot are on that Bot's page.
  */
 export function ApprovalSettings() {
-  const inbox = useQuery(approvalInboxOptions());
+  const inbox = useQuery(approvalSettingsOptions());
   const me = useQuery(currentUserQueryOptions()).data;
   // The personal edition has no team for team settings to govern, so no team rules to point at.
   const personal =

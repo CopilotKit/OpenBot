@@ -1,11 +1,11 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment } from "react";
 import {
   IconChevronRight,
   IconDeviceMobile,
   IconUsersGroup,
 } from "@/components/icons";
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Fragment } from "react";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
   Item,
@@ -24,7 +24,7 @@ import {
   sharingSummary,
 } from "@/lib/agents/bot-summaries";
 import type { AgentProfile } from "@/lib/agents/queries";
-import { approvalInboxOptions, ruleCoversBot } from "@/lib/approvals";
+import { approvalSettingsOptions, ruleCoversBot } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { destinationsQueryOptions } from "@/lib/delivery";
@@ -81,7 +81,7 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
   const checkIns = useQuery(proactiveSettingsQueryOptions());
   const sources = useQuery({ ...memorySourcesQueryOptions(), enabled: memory });
   const plugins = useBotPlugins(agent.id);
-  const approvals = useQuery(approvalInboxOptions());
+  const approvals = useQuery(approvalSettingsOptions());
   const teamBots = useQuery({ ...teamBotsQueryOptions(), enabled: !personal });
   const reach = useQuery({
     ...destinationsQueryOptions(),

@@ -1,3 +1,4 @@
+import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import {
   mutationOptions,
   type QueryClient,
@@ -15,7 +16,6 @@ import type {
   ConversationMember,
   ConversationMessage,
 } from "@/lib/api/generated/model";
-import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import {
   type AgentChannel,
@@ -124,8 +124,9 @@ export const groupKeys = {
 };
 
 /**
- * The shared transcript. Bot turns run on the server with nobody's browser attached, so the page
- * polls while a turn is still owed an answer and stops once every Bot has spoken.
+ * The shared transcript. Bot turns run on the server with nobody's browser attached. A Bot starting,
+ * finishing or queued moves the conversation's events, which read this again; while a reply streams
+ * its words are read every second and a half, up to a deadline ({@link streamingReply}).
  */
 export function groupQueryOptions(channelId: string) {
   return queryOptions({
@@ -159,13 +160,34 @@ export function groupQueryOptions(channelId: string) {
       };
     },
     refetchInterval: (query) =>
-      query.state.data?.messages.some(
-        (message) =>
-          message.status === "running" || message.status === "queued",
-      ) || awaitingFirstReply(query.state.data)
-        ? 1_500
-        : false,
+      streamingReply(query.state.data) ? 1_500 : false,
   });
+}
+
+/**
+ * How long after a Bot's reply began its words are still read as they stream. The server ends a turn
+ * it runs at five minutes; this allows twice that. A reply still running after it is one the server
+ * gave up on, and reading it every second and a half for ever (as before) only cost requests.
+ */
+export const GROUP_STREAM_MS = 10 * 60_000;
+
+/**
+ * Whether a Bot's reply is being written now, so its words are read again every second and a half
+ * as they stream: a reply running, begun within {@link GROUP_STREAM_MS}. Nothing else is polled: a
+ * Bot starting, finishing or being queued moves the conversation's own events, which read the
+ * transcript again (`useChannelEvents`).
+ */
+export function streamingReply(
+  data: GroupConversation | undefined,
+  now = Date.now(),
+): boolean {
+  return (
+    data?.messages.some(
+      (message) =>
+        message.status === "running" &&
+        now - Date.parse(message.createdAt) < GROUP_STREAM_MS,
+    ) ?? false
+  );
 }
 
 /**

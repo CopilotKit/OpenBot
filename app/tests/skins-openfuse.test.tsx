@@ -26,7 +26,7 @@ import {
 } from "@testing-library/react";
 import { RoutineRoutePage } from "@/components/routines/routine-page";
 import type { AgentProfile } from "@/lib/agents/queries";
-import type { ApprovalInboxData } from "@/lib/approvals";
+import type { ApprovalQueueData, ApprovalSettingsData } from "@/lib/approvals";
 import type { BotActivity, BotAttention } from "@/lib/bot-lifecycle/queries";
 import type { ChannelSummary } from "@/lib/channels/queries";
 import { appConfig } from "@/lib/generated/application-config";
@@ -184,7 +184,7 @@ const channels = [
   }),
 ];
 
-const inbox: ApprovalInboxData = {
+const inbox: ApprovalQueueData & Partial<ApprovalSettingsData> = {
   enabled: true,
   rules: [],
   teamRules: [],

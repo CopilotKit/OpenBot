@@ -54,9 +54,10 @@ import { BOT_KEY_REFUSED } from "@/lib/agents/key-link";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   answerPersonQuestionMutationOptions,
-  approvalInboxOptions,
-  carryingOnAfterApproval,
+  approvalQueueOptions,
+  approvalsWaiting,
   leftAnswers,
+  useCarryingOnAfterApproval,
 } from "@/lib/approvals";
 import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
 import { attachmentUrl } from "@/lib/channels/attachments";
@@ -1781,18 +1782,12 @@ export function ChannelChat({
    * the Bot went on working: found on the Mac, after Allow once on a Google Maps step.
    *
    * Read from the approval itself, which the server marks `completed` only once that turn has ended,
-   * so it is the same record whichever tab or device decided it. Polled faster while it is going, so
-   * the conversation stops saying it is working soon after it is done.
+   * so it is the same record whichever tab or device decided it. Not polled: the server announces the
+   * decision and the end (its `approvals` hint), and the queue is read again on each. The
+   * conversation's work (`carriedByServer` below) does not list this turn: the server lists only a
+   * turn it carries on its own queue, which an approval's carry-on joins only when handed on.
    */
-  const carryingOn =
-    useQuery({
-      ...approvalInboxOptions(),
-      select: (inbox) => carryingOnAfterApproval(inbox, channel.threadId),
-      refetchInterval: (query) =>
-        carryingOnAfterApproval(query.state.data, channel.threadId)
-          ? 2_000
-          : 10_000,
-    }).data === true;
+  const carryingOn = useCarryingOnAfterApproval(channel.threadId);
   /*
    * When the server's turn ends, what it wrote is read, whether or not the roster says the Bot
    * replied. A turn the person stopped has no reply to announce, and what it said before the Stop
@@ -2070,7 +2065,7 @@ export function ChannelChat({
     const repaired = repairUnansweredToolCalls(
       target.messages,
       undefined,
-      leftAnswers(queryClient.getQueryData(approvalInboxOptions().queryKey)),
+      leftAnswers(queryClient.getQueryData(approvalQueueOptions().queryKey)),
     );
     if (repaired !== target.messages) {
       target.setMessages(repaired as typeof target.messages);
@@ -2706,7 +2701,8 @@ export function ChannelChat({
           // And a run that ended on a question to the person, the same way.
           askedSinceLastMessage(agent.messages)
         )
-          void queryClient.invalidateQueries({ queryKey: ["approvals"] });
+          // What waits on the person; their settings did not move.
+          void queryClient.invalidateQueries(approvalsWaiting);
         const wasOurs = awaitingReply.current;
         awaitingReply.current = false;
         /*
@@ -2761,7 +2757,7 @@ export function ChannelChat({
     if (question || !askedSinceLastMessage(agentRef.current.messages))
       return question;
     const inbox = await queryClient
-      .fetchQuery({ ...approvalInboxOptions(), staleTime: 0 })
+      .fetchQuery({ ...approvalQueueOptions(), staleTime: 0 })
       .catch(() => undefined);
     return conversationQuestion(inbox, channel.id, channel.threadId);
   };

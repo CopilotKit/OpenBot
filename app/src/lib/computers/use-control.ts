@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { type Hint, hintsSent, onHint } from "@/lib/live/hinted";
 import { queryClient } from "@/query-client";
 import {
   BOT_GONE,
@@ -145,6 +146,28 @@ function createControlStore(computerId: string): ControlStore {
   const refreshWhenShown = () => {
     if (!document.hidden && !snapshot.busy && !reading) void refresh();
   };
+  /*
+   * READ AGAIN ON THE SERVER'S WORD. Who has the wheel, a request for a person, a hand-over finishing
+   * and the computer starting or sleeping are all announced (the `computers` hint, `lib/live`), so the
+   * wheel is read when one about this computer arrives. It was read every second on every open
+   * conversation of a Bot with a computer, whether or not anybody looked at it: 60 requests a minute.
+   * A server that sends no such hint has it read every second as before, while somebody watches.
+   */
+  const pollTick = () => {
+    if (document.hidden || gone) return;
+    if (hintsSent("computers")) {
+      // A read that did not come back is tried again soon, since no tick follows it.
+      if (failures > 0 && !snapshot.busy && !reading) void refresh();
+      return;
+    }
+    if (!snapshot.busy && !reading) void refresh();
+  };
+  const onComputerHint = (hint: Hint) => {
+    if (!hint.changed.includes("computers")) return;
+    if (hint.botId !== undefined && hint.botId !== computerId) return;
+    if (!document.hidden && !snapshot.busy) void refresh();
+  };
+  let stopHearing: (() => void) | undefined;
   const store: ControlStore = {
     getSnapshot: () => snapshot,
     refresh,
@@ -154,10 +177,8 @@ function createControlStore(computerId: string): ControlStore {
       if (timer === undefined) {
         if (!snapshot.busy) void refresh();
         // Not while the tab is hidden: nobody is looking, and it is read again the moment they are.
-        timer = setInterval(() => {
-          if (document.hidden || gone) return;
-          if (!snapshot.busy && !reading) void refresh();
-        }, 1000);
+        timer = setInterval(pollTick, 1000);
+        stopHearing = onHint(onComputerHint);
         document.addEventListener("visibilitychange", refreshWhenShown);
       }
       return () => {
@@ -165,6 +186,8 @@ function createControlStore(computerId: string): ControlStore {
         if (listeners.size) return;
         clearInterval(timer);
         timer = undefined;
+        stopHearing?.();
+        stopHearing = undefined;
         document.removeEventListener("visibilitychange", refreshWhenShown);
         reading?.abort();
         version++;

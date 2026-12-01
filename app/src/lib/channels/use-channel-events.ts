@@ -2,6 +2,7 @@ import { CAPABILITIES_QUERY } from "@openbot/shared/client-capabilities";
 import {
   type Query,
   type QueryClient,
+  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
@@ -13,6 +14,13 @@ import {
 } from "@/lib/artifacts/activity";
 import { HELD_OUT_NOW, holdOut, SSO_REQUIRED_CLOSE } from "@/lib/auth/held-out";
 import { CAPABILITIES } from "@/lib/client";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  applyEveryHint,
+  applyHint,
+  parseDataChanged,
+  retimeReads,
+} from "@/lib/live/apply-hints";
 import { nudgeMoment } from "@/lib/notices";
 import {
   isBotReply,
@@ -636,11 +644,25 @@ export function useChannelEvents() {
   const queryClient = useQueryClient();
   const router = useRouter();
 
+  /*
+   * Which kinds of change this server sends as hints (`lib/live/hinted.ts`): read here, where the
+   * hints are heard, so it is known on every page that hears them.
+   */
+  const sent = useQuery(deploymentCapabilitiesQueryOptions(), queryClient).data
+    ?.dataChanged;
+  const sentKey = sent?.join(" ");
+  // Known now: the reads already polling for a kind the server sends stop, at once.
+  useEffect(() => {
+    if (sentKey !== undefined) retimeReads(queryClient);
+  }, [sentKey, queryClient]);
+
   useEffect(() => {
     let socket: WebSocket | undefined;
     let retryTimer: number | undefined;
     let retryDelay = FIRST_RETRY_MS;
     let stopped = false;
+    /** The socket opened before: opening again, it may have missed hints. */
+    let openedBefore = false;
 
     const connect = () => {
       if (stopped) return;
@@ -648,6 +670,13 @@ export function useChannelEvents() {
 
       socket.onopen = () => {
         retryDelay = FIRST_RETRY_MS;
+        /*
+         * Hints sent while the socket was down were never heard: every hint-fed read is marked
+         * stale, and those on screen read again. Not on the first opening, which follows the page's
+         * own first reads.
+         */
+        if (openedBefore) applyEveryHint(queryClient);
+        openedBefore = true;
         /*
          * A turn's end said while the socket was down was never heard, so what it said before is
          * let go of: the read below is the best word there is. This tab's own turns stay held.
@@ -671,12 +700,23 @@ export function useChannelEvents() {
           deliverArtifactActivity(artifact);
           return;
         }
+        /*
+         * Something the person sees outside their conversations changed (lib/live/apply-hints.ts):
+         * the reads of that kind are read again. It names no conversation.
+         */
+        const hint = parseDataChanged(message.data, currentOrganizationId());
+        if (hint) {
+          applyHint(queryClient, hint);
+          return;
+        }
         const parsed = parseChannelSocketMessage(message.data);
         if (!parsed) return;
 
         // Refetch rather than patch: there is no delta to apply. Checked before anything reads
         // `channelId`, because this message has none.
         if (isResync(parsed)) {
+          // The server may have missed telling what changed, hints among it.
+          applyEveryHint(queryClient);
           resyncArtifacts();
           void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
           void queryClient.invalidateQueries({

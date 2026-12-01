@@ -14,9 +14,9 @@ import {
 } from "@/components/ui/message";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
-  type ApprovalInboxData,
+  type ApprovalQueueData,
   answerPersonQuestionMutationOptions,
-  approvalInboxOptions,
+  approvalQueueOptions,
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import {
@@ -78,7 +78,7 @@ export function GroupChat({ channelId }: { channelId: string }) {
     (message) => message.status === "running" || message.status === "queued",
   );
 
-  const inbox = useQuery(approvalInboxOptions());
+  const inbox = useQuery(approvalQueueOptions());
   const question = groupQuestion(inbox.data, channelId);
   // The Bot whose conversation it is: for a hand-off, the one that handed the work on.
   const askerId = question?.conversationBotId ?? question?.botId;
@@ -94,14 +94,15 @@ export function GroupChat({ channelId }: { channelId: string }) {
     });
   };
   /*
-   * The inbox is read every 10 s, and a Bot that asks ends its turn on the question. Read again the
-   * moment the Bots stop, so the question is above the composer when the reply that asks it is.
+   * The inbox is read again on the server's word that it changed, and a Bot that asks ends its turn
+   * on the question. Read again the moment the Bots stop too, so the question is above the composer
+   * when the reply that asks it is, whichever arrives first.
    */
   const wasWorking = useRef(working);
   useEffect(() => {
     if (wasWorking.current && !working)
       void queryClient.invalidateQueries({
-        queryKey: approvalInboxOptions().queryKey,
+        queryKey: approvalQueueOptions().queryKey,
       });
     wasWorking.current = working;
   }, [working, queryClient]);
@@ -292,7 +293,7 @@ export function GroupChat({ channelId }: { channelId: string }) {
  * thread of its own, so it is found by the conversation, not by a thread.
  */
 export function groupQuestion(
-  inbox: ApprovalInboxData | undefined,
+  inbox: ApprovalQueueData | undefined,
   channelId: string,
 ): WaitingQuestion | undefined {
   return inbox?.questions.find((question) => question.channelId === channelId);

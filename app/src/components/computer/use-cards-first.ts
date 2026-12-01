@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { approvalInboxOptions } from "@/lib/approvals";
+import { approvalQueueOptions } from "@/lib/approvals";
 import { useComputerControl } from "@/lib/computers/use-control";
 import {
   FINAL_SIGN_IN,
@@ -22,7 +22,7 @@ import {
  * Beside a wide conversation the cards are already in view, and nothing here does anything.
  *
  * The cards, by what each is waiting on: the Bot's request to be taken over (its computer's
- * wheel), an approval for a step in this conversation (the approvals inbox), and a private sign-in
+ * wheel, read only while the sheet is open over the conversation), an approval for a step in this conversation (the approvals inbox), and a private sign-in
  * this conversation's Bot asked for (the sign-in requests, read only where the sheet covers).
  */
 export function useCardsFirst({
@@ -44,11 +44,16 @@ export function useCardsFirst({
   /** This OpenBot has computers for Bots, so the wheel can be read. */
   computers?: boolean;
 }): { cardWaiting: boolean } {
+  /*
+   * The wheel matters here only while the Computer is open as a sheet over the conversation: that is
+   * when a take-over waiting under it closes it. Read only then, not on every conversation of a Bot
+   * with a computer.
+   */
   const { control } = useComputerControl(
     botId ?? "",
-    Boolean(botId) && computers,
+    Boolean(botId) && computers && covers && watching,
   );
-  const inbox = useQuery(approvalInboxOptions());
+  const inbox = useQuery(approvalQueueOptions());
   const signIns = useQuery({
     ...pendingSignInRequestsQueryOptions(),
     enabled: covers && Boolean(threadId),

@@ -1,3 +1,6 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment } from "react";
 import {
   IconChecklist,
   IconChevronRight,
@@ -14,9 +17,6 @@ import {
   IconTrash,
   IconUserCog,
 } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Fragment } from "react";
 import {
   PageEmpty,
   PageRows,
@@ -35,13 +35,13 @@ import { Switch } from "@/components/ui/switch";
 import {
   type ActionKind,
   type ActionKindPolicy,
-  approvalInboxOptions,
+  approvalSettingsOptions,
   createTeamApprovalRuleMutationOptions,
   revokeTeamApprovalRuleMutationOptions,
   teamApprovalSettingsMutationOptions,
   updateTeamApprovalRuleMutationOptions,
 } from "@/lib/approvals";
-import { loadFailure, failureSaid } from "@/lib/load-failure";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { reviewerGuidanceQueryOptions } from "@/lib/reviewer-guidance/queries";
 import { queryClient } from "@/query-client";
 import { HOST_LABELS, LabelSelect, RuleForm, RuleRow } from "./rules";
@@ -87,7 +87,7 @@ const ACTION_KIND_LABELS: Record<ActionKindPolicy, string> = {
  * Settings → Approvals.
  */
 export function TeamApprovalSettings() {
-  const inbox = useQuery(approvalInboxOptions());
+  const inbox = useQuery(approvalSettingsOptions());
   const guidance = useQuery(reviewerGuidanceQueryOptions());
   const team = useMutation(teamApprovalSettingsMutationOptions(queryClient));
   const addTeamRule = useMutation(

@@ -18,6 +18,7 @@ import {
   COMPUTER_STEP_TAKEN,
   CONVERSATION_WORK_TURN,
   capabilitiesValue,
+  DATA_CHANGED,
 } from "@openbot/shared/client-capabilities";
 import { CLIENT_HEADER, clientToken } from "@openbot/shared/client-version";
 import {
@@ -49,11 +50,15 @@ export const CLIENT_NAME = clientToken("web");
  * - `artifact-activity`: the conversation events socket says what changes on an artifact the person
  *   has open (its comments, who else has it open, a page's shared data), and the socket hands it to
  *   whoever shows that artifact (lib/artifacts/activity.ts). No REST answer reads it.
+ * - `data-changed`: the conversation events socket says when something the person sees outside their
+ *   conversations changed (`dataChanged`), and the reads of that kind are read again
+ *   (lib/live/apply-hints.ts) instead of on a timer. No REST answer reads it.
  */
 export const PAGE_CAPABILITIES: readonly string[] = [
   COMPUTER_STEP_TAKEN,
   CONVERSATION_WORK_TURN,
   ARTIFACT_ACTIVITY,
+  DATA_CHANGED,
 ];
 
 /** {@link PAGE_CAPABILITIES} as the header and the conversation events socket carry it. */
