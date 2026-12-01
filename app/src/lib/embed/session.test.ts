@@ -5,7 +5,10 @@ import { CLIENT_HEADER } from "@openbot/shared/client-version";
 import { CAPABILITIES, CLIENT_NAME } from "../client";
 import {
   EMBED_SESSION_PATH,
+  EMBED_SIGNED_OUT,
+  embedSessionDeps,
   embedSocketRenewal,
+  markEmbeddedSignedOut,
   renewEmbedSession,
 } from "./session";
 
@@ -37,10 +40,30 @@ beforeEach(() => {
   assertions = 0;
 });
 
+const realDiscard = embedSessionDeps.discard;
+let discarded: number;
+
+beforeEach(() => {
+  discarded = 0;
+  embedSessionDeps.discard = async () => {
+    discarded++;
+  };
+});
+
 afterEach(() => {
   globalThis.fetch = realFetch;
+  embedSessionDeps.discard = realDiscard;
   resetEmbedForTests();
 });
+
+/** A promise and the function that settles it, for a step a test holds until it is ready. */
+function held<T>() {
+  let release!: (value: T) => void;
+  const promise = new Promise<T>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
+}
 
 test("callers at the same moment share one assertion and one request", async () => {
   embed();
@@ -152,4 +175,42 @@ test("standalone, a socket that closed never renews", async () => {
   fakeFetch(() => new Response("{}", { status: 200 }));
   expect(await embedSocketRenewal().closedBeforeOpening()).toBe(false);
   expect(posts).toHaveLength(0);
+});
+
+test("a renewal that OpenBot accepts after the person signed out is ended again, not kept", async () => {
+  embed();
+  const answer = held<Response>();
+  fakeFetch(() => answer.promise);
+  const renewal = renewEmbedSession();
+  while (posts.length === 0) await Promise.resolve();
+  markEmbeddedSignedOut();
+  answer.release(new Response("{}", { status: 200 }));
+  expect(await renewal).toMatchObject({ code: EMBED_SIGNED_OUT });
+  expect(discarded).toBe(1);
+});
+
+test("a renewal whose session cannot be ended again still says signed out", async () => {
+  embed();
+  embedSessionDeps.discard = async () => {
+    throw new Error("offline");
+  };
+  const answer = held<Response>();
+  fakeFetch(() => answer.promise);
+  const renewal = renewEmbedSession();
+  while (posts.length === 0) await Promise.resolve();
+  markEmbeddedSignedOut();
+  answer.release(new Response("{}", { status: 200 }));
+  expect(await renewal).toMatchObject({ code: EMBED_SIGNED_OUT });
+});
+
+test("signed out while the host was asked for its assertion, nothing is traded in", async () => {
+  const assertion = held<string>();
+  embed(() => assertion.promise);
+  fakeFetch(() => new Response("{}", { status: 200 }));
+  const renewal = renewEmbedSession();
+  markEmbeddedSignedOut();
+  assertion.release("host-assertion");
+  expect(await renewal).toMatchObject({ code: EMBED_SIGNED_OUT });
+  expect(posts).toHaveLength(0);
+  expect(discarded).toBe(0);
 });

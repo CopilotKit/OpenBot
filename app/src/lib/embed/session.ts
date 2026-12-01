@@ -35,6 +35,17 @@ const SIGNED_OUT: EmbedRefusal = {
   message: EMBED_SIGNED_OUT_MESSAGE,
 };
 
+/**
+ * What the renewal leans on that a test replaces: ending a session that a renewal started after the
+ * person signed out (`renew`). Better Auth's own sign-out, loaded only then.
+ */
+export const embedSessionDeps = {
+  discard: async (): Promise<void> => {
+    const { authClient } = await import("../auth/client");
+    await authClient.signOut();
+  },
+};
+
 let inFlight: Promise<"ok" | EmbedRefusal> | undefined;
 /** Reads under way that must not renew (`withoutEmbedRenewal`). */
 let held = 0;
@@ -54,6 +65,8 @@ async function renew(): Promise<"ok" | EmbedRefusal> {
   } catch {
     return noAssertion;
   }
+  // Signed out while the host was asked: nothing is traded in.
+  if (embeddedSignedOut()) return SIGNED_OUT;
   let response: Response;
   try {
     response = await fetch(apiUrl(EMBED_SESSION_PATH), {
@@ -65,7 +78,17 @@ async function renew(): Promise<"ok" | EmbedRefusal> {
   } catch {
     return UNAVAILABLE;
   }
-  if (response.ok) return "ok";
+  if (response.ok) {
+    /*
+     * Signed out while the session was being started: the sign-out may have reached OpenBot before
+     * this did, so the session it just started is ended again rather than signing the person back in.
+     */
+    if (embeddedSignedOut()) {
+      await embedSessionDeps.discard().catch(() => undefined);
+      return SIGNED_OUT;
+    }
+    return "ok";
+  }
   try {
     const body = (await response.json()) as Partial<EmbedRefusal> | null;
     if (typeof body?.code === "string" && typeof body.message === "string")
@@ -112,12 +135,18 @@ export function embedRenewalAllowed(): boolean {
 }
 
 /**
- * The person signed out of OpenBot here. Nothing renews the session from the host's assertion again
+ * The person signed out of OpenBot here, marked before the sign-out is sent: a request refused while
+ * it is out must not renew. Nothing renews the session from the host's assertion again
  * until the host configures the app afresh (`configureEmbed`) or the page loads again: otherwise the
  * next request would sign them straight back in.
  */
 export function markEmbeddedSignedOut(): void {
   signedOutUnder = embedConfigGeneration();
+}
+
+/** The sign-out did not happen after all (`markEmbeddedSignedOut`): renewing is allowed again. */
+export function clearEmbeddedSignedOut(): void {
+  signedOutUnder = undefined;
 }
 
 /** Whether the person signed out under the configuration in force (`markEmbeddedSignedOut`). */

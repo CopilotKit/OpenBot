@@ -9,7 +9,11 @@ import {
 } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { embedConfig } from "@/lib/embed/config";
-import { EMBED_SIGNED_OUT, markEmbeddedSignedOut } from "@/lib/embed/session";
+import {
+  clearEmbeddedSignedOut,
+  EMBED_SIGNED_OUT,
+  markEmbeddedSignedOut,
+} from "@/lib/embed/session";
 import { forgetThisBrowser } from "@/lib/web-push/mutations";
 import { clearSkin } from "@/skins/store";
 import { authClient } from "./client";
@@ -25,12 +29,20 @@ const SIGN_OUT_UNFINISHED = "Signing out did not finish. Try again.";
  * it (Better Auth, or the organization's sign-in) and whatever kept it from reaching the server.
  */
 async function signOut() {
-  const answered = await authClient.signOut().catch(() => null);
-  if (!answered || answered.error) throw new Error(SIGN_OUT_UNFINISHED);
   const embed = embedConfig();
+  /*
+   * Embedded, nothing renews the session from the host's assertion until the host opens OpenBot
+   * afresh. Marked before the sign-out is sent: a request refused while it is out, or a renewal
+   * already under way, would otherwise sign the person straight back in (lib/embed/session.ts).
+   */
+  if (embed) markEmbeddedSignedOut();
+  const answered = await authClient.signOut().catch(() => null);
+  if (!answered || answered.error) {
+    // Still signed in, so renewing is allowed again.
+    if (embed) clearEmbeddedSignedOut();
+    throw new Error(SIGN_OUT_UNFINISHED);
+  }
   if (!embed) return;
-  // Embedded, nothing renews the session from the host's assertion until the host opens OpenBot afresh.
-  markEmbeddedSignedOut();
   // The host app is told. Whatever it does with that is its own business and never undoes a sign-out.
   try {
     embed.onSignedOut?.();

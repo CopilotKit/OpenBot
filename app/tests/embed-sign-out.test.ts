@@ -132,6 +132,50 @@ describe("staying signed out inside the host's page", () => {
     expect(await renewEmbedSession()).toBe("ok");
   });
 
+  test("a request refused while the sign-out is out does not sign the person back in", async () => {
+    embed(() => undefined);
+    let release = () => {};
+    const outstanding = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    answerWith(async () => {
+      await outstanding;
+      return Response.json({ success: true });
+    });
+    const signingOut = signOut();
+    while (!addresses.some((a) => a.endsWith("/api/auth/sign-out")))
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await renewEmbedSession()).toMatchObject({
+      code: EMBED_SIGNED_OUT,
+    });
+    release();
+    await expect(signingOut).resolves.toEqual({ leaving: false });
+    expect(addresses.some((a) => a.endsWith(EMBED_SESSION_PATH))).toBe(false);
+  });
+
+  test("a renewal already under way when the person signs out is ended again", async () => {
+    embed(() => undefined);
+    let releaseRenewal = () => {};
+    const renewalHeld = new Promise<void>((resolve) => {
+      releaseRenewal = resolve;
+    });
+    answerWith(async () => {
+      if (addresses.at(-1)?.endsWith(EMBED_SESSION_PATH)) await renewalHeld;
+      return Response.json({ success: true });
+    });
+    const renewal = renewEmbedSession();
+    while (!addresses.some((a) => a.endsWith(EMBED_SESSION_PATH)))
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    await expect(signOut()).resolves.toEqual({ leaving: false });
+    releaseRenewal();
+    expect(await renewal).toMatchObject({ code: EMBED_SIGNED_OUT });
+    expect(embeddedSignedOut()).toBe(true);
+    // Signed out twice: once by the person, once more for the session the renewal started.
+    expect(
+      addresses.filter((a) => a.endsWith("/api/auth/sign-out")),
+    ).toHaveLength(2);
+  });
+
   test("a failed sign-out does not stop renewing", async () => {
     embed(() => undefined);
     answerWith(() => {
