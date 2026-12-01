@@ -14,8 +14,8 @@ import {
   Clock01Icon,
   CloudIcon,
   CloudServerIcon,
-  CommandLineIcon,
   ComputerIcon,
+  ComputerTerminal01Icon,
   CpuIcon,
   Database01Icon,
   File02Icon,
@@ -123,7 +123,7 @@ export const IconServer2 = defineIcon("server-2", ServerStack01Icon);
 export const IconSparkles = defineIcon("sparkles", SparklesIcon);
 export const IconStack2 = defineIcon("stack-2", Layers01Icon);
 export const IconTarget = defineIcon("target", Target01Icon);
-export const IconTerminal2 = defineIcon("terminal-2", CommandLineIcon);
+export const IconTerminal2 = defineIcon("terminal-2", ComputerTerminal01Icon);
 export const IconUser = defineIcon("user", UserIcon);
 export const IconUsers = defineIcon("users", UserGroupIcon);
 export const IconUsersGroup = defineIcon("users-group", UserMultipleIcon);
