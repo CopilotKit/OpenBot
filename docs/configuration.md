@@ -791,7 +791,8 @@ OpenBot refuses to start when the settings break one of three rules. The JWKS UR
 `OPENBOT_SINGLE_USER` or `OPENBOT_ORGANIZATION_AUTH_URL`.
 
 **Web.** The host page sets `window.__OPENBOT_EMBED__` or calls
-`configureEmbed({ apiBaseUrl, getAssertion, onSignedOut })`. `getAssertion` returns a token whose
+`configureEmbed({ apiBaseUrl, getAssertion, onSignedOut })`. `apiBaseUrl` is OpenBot's `https`
+origin (`http` only on a loopback address). `getAssertion` returns a token whose
 header has `"typ": "openbot-embed-session+jwt"`. The app POSTs the token to
 `/api/auth/embed/session` and gets OpenBot's normal session cookie back. When a request returns
 `401`, it asks `getAssertion` for a fresh token and renews, once per page visit, never on a link
@@ -824,7 +825,7 @@ person in several host organizations lands in the one the token names.
 sign-in routes, not only the embedded one, so list only host pages you control.
 
 **Switching people.** When the host signs a different person into the same browser, the previous
-person's session is ended, but any Recorder they started keeps running until it finishes on its own.
+person's session and their Recorders end.
 
 **Check a token.** Before wiring up a host, check one against the same rules:
 
