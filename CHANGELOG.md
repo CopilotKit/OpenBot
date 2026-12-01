@@ -18,6 +18,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   added later. An OpenBot that doesn't offer `openbot` is asked for every permission it lists, as
   before.
 
+**The look.**
+
+- **Lighter lines.** Borders and dividers in the web app, OpenBot Desktop and the phone app are the
+  text color at 10% in light and 12% in dark, down from 20% and 16%, so cards and rows read less
+  boxed. A customer's theme that sets `--border`, `--input` or `--sidebar-border` keeps its own
+  value. Checkboxes and radio buttons keep their stronger edge.
+
 **API.**
 
 - **Added: the scope `openbot`, for OpenBot's own apps.** It is every other scope of the `appOAuth`
