@@ -38,6 +38,7 @@ import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
 import { useNoBotComputers } from "@/lib/deployment/queries";
 import { useConnectionLost } from "@/lib/desktop/connection-lost";
 import { loadFailure } from "@/lib/load-failure";
+import { EASE_OUT } from "@/lib/motion";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { loadFirstScreen } from "@/lib/route-data";
 import { taskListQueryOptions } from "@/lib/tasks/queries";
@@ -50,8 +51,6 @@ const chatSearchSchema = z.object({
   details: z.boolean().optional(),
   ...artifactPanelSearch,
 });
-
-const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 
 const HEADING_ENTRANCE_SECONDS = 0.18;
 const HEADING_ENTRANCE_OFFSET = "translateY(4px)";
@@ -98,6 +97,19 @@ function RouteComponent() {
   const navigate = Route.useNavigate();
   const isSettingsOpen = settings === true;
   const prefersReducedMotion = useReducedMotion();
+  // The heading eases in only when its name arrives after the conversation opened (a cold load).
+  // Moving between conversations whose names are already known, often from the keyboard, shows the
+  // new name at once: an entrance on every switch reads as the app catching up.
+  const [arrival, setArrival] = useState({
+    channelId,
+    nameKnown: Boolean(named?.name),
+  });
+  if (arrival.channelId !== channelId) {
+    setArrival({ channelId, nameKnown: Boolean(named?.name) });
+  }
+  const nameKnownOnArrival =
+    arrival.channelId === channelId ? arrival.nameKnown : Boolean(named?.name);
+  const headingEnters = !nameKnownOnArrival;
   const isWatching = watch === true;
   // A task's own conversation: its details open beside it.
   const { data: task } = useQuery({
@@ -230,7 +242,7 @@ function RouteComponent() {
             <motion.div
               animate={{ opacity: 1 }}
               className="shrink-0"
-              initial={{ opacity: 0 }}
+              initial={headingEnters ? { opacity: 0 } : false}
               key={`avatar:${named?.name ?? channelId}`}
               transition={{
                 duration: HEADING_ENTRANCE_SECONDS,
@@ -247,9 +259,11 @@ function RouteComponent() {
               }
               className="min-w-0 text-sm tracking-tight truncate"
               initial={
-                prefersReducedMotion
-                  ? { opacity: 0 }
-                  : { opacity: 0, transform: HEADING_ENTRANCE_OFFSET }
+                !headingEnters
+                  ? false
+                  : prefersReducedMotion
+                    ? { opacity: 0 }
+                    : { opacity: 0, transform: HEADING_ENTRANCE_OFFSET }
               }
               key={`name:${named?.name ?? channelId}`}
               transition={{
