@@ -1,6 +1,6 @@
 {
   "name": "openbot-mobile",
-  "version": "0.0.1",
+  "version": "1.0.0",
   "private": true,
   "main": "expo-router/entry",
   "enriched-markdown": {
