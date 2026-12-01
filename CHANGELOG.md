@@ -8,6 +8,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **A conversation opened again reads only what is new.** It used to read its whole history on
+  every visit. It now asks for what follows the turns it already has, from the start of its newest
+  turn, and keeps the rest. This needs a CopilotKit Intelligence and a CopilotKit runtime that
+  understand `after` on a thread's messages; against older ones the whole history is read, as
+  before.
 - **A Bot reads an app's long answer to the end.** A meeting's transcript, a long document or any
   other answer longer than 20,000 characters used to be cut there, with no way for the Bot to read
   the rest: asked to sum up a meeting, a Bot never saw most of it and went looking elsewhere. Now
