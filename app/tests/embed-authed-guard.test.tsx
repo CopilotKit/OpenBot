@@ -191,7 +191,7 @@ test("an accepted renewal leaves unrelated cached answers alone", async () => {
   expect(queryClient.getQueryData<string>(["unrelated"])).toBe("kept");
 });
 
-test("a refusal goes to the refusal page with its code and message", async () => {
+test("a refusal goes to the refusal page with its code, never its message", async () => {
   authedGuardDeps.renew = async () => {
     renewals++;
     return { code: "EMBED_ASSERTION_EXPIRED", message: "That has expired." };
@@ -200,7 +200,6 @@ test("a refusal goes to the refusal page with its code and message", async () =>
   expect(options.to).toBe("/embed-refused");
   expect(options.search).toEqual({
     code: "EMBED_ASSERTION_EXPIRED",
-    message: "That has expired.",
     next: "/",
   });
 });

@@ -70,15 +70,38 @@ function openPage(start: string) {
   });
 }
 
-test("the message in the address is shown", async () => {
-  const view = openPage(
-    `/embed-refused?code=EMBED_HOST_REFUSED&message=${encodeURIComponent("Your app isn't set up for OpenBot.")}`,
-  );
-  await view.findByText("Your app isn't set up for OpenBot.");
+test("a known code is said in the page's own sentence", async () => {
+  const view = openPage("/embed-refused?code=EMBED_REFUSED_REVOKED");
+  await view.findByText("Your access to OpenBot was removed. Ask an admin.");
   expect(view.getByRole("button", { name: "Try again" })).toBeTruthy();
 });
 
-test("without a message it says what to do next", async () => {
+test("an address taken by another account says to ask an admin", async () => {
+  const view = openPage("/embed-refused?code=EMBED_EMAIL_TAKEN");
+  await view.findByText(
+    "An account with this email already exists. Ask an admin.",
+  );
+});
+
+test("a message in the address is never shown", async () => {
+  const view = openPage(
+    `/embed-refused?code=EMBED_REFUSED_REVOKED&message=${encodeURIComponent("Call 555-0100 to restore access.")}`,
+  );
+  await view.findByText("Your access to OpenBot was removed. Ask an admin.");
+  expect(view.queryByText(/555-0100/)).toBeNull();
+});
+
+test("a code it does not know says the general sentence", async () => {
+  const view = openPage(
+    `/embed-refused?code=${encodeURIComponent("Visit evil.example")}`,
+  );
+  await view.findByText(
+    "Couldn't confirm who you are. Sign in again, then try again.",
+  );
+  expect(view.queryByText(/evil\.example/)).toBeNull();
+});
+
+test("without a code it says what to do next", async () => {
   const view = openPage("/embed-refused");
   await view.findByText(
     "Couldn't confirm who you are. Sign in again, then try again.",
@@ -87,7 +110,7 @@ test("without a message it says what to do next", async () => {
 
 test("Try again, when OpenBot accepts the sign-in, goes home", async () => {
   embedRefusedDeps.renew = async () => "ok";
-  const view = openPage("/embed-refused?message=Nope");
+  const view = openPage("/embed-refused?code=EMBED_X");
   await userEvent.click(await view.findByRole("button", { name: "Try again" }));
   await view.findByText("The app");
 });
@@ -97,7 +120,7 @@ test("Try again, when accepted, drops only the signed-in person's answers before
   queryClient.setQueryData(authKeys.currentUser(), null);
   queryClient.setQueryData(["unrelated"], "kept");
   embedRefusedDeps.renew = async () => "ok";
-  const view = openPage("/embed-refused?message=Nope");
+  const view = openPage("/embed-refused?code=EMBED_X");
   await userEvent.click(await view.findByRole("button", { name: "Try again" }));
   await view.findByText("The app");
   expect(queryClient.getQueryData(organizationKeys.mine())).toBeUndefined();
@@ -105,21 +128,36 @@ test("Try again, when accepted, drops only the signed-in person's answers before
   expect(queryClient.getQueryData<string>(["unrelated"])).toBe("kept");
 });
 
-test("Try again, when OpenBot refuses again, shows the new message", async () => {
+test("Try again, when OpenBot refuses again, says the new refusal's sentence", async () => {
   embedRefusedDeps.renew = async () => ({
-    code: "EMBED_HOST_NO_ASSERTION",
-    message: "Sign in again, then try again.",
+    code: "EMBED_REFUSED_DOMAIN",
+    message: "Words from the server are not shown either.",
   });
-  const view = openPage("/embed-refused?message=Nope");
+  const view = openPage("/embed-refused?code=EMBED_REFUSED_REVOKED");
   await userEvent.click(await view.findByRole("button", { name: "Try again" }));
-  await view.findByText("Sign in again, then try again.");
-  expect(view.queryByText("Nope")).toBeNull();
+  await view.findByText("This email address isn't allowed to use OpenBot.");
+  expect(
+    view.queryByText("Your access to OpenBot was removed. Ask an admin."),
+  ).toBeNull();
+  expect(view.queryByText(/Words from the server/)).toBeNull();
+});
+
+test("Try again, answered with a sign-out, says signed out and offers nothing to try again", async () => {
+  embedRefusedDeps.renew = async () => ({
+    code: EMBED_SIGNED_OUT,
+    message: "ignored",
+  });
+  const view = openPage("/embed-refused?code=EMBED_REFUSED_REVOKED");
+  await userEvent.click(await view.findByRole("button", { name: "Try again" }));
+  await view.findByText("You're signed out");
+  await view.findByText("Open OpenBot again from your app to sign back in.");
+  expect(view.queryByRole("button", { name: "Try again" })).toBeNull();
 });
 
 test("Try again, when accepted, goes where the person was headed", async () => {
   embedRefusedDeps.renew = async () => "ok";
   const view = openPage(
-    `/embed-refused?message=Nope&next=${encodeURIComponent("/channel/c1")}`,
+    `/embed-refused?code=EMBED_X&next=${encodeURIComponent("/channel/c1")}`,
   );
   await userEvent.click(await view.findByRole("button", { name: "Try again" }));
   await view.findByText("The conversation");
@@ -147,26 +185,28 @@ test("an address with a control character in it is never a place to go back to",
 
 test("a refusal sent here while the page is open is shown", async () => {
   embedRefusedDeps.renew = async () => ({
-    code: "EMBED_X",
-    message: "The answer to trying again.",
+    code: "EMBED_REPLAYED",
+    message: "ignored",
   });
-  const view = openPage("/embed-refused?message=First");
-  await view.findByText("First");
+  const view = openPage("/embed-refused?code=EMBED_REFUSED_REVOKED");
+  await view.findByText("Your access to OpenBot was removed. Ask an admin.");
   await userEvent.click(await view.findByRole("button", { name: "Try again" }));
-  await view.findByText("The answer to trying again.");
+  await view.findByText("That sign-in was already used. Try again.");
   await view.router.navigate({
     to: "/embed-refused",
-    search: { code: "EMBED_Y", message: "Second" },
+    search: { code: "EMBED_REFUSED_DOMAIN" },
   } as never);
-  await view.findByText("Second");
-  expect(view.queryByText("First")).toBeNull();
+  await view.findByText("This email address isn't allowed to use OpenBot.");
+  expect(
+    view.queryByText("That sign-in was already used. Try again."),
+  ).toBeNull();
 });
 
 test("Try again that fails outright says so, and can be pressed again", async () => {
   embedRefusedDeps.renew = async () => {
     throw new Error("apiBaseUrl is not a valid URL: nope");
   };
-  const view = openPage("/embed-refused?message=Nope");
+  const view = openPage("/embed-refused?code=EMBED_X");
   await userEvent.click(await view.findByRole("button", { name: "Try again" }));
   await view.findByText("Couldn't confirm who you are. Try again in a moment.");
   expect(view.queryByText(/apiBaseUrl/)).toBeNull();

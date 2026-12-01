@@ -46,6 +46,35 @@ export const embedSessionDeps = {
   },
 };
 
+/**
+ * What the refusal page says for each refusal it knows, by code. The page shows only these, never a
+ * sentence carried in its address, which anybody can write; a code it does not know reads
+ * {@link EMBED_REFUSED_DEFAULT_MESSAGE}.
+ */
+const REFUSAL_SENTENCES: Record<string, string> = {
+  [EMBED_SIGNED_OUT]: EMBED_SIGNED_OUT_MESSAGE,
+  EMBED_UNAVAILABLE: UNAVAILABLE.message,
+  EMBED_ORIGIN: "This page isn't allowed to sign people in to OpenBot.",
+  EMBED_REPLAYED: "That sign-in was already used. Try again.",
+  EMBED_KEYS_UNAVAILABLE:
+    "Couldn't reach the sign-in service. Try again in a moment.",
+  EMBED_SESSION_UNAVAILABLE: "Couldn't sign you in. Try again in a moment.",
+  EMBED_REFUSED_DOMAIN: "This email address isn't allowed to use OpenBot.",
+  EMBED_REFUSED_REVOKED: "Your access to OpenBot was removed. Ask an admin.",
+  EMBED_NO_ORGANIZATION:
+    "OpenBot couldn't tell which organization you're in. Ask an admin.",
+  EMBED_EMAIL_TAKEN: "An account with this email already exists. Ask an admin.",
+};
+
+/** The sentence the refusal page shows for a refusal's code (`REFUSAL_SENTENCES`). */
+export function embedRefusalSaid(code: string | undefined): string {
+  return (
+    (code !== undefined && Object.hasOwn(REFUSAL_SENTENCES, code)
+      ? REFUSAL_SENTENCES[code]
+      : undefined) ?? EMBED_REFUSED_DEFAULT_MESSAGE
+  );
+}
+
 let inFlight: Promise<"ok" | EmbedRefusal> | undefined;
 /** Reads under way that must not renew (`withoutEmbedRenewal`). */
 let held = 0;

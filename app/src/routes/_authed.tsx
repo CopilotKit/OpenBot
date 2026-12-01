@@ -59,7 +59,8 @@ const EMBED_NO_SESSION = {
 function refused(refusal: EmbedRefusal, href: string) {
   return redirect({
     to: "/embed-refused",
-    search: { code: refusal.code, message: refusal.message, next: href },
+    // Only the code: the page says what it says for that code, never a sentence from the address.
+    search: { code: refusal.code, next: href },
   });
 }
 

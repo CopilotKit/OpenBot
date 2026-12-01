@@ -4,9 +4,8 @@ import AgentOrb from "@/components/agents/orb/agent-orb";
 import { Button } from "@/components/ui/button";
 import { authKeys } from "@/lib/auth/queries";
 import {
-  EMBED_REFUSED_DEFAULT_MESSAGE,
   EMBED_SIGNED_OUT,
-  EMBED_SIGNED_OUT_MESSAGE,
+  embedRefusalSaid,
   renewEmbedSession,
 } from "@/lib/embed/session";
 import { type Failure, failureSaid } from "@/lib/load-failure";
@@ -46,46 +45,46 @@ function hasControlCharacter(text: string): boolean {
 }
 /**
  * Where OpenBot sends a person whose sign-in through the app it is embedded in was refused. `code`
- * is the API's refusal code and `message` the sentence it gave for the person. Not behind sign-in:
- * the person has no OpenBot session, which is why they are here. "Try again" asks the app for a
- * fresh assertion and goes where they were headed (`next`, home when there is none) when OpenBot
- * accepts it.
+ * is the API's refusal code, and the page says the fixed sentence it has for that code
+ * (`embedRefusalSaid`), or a general one for a code it does not know: never words from the address,
+ * which anybody can write and send. Not behind sign-in: the person has no OpenBot session, which is
+ * why they are here. "Try again" asks the app for a fresh assertion and goes where they were headed
+ * (`next`, home when there is none) when OpenBot accepts it.
  *
- * A person who signed out here (`EMBED_SIGNED_OUT`) is told so, with nothing to try again: they
- * stay signed out until their app opens OpenBot afresh (lib/embed/session.ts).
+ * A person who signed out here (`EMBED_SIGNED_OUT`), by the address or by what trying again
+ * answered, is told so, with nothing to try again: they stay signed out until their app opens
+ * OpenBot afresh (lib/embed/session.ts).
  *
  * Every value is read as the text it was in the address (`searchTextEntry`).
  */
 export const Route = createFileRoute("/embed-refused")({
   validateSearch: (
     search: Record<string, unknown>,
-  ): { code?: string; message?: string; next?: string } => ({
+  ): { code?: string; next?: string } => ({
     ...searchTextEntry("code", search.code),
-    ...searchTextEntry("message", search.message),
     ...searchTextEntry("next", search.next),
   }),
   component: function EmbedRefusedRoute() {
-    const { code, message, next } = Route.useSearch();
+    const { code, next } = Route.useSearch();
     const navigate = useNavigate();
     /*
-     * What trying again said, for the address it was said on. The address is what the page shows
-     * otherwise, so a later refusal sent here while the page is open is shown, not the old one.
+     * What trying again answered, for the address it was answered on: a refusal's code, or none when
+     * it failed outright. The address is what the page shows otherwise, so a later refusal sent here
+     * while the page is open is shown, not the old one.
      */
     const [answer, setAnswer] = useState<{
       for: string;
-      shown: Failure;
+      code?: string;
     } | null>(null);
     const [trying, setTrying] = useState(false);
-    const signedOut = code === EMBED_SIGNED_OUT;
-    const address = `${code ?? ""}\n${message ?? ""}`;
+    const address = code ?? "";
+    const answered = answer && answer.for === address ? answer : null;
+    const shownCode = answered?.code ?? code;
+    const signedOut = shownCode === EMBED_SIGNED_OUT;
     const shown: Failure =
-      answer && answer.for === address
-        ? answer.shown
-        : {
-            message: signedOut
-              ? EMBED_SIGNED_OUT_MESSAGE
-              : message || EMBED_REFUSED_DEFAULT_MESSAGE,
-          };
+      answered && answered.code === undefined
+        ? TRY_AGAIN_FAILED
+        : { message: embedRefusalSaid(shownCode) };
 
     const tryAgain = async () => {
       setTrying(true);
@@ -98,9 +97,9 @@ export const Route = createFileRoute("/embed-refused")({
             queryClient.resetQueries({ queryKey: authKeys.currentUser() }),
           ]);
           await navigate({ href: embedRefusedDestination(next) });
-        } else setAnswer({ for: address, shown: result });
+        } else setAnswer({ for: address, code: result.code });
       } catch {
-        setAnswer({ for: address, shown: TRY_AGAIN_FAILED });
+        setAnswer({ for: address });
       } finally {
         setTrying(false);
       }
