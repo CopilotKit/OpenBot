@@ -14,8 +14,8 @@
  * grants `actions: read`. A called job cannot ask for more than its caller grants, so a CI job that
  * asked for it would stop the release's call of CI from starting at all.
  *
- * The token's requests: GITHUB_TOKEN has 1,000 requests an hour for the whole repository, shared by
- * every run. Every poll is a conditional request (If-None-Match), which costs nothing when GitHub
+ * The token's requests: GITHUB_TOKEN's requests are an hourly budget for the whole repository,
+ * shared by every run. Every poll is a conditional request (If-None-Match), which costs nothing when GitHub
  * answers 304 Not Modified, and the mark is read by its artifact's name, which does not change until
  * a job fails. So a watch spends a handful of requests, whatever the run's length. When the
  * repository's remaining requests fall under RESERVE, it stops watching and leaves the runs alone.
@@ -293,11 +293,12 @@ async function main() {
           false,
         );
         cancelled.add(target.id);
-        // 409: the run finished in the meantime.
         const line =
-          answer.status === 202 || answer.status === 409
+          answer.status === 202
             ? `Cancelled run ${target.id} (${target.path}): ${why} failed in run ${run.id}.`
-            : `Could not cancel run ${target.id} (${target.path}): HTTP ${answer.status}.`;
+            : answer.status === 409
+              ? `Run ${target.id} (${target.path}) was already over.`
+              : `Could not cancel run ${target.id} (${target.path}): HTTP ${answer.status}.`;
         console.log(line);
         summary.push(`- ${line}`);
       }
