@@ -16,7 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { attachmentAddress } from "@/lib/channels/attachments";
 import { fileSize, kindLabel, type SentFile } from "@/lib/computers/sent-file";
-import { inAppPath } from "@/lib/markdown";
+import { appPagePath } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 import { AttachmentLightbox, unavailableSentence } from "./attachment-view";
 import { FileTypeIcon } from "./file-icon";
@@ -597,8 +597,8 @@ function NotMade({
  */
 function FixLink({ url, label }: { url: string; label: string }) {
   const router = useRouter({ warn: false });
-  const path = inAppPath(url);
-  if (path !== null && !path.startsWith("/api/"))
+  const path = appPagePath(url);
+  if (path !== null)
     return (
       <Button
         nativeButton={false}
