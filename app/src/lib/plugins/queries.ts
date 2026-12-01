@@ -1,5 +1,4 @@
 import { queryOptions } from "@tanstack/react-query";
-import { botReadInterval } from "@/lib/agents/queries";
 import { everyPage } from "@/lib/api/every-page";
 import { listBotGrants } from "@/lib/api/generated/bot-grants/bot-grants";
 import {
@@ -384,6 +383,7 @@ export function agentPluginsQueryOptions(agentId: string) {
   return queryOptions({
     queryKey: pluginKeys.forAgent(agentId),
     enabled: agentId.length > 0,
+    refetchInterval: 15_000,
     queryFn: async ({ signal }): Promise<GrantedPlugins> => {
       const options = { signal, fallback: "Couldn't load this Bot's apps." };
       // Every grant the Bot holds, page after page, so a Bot given a whole large app is read whole.
@@ -398,7 +398,6 @@ export function agentPluginsQueryOptions(agentId: string) {
       });
       return grantedPluginsOf(grants);
     },
-    refetchInterval: (query) => botReadInterval(query.state.error, 15_000),
   });
 }
 

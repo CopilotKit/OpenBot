@@ -1,5 +1,4 @@
 import { queryOptions } from "@tanstack/react-query";
-import { botReadInterval } from "@/lib/agents/queries";
 import {
   announceComponents,
   callComponentFunction as callComponentFunctionApi,
@@ -159,6 +158,12 @@ export function agentComponentsQueryOptions(agentId: string | undefined) {
   return queryOptions({
     queryKey: componentKeys.forAgent(agentId ?? ""),
     enabled: Boolean(agentId),
+    refetchInterval: ({ state: { error } }) =>
+      error instanceof ClientError &&
+      error.status === 404 &&
+      error.code === "BOT_NOT_FOUND"
+        ? 60_000
+        : 5_000,
     // Refetched when the tab is looked at again, so a grant changed on another screen is not waiting
     // out an interval before it shows.
     refetchOnWindowFocus: true,
@@ -172,7 +177,6 @@ export function agentComponentsQueryOptions(agentId: string | undefined) {
         );
         return { items: page.components, nextCursor: page.nextCursor };
       }),
-    refetchInterval: (query) => botReadInterval(query.state.error, 5_000),
   });
 }
 
