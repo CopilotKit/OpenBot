@@ -17,7 +17,6 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   conversation catches up. One whose turn you started was still going joins as before. When the
   gateway can't find where a conversation left off, it is loaded again from the start, never left
   out of date. Signing out or switching organization lets every kept agent go.
-
 - **A conversation opened again reads only what is new.** It used to read its whole history on
   every visit. It now asks for what follows the turns it already has, from the start of its newest
   turn, and keeps the rest. This needs a CopilotKit Intelligence and a CopilotKit runtime that

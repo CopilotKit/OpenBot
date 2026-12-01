@@ -115,6 +115,88 @@ describe("keptAgent", () => {
   });
 });
 
+/**
+ * A kept agent hears the gateway say it can't find where the agent left off (`cursorFound: false`
+ * on `replay_complete`) through two names private to the SDK (1.88): the proxy's
+ * `createIntelligenceDelegate` and the delegate's `observeChannelEvent$`. Nothing else tells it. If
+ * an SDK upgrade renames either, a kept conversation would silently keep a view the gateway could
+ * not bring up to date, so this fails here, in every test run, naming what is gone.
+ */
+describe("hearing that the gateway cannot find the place", () => {
+  type Delegate = {
+    observeChannelEvent$?: (
+      channel: unknown,
+      name: string,
+    ) => { subscribe: (next: (payload: unknown) => void) => unknown };
+  };
+  /** A kept agent as it is once its runtime has said it runs on Intelligence, and its delegate. */
+  function keptDelegate(threadId: string) {
+    const agent = keptAgent(core(), key(threadId), `channel:${threadId}`);
+    Object.assign(agent, {
+      runtimeUrl: "http://127.0.0.1:1/api/copilotkit",
+      intelligence: { wsUrl: "ws://127.0.0.1:1/client" },
+    });
+    const make = (agent as unknown as { createIntelligenceDelegate?: unknown })
+      .createIntelligenceDelegate;
+    if (typeof make !== "function")
+      throw new Error(
+        "The SDK's ProxiedCopilotRuntimeAgent has no createIntelligenceDelegate any more: kept-agents.ts' hearsCursorLost wraps it to hear cursorFound: false.",
+      );
+    const delegate = make.call(agent) as Delegate;
+    if (typeof delegate.observeChannelEvent$ !== "function")
+      throw new Error(
+        "The SDK's IntelligenceAgent has no observeChannelEvent$ any more: kept-agents.ts' hearsCursorLost wraps it to hear cursorFound: false.",
+      );
+    let detached = 0;
+    agent.detachActiveRun = async () => {
+      detached += 1;
+    };
+    return { delegate, detached: () => detached };
+  }
+  /** A thread channel that says `payload` on `replay_complete` once it is listened to. */
+  function channelSaying(payload: unknown) {
+    const heard = new Map<string, (payload: unknown) => void>();
+    return {
+      channel: {
+        on: (name: string, listener: (payload: unknown) => void) => {
+          heard.set(name, listener);
+          return 1;
+        },
+        off: () => {},
+      },
+      say: () => heard.get("replay_complete")?.(payload),
+    };
+  }
+
+  test("a replay_complete saying cursorFound: false ends the join, through the SDK's own delegate", () => {
+    const { delegate, detached } = keptDelegate("thread-lost");
+    const { channel, say } = channelSaying({
+      latestEventId: null,
+      cursorFound: false,
+    });
+    const said: unknown[] = [];
+    delegate
+      .observeChannelEvent$?.(channel, "replay_complete")
+      .subscribe((payload) => said.push(payload));
+    say();
+
+    // Passed on as it came, and the join ended there.
+    expect(said).toEqual([{ latestEventId: null, cursorFound: false }]);
+    expect(detached()).toBe(1);
+  });
+
+  test("a replay_complete that found the place changes nothing", () => {
+    const { delegate, detached } = keptDelegate("thread-found");
+    const { channel, say } = channelSaying({ latestEventId: "e-4" });
+    delegate
+      .observeChannelEvent$?.(channel, "replay_complete")
+      .subscribe(() => {});
+    say();
+
+    expect(detached()).toBe(0);
+  });
+});
+
 describe("letting the kept agents go", () => {
   test("signing out lets every one go, out of the registry", () => {
     const copilotkit = core();

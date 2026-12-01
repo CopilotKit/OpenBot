@@ -91,7 +91,8 @@ function saysCursorNotFound(payload: unknown): boolean {
  * agent only, and the delegate it builds reports a `replay_complete` that says so. Nothing is
  * changed in what it delivers. A gateway without #2594 says nothing of the kind, and nothing
  * changes. Should the SDK rename what is wrapped here, the agent simply joins as before, and
- * conversation-resume.test.tsx fails in CI.
+ * kept-agents.test.ts fails in every test run, naming what is gone, as conversation-resume.test.tsx
+ * does in the browser.
  */
 function hearsCursorLost(agent: AbstractAgent): void {
   const proxy = agent as unknown as { createIntelligenceDelegate?: unknown };
