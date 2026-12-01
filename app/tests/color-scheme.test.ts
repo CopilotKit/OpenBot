@@ -40,15 +40,12 @@ for (const file of sourceFiles()) {
  */
 const NOT_YET_ON_THE_SCHEME = new Set([
   "components/browser/recording.tsx",
-  "components/channels/coding-tool-cards.tsx",
-  "components/channels/voice-call-widget.tsx",
   "components/component-preview.tsx",
   "components/computer/computer-view.tsx",
   "components/onboarding/demos/team-demo.tsx",
   "components/onboarding/demos/welcome-demo.tsx",
   "components/onboarding/laptop-illustration.tsx",
   "components/onboarding/organization-flow.tsx",
-  "components/routines/routine-runs.tsx",
 ]);
 
 describe("one color scheme", () => {

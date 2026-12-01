@@ -245,7 +245,7 @@ export function VoiceCallWidget({
               ref={hangup}
               variant="destructive"
               size="icon"
-              className="size-12 rounded-full bg-rose-500 text-white hover:bg-rose-600 dark:bg-rose-500 dark:hover:bg-rose-600"
+              className="size-12 rounded-full bg-destructive text-background hover:bg-destructive/80"
               onClick={session.end}
               aria-label="End voice call"
               title="End call"

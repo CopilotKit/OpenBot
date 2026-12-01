@@ -253,14 +253,14 @@ function diffRows(before: string, after: string): DiffRow[] {
 
 const ROW_TONES = {
   add: "bg-success/10",
-  del: "bg-red-500/10 dark:bg-red-500/15",
+  del: "bg-destructive/10",
   same: "text-muted-foreground",
   gap: "text-muted-foreground",
 } as const;
 
 const MARK_TONES = {
   add: "text-success",
-  del: "text-red-700 dark:text-red-400",
+  del: "text-destructive",
 } as const;
 
 const DIFF_ROWS = 12;

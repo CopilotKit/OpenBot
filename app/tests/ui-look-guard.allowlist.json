@@ -64,8 +64,7 @@
   },
   "components/channels/coding-tool-cards.tsx": {
     "corner": 1,
-    "text": 1,
-    "darkColor": 2
+    "text": 1
   },
   "components/channels/composer/attachment-strip.tsx": {
     "shadowStep": 1
@@ -86,7 +85,7 @@
   "components/channels/voice-call-widget.tsx": {
     "cornerStep": 1,
     "text": 1,
-    "darkColor": 3,
+    "darkColor": 1,
     "card": 1
   },
   "components/channels/voice-chat-card.tsx": {
