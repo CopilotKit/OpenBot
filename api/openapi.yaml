@@ -25782,7 +25782,7 @@ paths:
         - Artifacts
       operationId: updateArtifact
       summary: Rename an artifact, or pin it
-      description: Change an artifact's title, or pin or unpin it for the caller. A field that is absent stays as it is. Renaming needs the right to edit it and makes no new version; pinning is the caller's own and needs only the right to open it.
+      description: Change an artifact's title, or pin or unpin it for the caller. A field that is absent stays as it is. Renaming needs the right to edit it and makes no new version, so it takes no If-Match; its open viewers are told on the artifact's events socket and read it again. Pinning is the caller's own and needs only the right to open it.
       security:
         - webSession: []
         - appOAuth:
@@ -46942,17 +46942,6 @@ components:
         current:
           type: boolean
           description: Whether it is the artifact's current version.
-    ArtifactWriteResult:
-      type: object
-      description: An artifact after a write, and the version the write made.
-      required:
-        - artifact
-        - version
-      properties:
-        artifact:
-          $ref: '#/components/schemas/Artifact'
-        version:
-          $ref: '#/components/schemas/ArtifactVersion'
     ArtifactContentIssue:
       type: object
       description: One problem with content, and where it is.
@@ -46973,6 +46962,35 @@ components:
           type: string
           maxLength: 2000
           description: What is wrong there.
+        file:
+          type: string
+          maxLength: 1000
+          description: For a page's build, the file it is in, by its path. A package's own file starts node_modules/.
+        line:
+          type: integer
+          minimum: 1
+          description: For a page's build, the line in file, counted from 1.
+        column:
+          type: integer
+          minimum: 1
+          description: For a page's build, the column on that line, counted from 1.
+    ArtifactWriteResult:
+      type: object
+      description: An artifact after a write, and the version the write made.
+      required:
+        - artifact
+        - version
+      properties:
+        artifact:
+          $ref: '#/components/schemas/Artifact'
+        version:
+          $ref: '#/components/schemas/ArtifactVersion'
+        warnings:
+          type: array
+          maxItems: 20
+          description: For a page, what its build warned about, at most 20, each in the page's own file by line and column where the build said where. The version is saved and the page works; a warning is something that is probably a mistake, such as a key written twice in one object. Absent when the build warned about nothing, and for every other kind.
+          items:
+            $ref: '#/components/schemas/ArtifactContentIssue'
     ArtifactContentProblem:
       description: Content that doesn't fit the artifact's kind, with every problem by its path.
       allOf:

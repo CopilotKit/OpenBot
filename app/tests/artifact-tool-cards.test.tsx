@@ -26,6 +26,7 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { ArtifactTools } from "@/lib/copilot/artifact-tools";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { approvalInboxResponse } from "./approvals-api";
 import {
   artifactRecord,
   CASES,
@@ -35,7 +36,6 @@ import {
   stored,
   turn,
 } from "./artifact-tool-cards.data";
-import { approvalInboxResponse } from "./approvals-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -216,7 +216,7 @@ test("Open on the card opens the artifact beside the conversation, at the versio
   );
 });
 
-test("an artifact's calls are never folded into the steps line, all ten of them", async () => {
+test("an artifact's calls are never folded into the steps line, all eleven of them", async () => {
   // Two calls in a row would fold into "Used 2 tools" if the app drew no card for them.
   const view = draw(
     turn([CASES.read, CASES.edit, CASES.versions, CASES.share]),
@@ -231,8 +231,8 @@ test("an artifact's calls are never folded into the steps line, all ten of them"
   ).toBeTruthy();
   cleanup();
 
-  // And every one of the ten has a renderer of its own, so none is drawn as a generic step: ten
-  // calls a stopped turn left behind are ten lines of their own, each saying what was tried.
+  // And every one of the eleven has a renderer of its own, so none is drawn as a generic step:
+  // eleven calls a stopped turn left behind are eleven lines of their own, each saying what was tried.
   const all = draw(
     turn(
       ARTIFACT_TOOLS.map((tool, index) => ({
@@ -250,6 +250,7 @@ test("an artifact's calls are never folded into the steps line, all ten of them"
     "Edit an artifact",
     "Rewrite an artifact",
     "Update an artifact",
+    "Rename an artifact",
     "Reading an artifact",
     "Looking through artifacts",
     "Checking an artifact's versions",
@@ -432,6 +433,108 @@ test("a share waits on the person's answer as the approval card, then says who c
   ).toBeNull();
 });
 
+test("a rename is the artifact under its new name, with the old one struck through beside it", async () => {
+  await bothWays([CASES.rename], async (view) => {
+    const card = await view.findByRole("region", {
+      name: "Renamed Q4 launch plan to Q4 launch plan, final",
+    });
+    expect(card.getAttribute("data-slot")).toBe("artifact-rename");
+    expect(
+      card.querySelector("[data-slot=artifact-rename-from]")?.localName,
+    ).toBe("del");
+    expect(
+      card.querySelector("[data-slot=artifact-rename-from]")?.textContent,
+    ).toBe("Q4 launch plan");
+    expect(
+      card.querySelector("[data-slot=artifact-rename-to]")?.textContent,
+    ).toBe("Q4 launch plan, final");
+    // A screen reader hears it as a sentence; the kind and the version it was already at stay.
+    expect(said(card)).toContain(
+      "Renamed from Q4 launch plan to Q4 launch plan, final",
+    );
+    expect(said(card)).toContain("Document · v3 · Renamed");
+    expect(said(view.container)).not.toContain('"ok"');
+  });
+
+  // Open opens the artifact beside the conversation.
+  const view = draw(turn([CASES.rename]));
+  fireEvent.click(
+    await view.findByRole("button", { name: "Open Q4 launch plan, final" }),
+  );
+  await waitFor(() =>
+    expect(view.router.state.location.search).toMatchObject({
+      artifact: PLAN.id,
+    }),
+  );
+});
+
+test("a rename on its way names the new title, and one that didn't happen says so", async () => {
+  const running = draw(turn([CASES.renameRunning]), true);
+  const line = await running.findByText("Renaming an artifact");
+  expect(line.closest(".tool-line-running")).not.toBeNull();
+  expect(running.getByText("Q4 launch plan, final")).toBeTruthy();
+  cleanup();
+
+  await bothWays([CASES.renameForbidden], async (view) => {
+    const notice = await view.findByText(
+      "Didn't rename the artifact. It isn't allowed here.",
+    );
+    expect(
+      notice.closest("[data-slot=artifact-notice]")?.getAttribute("data-tone"),
+    ).toBe("blocked");
+    expect(view.container.querySelector("[data-slot=artifact-rename]")).toBe(
+      null,
+    );
+  });
+  await bothWays([CASES.renameNotFound], async (view) => {
+    expect(await view.findByText("Didn't rename the artifact")).toBeTruthy();
+    expect(view.container.querySelector("[data-slot=artifact-rename]")).toBe(
+      null,
+    );
+    expect(said(view.container)).not.toContain('"ok"');
+  });
+});
+
+test("a page that built with warnings shows them in its card, each by its place, never as JSON", async () => {
+  await bothWays([CASES.pageWarnings], async (view) => {
+    const open = await view.findByRole("button", {
+      name: "Open Q4 pricing calculator",
+    });
+    const card = open.closest("[data-slot=artifact-card]") as HTMLElement;
+    const warnings = within(card).getByRole("region", {
+      name: "Built with 4 warnings",
+    });
+    expect(said(warnings)).toContain("Built with 4 warnings");
+    // The first three, each its place then what is wrong, without the place said twice.
+    const items = () => [...warnings.querySelectorAll("li")];
+    expect(items()).toHaveLength(3);
+    expect(items()[0]?.querySelector("code")?.textContent).toBe(
+      "src/App.tsx:14:5",
+    );
+    expect(items()[0]?.querySelector("p")?.textContent).toBe(
+      'Duplicate key "monthly" in object literal',
+    );
+    // The rest a press away; a warning with no place is its message alone.
+    fireEvent.click(
+      within(warnings).getByRole("button", { name: /Show 1 more/ }),
+    );
+    expect(items()).toHaveLength(4);
+    expect(items()[3]?.querySelector("code")).toBeNull();
+    expect(items()[3]?.textContent).toBe(
+      "The page names a package it never imports: date-fns",
+    );
+    expect(said(view.container)).not.toContain('"ok"');
+    expect(said(view.container)).not.toContain('"message"');
+  });
+
+  // A write that built cleanly has no warnings section.
+  const clean = draw(turn([CASES.edit]));
+  await clean.findByRole("button", { name: "Open Q4 launch plan" });
+  expect(
+    clean.container.querySelector("[data-slot=artifact-build-warnings]"),
+  ).toBeNull();
+});
+
 test("an export is the file, as every file a Bot sends is drawn, naming the artifact it came from", async () => {
   await bothWays([CASES.export], async (view) => {
     const file = await view.findByRole("figure", {
@@ -517,6 +620,8 @@ test("a built-in Bot's answer, stored encoded twice, draws exactly what a connec
     CASES.create,
     CASES.edit,
     CASES.restore,
+    CASES.rename,
+    CASES.pageWarnings,
     CASES.read,
     CASES.list,
     CASES.versions,
