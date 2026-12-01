@@ -39,6 +39,7 @@ let sessionPosts: number;
 /** How OpenBot answers a session asked for: accepted, or refused with this. */
 let sessionAnswer: "accept" | { code: string; message: string };
 const realRenew = authedGuardDeps.renew;
+const realSessionDeps = { ...embedSessionDeps };
 /** Run as OpenBot answers a session asked for, before the answer goes back. */
 let duringSessionPost: (() => void) | undefined;
 /** Sign-outs asked of OpenBot, which this server never serves: each is refused. */
@@ -149,7 +150,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   authedGuardDeps.renew = realRenew;
-  embedSessionDeps.retryDelayMs = 250;
+  Object.assign(embedSessionDeps, realSessionDeps);
   resetEmbedForTests();
   await settleReactWork();
   queryClient.clear();
@@ -313,6 +314,14 @@ test("a session started as the person signed out, that OpenBot would not end, ne
   sessionAnswer = "accept";
   // The person signs out while OpenBot is starting the session the renewal asked for.
   duringSessionPost = () => markEmbeddedSignedOut();
+  /*
+   * Better Auth's client keeps the page origin it loaded with, which another test file may have
+   * set, so OpenBot's refusal to end the session is answered here rather than over the wire.
+   */
+  embedSessionDeps.signOut = async () => {
+    signOuts++;
+    return { error: { status: 500, message: "Server error" } };
+  };
   expect(await renewEmbedSession()).toMatchObject({ code: EMBED_SIGNED_OUT });
   // Ending it again was refused every time it was tried, so the session is still there.
   expect(signOuts).toBe(3);
