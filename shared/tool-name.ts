@@ -8,6 +8,7 @@ import {
   REACT_TOOL,
   STOP_TOOL,
 } from "./orchestration";
+import { READ_RESULT_PART } from "./read-result-part";
 import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
 import { SUBAGENT_TOOL } from "./subagent";
@@ -686,6 +687,11 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     running: "Rereading an earlier result",
     done: "Reread an earlier result",
     answersTheModel: true,
+  },
+  // The next part of an app's long answer: the app's own text, so its step opens like the app's.
+  [READ_RESULT_PART]: {
+    running: "Reading the next part of an answer",
+    done: "Read the next part of an answer",
   },
   // Claude Code's own search over the tools a Claude Agent SDK Bot holds, the same step as the one
   // above (`TOOL_SEARCH` in agent-claude-sdk/src/adapter.py).

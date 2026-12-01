@@ -9,6 +9,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -27,7 +28,8 @@ import { PICTURES } from "./generated-image-browser.data";
  * verification, a refusal, a failure, and a portrait still being made in the turn that is running.
  *
  * The turns are in the history store's own dialect and read through `readableTurns`, as a reload
- * reads them. `?only=making` draws only the turn still being made, for its paint-in.
+ * reads them. `?only=making` draws only the turn still being made, for its paint-in, and
+ * `?only=streaming` that turn with its arguments still arriving.
  */
 setCurrentOrganization("default");
 
@@ -37,7 +39,8 @@ let turn = 0;
 function call(
   ask: string,
   name: string,
-  args: Record<string, unknown>,
+  // An object as the store keeps a finished call's, or the text of arguments still arriving.
+  args: Record<string, unknown> | string,
   answer: unknown,
   said?: string,
 ): unknown[] {
@@ -92,6 +95,44 @@ const making = call(
   { prompt: POSTER_PROMPT, aspect: "portrait" },
   undefined,
 );
+
+/*
+ * `?only=streaming`: the same call with its arguments arriving a piece at a time, as the model
+ * streams them, each piece a new transcript: nothing yet, half the prompt, the prompt and half a
+ * word of its shape, then all of it.
+ */
+const POSTER_ARGS = JSON.stringify({
+  prompt: POSTER_PROMPT,
+  aspect: "portrait",
+});
+const STREAMED = [
+  "",
+  '{"prompt":"A tall poster',
+  `{"prompt":${JSON.stringify(POSTER_PROMPT)},"aspect":"po`,
+  `{"prompt":${JSON.stringify(POSTER_PROMPT)},"aspect":"portr`,
+  POSTER_ARGS,
+];
+// The same ids for every piece, so it is one call growing and not a new call each time.
+const streamed = (piece: number) =>
+  readableTurns([
+    {
+      id: "u-streamed",
+      role: "user",
+      content: "And a tall poster for the evening?",
+    },
+    {
+      id: "a-streamed",
+      role: "assistant",
+      content: null,
+      toolCalls: [
+        {
+          id: "call_streamed",
+          name: GENERATE_IMAGE_TOOL,
+          args: STREAMED[piece] ?? POSTER_ARGS,
+        },
+      ],
+    },
+  ]).messages;
 
 const stored: unknown[] =
   only === "making"
@@ -202,9 +243,21 @@ const stored: unknown[] =
 const { messages } = readableTurns(stored);
 
 function Conversation() {
+  // Streaming: the test asks for the next piece with `window.nextPiece()`.
+  const [piece, setPiece] = useState(0);
+  useEffect(() => {
+    (window as { nextPiece?: () => void }).nextPiece = () =>
+      setPiece((at) => at + 1);
+  }, []);
   return (
     <div className="flex h-svh flex-col bg-background text-foreground">
-      <ChatTranscript busy messages={messages as Message[]} restoring={false} />
+      <ChatTranscript
+        busy
+        messages={
+          (only === "streaming" ? streamed(piece) : messages) as Message[]
+        }
+        restoring={false}
+      />
     </div>
   );
 }

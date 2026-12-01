@@ -75,7 +75,8 @@ const made = (extra: object = {}) => ({
 
 /** A conversation in which the person asked for a picture and the Bot called `generate_image`. */
 function storedThread(
-  args: Record<string, unknown>,
+  // An object as the store keeps a finished call's, or the text of arguments still arriving.
+  args: Record<string, unknown> | string,
   answer: unknown | undefined,
   after?: string,
 ) {
@@ -356,6 +357,49 @@ for (const [reason, heading, message] of [
     expect(note.getByText(message)).toBeTruthy();
     expect(note.queryByRole("button")).toBeNull();
     expect(view.queryByRole("figure")).toBeNull();
+  });
+
+/*
+ * FOUND BY THE END-TO-END TEST. While a call's arguments stream, the card is drawn from whatever has
+ * arrived: `"aspect":"squ` halfway through a word, nothing yet, or something that is not an object at
+ * all. Every one of those draws threw "is not iterable" from the shape lookup, and the transcript
+ * logged "[gallery] a component failed to render generate_image" on each chunk until the word was
+ * whole. Each is drawn here as the card being made, square until the shape is known, with nothing
+ * thrown.
+ */
+for (const [what, args] of [
+  ["half an aspect", '{"prompt":"A retro logo","aspect":"squ'],
+  ["an aspect it doesn't know", { prompt: "A retro logo", aspect: "wide" }],
+  ["no arguments yet", ""],
+  ["arguments that aren't an object", '"A retro'],
+  ["a list", "[1, 2"],
+  ["a prompt that isn't text", { prompt: { text: "A retro logo" } }],
+] as const)
+  test(`a picture being made draws from ${what}, square, without failing`, async () => {
+    const failures: unknown[][] = [];
+    const original = console.error;
+    console.error = (...said: unknown[]) => {
+      if (
+        said.some((part) => /failed to render|not iterable/.test(String(part)))
+      )
+        failures.push(said);
+      original(...said);
+    };
+    try {
+      const view = draw(storedThread(args, undefined), true);
+      const card = await view.findByRole("figure", {
+        name: "Making the image",
+      });
+      const box = card.querySelector('[style*="aspect-ratio"]') as HTMLElement;
+      expect(box.style.aspectRatio).toBe("1 / 1");
+      expect(within(card).getByRole("status").textContent).toBe(
+        "Making the image",
+      );
+      expect(view.queryByText(/Couldn't show/)).toBeNull();
+      expect(failures).toEqual([]);
+    } finally {
+      console.error = original;
+    }
   });
 
 test("a call its run ended under, with no answer of its own, says so instead of making forever", async () => {

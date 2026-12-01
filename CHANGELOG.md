@@ -15,6 +15,16 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   the run ended for about twenty seconds when the server has not written it yet, and follows a run
   still going again rather than calling it stopped. When it does lose touch with a run, it says so
   ("OpenBot lost touch with the Bot") instead of saying the Bot stopped.
+- **A Bot reads an app's long answer to the end.** A meeting's transcript, a long document or any
+  other answer longer than 20,000 characters used to be cut there, with no way for the Bot to read
+  the rest: asked to sum up a meeting, a Bot never saw most of it and went looking elsewhere. Now
+  the Bot is shown the first part and told how long the whole answer is, which part it holds and
+  the exact call that reads the next one, `read_result_part`, which every Bot that holds an app's
+  reads is given, a connected one included. Within one run of the Bot the parts come from the
+  answer the app already gave, so the app is not asked again; a later run asks the app again,
+  through the same permissions, approvals and audit trail as any call. A change's answer is
+  still cut at 20,000 characters, since reading the rest would make the change again. One answer
+  is kept up to 2,000,000 characters.
 - **Over the request limit, a save says it is saved, and a conversation keeps its history.** A
   save that worked kept its button on "Saving…" for up to a minute when the refresh after it was
   refused for too many requests; it now says it is saved at once and refreshes quietly after. A

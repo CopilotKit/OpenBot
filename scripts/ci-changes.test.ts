@@ -654,6 +654,22 @@ describe("the rules name the jobs the workflows run", () => {
     expect(parsed.jobs.verify?.if).toBe("always()");
   });
 
+  test("ci.yml: every download from github.com is retried on any error", () => {
+    // github.com's release downloads answered some runs HTTP 618 on 30 November. curl's plain
+    // --retry counts only a few status codes as transient, so it failed the job at once, and in
+    // the merge queue a failed run removes every pull request in its group.
+    const parsed = Bun.YAML.parse(
+      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+    ) as { jobs: Record<string, { steps?: { run?: string }[] }> };
+    const downloads = Object.values(parsed.jobs)
+      .flatMap((job) => job.steps ?? [])
+      .flatMap((step) => (step.run ?? "").split("\n"))
+      .filter((line) => /\bcurl\b.*https:\/\/github\.com\//.test(line));
+    expect(downloads.length).toBeGreaterThan(0);
+    for (const line of downloads)
+      expect(line).toMatch(/--retry \d+ --retry-all-errors/);
+  });
+
   test("ci.yml: each real-browser job runs its files side by side, in one step", () => {
     // The WebKit job began with one file and no --parallel. Files were added to its list, and as
     // steps of their own, until it ran 30 files in two engines one after another: 35 minutes, the
