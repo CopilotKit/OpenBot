@@ -18,6 +18,108 @@
 /* And its maths plugin, likewise. */
 @source "../node_modules/@streamdown/math/dist/*.js";
 
+/* Conversation prose uses the chat type scale and keeps embedded code in one surface. */
+[data-reply-prose] [data-streamdown^="heading-"] {
+  margin-block: 1.2em 0.35em;
+  line-height: 1.3;
+}
+
+[data-reply-prose] > :first-child > [data-streamdown^="heading-"]:first-child {
+  margin-block-start: 0;
+}
+
+[data-reply-prose] [data-streamdown="heading-1"] {
+  font-size: 1.35em;
+}
+
+[data-reply-prose] [data-streamdown="heading-2"] {
+  font-size: 1.2em;
+}
+
+[data-reply-prose] [data-streamdown="heading-3"] {
+  font-size: 1.08em;
+}
+
+[data-reply-prose] [data-streamdown="list-item"] {
+  padding-block: 0.125em;
+}
+
+[data-reply-prose] [data-streamdown="blockquote"] {
+  border-inline-start: 1px solid var(--border);
+  font-style: normal;
+}
+
+[data-reply-prose] [data-streamdown="code-block"] {
+  background: var(--card);
+  gap: 0;
+  padding: 0;
+}
+
+[data-reply-prose] [data-streamdown="code-block-header"] {
+  padding-inline: 0.75rem;
+}
+
+[data-reply-prose] [data-streamdown="code-block-body"] {
+  background: transparent;
+  border: 0;
+}
+
+[data-reply-prose] [data-streamdown="code-block-actions"] {
+  background: var(--card);
+  border-color: transparent;
+  backdrop-filter: none;
+}
+
+[data-reply-prose] [data-streamdown="table-wrapper"] {
+  min-width: 0;
+  gap: 0.25rem;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+[data-reply-prose] [data-streamdown="table-wrapper"] > div:has(> table) {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+[data-reply-prose] [data-streamdown="table-header"] {
+  background: transparent;
+}
+
+[data-reply-prose] [data-streamdown="table"] :is(th, td):first-child {
+  padding-inline-start: 0;
+}
+
+[data-reply-prose] [data-streamdown="table"] :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
+:is(
+    [data-reply-actions],
+    [data-reply-prose]
+      :is(
+        [data-streamdown="code-block-actions"],
+        [data-streamdown="table-wrapper"]
+      )
+  )
+  button {
+  border-radius: var(--radius-md);
+}
+
+:is(
+    [data-reply-actions],
+    [data-reply-prose]
+      :is(
+        [data-streamdown="code-block-actions"],
+        [data-streamdown="table-wrapper"]
+      )
+  )
+  button:focus-visible {
+  outline: 2px solid var(--ring);
+}
+
 /*
  * Maths a Bot writes, drawn by KaTeX (lib/math-plugin.ts). KaTeX's own fonts set the formula, as
  * maths is set everywhere, and it takes the colour of the words around it, so it follows the theme
@@ -202,7 +304,7 @@
   }
 }
 
-.tool-line[open] .tool-line-chevron {
+.tool-line[open] > summary > .tool-line-chevron {
   transform: rotate(90deg);
 }
 

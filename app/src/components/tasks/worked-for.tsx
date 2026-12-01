@@ -17,6 +17,7 @@ import {
 import {
   stepsUnderWay,
   type TranscriptItem,
+  WorkAppIcons,
   WorkingNow,
 } from "@/components/channels/tool-activity";
 import { ToolLine } from "@/components/channels/tool-line";
@@ -229,12 +230,22 @@ function WorkLine({
         folders,
       )
     : [];
+  const apps = work.rows.flatMap(({ item }) => {
+    const tools =
+      item.kind === "tools" ? item.steps : item.kind === "tool" ? [item] : [];
+    return tools.flatMap(({ toolCall }) => {
+      const [namespace, appId, action] = toolCall.function.name.split("__");
+      return namespace === "mcp" && appId && action ? [appId] : [];
+    });
+  });
   return (
     <div data-slot="worked-for" data-running={running || undefined}>
       <ToolLine
         bare
+        icon={apps.length ? <WorkAppIcons names={apps} /> : undefined}
         label={text}
         running={running}
+        openKey={work.id}
         live={underWay.length ? <WorkingNow steps={underWay} /> : undefined}
       >
         <div className="space-y-3 py-1 text-sm">{children}</div>

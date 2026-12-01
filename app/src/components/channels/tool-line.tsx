@@ -1,4 +1,5 @@
 import { type ReactNode, type SyntheticEvent, useState } from "react";
+import { IconChevronRight } from "@/components/icons";
 import { useToolPlace } from "@/lib/copilot/tool-place";
 
 /**
@@ -207,12 +208,12 @@ export function ToolLine({
        * Native <details> owns expansion because SDK tool renderers can be re-invoked independently
        * of this component's React state.
        */}
-      <summary className="flex cursor-pointer list-none items-baseline gap-1.5">
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
         <span
           aria-hidden
-          className="tool-line-chevron shrink-0 text-xs text-muted-foreground transition-transform"
+          className="tool-line-chevron shrink-0 text-muted-foreground motion-safe:transition-transform"
         >
-          ▸
+          <IconChevronRight className="size-3.5" />
         </span>
         {text}
       </summary>
@@ -221,7 +222,7 @@ export function ToolLine({
        * server wrote for a model, so its `#` is a section marker rather than a page title.
        */}
       <div
-        className={`mt-2 border-l pl-3 text-xs ${bare ? "" : "max-h-80 overflow-auto"} [&_h1]:text-sm [&_h2]:text-xs [&_h3]:text-xs [&_h4]:text-xs [&_h1]:font-medium [&_h2]:font-medium [&_h3]:font-medium`}
+        className={`mt-2 border-border border-l pl-3 text-xs ${bare ? "" : "max-h-80 overflow-auto"} [&_h1]:text-sm [&_h2]:text-xs [&_h3]:text-xs [&_h4]:text-xs [&_h1]:font-medium [&_h2]:font-medium [&_h3]:font-medium`}
       >
         {children}
       </div>

@@ -11,31 +11,23 @@ import {
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
-import { answeredBy } from "@openbot/shared/handoff-markers";
-import { readBrief, readTaskReport } from "@openbot/shared/orchestration";
 import {
   GENERATE_IMAGE_TOOL,
   parseGenerateImageResult,
 } from "@openbot/shared/generate-image";
+import { answeredBy } from "@openbot/shared/handoff-markers";
+import { readBrief, readTaskReport } from "@openbot/shared/orchestration";
 import { SEND_FILE_TOOL } from "@openbot/shared/send-file";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
 import {
   answersTheModel,
+  connectorName,
   ownToolAttempt,
   ownToolFailedLabel,
   ownToolSubject,
   readToolName,
 } from "@openbot/shared/tool-name";
 import { SEARCH_TOOLS, toolsFound } from "@openbot/shared/tool-search";
-import {
-  IconAlertTriangle,
-  IconArrowsMaximize,
-  IconBox,
-  IconChevronDown,
-  IconClock,
-  IconDownload,
-  IconPhoto,
-} from "@/components/icons";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { motion, useReducedMotion } from "motion/react";
 import {
@@ -58,6 +50,15 @@ import {
   ArgumentsArrivingContext,
   TurnInFlightContext,
 } from "@/components/gallery/streaming";
+import {
+  IconAlertTriangle,
+  IconArrowsMaximize,
+  IconBox,
+  IconChevronDown,
+  IconClock,
+  IconDownload,
+  IconPhoto,
+} from "@/components/icons";
 import { AddCardButton } from "@/components/plan/add-card-button";
 import {
   SettingsToolCall,
@@ -74,7 +75,7 @@ import {
   publishThreadWork,
   threadWorkOf,
 } from "@/components/tasks/thread-work";
-import { foldTurnWork, NO_TURN_WORK } from "@/components/tasks/turn-work";
+import { foldTurnWork } from "@/components/tasks/turn-work";
 import {
   isTaskThread,
   useWaitingToolCalls,
@@ -189,8 +190,10 @@ import { ResearchResults } from "./research-results";
 import { TeamBotConsentCard } from "./team-bot-consent";
 import { ReplyToolbar } from "./telemetry-assistant-message";
 import {
+  ActivityAppMarks,
   dropRepeatedAppCards,
   groupToolSteps,
+  LiveConnectorStep,
   ServerStepIcon,
   ToolActivity,
   type ToolGroup,
@@ -885,14 +888,20 @@ const ArrivalsLiveContext = createContext<React.RefObject<
  */
 const AT_REST: React.RefObject<number | null> = { current: null };
 
-function ArrivalsLive({ children }: { children: React.ReactNode }) {
+function ArrivalsLive({
+  children,
+  hasConnector,
+}: {
+  children: React.ReactNode;
+  hasConnector: boolean;
+}) {
   const live = useRef<number | null>(null);
   useEffect(() => {
     live.current = Date.now();
   }, []);
   return (
     <ArrivalsLiveContext.Provider value={live}>
-      {children}
+      <ActivityAppMarks needed={hasConnector}>{children}</ActivityAppMarks>
     </ArrivalsLiveContext.Provider>
   );
 }
@@ -1278,7 +1287,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                  * closing token arrives, so the answer visibly rewrites itself as it lands. This
                  * closes them for the duration.
                  */
-                <div ref={resultRef}>
+                <div data-reply-prose="" ref={resultRef}>
                   {report ? (
                     /*
                      * A task the Bot handed out, saying how it went: its words, framed with the
@@ -1346,10 +1355,11 @@ const TranscriptMessage = memo(function TranscriptMessage({
             <div
               aria-hidden={settled ? undefined : true}
               className={cn(
-                "mt-5",
+                "mt-3",
                 !settled && "invisible",
                 !newestReply && ON_HOVER,
               )}
+              data-reply-actions=""
               inert={!settled}
             >
               <ReplyToolbar
@@ -1818,6 +1828,7 @@ const ToolCallBody = memo(function ToolCallBody({
   result,
   latest,
   spokeAfter,
+  liveConnector,
 }: {
   toolCallId: string;
   name: string;
@@ -1827,6 +1838,7 @@ const ToolCallBody = memo(function ToolCallBody({
   latest: boolean;
   /** The Bot said something after this call in its turn. See `ToolPlace`. */
   spokeAfter: boolean;
+  liveConnector?: boolean;
 }) {
   const renderToolCall = useRenderToolCall();
   const toolCall = useMemo(
@@ -1896,6 +1908,7 @@ const ToolCallBody = memo(function ToolCallBody({
               ) : (
                 <ServerToolLine
                   args={args}
+                  liveConnector={liveConnector}
                   name={name}
                   place={{ toolCallId, latest }}
                   result={result}
@@ -1925,6 +1938,8 @@ type ToolRowProps = {
   latest: boolean;
   /** The Bot said something after this row in its turn. See `ToolPlace`. */
   spokeAfter: boolean;
+  conversation?: boolean;
+  expanded?: boolean;
 };
 
 /**
@@ -1941,6 +1956,8 @@ export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
     a.inFlight === b.inFlight &&
     a.latest === b.latest &&
     a.spokeAfter === b.spokeAfter &&
+    a.conversation === b.conversation &&
+    a.expanded === b.expanded &&
     a.steps.length === b.steps.length &&
     a.steps.every((step, index) => {
       const other = b.steps[index];
@@ -1962,6 +1979,8 @@ const ToolRow = memo(function ToolRow({
   inFlight,
   latest,
   spokeAfter,
+  conversation,
+  expanded,
 }: ToolRowProps) {
   const [only] = steps;
   useReportsDesktopActivity(steps, active);
@@ -1977,6 +1996,7 @@ const ToolRow = memo(function ToolRow({
             <ToolCallBody
               args={only.toolCall.function.arguments}
               latest={latest}
+              liveConnector={conversation && inFlight}
               name={only.toolCall.function.name}
               result={only.result}
               spokeAfter={spokeAfter}
@@ -1984,7 +2004,12 @@ const ToolRow = memo(function ToolRow({
             />
           </ArgumentsArrivingContext.Provider>
         ) : (
-          <ToolActivity active={active} group={{ kind: "tools", id, steps }} />
+          <ToolActivity
+            active={active}
+            conversation={conversation}
+            expanded={expanded}
+            group={{ kind: "tools", id, steps }}
+          />
         )}
       </Arriving>
     </TurnInFlightContext.Provider>
@@ -2004,6 +2029,7 @@ export function ServerToolLine({
   args,
   result,
   place,
+  liveConnector,
 }: {
   name: string;
   /** What the call was given, as the model wrote it. Read only for what a step acted on. */
@@ -2011,16 +2037,20 @@ export function ServerToolLine({
   result?: string;
   /** Where this call sits in the conversation, for an app card that may carry the task on. */
   place?: CardPlace;
+  liveConnector?: boolean;
 }) {
   const running = result === undefined;
   // Cut off with its outcome unknown: named as it is while under way, since nobody knows it was done.
   const interrupted = cutOffStep(result);
   const named = readToolName(name, running || interrupted);
+  const role = researchRoleOfCall(name);
+  const appId =
+    !role && name.startsWith("mcp__") ? name.split("__")[1] : undefined;
   const folders = useContext(FolderNamesContext);
   // The file a file step read or saved, as a computer's own file steps name it; a step on a folder
   // on the person's computer names the folder too ("todo.txt in share").
   const detail =
-    named.detail ??
+    (appId && named.detail === appId ? connectorName(appId) : named.detail) ??
     folderStepSubject(name, args, folders) ??
     ownToolSubject(name, args);
   /*
@@ -2038,7 +2068,6 @@ export function ServerToolLine({
   const unoffered = unofferedTool(result);
   const failed =
     !refused && !interrupted && (unoffered || toolResultFailed(result));
-  const role = researchRoleOfCall(name);
   /*
    * A search with its results in reads as done. A research step is named for what it does ("Search
    * the web"), which on a line of its own, finished, read as a search still going on; folded with
@@ -2076,6 +2105,12 @@ export function ServerToolLine({
       ? readAnotherAccountPrompt(answer)
       : null;
   if (another) return <AnotherAccountCard prompt={another} />;
+  if (running && liveConnector && appId)
+    return (
+      <div className="my-1.5">
+        <LiveConnectorStep appId={appId} label={label} />
+      </div>
+    );
   /*
    * THAT TOOL'S OTHER ANSWERS ARE FOR THE MODEL. An app nobody can name comes back as plain text
    * telling the Bot to say so plainly and not to browse to it — an instruction, which read by the
@@ -2470,15 +2505,14 @@ export function ChatTranscript({
     toVisibleChatItems(messages, isComponent),
   );
   const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
-  /*
-   * In a task's thread, each turn's steps and the lines said on the way fold into one "Worked for"
-   * row (`foldTurnWork`). Worked out on every render, as `items` is.
-   */
+  // Task threads fold narration too. Regular conversation only folds completed tool work.
   const queryClient = useContext(QueryClientContext);
   const taskThread = isTaskThread(threadId, items, queryClient);
   // What waits on the person's approval stays out of the fold, its card with it.
   const waiting = useWaitingToolCalls(queryClient);
-  const folds = taskThread ? foldTurnWork(items, busy, waiting) : NO_TURN_WORK;
+  const folds = taskThread
+    ? foldTurnWork(items, busy, waiting)
+    : foldTurnWork(items, busy || Boolean(stopped), waiting, "conversation");
   // What the task read and made, for its Details pane beside the thread (`thread-work.ts`).
   useEffect(() => {
     if (taskThread && threadId)
@@ -2909,10 +2943,12 @@ export function ChatTranscript({
     ? undefined
     : items.findLast((item) => refusedUnder.has(item.id))?.id;
 
-  const rowContent = (item: TranscriptItem, index: number) =>
+  const rowContent = (item: TranscriptItem, index: number, expanded = false) =>
     item.kind === "tools" || item.kind === "tool" ? (
       <ToolRow
         active={busy && index === items.length - 1}
+        conversation={!taskThread}
+        expanded={expanded}
         id={item.id}
         inFlight={busy && index >= turnStart}
         latest={index >= latestIndex}
@@ -2966,12 +3002,12 @@ export function ChatTranscript({
         >
           <WorkedFor
             last={work.askId === taskWork.lastAskId}
-            threadId={threadId}
+            threadId={taskThread ? threadId : undefined}
             work={work}
           >
             {work.rows.map((row) => (
               <Fragment key={row.item.id}>
-                {rowContent(row.item, row.index)}
+                {rowContent(row.item, row.index, !taskThread)}
               </Fragment>
             ))}
           </WorkedFor>
@@ -3010,8 +3046,12 @@ export function ChatTranscript({
     );
   };
 
+  const hasConnector = visible.some(
+    (item) =>
+      item.kind === "tool" && item.toolCall.function.name.startsWith("mcp__"),
+  );
   return (
-    <ArrivalsLive>
+    <ArrivalsLive hasConnector={hasConnector}>
       {hasActivities ? (
         <TranscriptRenderersWatch onVersion={setRenderersVersion} />
       ) : null}

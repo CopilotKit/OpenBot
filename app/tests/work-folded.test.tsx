@@ -162,6 +162,60 @@ function lineOf(fold: HTMLDetailsElement): string {
   return summary.textContent ?? "";
 }
 
+test("regular chat folds finished app calls and keeps all answer text outside", async () => {
+  const [ask, ...steps] = conversation([
+    {
+      id: "notion-1",
+      name: "mcp__notion__search_pages",
+      args: { query: "Café sales" },
+      result: JSON.stringify({ results: [] }),
+    },
+    {
+      id: "notion-2",
+      name: "mcp__notion__get_page",
+      args: { page_id: "launch" },
+      result: JSON.stringify({ title: "Launch checklist" }),
+    },
+  ]);
+  if (!ask) throw new Error("Expected a user message");
+  const messages: Message[] = [
+    ask,
+    { id: "before", role: "assistant", content: "Here are the figures." },
+    ...steps,
+    { id: "after", role: "assistant", content: "The busiest day was Tuesday." },
+  ];
+  const view = render(transcript([ask, ...steps.slice(0, 1)], true));
+  expect(view.container.querySelector('[data-slot="worked-for"]')).toBeNull();
+  expect(view.container.querySelector(".icon-brand-notion")).not.toBeNull();
+  expect(view.getByText("Notion")).toBeTruthy();
+  expect(view.getByText("Search pages")).toBeTruthy();
+  expect(view.getByText("In progress")).toBeTruthy();
+
+  view.rerender(transcript([ask, ...steps.slice(0, 3)], true));
+  const liveSteps = view.getByRole("list", { name: "Tool steps" });
+  expect(liveSteps.textContent).toContain("Get page");
+  expect(view.getAllByText("Get page")).toHaveLength(1);
+
+  view.rerender(transcript(messages));
+  const fold = view.container.querySelector<HTMLDetailsElement>(
+    '[data-slot="worked-for"] details',
+  );
+  expect(fold?.open).toBe(false);
+  expect(fold?.querySelector("summary")?.textContent).toContain(
+    "Worked through 2 steps",
+  );
+  fireEvent.click(fold?.querySelector("summary") as HTMLElement);
+  const completedSteps = view.getByRole("list", { name: "Tool steps" });
+  expect(completedSteps.textContent).toContain("Search pages");
+  expect(completedSteps.textContent).toContain("Get page");
+  expect(
+    (await view.findByText("Here are the figures.")).closest("details"),
+  ).toBeNull();
+  expect(
+    (await view.findByText("The busiest day was Tuesday.")).closest("details"),
+  ).toBeNull();
+});
+
 test("a command the Bot ran is one line saying what ran, and opens to its terminal", async () => {
   const view = render(
     transcript(conversation([ranCommand("run-1", PRINTED_RESULT)], ANSWER)),

@@ -8,6 +8,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **See which app the Bot is using, and reopen its steps after it answers.** Running app steps
+  show the app and the action. Finished steps fold into one line above the answer. Replies also
+  get clearer headings, lighter tables, labeled charts and a Copy button closer to the text.
 - **Over the request limit, a save says it is saved, and a conversation keeps its history.** A
   save that worked kept its button on "Saving…" for up to a minute when the refresh after it was
   refused for too many requests; it now says it is saved at once and refreshes quietly after. A

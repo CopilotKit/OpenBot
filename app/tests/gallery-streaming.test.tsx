@@ -28,12 +28,13 @@ afterAll(async () => {
 });
 
 const bars = (container: HTMLElement) => [
-  ...container.querySelectorAll<HTMLElement>(".rounded-t-md"),
+  ...container.querySelectorAll<HTMLElement>("[data-bar]"),
 ];
 
 test("a bar keeps its node while its label streams", () => {
   const view = render(<BarChartCard points={[{ label: "Re", value: 3 }]} />);
   const before = bars(view.container)[0];
+  expect(before).toBeDefined();
 
   view.rerender(<BarChartCard points={[{ label: "Revenue", value: 3 }]} />);
 
@@ -50,7 +51,7 @@ test("a bar without a value yet holds its place", () => {
   const drawn = bars(view.container);
   expect(drawn.length).toBe(2);
   expect(drawn.some((bar) => /NaN/.test(bar.style.height))).toBe(false);
-  expect(drawn[1]?.style.height).toBe("2%");
+  expect(drawn[1]?.style.height).toBe("2px");
   expect(view.container.textContent).not.toContain("NaN");
 });
 
@@ -175,6 +176,8 @@ test("a bar whose figure fits writes it exactly", () => {
   const view = render(
     <BarChartCard points={[{ label: "Support", value: 14808 }]} />,
   );
-  expect(view.container.textContent).not.toContain("15K");
+  const figure = view.container.querySelector("[data-exact-figure]");
+  expect(figure?.parentElement?.textContent).toContain("14,808");
+  expect(figure?.parentElement?.textContent).not.toContain("15K");
   expect(view.queryByText("14,808", { selector: ".sr-only" })).toBeNull();
 });
