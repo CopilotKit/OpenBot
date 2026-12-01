@@ -51,6 +51,62 @@ services:
     networks:
       - data
 
+  # Where artifacts are kept: an S3-compatible store with versioning on, so every save of an
+  # artifact is a new version of its object, and those versions are the history a person sees (v1,
+  # v2, v3). Artifact content never goes in Postgres. The image is the one Intelligence ships for its
+  # own local store (a MinIO build, `minio` and `mc` in one image), pinned by digest.
+  #
+  # ON `data` ONLY, beside the database and for the same reason: a Bot's computer is on `default`
+  # and a Bot has a shell. `server` reaches it by name. No published port: nothing on the host needs
+  # it, and the server is the one thing that reads and writes artifacts.
+  #
+  # The root credentials are the deployment's: OpenBot Desktop mints both once per installation and
+  # hands them to Compose in its environment, never in `.env`. The defaults are for a stack started
+  # by hand, where the store answers no one but `server`.
+  object-storage:
+    image: ghcr.io/copilotkit/intelligence/local-object-storage@sha256:1c2a56bcd21e6ef33b77ddefec998ba09b026c339af1c2827d312ee3df7b7280
+    pull_policy: missing
+    command: ["minio", "server", "/data"]
+    environment:
+      MINIO_ROOT_USER: ${OBJECT_STORAGE_ACCESS_KEY:-openbot-artifacts}
+      MINIO_ROOT_PASSWORD: ${OBJECT_STORAGE_SECRET_KEY:-openbot-dev-object-storage-secret}
+      # The store's own health check, which needs no credentials: `mc ready` asks the cluster
+      # health route, and the image has no curl.
+      MC_HOST_local: http://127.0.0.1:9000
+    volumes:
+      - artifacts-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    restart: unless-stopped
+    networks:
+      - data
+
+  # Makes the artifacts bucket and switches versioning on, then exits. Idempotent, so it runs on
+  # every start: `mb --ignore-existing` leaves a bucket that is there, and `version enable` on a
+  # versioned bucket changes nothing. `server` starts only once this has finished, so the store it
+  # is pointed at always has the bucket, versioned.
+  object-storage-init:
+    image: ghcr.io/copilotkit/intelligence/local-object-storage-init@sha256:1c2a56bcd21e6ef33b77ddefec998ba09b026c339af1c2827d312ee3df7b7280
+    pull_policy: missing
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - >-
+        mc alias set local http://object-storage:9000 "$$OBJECT_STORAGE_ACCESS_KEY" "$$OBJECT_STORAGE_SECRET_KEY" >/dev/null;
+        mc mb --ignore-existing local/openbot-artifacts;
+        mc version enable local/openbot-artifacts
+    environment:
+      OBJECT_STORAGE_ACCESS_KEY: ${OBJECT_STORAGE_ACCESS_KEY:-openbot-artifacts}
+      OBJECT_STORAGE_SECRET_KEY: ${OBJECT_STORAGE_SECRET_KEY:-openbot-dev-object-storage-secret}
+    depends_on:
+      object-storage:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - data
+
   # OpenBot itself, the API and the app it serves, as an installed OpenBot runs it.
   #
   # BEHIND A PROFILE, so a plain `docker compose up -d` starts only what it always did. Naming
@@ -229,6 +285,28 @@ services:
       # `.openbot/refusal`, through the mount below. OpenBot Desktop reads it there, which does not
       # depend on catching the container stopped between the engine's restarts.
       OPENBOT_REFUSAL_FILE: /openbot/refusal
+      # The artifacts host: where an artifact's page is served, sandboxed, for the app to frame. On
+      # a port of its own (ARTIFACTS_PORT, published below), so a page never runs on the app's
+      # origin, and on 127.0.0.1 alone, so nothing but this machine can open it. Not a public host:
+      # a local OpenBot has no address anybody else can open, so it makes no public links, and the
+      # server refuses anything but loopback here in single-user mode. Made from the port and
+      # nothing else, so it is always loopback. The one address in this list a browser opens rather
+      # than one the server dials. Unset, as `scripts/start.sh` leaves it, there is no artifacts
+      # host and pages are not framed.
+      ARTIFACTS_PUBLIC_HOST: ${ARTIFACTS_PORT:+127.0.0.1:${ARTIFACTS_PORT-}}
+      # Where artifacts are kept: the versioned bucket in `object-storage` above, by name on `data`,
+      # path-style as an S3-compatible store is addressed. Under `openbot/`, so the store's keys
+      # match the ones every other deployment's bucket has.
+      ARTIFACTS_STORE: s3
+      ARTIFACTS_BUCKET: openbot-artifacts
+      ARTIFACTS_PREFIX: openbot/
+      ARTIFACTS_ENDPOINT: http://object-storage:9000
+      ARTIFACTS_REGION: us-east-1
+      ARTIFACTS_FORCE_PATH_STYLE: "true"
+      ARTIFACTS_ACCESS_KEY_ID: ${OBJECT_STORAGE_ACCESS_KEY:-openbot-artifacts}
+      ARTIFACTS_SECRET_ACCESS_KEY: ${OBJECT_STORAGE_SECRET_KEY:-openbot-dev-object-storage-secret}
+      # The artifacts store reads these names and no others, so the files store's S3 keys (in
+      # `.env`, where a deployment keeps files in S3) never reach it, nor these the files store.
     # Who the server runs as. The image's own user by default. On Linux the desktop names the host's,
     # because the sign-in file below is the host user's and readable by nobody else, and a bind mount
     # there keeps the host's numbers; Docker Desktop's file sharing on macOS and Windows does not.
@@ -258,6 +336,11 @@ services:
       - "[::1]:${SERVER_APP_PORT-${APP_PORT:-3010}}:3001"
       - "127.0.0.1:${SERVER_PORT:-3001}:3001"
       - "[::1]:${SERVER_PORT:-3001}:3001"
+      # And a third, the artifacts host's (ARTIFACTS_PUBLIC_HOST above): the same server, which
+      # answers a request by the host it names. 127.0.0.1 only, because that is the one name the
+      # host has; IPv6 loopback can be switched off and `localhost` may resolve to it. Unset is a
+      # port of the engine's choosing that nothing names, as SERVER_APP_PORT set empty is.
+      - "127.0.0.1:${ARTIFACTS_PORT-}:3001"
     # For whatever stays on the host and is addressed as such: a model endpoint on this machine, and
     # anything else the Bots below already reach the same way. OpenBot Desktop sets
     # `OPENBOT_HOST_GATEWAY` under rootless Podman on Linux, where `host-gateway` is not this
@@ -265,9 +348,13 @@ services:
     extra_hosts:
       - "host.docker.internal:${OPENBOT_HOST_GATEWAY:-host-gateway}"
     # The database, ready to answer, because the server applies its migrations before it listens.
+    # The artifacts bucket made and versioned, because the server checks that versioning is on as
+    # it starts.
     depends_on:
       postgres:
         condition: service_healthy
+      object-storage-init:
+        condition: service_completed_successfully
     # A server that refuses to start exits 78 (EX_CONFIG). Docker restarts it like any other exit,
     # but OpenBot Desktop stops waiting for it at once and shows the sentence it printed.
     restart: unless-stopped
@@ -777,5 +864,7 @@ networks:
 
 volumes:
   postgres-data:
+  # Every artifact and every version of it, in `object-storage`.
+  artifacts-data:
   agent-workspace:
   agent-profiles:
