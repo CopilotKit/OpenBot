@@ -44,6 +44,7 @@ import {
 } from "@/components/computer/terminal-block";
 import { TurnInFlightContext } from "@/components/gallery/streaming";
 import {
+  IconChevronRight,
   IconFilePlus,
   IconFileText,
   IconFolder,
@@ -1301,11 +1302,12 @@ function StepFold({
   return (
     <details className="tool-line min-w-0">
       <summary className="flex cursor-pointer list-none items-center gap-1.5">
+        {/* The chevron every line that opens wears (`ToolLine`), a step inside one included. */}
         <span
           aria-hidden
-          className="tool-line-chevron shrink-0 text-xs text-muted-foreground transition-transform"
+          className="tool-line-chevron shrink-0 text-muted-foreground motion-safe:transition-transform"
         >
-          ▸
+          <IconChevronRight className="size-3.5" />
         </span>
         {line}
       </summary>

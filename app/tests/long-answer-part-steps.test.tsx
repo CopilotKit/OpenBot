@@ -113,6 +113,30 @@ function lines(view: ReturnType<typeof drawRow>): (string | null)[] {
   });
 }
 
+/*
+ * ONE CHEVRON FOR EVERY LINE THAT OPENS. Seen in the same run's screenshots: the turn's folded line
+ * and its first steps wore the chevron icon, while a subtask's line and every step inside a group
+ * still wore the old "▸" glyph, two shapes for one control in one view.
+ */
+test("every line that opens wears the same chevron: the turn's line, a step, and a subtask", () => {
+  const view = drawRow([
+    ...readInParts("mcp__fireflies__fireflies_get_transcript"),
+    assistantCall("sub", "run_subagent", {
+      task: "Read the Northwind renewal transcript to its end.",
+    }),
+    toolResult(
+      "sub",
+      JSON.stringify({ answer: "Done.", threadId: "thread-sub", steps: 3 }),
+    ),
+  ]);
+  const chevrons = [...view.container.querySelectorAll(".tool-line-chevron")];
+  // The turn's line, its three reads and the subtask.
+  expect(chevrons.length).toBeGreaterThanOrEqual(5);
+  for (const chevron of chevrons)
+    expect(chevron.querySelector("svg")).not.toBeNull();
+  expect(view.container.textContent).not.toContain("▸");
+});
+
 for (const [who, tool] of [
   ["a built-in Bot", "mcp__fireflies__fireflies_get_transcript"],
   ["a Bot at an address", "fireflies__fireflies_get_transcript"],
