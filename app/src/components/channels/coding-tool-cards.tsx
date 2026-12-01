@@ -532,7 +532,7 @@ export function TodoCard({ todos }: { todos: readonly Todo[] }) {
                 className={cn(
                   "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[5px] border text-[10px]",
                   status === "completed"
-                    ? "border-transparent bg-success text-white"
+                    ? "border-transparent bg-success text-background"
                     : status === "in_progress"
                       ? "border-foreground/60"
                       : "border-border",
