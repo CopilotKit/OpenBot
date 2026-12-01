@@ -91,7 +91,7 @@ export function ArtifactCard({
 
   return (
     <Card
-      className="my-2 w-full max-w-md overflow-hidden rounded-xl transition-colors hover:border-ring"
+      className="my-2 w-full max-w-md overflow-hidden rounded-xl transition-colors hover:bg-muted"
       data-slot="artifact-card"
     >
       {/*

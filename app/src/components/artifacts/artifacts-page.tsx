@@ -308,8 +308,8 @@ function ArtifactTile({
   return (
     <Card
       className={cn(
-        "relative overflow-hidden transition-colors hover:border-ring",
-        open && "border-ring",
+        "relative overflow-hidden transition-colors hover:bg-muted",
+        open && "bg-muted",
       )}
       data-artifact-id={artifact.id}
       data-slot="artifact-tile"
