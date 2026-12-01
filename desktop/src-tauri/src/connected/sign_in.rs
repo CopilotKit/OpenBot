@@ -38,7 +38,7 @@ use std::io::Write;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// The redirect's path. The OpenBot accepts exactly `http://127.0.0.1:<port>/callback`.
 pub const CALLBACK_PATH: &str = "/callback";
@@ -214,7 +214,9 @@ impl Drop for HeldBy {
 struct Live {
     access: String,
     refresh: String,
-    expires: Instant,
+    /// When the access token ends, on the wall clock: `Instant` stops while a Mac sleeps, and a
+    /// token that ended during the sleep would look fresh after it. OpenBot's clock is a wall clock.
+    expires: SystemTime,
     /// When a refused access token last led to a refresh (`REFUSED_REFRESH_EVERY`).
     refreshed_after_refusal: Option<Instant>,
     /// Until when the OpenBot asked not to be asked for a refresh again (429 and its
@@ -227,10 +229,14 @@ struct Live {
     unanswered_since: Option<Instant>,
     /// A thread is sending it again now (`Refresher::claim`).
     claiming: bool,
+    /// How long the computer has slept since, in a test: the wall clock moved on that much and
+    /// `Instant` did not, as on a Mac whose monotonic clock stops while it sleeps.
+    #[cfg(test)]
+    slept: Duration,
 }
 
 impl Live {
-    fn new(access: String, refresh: String, expires: Instant) -> Self {
+    fn new(access: String, refresh: String, expires: SystemTime) -> Self {
         Self {
             access,
             refresh,
@@ -240,7 +246,17 @@ impl Live {
             ended: false,
             unanswered_since: None,
             claiming: false,
+            #[cfg(test)]
+            slept: Duration::ZERO,
         }
+    }
+
+    /// The wall clock, which keeps time while the computer sleeps.
+    fn now(&self) -> SystemTime {
+        let now = SystemTime::now();
+        #[cfg(test)]
+        let now = now + self.slept;
+        now
     }
 }
 
@@ -390,7 +406,7 @@ fn finish(
         live: Arc::new(Mutex::new(Live::new(
             granted.access,
             refresh,
-            Instant::now() + Duration::from_secs(granted.expires_in),
+            SystemTime::now() + Duration::from_secs(granted.expires_in),
         ))),
         refreshing: Arc::default(),
     };
@@ -430,7 +446,7 @@ pub fn resume(address: &str, metadata: &Metadata, store: Store) -> Result<Sessio
         live: Arc::new(Mutex::new(Live::new(
             String::new(),
             refresh,
-            Instant::now(),
+            SystemTime::UNIX_EPOCH,
         ))),
         refreshing: Arc::default(),
     };
@@ -658,7 +674,7 @@ impl Session {
         if live.ended {
             return Err(self.ended("the sign-in has ended"));
         }
-        let fresh = live.expires > Instant::now() + REFRESH_BEFORE_END;
+        let fresh = live.expires > live.now() + REFRESH_BEFORE_END;
         Ok(match refused {
             None => fresh.then(|| live.access.clone()),
             // Another request has replaced the refused one since.
@@ -868,7 +884,7 @@ impl Refresher {
         let mut live = self.live.lock().unwrap();
         live.access = granted.access.clone();
         live.refresh = refresh;
-        live.expires = Instant::now() + Duration::from_secs(granted.expires_in);
+        live.expires = live.now() + Duration::from_secs(granted.expires_in);
         live.busy_until = None;
         live.unanswered_since = None;
         if after_refusal {
@@ -1846,7 +1862,7 @@ mod tests {
         let address = openbot.address();
         let signed_in_with = store.get(&address).unwrap();
         // The token in hand is about to end, so the next use refreshes.
-        session.live.lock().unwrap().expires = Instant::now();
+        session.live.lock().unwrap().expires = SystemTime::now();
         openbot.slow_token_endpoint(Duration::from_secs(2));
         let asked_before = openbot.token_requests().len();
 
@@ -1873,7 +1889,7 @@ mod tests {
         // Once the OpenBot has answered, the next refresh uses the refresh token it gave.
         std::thread::sleep(Duration::from_millis(2500));
         openbot.slow_token_endpoint(Duration::ZERO);
-        session.live.lock().unwrap().expires = Instant::now();
+        session.live.lock().unwrap().expires = SystemTime::now();
         let access = session.access().expect("still signed in");
         assert!(openbot.honours(&access));
         let sent: Vec<String> = openbot.token_requests()[asked_before..]
@@ -1897,7 +1913,7 @@ mod tests {
     fn a_use_during_a_refresh_left_running_waits_for_it_and_sends_nothing() {
         let openbot = FakeOpenBot::start(Shape::Current);
         let session = Arc::new(openbot.sign_in(in_memory()));
-        session.live.lock().unwrap().expires = Instant::now();
+        session.live.lock().unwrap().expires = SystemTime::now();
         openbot.slow_token_endpoint(Duration::from_secs(1));
         let asked_before = openbot.token_requests().len();
         let started = Instant::now();
@@ -1996,7 +2012,7 @@ mod tests {
             let address = openbot.address();
             let kept = store.get(&address).unwrap();
             assert!(kept.is_some());
-            session.live.lock().unwrap().expires = Instant::now();
+            session.live.lock().unwrap().expires = SystemTime::now();
             openbot.token_endpoint_answers(Some((status, error)));
             let problem = session
                 .access()
@@ -2034,7 +2050,7 @@ mod tests {
             let session = openbot.sign_in(store.clone());
             let address = openbot.address();
             let kept = store.get(&address).unwrap();
-            session.live.lock().unwrap().expires = Instant::now();
+            session.live.lock().unwrap().expires = SystemTime::now();
             openbot.token_endpoint_answers(Some((status, Some("invalid_grant"))));
             let problem = session.access().expect_err("not granted");
             let expected = if status == 429 {
@@ -2079,7 +2095,7 @@ mod tests {
             let openbot = FakeOpenBot::start(Shape::Current);
             let store = in_memory();
             let session = openbot.sign_in(store.clone());
-            session.live.lock().unwrap().expires = Instant::now();
+            session.live.lock().unwrap().expires = SystemTime::now();
             openbot.token_endpoint_answers(Some((status, Some(error))));
             let problem = session.access().expect_err("not granted");
             let detail = problem.detail.clone().unwrap_or_default();
@@ -2102,7 +2118,7 @@ mod tests {
             let openbot = FakeOpenBot::start(Shape::Current);
             let store = in_memory();
             let session = openbot.sign_in(store.clone());
-            session.live.lock().unwrap().expires = Instant::now();
+            session.live.lock().unwrap().expires = SystemTime::now();
             openbot.token_endpoint_answers(Some((status, Some(error))));
             let problem = session.access().expect_err("ended");
             assert_eq!(
@@ -2236,6 +2252,32 @@ mod tests {
         }
     }
 
+    /**
+    The Mac sleeps with the app open, for longer than the access token's hour. The monotonic clock
+    stopped meanwhile, the wall clock did not, and OpenBot's did not: the token has ended there.
+    The first use after waking refreshes first, and never sends the dead token.
+
+    Before: the expiry was an `Instant`, the token looked fresh after the wake, and was sent until
+    OpenBot refused it.
+    */
+    #[test]
+    fn after_the_computer_sleeps_past_the_tokens_hour_the_first_use_refreshes() {
+        let openbot = FakeOpenBot::start(Shape::Current);
+        let store = in_memory();
+        let session = openbot.sign_in(store.clone());
+        let before = session.access().unwrap();
+        let asked = openbot.token_requests().len();
+
+        // Asleep for two hours: OpenBot's hour is over, and the wall clock moved on with it.
+        openbot.expire_access_tokens();
+        session.live.lock().unwrap().slept = Duration::from_secs(2 * 3600);
+
+        let after = session.access().expect("refreshed after the wake");
+        assert_ne!(after, before, "the token from before the sleep was used");
+        assert!(openbot.honours(&after));
+        assert_eq!(openbot.token_requests().len(), asked + 1);
+    }
+
     /// A refresh that never left this computer changed nothing at the OpenBot: nothing is sent
     /// again by itself for it, and the token in hand is the one the next use sends.
     #[test]
@@ -2245,7 +2287,7 @@ mod tests {
         let session = openbot.sign_in(store.clone());
         let kept = store.get(&openbot.address()).unwrap();
         openbot.go_offline();
-        session.live.lock().unwrap().expires = Instant::now();
+        session.live.lock().unwrap().expires = SystemTime::now();
         let problem = session.access().expect_err("offline");
         assert_eq!(kind_of(&problem), Some(Kind::Unreachable));
         let live = session.live.lock().unwrap();
@@ -2272,7 +2314,7 @@ mod tests {
         openbot.reuse_window(Duration::ZERO);
         let store = in_memory();
         let session = openbot.sign_in(store.clone());
-        session.live.lock().unwrap().expires = Instant::now();
+        session.live.lock().unwrap().expires = SystemTime::now();
         openbot.drop_token_answers(1);
         assert_eq!(
             kind_of(&session.access().expect_err("lost")),
