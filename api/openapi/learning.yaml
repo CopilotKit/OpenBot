@@ -739,12 +739,18 @@ paths:
     get:
       tags: [Learning]
       operationId: getRecordingTitles
-      summary: Read the titles of a person's recordings
+      summary: Read the titles of a person's recordings (deprecated)
+      deprecated: true
+      x-deprecation-date: 2026-12-01
+      x-sunset: 2027-12-01
       description: >-
-        Return the title of each recording named, by the id the backend
-        gives it, so a proposal's evidence can name the recordings it was
-        learned from. A recording that isn't the person's is left out. The
-        person themselves or an administrator may read them.
+        Deprecated: send the ids in a body with readRecordingTitles (POST
+        /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read)
+        instead, so no list of ids rides in the address. Return the title of
+        each recording named, by the id the backend gives it, so a proposal's
+        evidence can name the recordings it was learned from. A recording
+        that isn't the person's is left out. The person themselves or an
+        administrator may read them.
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -790,6 +796,72 @@ paths:
           $ref: './common.yaml#/components/responses/PersonForbidden'
         '404':
           $ref: './common.yaml#/components/responses/PersonNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+    post:
+      tags: [Learning]
+      operationId: readRecordingTitles
+      summary: Read the titles of a person's recordings, named in the body
+      description: >-
+        Return the title of each recording named, by the id the backend
+        gives it, so a proposal's evidence can name the recordings it was
+        learned from. The ids travel in the body, never the address. A
+        recording that isn't the person's is left out. It writes nothing and
+        keeps no answer: sending it again with the same Idempotency-Key reads
+        the titles again. The person themselves or an administrator may read
+        them.
+      security:
+        - webSession: []
+        - appOAuth: [learning:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordingTitlesRequest'
+            examples:
+              request:
+                value:
+                  ids: [4b6f0a3e-2c1d-4e5f-8a9b-0c1d2e3f4a5b]
+      responses:
+        '200':
+          description: The titles of the person's recordings among those named.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordingTitles'
+              examples:
+                titled:
+                  value:
+                    recordings:
+                      - id: 4b6f0a3e-2c1d-4e5f-8a9b-0c1d2e3f4a5b
+                        title: File an expense report
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/PersonForbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/PersonNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
         '429':
           $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
@@ -2540,6 +2612,19 @@ components:
           description: >-
             Pass as cursor for the next page. Null ends the list. Written in
             URL-safe base64, the only form the cursor parameter accepts.
+    RecordingTitlesRequest:
+      type: object
+      additionalProperties: false
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          description: The recordings, by the backend's id, at most 50.
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
+            format: uuid
     RecordingTitles:
       type: object
       required: [recordings]
