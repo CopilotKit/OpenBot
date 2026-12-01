@@ -85,7 +85,7 @@ export function IntroReel({ computer = true }: { computer?: boolean }) {
       <div aria-hidden="true" className="flex gap-1.5">
         {scenes.map((candidate) => (
           <span
-            className={`h-1.5 rounded-full transition-all motion-reduce:transition-none ${
+            className={`h-1.5 rounded-full transition-[width,background-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none ${
               candidate.id === scene.id
                 ? "w-5 bg-foreground"
                 : "w-1.5 bg-foreground/20"

@@ -259,7 +259,7 @@ function StepDots({ step }: { step: Step }) {
         <span
           key={each}
           className={cn(
-            "h-1.5 rounded-full transition-all",
+            "h-1.5 rounded-full transition-[width,background-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
             each === step ? "w-5 bg-foreground" : "w-1.5 bg-foreground/20",
           )}
         />
