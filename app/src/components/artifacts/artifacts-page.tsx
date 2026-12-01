@@ -38,6 +38,7 @@ import {
   type ArtifactSummary,
   artifactListQueryOptions,
 } from "@/lib/artifacts/queries";
+import { artifactReadRefused } from "@/lib/artifacts/refusal";
 import { KIND_NAMES, KINDS, kindName } from "@/lib/artifacts/words";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { loadFailure } from "@/lib/load-failure";
@@ -214,7 +215,8 @@ export function ArtifactsPage({
       </div>
       {list.isPending ? null : list.error && !artifacts ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {loadFailure(list.error, "Couldn't load your artifacts.")}
+          {artifactReadRefused(list.error) ??
+            loadFailure(list.error, "Couldn't load your artifacts.")}
         </p>
       ) : !artifacts || artifacts.length === 0 ? (
         narrowed ? (
