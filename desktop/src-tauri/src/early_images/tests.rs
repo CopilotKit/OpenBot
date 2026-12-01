@@ -348,6 +348,29 @@ fn a_layout_can_keep_the_digest_name_the_cli_uses() {
 }
 
 /**
+A load that will not end is stopped when the work that owns it is cancelled: a load blocked on the
+engine does not read its input, so closing the input is not enough to stop it.
+*/
+#[test]
+#[cfg(unix)]
+fn a_load_that_will_not_end_is_stopped_when_the_work_is_cancelled() {
+    let mut child = std::process::Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .expect("a load that will not end");
+    let cancelled = std::sync::atomic::AtomicBool::new(true);
+    let error = wait_for_load(&mut child, &|| {
+        cancelled.load(std::sync::atomic::Ordering::SeqCst)
+    })
+    .expect_err("the load is stopped");
+    assert_eq!(error, "cancelled");
+    assert!(
+        child.try_wait().expect("the child").is_some(),
+        "the load is stopped, not left running"
+    );
+}
+
+/**
 OpenBot's images downloaded with no engine, loaded into a real one, then Install's own pull: it
 finds the image's layers and config there and moves only manifests.
 

@@ -29,7 +29,7 @@ that did not load is downloaded by that pull, as it always was.
 */
 
 use std::collections::BTreeMap;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -584,7 +584,27 @@ pub(crate) fn load_named(
         .stdin
         .take()
         .ok_or_else(|| "load took no input".to_string())?;
+    // The child's own words are read while it runs: a load that says more than a
+    // pipe holds would otherwise block on its own output.
+    let mut said_out = child
+        .stdout
+        .take()
+        .ok_or_else(|| "load had no output".to_string())?;
+    let mut said_err = child
+        .stderr
+        .take()
+        .ok_or_else(|| "load had no output".to_string())?;
     let written = std::thread::scope(|scope| {
+        let out = scope.spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = said_out.read_to_end(&mut bytes);
+            bytes
+        });
+        let err = scope.spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = said_err.read_to_end(&mut bytes);
+            bytes
+        });
         let writer = scope.spawn(|| {
             write_layout_named(
                 record,
@@ -596,24 +616,52 @@ pub(crate) fn load_named(
                 },
             )
         });
-        let output = child.wait_with_output();
-        (writer.join(), output)
+        let outcome = wait_for_load(&mut child, cancel);
+        (writer.join(), outcome, out.join(), err.join())
     });
-    let output = written
-        .1
-        .map_err(|error| format!("load did not finish: {error}"))?;
+    let (written, outcome, out, err) = written;
+    let status = outcome?;
     let said = format!(
         "{}{}",
-        String::from_utf8_lossy(&output.stdout).trim(),
-        String::from_utf8_lossy(&output.stderr).trim()
+        String::from_utf8_lossy(&out.unwrap_or_default()).trim(),
+        String::from_utf8_lossy(&err.unwrap_or_default()).trim()
     );
-    if !output.status.success() {
+    if !status.success() {
         return Err(format!("load stopped: {said}"));
     }
-    match written.0 {
+    match written {
         Ok(Ok(())) => Ok(said),
         Ok(Err(error)) => Err(error),
         Err(_) => Err("the layout could not be written".into()),
+    }
+}
+
+/**
+Wait for a load to finish, or stop it when the work that owns it is cancelled.
+
+A load that is blocked on the engine does not read its input, so closing the input is not
+enough to stop it: the process itself is stopped here, and the setup does not wait for a load
+that will not end.
+*/
+fn wait_for_load(
+    child: &mut std::process::Child,
+    cancel: &(dyn Fn() -> bool + Sync),
+) -> Result<std::process::ExitStatus, String> {
+    loop {
+        if cancel() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("cancelled".to_string());
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("load did not finish: {error}"));
+            }
+        }
     }
 }
 
