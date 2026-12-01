@@ -314,6 +314,76 @@ describe.skipIf(!asked)("the print page in a browser", () => {
     }
   }, 180_000);
 
+  test("a themed deck prints on its own surface, its text readable", async () => {
+    for (const [name, theme, surface] of [
+      [
+        "cream",
+        {
+          fontFamily: "Georgia, serif",
+          colors: {
+            primary: "#173d2a",
+            background: "#f7f6ef",
+            accent: "#597b61",
+          },
+        },
+        "rgb(247, 246, 239)",
+      ],
+      [
+        "navy",
+        { colors: { background: "#0b1b33", primary: "#38bdf8" } },
+        "rgb(11, 27, 51)",
+      ],
+    ] as const) {
+      const { page } = await open(
+        { ...JOBS.slides, content: { ...DECK, theme } },
+        { width: SLIDE_WIDTH, height: SLIDE_HEIGHT },
+      );
+      try {
+        expect((await ready(page)).state).toBe("true");
+        const drawn = await page
+          .locator('[data-print-slide="2"] [data-slot="slide"]')
+          .evaluate((slide) => {
+            // Any CSS colour (the scheme's are oklch) as sRGB, by the browser itself.
+            const canvas = document.createElement("canvas");
+            canvas.width = 1;
+            canvas.height = 1;
+            const context = canvas.getContext("2d", {
+              willReadFrequently: true,
+            }) as CanvasRenderingContext2D;
+            const luminance = (colour: string) => {
+              context.fillStyle = colour;
+              context.fillRect(0, 0, 1, 1);
+              const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+              return [r, g, b]
+                .map((part) => (part ?? 0) / 255)
+                .map((c) =>
+                  c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4,
+                )
+                .reduce(
+                  (sum, c, index) => sum + c * [0.2126, 0.7152, 0.0722][index]!,
+                  0,
+                );
+            };
+            const background = getComputedStyle(slide).backgroundColor;
+            const title = slide.querySelector("h2") as HTMLElement;
+            const [a, b] = [
+              luminance(getComputedStyle(title).color),
+              luminance(background),
+            ].sort((x, y) => y - x) as [number, number];
+            return { background, ratio: (a + 0.05) / (b + 0.05) };
+          });
+        expect(drawn.background).toBe(surface);
+        expect(drawn.ratio).toBeGreaterThanOrEqual(4.5);
+        if (shots)
+          await page
+            .locator('[data-print-slide="2"]')
+            .screenshot({ path: join(shots, `slide-themed-${name}.png`) });
+      } finally {
+        await page.context().close();
+      }
+    }
+  }, 120_000);
+
   test("draws a slide with too much on it smaller, never cut off", async () => {
     const items = Array.from(
       { length: 16 },
