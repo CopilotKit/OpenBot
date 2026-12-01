@@ -25743,12 +25743,17 @@ paths:
         - Artifacts
       operationId: getArtifact
       summary: Read an artifact
-      description: Return an artifact's record and its current version's number. Its content is read with getArtifactContent. An artifact the caller can't open is not found, the same as one that doesn't exist.
+      description: |-
+        Return an artifact's record and its current version's number. Its content is read with getArtifactContent. An artifact the caller can't open is not found, the same as one that doesn't exist.
+
+        On the artifacts address, somebody outside the organization reads it too: with nobody signed in when it is open to anyone with the link, with an invitation's cookie (artifactInvite) when an invitation is for it, or signed in to OpenBot without being a member. Their answer has no source (never the conversation it was made in), the owner's name null, pinned and every can field false. Turning the artifact private, taking the invitation back, or an admin switching public links or outside invitations off ends it from the next read.
       security:
         - webSession: []
         - appOAuth:
             - artifacts:read
         - apiKey: []
+        - artifactInvite: []
+        - {}
       responses:
         '200':
           description: The artifact.
@@ -25889,13 +25894,15 @@ paths:
         - Artifacts
       operationId: getArtifactContent
       summary: Read an artifact's current content
-      description: Return the content of the artifact's current version, with that version. The ETag is the version, for the next save's If-Match.
+      description: Return the content of the artifact's current version, with that version. The ETag is the version, for the next save's If-Match. Somebody outside the organization reads it on the artifacts address as getArtifact says, with the version's author unnamed and its note null, and a page's contentUrl with no ticket.
       x-openbot-singleton: true
       security:
         - webSession: []
         - appOAuth:
             - artifacts:read
         - apiKey: []
+        - artifactInvite: []
+        - {}
       responses:
         '200':
           description: The current version and its content.
@@ -26205,12 +26212,14 @@ paths:
         - Artifacts
       operationId: getArtifactVersion
       summary: Read one version of an artifact
-      description: Return one version of the artifact with its content, exactly as it was saved. A version never changes. A chat card shows the version that existed when it was drawn by reading it here.
+      description: Return one version of the artifact with its content, exactly as it was saved. A version never changes. A chat card shows the version that existed when it was drawn by reading it here. Somebody outside the organization reads the current version here on the artifacts address, as getArtifactContent says; any other version is not found for them.
       security:
         - webSession: []
         - appOAuth:
             - artifacts:read
         - apiKey: []
+        - artifactInvite: []
+        - {}
       responses:
         '200':
           description: The version and its content.
@@ -26508,12 +26517,14 @@ paths:
         - Artifacts
       operationId: downloadArtifactAsset
       summary: Download an asset
-      description: Return the bytes of a file the artifact uses, with the type it was uploaded as. The ETag is its SHA-256.
+      description: Return the bytes of a file the artifact uses, with the type it was uploaded as. The ETag is its SHA-256. Somebody outside the organization who may read the artifact (getArtifact) downloads its files too, on the artifacts address.
       security:
         - webSession: []
         - appOAuth:
             - artifacts:read
         - apiKey: []
+        - artifactInvite: []
+        - {}
       responses:
         '200':
           description: The asset's bytes.
@@ -27251,11 +27262,15 @@ paths:
         PowerPoint, Word and Excel files are native: a deck's text, tables and charts are PowerPoint's own and stay editable, a sheet keeps its column types, frozen header and formulas, and every such file is opened again and checked before it is offered. PDF and PNG are drawn the way OpenBot shows the artifact. Pictures an artifact links from the web are not fetched for a file; pictures stored with the artifact are.
 
         The file is made in the background: read getArtifactExport until its status is ready, then downloadArtifactExport. A version never changes, so the same version and format is made once and answered ready at once after that. One that failed, or that an earlier OpenBot made, is made again. Anybody who can open the artifact can export it. The file is kept with the artifact and removed with it.
+
+        Somebody outside the organization who may read the artifact on the artifacts address (getArtifact) can make a file of its current version there, and of no other version. Their Idempotency-Key is checked but not kept: asking again answers the same export.
       security:
         - webSession: []
         - appOAuth:
             - artifacts:read
         - apiKey: []
+        - artifactInvite: []
+        - {}
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -27319,12 +27334,14 @@ paths:
         - Artifact exports
       operationId: getArtifactExport
       summary: Read an artifact export
-      description: 'Return where an export stands: preparing, ready (with the file''s name, type, size and SHA-256) or failed (with a sentence saying why; createArtifactExport makes it again). Anybody who can open the artifact can read its exports; anybody else is answered 404.'
+      description: 'Return where an export stands: preparing, ready (with the file''s name, type, size and SHA-256) or failed (with a sentence saying why; createArtifactExport makes it again). Anybody who can open the artifact can read its exports; anybody else is answered 404. Somebody outside the organization reads the exports of its current version, on the artifacts address.'
       security:
         - webSession: []
         - appOAuth:
             - artifacts:read
         - apiKey: []
+        - artifactInvite: []
+        - {}
       responses:
         '200':
           description: The export.
@@ -27368,13 +27385,15 @@ paths:
         - Artifact exports
       operationId: downloadArtifactExport
       summary: Download an artifact export's file
-      description: 'Return a ready export''s file, streamed as bytes, as an attachment named after the artifact (Content-Disposition) with the extension of its format: .pptx, .docx, .xlsx, .pdf, .png, .svg, .html, .md, .csv, or .zip for a deck''s slides as pictures or a sheet''s tabs as CSV. The export''s mediaType says what the file is. The ETag is the file''s SHA-256. A Range header of one byte range (bytes=N- or bytes=N-M) answers 206 with that range, so a dropped download of a large file resumes where it stopped. Anybody who can open the artifact can download it.'
+      description: 'Return a ready export''s file, streamed as bytes, as an attachment named after the artifact (Content-Disposition) with the extension of its format: .pptx, .docx, .xlsx, .pdf, .png, .svg, .html, .md, .csv, or .zip for a deck''s slides as pictures or a sheet''s tabs as CSV. The export''s mediaType says what the file is. The ETag is the file''s SHA-256. A Range header of one byte range (bytes=N- or bytes=N-M) answers 206 with that range, so a dropped download of a large file resumes where it stopped. Anybody who can open the artifact can download it, somebody outside the organization the file of its current version, on the artifacts address.'
       x-openbot-singleton: true
       security:
         - webSession: []
         - appOAuth:
             - artifacts:read
         - apiKey: []
+        - artifactInvite: []
+        - {}
       parameters:
         - name: Range
           in: header
@@ -27575,6 +27594,11 @@ components:
       scheme: bearer
       bearerFormat: OpenBot Recorder connection token
       description: 'The OpenBot Recorder. A connection token, made when a browser''s Recorder exchanges a connect code (exchangeRecorderConnectCode), acts as the person who connected it, and only on the Recorder''s own operations: the server accepts it nowhere else. It ends when the person disconnects the browser, when their sign-in ends, or when it expires.'
+    artifactInvite:
+      type: apiKey
+      in: cookie
+      name: openbot-artifact-invite
+      description: 'Somebody outside the organization, on the artifacts address (Cloud''s artifacts.open.bot). The cookie the artifacts address sets when an invitation''s code is used (redeemArtifactInvite), named __Host-openbot-artifact-invite over HTTPS. It opens the artifact each invitation is for, to view, for as long as the invitation stands and the organization lets people outside it in, and only the reads an artifact''s link makes: its record, its current version, the files it uses and a file of it.'
   parameters:
     OrganizationId:
       name: organizationId
@@ -46774,7 +46798,7 @@ components:
           type:
             - string
             - 'null'
-          description: What OpenBot calls them. Null when they haven't said, or their account is gone.
+          description: What OpenBot calls them. Null when they haven't said, or their account is gone, and to somebody outside the organization.
     ArtifactSource:
       type: object
       description: Where an artifact was made.
@@ -46955,12 +46979,12 @@ components:
           type:
             - string
             - 'null'
-          description: The person's id, or the Bot's. Null when their account is gone.
+          description: The person's id, or the Bot's. Null when their account is gone, and to somebody outside the organization.
         name:
           type:
             - string
             - 'null'
-          description: The person's or the Bot's name, as it was when the version was made.
+          description: The person's or the Bot's name, as it was when the version was made. Null to somebody outside the organization.
         onBehalfOf:
           oneOf:
             - $ref: '#/components/schemas/ArtifactPerson'

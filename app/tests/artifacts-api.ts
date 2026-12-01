@@ -197,19 +197,47 @@ export function createArtifactsServer(options: {
   const exports = new Map<string, { polls: number }>();
   /** Artifacts this browser opened with an invitation's code. */
   const redeemed = new Set<string>();
+  /** What somebody outside asked that the real server refuses them (401), for a test to read. */
+  const outsideRefusals: string[] = [];
   let nextId = 1;
 
+  /** The reads somebody outside may make of an artifact's link, as the real server answers them. */
+  const outsideRead = (method: string, path: string) => {
+    const found =
+      /^\/api\/v2\/organizations\/[^/]+\/artifacts\/[^/]+(\/.*)?$/.exec(path);
+    if (!found) return false;
+    const rest = found[1] ?? "";
+    if (method === "POST") return rest === "/exports";
+    if (method !== "GET") return false;
+    return (
+      rest === "" ||
+      rest === "/content" ||
+      /^\/versions\/[^/]+$/.test(rest) ||
+      /^\/assets\/[^/]+$/.test(rest) ||
+      /^\/exports\/[^/]+(\/file)?$/.test(rest)
+    );
+  };
+
+  /**
+   * Whether the caller may view an artifact, by sharing's one rule as the real server reads it: a
+   * member sees what this fake holds; somebody outside sees a public artifact while the admin lets
+   * public links be, and one their invitation's code opened while the admin lets outside people in.
+   * The policy is read on every request, so switching it off ends access at once.
+   */
   const visible = (artifact: Stored) =>
     !options.outside ||
-    artifact.visibility === "public" ||
-    redeemed.has(artifact.id);
+    (artifact.visibility === "public" && policy.publicLinks === "allowed") ||
+    (redeemed.has(artifact.id) && policy.outsideInvites === "allowed");
 
   const versionOf = (artifact: Stored, number: number): ArtifactVersion => {
     const version = artifact.versions[number - 1] as SeedVersion;
     return {
       number,
-      author: version.author,
-      note: version.note,
+      // Somebody outside learns whether a person or a Bot made it, never who, nor its note.
+      author: options.outside
+        ? { kind: version.author.kind, id: null, name: null, onBehalfOf: null }
+        : version.author,
+      note: options.outside ? null : version.note,
       restoredFrom: version.restoredFrom ?? null,
       createdAt: version.createdAt,
       bytes: JSON.stringify(version.content).length,
@@ -222,26 +250,36 @@ export function createArtifactsServer(options: {
     title: artifact.title,
     kind: artifact.kind,
     visibility: artifact.visibility,
-    owner: { id: artifact.owner.id, name: artifact.owner.name },
-    source: artifact.conversationId
-      ? { conversationId: artifact.conversationId, turnId: null }
-      : null,
-    pinned: artifact.pinned,
+    // Somebody outside is never told who in the organization owns it, nor where it was made.
+    owner: {
+      id: artifact.owner.id,
+      name: options.outside ? null : artifact.owner.name,
+    },
+    source:
+      artifact.conversationId && !options.outside
+        ? { conversationId: artifact.conversationId, turnId: null }
+        : null,
+    pinned: options.outside ? false : artifact.pinned,
     canEdit: options.outside ? false : (artifact.canEdit ?? true),
     canDelete: !options.outside && artifact.owner.id === options.me.id,
     canShare: options.outside ? false : (artifact.canShare ?? true),
     createdAt: artifact.createdAt,
     updatedAt: artifact.updatedAt,
   });
-  /** A page's address on the artifacts host, with a ticket, as the server gives it. */
+  /**
+   * A page's address on the artifacts host, as the server gives it: with a ticket naming a member,
+   * and with none for somebody outside, whose own cookie (or nobody) is what the host reads.
+   */
   const contentUrl = (artifact: Stored, number?: number) =>
-    artifact.kind === "page"
-      ? `${ARTIFACTS_HOST}/${artifact.id}${number === undefined ? "" : `/v/${number}`}/content?ticket=test-ticket`
-      : null;
+    artifact.kind !== "page"
+      ? null
+      : options.outside
+        ? `${ARTIFACTS_HOST}/${artifact.id}/v/${number ?? artifact.versions.length}/content`
+        : `${ARTIFACTS_HOST}/${artifact.id}${number === undefined ? "" : `/v/${number}`}/content?ticket=test-ticket`;
   const record = (artifact: Stored): Artifact => ({
     ...summary(artifact),
     currentVersion: artifact.versions.length,
-    contentUrl: contentUrl(artifact),
+    ...(options.outside ? {} : { contentUrl: contentUrl(artifact) }),
   });
   const content = (artifact: Stored, number: number) => ({
     artifactId: artifact.id,
@@ -363,6 +401,13 @@ export function createArtifactsServer(options: {
       });
     }
 
+    // Somebody outside is refused by the real server's sign-in everywhere but the few reads an
+    // artifact's link makes (api/artifact-outside.ts on the server): 401, whatever the artifact.
+    if (options.outside && !outsideRead(method, path)) {
+      outsideRefusals.push(`${method} ${path}`);
+      return problem(401, "AUTH_UNAUTHENTICATED", "Authentication required.");
+    }
+
     if (path === ARTIFACTS_PATH && method === "GET") {
       const view = url.searchParams.get("view") ?? "all";
       const kinds = url.searchParams.getAll("kind");
@@ -428,7 +473,12 @@ export function createArtifactsServer(options: {
     const version = /^\/versions\/(\d+)(\/restore)?$/.exec(rest);
     if (version) {
       const number = Number(version[1]);
-      if (number < 1 || number > artifact.versions.length)
+      // Somebody outside reads the current version only; any other is not one they can read.
+      if (
+        number < 1 ||
+        number > artifact.versions.length ||
+        (options.outside && number !== artifact.versions.length)
+      )
         return problem(
           404,
           "ARTIFACT_VERSION_NOT_FOUND",
@@ -619,6 +669,12 @@ export function createArtifactsServer(options: {
       keyed(headers);
       const made = CreateArtifactExportBody.parse(body);
       const number = made.version ?? artifact.versions.length;
+      if (options.outside && number !== artifact.versions.length)
+        return problem(
+          404,
+          "ARTIFACT_VERSION_NOT_FOUND",
+          `This artifact has no version ${number}.`,
+        );
       const id = `v${number}-${made.format}`;
       exports.set(`${artifact.id}/${id}`, { polls: 0 });
       return spec(
@@ -638,7 +694,10 @@ export function createArtifactsServer(options: {
     if (exported && method === "GET") {
       const id = exported[1] as string;
       const state = exports.get(`${artifact.id}/${id}`);
-      if (!state)
+      if (
+        !state ||
+        (options.outside && Number(exported[2]) !== artifact.versions.length)
+      )
         return problem(404, "ARTIFACT_EXPORT_NOT_FOUND", "Export it first.");
       const extension =
         exported[3] === "markdown" ? "md" : (exported[3] as string);
@@ -675,7 +734,7 @@ export function createArtifactsServer(options: {
     return undefined;
   }
 
-  return { answer, asked, store, policy, redeemed };
+  return { answer, asked, store, policy, redeemed, outsideRefusals };
 }
 
 export type ArtifactsServer = ReturnType<typeof createArtifactsServer>;

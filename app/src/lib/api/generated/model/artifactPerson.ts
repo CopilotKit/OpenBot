@@ -9,7 +9,7 @@ export interface ArtifactPerson {
   /** The person's id. */
   id: string;
   /**
-   * What OpenBot calls them. Null when they haven't said, or their account is gone.
+   * What OpenBot calls them. Null when they haven't said, or their account is gone, and to somebody outside the organization.
    * @nullable
    */
   name: string | null;
