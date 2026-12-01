@@ -1067,9 +1067,9 @@ jobs:
   # CHANGELOG.md, other than the release's own, one with no note, and one that deprecates part of
   # the API without naming it in its note. It runs last, after every other job, and reads the
   # description then, so a description edited while the tests run is the one checked; one edited
-  # after the run re-runs it (release-note-edited.yml). It leaves no stop mark (ci-stop.yml), so it
-  # never cancels anything. A pull request only: a merge group's pull requests each passed it, and
-  # nothing else has a description.
+  # after the run re-runs it (release-note-edited.yml). Running last, its stop mark (ci-stop.yml)
+  # has nothing left to cancel. A pull request only: a merge group's pull requests each passed it,
+  # and nothing else has a description.
   release-note:
     name: release note
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
@@ -1084,11 +1084,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The check and what it imports, and the action its last step uses.
           sparse-checkout: |
             scripts/release-note-check.ts
             scripts/release-notes.ts
             shared/api-deprecations.ts
             shared/client-version.ts
+            package.json
+            release-policy.json
+            .github/actions/stop-on-failure
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -1098,6 +1102,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bun scripts/release-note-check.ts
+      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
 
   # One check for branch protection to require. A new job above is covered by this without anybody
   # remembering to add it to a list, and a job that was skipped for the wrong reason is not a pass.
