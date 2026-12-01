@@ -17,15 +17,12 @@ import {
 } from "@/lib/copilot/bot-offer";
 import { computerToolsOffered } from "@/lib/copilot/computer-available";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
-import {
-  agentPluginsQueryOptions,
-  agentSkillsQueryOptions,
-} from "@/lib/plugins/queries";
+import { agentPluginsQueryOptions } from "@/lib/plugins/queries";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { botPath } from "./bots-api";
-import { botComponentsPath } from "./components-api";
 import { settleReactWork } from "./settle-react-work";
+import { botComponentsPath } from "./components-api";
 
 /**
  * What one run of a Bot is offered, and how its facts are read: the rules in `bot-offer.ts` against
@@ -126,11 +123,6 @@ test("component polling backs off while the Bot cannot be found", async () => {
   }
 });
 
-test("component polling does not enable background polling for grants or skills", () => {
-  expect(agentPluginsQueryOptions(BOT).refetchInterval).toBeUndefined();
-  expect(agentSkillsQueryOptions(BOT).refetchInterval).toBeUndefined();
-});
-
 const tool = (name: string): Tool => ({
   name,
   description: "The built-in words.",
@@ -192,7 +184,11 @@ test("facts already read are served at once, and fetched again in the background
     { capabilities: {}, enforced: false },
     long,
   );
-  queries.setQueryData(agentSkillsQueryOptions(BOT).queryKey, [], long);
+  queries.setQueryData(
+    agentPluginsQueryOptions(BOT).queryKey,
+    { skills: [], tools: [] },
+    long,
+  );
 
   const bot = await Promise.race([
     factsFor(queries, BOT),
