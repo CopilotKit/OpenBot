@@ -113,6 +113,35 @@ export function directoryPressMode(input: {
     : "request";
 }
 
+/**
+ * An app's mark in the directory: the vendor's own where the broker supplies one, and its initial
+ * where it does not, so a list of third parties still has a fixed left edge. A logo that fails to
+ * load falls back to the initial too, as the Apps page's `PluginLogo` does: a broken image in the
+ * row looked like the screen had failed.
+ */
+function DirectoryMark({
+  logo,
+  name,
+}: {
+  logo: string | null | undefined;
+  name: string;
+}) {
+  const [failedUrl, setFailedUrl] = React.useState<string | null>(null);
+  const shown = logo && failedUrl !== logo ? logo : null;
+  return (
+    <ItemMedia
+      variant={shown ? "image" : "icon"}
+      className={shown ? LOGO_TILE : undefined}
+    >
+      {shown ? (
+        <img alt="" src={shown} onError={() => setFailedUrl(shown)} />
+      ) : (
+        <AppInitial name={name} />
+      )}
+    </ItemMedia>
+  );
+}
+
 export function BrokerDirectory({
   provider,
   place = "admin",
@@ -327,18 +356,7 @@ export function BrokerDirectory({
                       data-testid={`directory-${directorySlug(entry.id) ?? entry.id}`}
                       size="sm"
                     >
-                      {/* The vendor's own mark where the broker supplies one, and its initial where it
-                        does not, so a list of third parties still has a fixed left edge. */}
-                      <ItemMedia
-                        variant={entry.logo ? "image" : "icon"}
-                        className={entry.logo ? LOGO_TILE : undefined}
-                      >
-                        {entry.logo ? (
-                          <img alt="" src={entry.logo} />
-                        ) : (
-                          <AppInitial name={entry.title} />
-                        )}
-                      </ItemMedia>
+                      <DirectoryMark logo={entry.logo} name={entry.title} />
                       <ItemContent>
                         <ItemTitle>{entry.title}</ItemTitle>
                         <ItemDescription>{entry.summary}</ItemDescription>
