@@ -1,3 +1,4 @@
+import { BlurView } from "expo-blur";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import { router } from "expo-router";
 import { type ReactNode, useCallback, useMemo, useRef } from "react";
@@ -6,6 +7,7 @@ import {
   type NativeSyntheticEvent,
   Platform,
   Pressable,
+  useColorScheme,
   View,
 } from "react-native";
 import Animated, {
@@ -14,6 +16,8 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
+import { useCSSVariable } from "uniwind";
 import { Icon } from "./components";
 import { IconArrowLeft, IconChevronLeft } from "./icons";
 
@@ -97,10 +101,25 @@ export function useHidingHeader() {
   return { shown, scroll, show };
 }
 
+/** How far below the bar what scrolls under it is still softened, before it is clear. */
+const FADE = 40;
+
 /**
- * The bar itself, drawn by the screen over its content: the way back at the start, what is in the middle, and
- * the status bar's strip in the page's ground above it, which stays when the bar slides away under it, so the
- * clock is never over a message. The screen leaves `height` free at the top of its content.
+ * iOS's blur, in bands from the top: ten faint ones, each reaching a little less far down, so they add up to a
+ * blur that is strongest behind the status bar and eases out below the bar. Each is too faint for its own edge
+ * to show. Each band's share of the header's height, and how strong its own blur is.
+ */
+const BANDS = Array.from({ length: 10 }, (_, index) => ({
+  reach: 1 - index * 0.06,
+  intensity: 3.5,
+}));
+
+/**
+ * The bar itself, drawn by the screen over its content, which scrolls on under it: the way back at the start,
+ * what is in the middle, and behind them the page, blurred and tinted with its own ground, most at the top
+ * and fading out a little below the bar. On Android, which has no blur over a list, the tint alone. The bar
+ * slides away by its own height; what covers the status bar stays, so the clock is never over a message. The
+ * screen leaves `useHeaderHeight()` free at the top of its content.
  */
 export function HidingHeader({
   shown,
@@ -110,15 +129,76 @@ export function HidingHeader({
   children?: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
-  const bar = useAnimatedStyle(() => ({
-    opacity: shown.value,
+  const scheme = useColorScheme();
+  const background = useCSSVariable("--color-background") as string | undefined;
+  const height = insets.top + BAR + FADE;
+  const slide = useAnimatedStyle(() => ({
     transform: [{ translateY: (shown.value - 1) * BAR }],
   }));
+  const parts = useAnimatedStyle(() => ({ opacity: shown.value }));
+  const ios = Platform.OS === "ios";
+  // How much of the page's own ground lies over it, from the top down: light over iOS's blur, nearly solid
+  // where there is none.
+  const stops = ios
+    ? [
+        [0, 0.6],
+        [0.45, 0.4],
+        [0.75, 0.15],
+        [1, 0],
+      ]
+    : [
+        [0, 0.97],
+        [0.6, 0.9],
+        [0.85, 0.4],
+        [1, 0],
+      ];
   return (
-    <View pointerEvents="box-none" className="absolute inset-x-0 top-0">
+    <Animated.View
+      pointerEvents="box-none"
+      style={[
+        { position: "absolute", top: 0, left: 0, right: 0, height },
+        slide,
+      ]}
+    >
+      <View pointerEvents="none" className="absolute inset-0">
+        {ios
+          ? BANDS.map((band) => (
+              <BlurView
+                key={band.reach}
+                intensity={band.intensity}
+                tint={scheme === "dark" ? "dark" : "light"}
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: height * band.reach,
+                }}
+              />
+            ))
+          : null}
+        {background ? (
+          <Svg width="100%" height={height}>
+            <Defs>
+              <LinearGradient id="header-ground" x1="0" y1="0" x2="0" y2="1">
+                {stops.map(([offset, opacity]) => (
+                  <Stop
+                    key={offset}
+                    offset={offset}
+                    stopColor={background}
+                    stopOpacity={opacity}
+                  />
+                ))}
+              </LinearGradient>
+            </Defs>
+            <Rect width="100%" height={height} fill="url(#header-ground)" />
+          </Svg>
+        ) : null}
+      </View>
       <Animated.View
-        style={[{ marginTop: insets.top, height: BAR }, bar]}
-        className="flex-row items-center bg-background px-4"
+        pointerEvents="box-none"
+        style={[{ marginTop: insets.top, height: BAR }, parts]}
+        className="flex-row items-center px-4"
       >
         <BackButton />
         <View
@@ -128,11 +208,7 @@ export function HidingHeader({
           {children}
         </View>
       </Animated.View>
-      <View
-        style={{ height: insets.top }}
-        className="absolute inset-x-0 top-0 bg-background"
-      />
-    </View>
+    </Animated.View>
   );
 }
 
