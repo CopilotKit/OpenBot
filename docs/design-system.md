@@ -53,7 +53,8 @@ A screen is a few surfaces, one on another. Each level has its token, and the to
 
 On a surface, a fill marks a part of it: `secondary` and `muted` for a button, a badge or a tile,
 `accent` for the highlighted row of a menu. Each surface and fill has a `-foreground` for the text
-on it. Every line is `border`, the text color at one strength, so no line is fainter than another.
+on it. Every line is `border`, the text color at one strength (10% in light, 12% in dark), so no
+line is fainter than another.
 
 - **Choose the level by what the thing is,** never by the shade you want. A group of rows is a
   card. If a card looks wrong where you put it, the layout is wrong, not the token.
@@ -152,8 +153,9 @@ icons a screen draws with. What it leaves to this page:
   onboarding and empty states included. If a design hands you a video of an animation, build the
   animation.
 - **Check contrast before you choose a color,** in light and in dark: 4.5:1 for text, 3:1 for the
-  edge of a control that has no other cue, such as a checkbox, and for the focus ring. A color that
-  fails as text is not rescued with a second token for "the same color, as text".
+  edge of a control that has no other cue, such as a checkbox, and for the focus ring. A line
+  (`border`, `input`) is about 1.25:1, so such an edge is `muted-foreground`, never a line. A color
+  that fails as text is not rescued with a second token for "the same color, as text".
 - **Motion stops when less motion is asked for.** An animation in code can stand still. Don't
   swap in a picture of one frame.
 

@@ -959,7 +959,7 @@ const END_PAGE_STYLE: &str = r#"
   --foreground: oklch(0.108 0.042 264.7);
   --card: oklch(1 0 0);
   --muted-foreground: oklch(0.506 0.045 257.4);
-  --border: oklch(0.108 0.042 264.7 / 20%);
+  --border: oklch(0.108 0.042 264.7 / 10%);
   --sidebar: oklch(0.948 0.01 251.8);
   /* end of tokens/src/scheme.ts */
   --radius: 0.625rem;
@@ -973,7 +973,7 @@ const END_PAGE_STYLE: &str = r#"
     --foreground: oklch(0.956 0.004 252);
     --card: oklch(0.212 0.017 252);
     --muted-foreground: oklch(0.69 0.016 252);
-    --border: oklch(0.956 0.004 252 / 16%);
+    --border: oklch(0.956 0.004 252 / 12%);
     --sidebar: oklch(0.156 0.017 252);
     /* end of tokens/src/scheme.ts */
     --shadow: 0 1px 3px 0 rgb(0 0 0 / 0.4), 0 1px 2px -1px rgb(0 0 0 / 0.4);

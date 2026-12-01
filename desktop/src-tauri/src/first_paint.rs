@@ -67,7 +67,7 @@ pub const LIGHT: Palette = Palette {
     // tokens/src/scheme.ts, light: ground=sidebar card=card border=border ink=foreground soft=muted-foreground (bun run tokens:generate)
     ground: (0xe9, 0xee, 0xf4),
     card: (0xff, 0xff, 0xff),
-    border: (0xcc, 0xcd, 0xd0),
+    border: (0xe6, 0xe6, 0xe7),
     ink: (0x01, 0x03, 0x13),
     soft: (0x55, 0x66, 0x7f),
     // end of tokens/src/scheme.ts
@@ -78,7 +78,7 @@ pub const DARK: Palette = Palette {
     // tokens/src/scheme.ts, dark: ground=sidebar card=card border=border ink=foreground soft=muted-foreground (bun run tokens:generate)
     ground: (0x07, 0x0d, 0x14),
     card: (0x13, 0x19, 0x20),
-    border: (0x36, 0x3c, 0x42),
+    border: (0x2d, 0x33, 0x39),
     ink: (0xee, 0xf1, 0xf3),
     soft: (0x94, 0x9c, 0xa5),
     // end of tokens/src/scheme.ts
@@ -849,12 +849,12 @@ mod tests {
             // Light, then dark.
             "--sidebar: oklch(0.948 0.01 251.8);",
             "--card: oklch(1 0 0);",
-            "--border: oklch(0.108 0.042 264.7 / 20%);",
+            "--border: oklch(0.108 0.042 264.7 / 10%);",
             "--foreground: oklch(0.108 0.042 264.7);",
             "--muted-foreground: oklch(0.506 0.045 257.4);",
             "--sidebar: oklch(0.156 0.017 252);",
             "--card: oklch(0.212 0.017 252);",
-            "--border: oklch(0.956 0.004 252 / 16%);",
+            "--border: oklch(0.956 0.004 252 / 12%);",
             "--foreground: oklch(0.956 0.004 252);",
             "--muted-foreground: oklch(0.69 0.016 252);",
             "--surface-main: var(--sidebar);",
