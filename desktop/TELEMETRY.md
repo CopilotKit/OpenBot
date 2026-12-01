@@ -82,7 +82,7 @@ Image timing covers an explicit missing-only Compose pull, excluding startup and
 
 ## Delivery and verification
 
-Events persist before sending and keep their event IDs across retries. The queue holds at most 256 events, dropping the oldest on overflow. Background delivery, bounded quit flushing, and replay on relaunch use the existing CopilotKit ingest contract. A crash before activation records abandonment on the next launch. Telemetry failures do not block setup.
+Events persist before sending and keep their event IDs across retries. The queue holds at most 256 events, dropping the oldest on overflow. An event the sink refuses (a 4xx other than 408 and 429) is dropped and the queue goes on; a 429, 408, 5xx or no answer holds the whole queue for a backoff from 10 seconds to 30 minutes with jitter, or the sink's `Retry-After` when that is longer (at most a day). Background delivery, bounded quit flushing, and replay on relaunch use the existing CopilotKit ingest contract. A crash before activation records abandonment on the next launch. Telemetry failures do not block setup.
 
 The ingest must accept the new `oss.desktop.*` namespace: [oss-path-to-production #290](https://github.com/CopilotKit/oss-path-to-production/pull/290), merged on 2026-09-12. A successful HTTP response alone does not prove downstream acceptance; production ingest acknowledges filtered events too. Production desktop delivery depends on that change being deployed.
 
