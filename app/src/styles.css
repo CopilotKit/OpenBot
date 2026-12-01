@@ -369,6 +369,42 @@
   }
 }
 
+/*
+ * The typing badge on a working Bot's avatar: three dots that rise 1.5px and brighten one after
+ * another, as one soft wave. Not Tailwind's `animate-bounce`, whose hard drop and 25% leap read as a
+ * toy at this size. With less motion asked for, the wave is brightness alone.
+ */
+.typing-dot {
+  animation: typing-dot 1.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes typing-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-1.5px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .typing-dot {
+    animation-name: typing-dot-still;
+  }
+}
+@keyframes typing-dot-still {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
 /* Keep closed content out of layout even when WebKit gives nested disclosures a box. */
 .tool-line:not([open]) > :not(summary) {
   display: none;

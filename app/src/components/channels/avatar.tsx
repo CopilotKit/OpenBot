@@ -166,9 +166,10 @@ function GroupFaces({
 }
 
 /**
- * Three bouncing dots in a small badge, ringed in the sidebar's own colour so it sits on the
- * avatar as a badge rather than floating over it. The staggered negative delays start each dot at
- * a different point in the same bounce, which is what makes the three read as one wave.
+ * Three dots in a small badge, ringed in the sidebar's own colour so it sits on the avatar as a
+ * badge rather than floating over it. The staggered negative delays start each dot at a different
+ * point in the same cycle (`.typing-dot` in styles.css), which is what makes the three read as one
+ * wave.
  */
 function TypingBadge() {
   return (
@@ -184,10 +185,7 @@ function TypingBadge() {
 function Dot({ className }: { className?: string }) {
   return (
     <span
-      className={cn(
-        "size-1 rounded-full bg-primary motion-safe:animate-bounce motion-reduce:animate-pulse",
-        className,
-      )}
+      className={cn("typing-dot size-1 rounded-full bg-primary", className)}
     />
   );
 }
