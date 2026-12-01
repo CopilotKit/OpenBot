@@ -138,7 +138,7 @@ export function DecisionCard({
   return (
     <figure
       ref={card}
-      className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card dark:border-transparent"
+      className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card"
       data-slot="decision-card"
     >
       <figcaption className="flex items-start gap-4 px-4 pt-3 pb-2">

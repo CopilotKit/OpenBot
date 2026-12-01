@@ -291,7 +291,7 @@ function BotGroup({
   return (
     <div
       // The page's own card: white on the off-white page, borderless in the dark, as PageRows is.
-      className="overflow-hidden rounded-lg border border-border bg-card dark:border-transparent"
+      className="overflow-hidden rounded-lg border border-border bg-card"
       data-needs-you-bot={botId}
     >
       <div className="flex items-center gap-2.5 border-border border-b bg-muted px-3.5 py-2.5">

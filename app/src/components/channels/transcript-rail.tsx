@@ -122,7 +122,7 @@ const RailMark = memo(function RailMark({
           sideOffset={8}
         >
           <TooltipPrimitive.Popup
-            className="w-80 origin-(--transform-origin) rounded-xl border bg-popover p-4 text-popover-foreground shadow-md data-closed:animate-out data-closed:fade-out-0 data-open:animate-in data-open:fade-in-0 motion-reduce:animate-none"
+            className="w-80 origin-(--transform-origin) rounded-xl border bg-popover p-4 text-popover-foreground shadow-lg data-closed:animate-out data-closed:fade-out-0 data-open:animate-in data-open:fade-in-0 motion-reduce:animate-none"
             data-slot="rail-preview"
           >
             <p className="truncate font-medium text-sm">{turn.prompt}</p>
