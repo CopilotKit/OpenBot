@@ -699,8 +699,13 @@ button.text-link:hover:not(:disabled) {
   padding-right: 0.5rem;
 }
 
+/*
+ * InputGroup's `pr-2` and `mr-[-0.3rem]` for an addon holding a button, as one padding: the button
+ * lands where InputGroup puts it, and the addon's box stays inside the field. As a negative margin
+ * it stuck out past the field's edge and gave the step's body a sideways scroll.
+ */
 .input-group-addon[data-align="inline-end"]:has(> button) {
-  margin-right: -0.3rem;
+  padding-right: calc(0.5rem - 0.3rem);
 }
 
 /* The app's `ghost` button at InputGroupButton's `icon-xs`: 24px, its icon 16px. */

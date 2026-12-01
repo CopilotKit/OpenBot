@@ -2325,6 +2325,11 @@ describe.skipIf(!asked)(
                 toggle.top >= frame.top &&
                 toggle.bottom <= frame.bottom,
               toggleReached: !!hit && toggles[0]!.contains(hit),
+              // Nothing of the field sticks out past it, giving the step a sideways scroll.
+              sideways: (() => {
+                const body = input.closest<HTMLElement>(".setup-body")!;
+                return body.scrollWidth > body.clientWidth;
+              })(),
             };
           }, id);
         const whole = {
@@ -2334,6 +2339,7 @@ describe.skipIf(!asked)(
           textEndsBeforeToggle: true,
           toggleInsideField: true,
           toggleReached: true,
+          sideways: false,
         };
         try {
           await toAnthropic(page);

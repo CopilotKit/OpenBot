@@ -4657,6 +4657,33 @@ test("relaunch says it is starting while it starts, and never offers a CopilotKi
 });
 
 /*
+ * Seen on a Mac at Gate A: the stopped screen's sidebar said "Starting OpenBot" beside a page that
+ * said "OpenBot is stopped". The sidebar's title and the page's heading read one state.
+ */
+test("the sidebar and the page say the same thing, while OpenBot starts and once it is stopped", async () => {
+  setupConnectedLocalStack(
+    "/tmp/local-eval-sidebar-agrees",
+    localStatus("ready", "valid"),
+  );
+  const status = deferred<unknown>();
+  const previous = invokeHandler;
+  invokeHandler = async (command, args) =>
+    command === "run_local_eval" ? status.promise : previous(command, args);
+  const view = await renderApp();
+  const sidebar = () =>
+    view
+      .getByRole("complementary", { name: "OpenBot progress" })
+      .querySelector(".rail-title")?.textContent;
+  await view.findByRole("heading", { name: "Starting OpenBot" });
+  expect(sidebar()).toBe("Starting OpenBot");
+  await act(async () => status.resolve(localStatus("ready", "valid")));
+  await view.findByRole("heading", { name: "OpenBot is running" });
+  await userEvent.click(view.getByRole("button", { name: "Stop OpenBot" }));
+  await view.findByRole("heading", { name: "OpenBot is stopped" });
+  expect(sidebar()).toBe("OpenBot is stopped");
+});
+
+/*
  * The bug, on a signed 0.3.2 on Windows: the stopped window's update check asked an old mechanism
  * release builds do not carry (`check_shell_update`), and said "Signed desktop shell updates are
  * not configured. This build does not include the optional updater feature." Both commands answer
