@@ -2439,6 +2439,10 @@ test("asked from Settings to choose where OpenBot runs, the first screen opens o
     "connection",
     "take_connection_notice",
   ]);
+  // The first screen shown again is counted once, as a Sign in again is.
+  expect(setupEvents()).toEqual([
+    { event: { kind: "step_viewed", step: "connect_openbot" } },
+  ]);
   // Picking Self-Contained switches the saved choice, then setup carries on as it does today.
   await userEvent.click(
     view.getByRole("radio", { name: /^OpenBot \(Self-Contained\)/ }),
@@ -2592,6 +2596,10 @@ test("Stop reconnecting shows the connect screen with why, and Try again opens i
     "connection",
     "show_connected",
     "show_connected",
+  ]);
+  // The connect screen it said why on is counted once, as a Sign in again is.
+  expect(setupEvents()).toEqual([
+    { event: { kind: "step_viewed", step: "connect_openbot" } },
   ]);
   // Opened with the sign-in this computer had: not a go at connecting, so nothing is counted.
   expect(connectEvents()).toEqual([]);

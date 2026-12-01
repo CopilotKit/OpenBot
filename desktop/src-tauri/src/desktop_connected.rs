@@ -152,6 +152,11 @@ fn keep<R: tauri::Runtime>(
     let written = config_dir(app)
         .ok_or_else(|| "the app has no configuration folder".to_owned())
         .and_then(|dir| choice::write(&dir, chosen).map_err(|error| error.to_string()));
+    // Connected is kept only once a connection worked: setup on this computer ended with it,
+    // whether or not the connection was counted (`openbot_connect` `completed`, Move to Cloud).
+    if written.is_ok() && chosen.mode == choice::Mode::Connected {
+        crate::desktop_telemetry::setup_ended(app);
+    }
     written.map_err(|detail| {
         Problem::with(
             "OpenBot couldn't save your choice on this computer. Try again.",
@@ -187,6 +192,17 @@ fn window_showing<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<Window
 /// when the window signed in there.
 pub fn shown_origin<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
     relay_origin(app).or_else(|| window_origin(app))
+}
+
+/**
+Whether setup on this computer already ended with a connection to an OpenBot that runs elsewhere:
+the choice on record is to be connected, which is kept only once a connection has worked
+(`connect_now`, and the move to OpenBot Cloud's `keep_moved_choice`). The first screen shown in
+that state (Sign in again, or the choice asked for again from Settings) is shown again, not a
+setup starting. False with no shell state, as in a test of the telemetry command alone.
+*/
+pub fn setup_ended_with_connection<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    app.try_state::<Shell>().is_some() && chosen(app).mode == choice::Mode::Connected
 }
 
 /// The relay's origin, `http://127.0.0.1:<port>`, while the window shows OpenBot through it.
@@ -740,6 +756,8 @@ pub async fn use_this_computer<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> R
         chosen.organization_id = None;
         keep(&app, &chosen)?;
         log::info!("[connect] the choice is OpenBot on this computer");
+        // A setup starts here, from the first screen, as at a first launch.
+        crate::desktop_telemetry::launched(&app);
         crate::refresh_menus(&app);
         crate::show_setup(app).map_err(Problem::from)
     })

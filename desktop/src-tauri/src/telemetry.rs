@@ -105,6 +105,9 @@ pub struct Telemetry {
     config: Config,
     state: Mutex<Option<PersistedState>>,
     session_last_step_viewed: Mutex<Option<Step>>,
+    /// The last setup screen shown since setup last ended, whether or not it started a setup
+    /// session: where a setup failure happened (`last_step_shown`).
+    last_step_shown: Mutex<Option<Step>>,
     flush_lock: Mutex<()>,
     client: Client,
     /// What this launch found about the version that ran before it, for `observe_launch` once.
@@ -199,6 +202,22 @@ impl Telemetry {
         config: Config,
         env_override: EnvOverride,
     ) -> Result<Arc<Self>> {
+        Self::open_with_setup(data_dir, context, config, env_override, false)
+    }
+
+    /**
+    `open_with_env`, knowing whether setup already ended before this launch (a connection to an
+    OpenBot that runs elsewhere is kept). A setup session the last run left open (a crash, or an
+    earlier version, which started one at every launch) is then closed without a
+    `setup_abandoned`, in the same write that opens the state, so nothing false is ever queued.
+    */
+    pub fn open_with_setup(
+        data_dir: impl AsRef<Path>,
+        context: Context,
+        config: Config,
+        env_override: EnvOverride,
+        setup_ended: bool,
+    ) -> Result<Arc<Self>> {
         let state_path = state_path(data_dir.as_ref());
         if telemetry_disabled(env_override) || !config.enabled {
             let _ = fs::remove_file(&state_path);
@@ -232,10 +251,12 @@ impl Telemetry {
 
         if !state.activated {
             if let Some(step) = state.last_step.take() {
-                state.push_bounded(
-                    Event::new(EventData::SetupAbandoned { step }, context.clone()),
-                    normalized_max_queue(config.max_queue),
-                );
+                if !setup_ended {
+                    state.push_bounded(
+                        Event::new(EventData::SetupAbandoned { step }, context.clone()),
+                        normalized_max_queue(config.max_queue),
+                    );
+                }
             }
         }
         // An update the last launch started ends here: this launch is the version it was moving to,
@@ -257,6 +278,7 @@ impl Telemetry {
             config,
             state: Mutex::new(Some(state)),
             session_last_step_viewed: Mutex::new(None),
+            last_step_shown: Mutex::new(None),
             flush_lock: Mutex::new(()),
             client: client()?,
             launch: Mutex::new(Some(LaunchSeen {
@@ -350,6 +372,7 @@ impl Telemetry {
             config,
             state: Mutex::new(None),
             session_last_step_viewed: Mutex::new(None),
+            last_step_shown: Mutex::new(None),
             flush_lock: Mutex::new(()),
             client: client()?,
             launch: Mutex::new(None),
@@ -394,6 +417,15 @@ impl Telemetry {
     pub fn stop_sharing(&self) -> Result<()> {
         let mut guard = self.state.lock().map_err(|_| TelemetryError::Poisoned)?;
         *guard = None;
+        // Nothing from before the opt-out names a step for what is said after it.
+        *self
+            .last_step_shown
+            .lock()
+            .map_err(|_| TelemetryError::Poisoned)? = None;
+        *self
+            .session_last_step_viewed
+            .lock()
+            .map_err(|_| TelemetryError::Poisoned)? = None;
         match fs::remove_file(&self.state_path) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -486,6 +518,22 @@ impl Telemetry {
     }
 
     pub fn record(&self, data: EventData) -> Result<()> {
+        self.record_in_setup(data, true)
+    }
+
+    /**
+    A setup screen shown once setup has already ended on this computer, with a connection to an
+    OpenBot that runs elsewhere on record: each launch's first screen, a sign-in that ended (Sign in
+    again), or the choice of where OpenBot runs asked for again from Settings. `step_viewed` as any
+    other, but it starts no setup session, so a quit there is not `setup_abandoned`, on quit or at
+    the next launch.
+    */
+    pub fn record_step_after_setup(&self, step: Step) -> Result<()> {
+        self.record_in_setup(EventData::StepViewed { step }, false)
+    }
+
+    /// `starts_setup`: a `step_viewed` is the step a quit before activation abandons.
+    fn record_in_setup(&self, data: EventData, starts_setup: bool) -> Result<()> {
         let context = self
             .context
             .lock()
@@ -524,15 +572,28 @@ impl Telemetry {
 
         match &data {
             EventData::StepViewed { step } => {
+                *self
+                    .last_step_shown
+                    .lock()
+                    .map_err(|_| TelemetryError::Poisoned)? = Some(*step);
+                // A screen shown after setup ended, then the same screen starting a setup (This
+                // computer chosen there): the setup starts even though the view is not said twice.
+                let starts = starts_setup && state.last_step != Some(*step);
+                if starts {
+                    state.last_step = Some(*step);
+                }
                 let mut last_step = self
                     .session_last_step_viewed
                     .lock()
                     .map_err(|_| TelemetryError::Poisoned)?;
                 if *last_step == Some(*step) {
-                    return Ok(());
+                    return if starts {
+                        write_state(&self.state_path, state)
+                    } else {
+                        Ok(())
+                    };
                 }
                 *last_step = Some(*step);
-                state.last_step = Some(*step);
             }
             EventData::Activated => {
                 if state.activated {
@@ -540,6 +601,10 @@ impl Telemetry {
                 }
                 state.activated = true;
                 state.last_step = None;
+                *self
+                    .last_step_shown
+                    .lock()
+                    .map_err(|_| TelemetryError::Poisoned)? = None;
                 *self
                     .session_last_step_viewed
                     .lock()
@@ -553,6 +618,10 @@ impl Telemetry {
                 }
                 state.last_step = None;
                 *self
+                    .last_step_shown
+                    .lock()
+                    .map_err(|_| TelemetryError::Poisoned)? = None;
+                *self
                     .session_last_step_viewed
                     .lock()
                     .map_err(|_| TelemetryError::Poisoned)? = None;
@@ -564,6 +633,10 @@ impl Telemetry {
                 ..
             } => {
                 state.last_step = None;
+                *self
+                    .last_step_shown
+                    .lock()
+                    .map_err(|_| TelemetryError::Poisoned)? = None;
                 *self
                     .session_last_step_viewed
                     .lock()
@@ -719,6 +792,39 @@ impl Telemetry {
         Ok(guard
             .as_ref()
             .and_then(|state| (!state.activated).then_some(state.last_step).flatten()))
+    }
+
+    /**
+    Setup ended with a connection to an OpenBot that runs elsewhere, kept by the app, whether or not
+    that connection was counted (`openbot_connect` `completed`): the setup session open now closes
+    without a `setup_abandoned`, and nothing is sent for it.
+    */
+    pub fn end_setup_session(&self) -> Result<()> {
+        let mut guard = self.state.lock().map_err(|_| TelemetryError::Poisoned)?;
+        let Some(state) = guard.as_mut() else {
+            return Ok(());
+        };
+        if state.activated || state.last_step.take().is_none() {
+            return Ok(());
+        }
+        *self
+            .last_step_shown
+            .lock()
+            .map_err(|_| TelemetryError::Poisoned)? = None;
+        *self
+            .session_last_step_viewed
+            .lock()
+            .map_err(|_| TelemetryError::Poisoned)? = None;
+        write_state(&self.state_path, state)
+    }
+
+    /// The last setup screen shown since setup last ended, whether or not it started a setup
+    /// session: where a setup failure is said to have happened.
+    pub fn last_step_shown(&self) -> Result<Option<Step>> {
+        Ok(*self
+            .last_step_shown
+            .lock()
+            .map_err(|_| TelemetryError::Poisoned)?)
     }
 
     pub fn shutdown(&self) -> Result<()> {
@@ -3516,6 +3622,346 @@ mod tests {
                 .iter()
                 .any(|event| matches!(event.data, EventData::Activated)));
         }
+    }
+
+    /// The first screen shown again once setup ended with a connection (`record_step_after_setup`):
+    /// a later launch's Sign in again, or the choice asked for again from Settings. It is counted
+    /// as `step_viewed`, and a quit there is not `setup_abandoned`, after a Sign in again that only
+    /// started and failed or was cancelled too, neither on quit nor at the next launch. The same
+    /// screens in a first setup still are. Never `activated`.
+    #[test]
+    fn a_step_shown_again_after_setup_is_counted_and_a_quit_there_is_not_abandonment() {
+        let connect = |outcome| EventData::OpenbotConnect {
+            screen: ConnectScreen::ConnectOpenbot,
+            outcome,
+            duration_ms: None,
+        };
+        for (after_setup, step, then, abandoned) in [
+            (true, Step::ConnectOpenbot, vec![], vec![]),
+            (
+                true,
+                Step::ConnectOpenbot,
+                vec![connect(ConnectOutcome::Started)],
+                vec![],
+            ),
+            (
+                true,
+                Step::ConnectOpenbot,
+                vec![
+                    connect(ConnectOutcome::Started),
+                    connect(ConnectOutcome::Failed),
+                ],
+                vec![],
+            ),
+            (
+                true,
+                Step::ConnectOpenbot,
+                vec![
+                    connect(ConnectOutcome::Started),
+                    connect(ConnectOutcome::Cancelled),
+                ],
+                vec![],
+            ),
+            (true, Step::Welcome, vec![], vec![]),
+            (false, Step::Welcome, vec![], vec![Step::Welcome]),
+            (
+                false,
+                Step::ConnectOpenbot,
+                vec![],
+                vec![Step::ConnectOpenbot],
+            ),
+            (
+                false,
+                Step::ConnectOpenbot,
+                vec![
+                    connect(ConnectOutcome::Started),
+                    connect(ConnectOutcome::Failed),
+                ],
+                vec![Step::ConnectOpenbot],
+            ),
+            (
+                false,
+                Step::ConnectOpenbot,
+                vec![
+                    connect(ConnectOutcome::Started),
+                    connect(ConnectOutcome::Cancelled),
+                ],
+                vec![Step::ConnectOpenbot],
+            ),
+        ] {
+            let dir = temp_dir("shown-again-then-quit");
+            let open = || {
+                Telemetry::open_with_env(
+                    &dir,
+                    context("1.2.3", Engine::None),
+                    Config::disabled_for_tests(),
+                    EnvOverride::Enabled,
+                )
+                .unwrap()
+            };
+            let telemetry = open();
+            if after_setup {
+                telemetry.record_step_after_setup(step).unwrap();
+            } else {
+                telemetry.record(EventData::StepViewed { step }).unwrap();
+            }
+            for event in &then {
+                telemetry.record(event.clone()).unwrap();
+            }
+            let case = format!("after setup {after_setup}, {step:?}, then {then:?}");
+            assert_eq!(
+                telemetry.snapshot().unwrap().queue[0].data,
+                EventData::StepViewed { step },
+                "{case}: counted"
+            );
+            telemetry.shutdown().unwrap();
+            drop(telemetry);
+            // The next launch reads what the quit left: it says nothing more.
+            let queue = open().snapshot().unwrap().queue;
+            let abandoned_at: Vec<Step> = queue
+                .iter()
+                .filter_map(|event| match event.data {
+                    EventData::SetupAbandoned { step } => Some(step),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(abandoned_at, abandoned, "{case}");
+            assert!(
+                !queue
+                    .iter()
+                    .any(|event| matches!(event.data, EventData::Activated)),
+                "{case}"
+            );
+        }
+    }
+
+    /// A screen shown after setup ended, then the same screen starting a setup on this computer:
+    /// counted once, as any view said twice in a row, and the setup it starts is still abandoned
+    /// by a quit. Where a setup failure happened is the last screen shown either way, until setup
+    /// ends. With usage data off, nothing is recorded or kept.
+    #[test]
+    fn a_step_shown_after_setup_then_starting_one_is_counted_once_and_abandoned() {
+        let dir = temp_dir("shown-after-then-starting");
+        let telemetry = Telemetry::open_with_env(
+            &dir,
+            context("1.2.3", Engine::None),
+            Config::disabled_for_tests(),
+            EnvOverride::Enabled,
+        )
+        .unwrap();
+        telemetry.record_step_after_setup(Step::Welcome).unwrap();
+        assert_eq!(telemetry.last_step_shown().unwrap(), Some(Step::Welcome));
+        assert_eq!(telemetry.snapshot().unwrap().last_step, None);
+        telemetry
+            .record(EventData::StepViewed {
+                step: Step::Welcome,
+            })
+            .unwrap();
+        assert_eq!(
+            telemetry.snapshot().unwrap().last_step,
+            Some(Step::Welcome),
+            "the setup started"
+        );
+        telemetry.shutdown().unwrap();
+        let queue: Vec<EventData> = telemetry
+            .snapshot()
+            .unwrap()
+            .queue
+            .into_iter()
+            .map(|event| event.data)
+            .collect();
+        assert_eq!(
+            queue,
+            vec![
+                EventData::StepViewed {
+                    step: Step::Welcome
+                },
+                EventData::SetupAbandoned {
+                    step: Step::Welcome
+                },
+            ]
+        );
+        assert_eq!(telemetry.last_step_shown().unwrap(), None, "setup ended");
+
+        let shown = Telemetry::open_with_env(
+            temp_dir("shown-after-then-connected"),
+            context("1.2.3", Engine::None),
+            Config::disabled_for_tests(),
+            EnvOverride::Enabled,
+        )
+        .unwrap();
+        shown.record_step_after_setup(Step::ConnectOpenbot).unwrap();
+        assert_eq!(shown.last_step_shown().unwrap(), Some(Step::ConnectOpenbot));
+        shown
+            .record(EventData::OpenbotConnect {
+                screen: ConnectScreen::ConnectOpenbot,
+                outcome: ConnectOutcome::Completed,
+                duration_ms: None,
+            })
+            .unwrap();
+        assert_eq!(shown.last_step_shown().unwrap(), None, "setup ended");
+
+        let off_dir = temp_dir("shown-after-off");
+        let off = Telemetry::open_with_env(
+            &off_dir,
+            context("1.2.3", Engine::None),
+            Config::disabled_for_tests(),
+            EnvOverride::Disabled,
+        )
+        .unwrap();
+        off.record_step_after_setup(Step::ConnectOpenbot).unwrap();
+        off.shutdown().unwrap();
+        assert!(off.snapshot().is_err(), "nothing kept");
+        assert!(!state_path(&off_dir).exists());
+    }
+
+    /// Usage data turned off then on in the same run: no step from before names a setup failure
+    /// after it, and the first view after it is said.
+    #[test]
+    fn a_step_shown_before_an_opt_out_names_nothing_after_it() {
+        let telemetry = Telemetry::open_with_env(
+            temp_dir("shown-then-opt-out"),
+            context("1.2.3", Engine::None),
+            Config::disabled_for_tests(),
+            EnvOverride::Enabled,
+        )
+        .unwrap();
+        telemetry.record_step_after_setup(Step::Welcome).unwrap();
+        telemetry.stop_sharing().unwrap();
+        telemetry.resume_sharing().unwrap();
+        assert_eq!(telemetry.last_step_shown().unwrap(), None);
+        telemetry.record_step_after_setup(Step::Welcome).unwrap();
+        assert_eq!(
+            telemetry.snapshot().unwrap().queue[0].data,
+            EventData::StepViewed {
+                step: Step::Welcome
+            }
+        );
+    }
+
+    /// A launch that knows setup already ended (a connection kept) closes the setup session the
+    /// last run left open (a crash) without a `setup_abandoned`, in the write that opens the state:
+    /// nothing is queued for it, so nothing is pushed out of a full queue, and what was queued
+    /// before, an abandonment an earlier quit said included, stays as it was. A launch that does
+    /// not know it still says the crash's abandonment, once.
+    #[test]
+    fn a_launch_after_setup_ended_closes_the_last_runs_session_without_abandoning_it() {
+        for setup_ended in [true, false] {
+            let dir = temp_dir("open-after-setup-ended");
+            let config = Config {
+                enabled: true,
+                endpoint: None,
+                max_queue: 3,
+            };
+            let open = |setup_ended| {
+                Telemetry::open_with_setup(
+                    &dir,
+                    context("1.2.3", Engine::None),
+                    config.clone(),
+                    EnvOverride::Enabled,
+                    setup_ended,
+                )
+                .unwrap()
+            };
+            let earlier = open(false);
+            earlier
+                .record(EventData::StepViewed {
+                    step: Step::Install,
+                })
+                .unwrap();
+            earlier.shutdown().unwrap();
+            earlier
+                .record(EventData::StepViewed {
+                    step: Step::Welcome,
+                })
+                .unwrap();
+            drop(earlier);
+            let kept: Vec<EventData> = open(setup_ended)
+                .snapshot()
+                .unwrap()
+                .queue
+                .into_iter()
+                .map(|event| event.data)
+                .collect();
+            let mut expected = vec![
+                EventData::StepViewed {
+                    step: Step::Install,
+                },
+                EventData::SetupAbandoned {
+                    step: Step::Install,
+                },
+                EventData::StepViewed {
+                    step: Step::Welcome,
+                },
+            ];
+            if !setup_ended {
+                expected.remove(0);
+                expected.push(EventData::SetupAbandoned {
+                    step: Step::Welcome,
+                });
+            }
+            assert_eq!(kept, expected, "setup ended {setup_ended}");
+        }
+    }
+
+    /// A connection kept ends the setup session open now, whether or not the connection was
+    /// counted: no `setup_abandoned` on quit or at the next launch, and nothing sent for it. With
+    /// no session open, or once activated, it changes nothing.
+    #[test]
+    fn a_connection_kept_ends_the_open_setup_session_and_sends_nothing() {
+        let dir = temp_dir("connection-kept-ends-setup");
+        let telemetry = Telemetry::open_with_env(
+            &dir,
+            context("1.2.3", Engine::None),
+            Config::disabled_for_tests(),
+            EnvOverride::Enabled,
+        )
+        .unwrap();
+        telemetry
+            .record(EventData::StepViewed {
+                step: Step::ConnectOpenbot,
+            })
+            .unwrap();
+        telemetry.end_setup_session().unwrap();
+        assert_eq!(telemetry.last_step_shown().unwrap(), None);
+        telemetry.end_setup_session().unwrap();
+        telemetry.shutdown().unwrap();
+        drop(telemetry);
+        let queue: Vec<EventData> = Telemetry::open_with_env(
+            &dir,
+            context("1.2.3", Engine::None),
+            Config::disabled_for_tests(),
+            EnvOverride::Enabled,
+        )
+        .unwrap()
+        .snapshot()
+        .unwrap()
+        .queue
+        .into_iter()
+        .map(|event| event.data)
+        .collect();
+        assert_eq!(
+            queue,
+            vec![EventData::StepViewed {
+                step: Step::ConnectOpenbot
+            }]
+        );
+
+        // Once activated, the step it keeps stays as it was.
+        let activated = Telemetry::open_with_env(
+            temp_dir("connection-kept-after-activation"),
+            context("1.2.3", Engine::None),
+            Config::disabled_for_tests(),
+            EnvOverride::Enabled,
+        )
+        .unwrap();
+        activated.record(EventData::Activated).unwrap();
+        activated
+            .record(EventData::StepViewed { step: Step::Model })
+            .unwrap();
+        activated.end_setup_session().unwrap();
+        assert_eq!(activated.snapshot().unwrap().last_step, Some(Step::Model));
+        assert_eq!(activated.last_step_shown().unwrap(), Some(Step::Model));
     }
 
     #[test]
