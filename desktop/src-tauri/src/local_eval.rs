@@ -5960,7 +5960,6 @@ fn setup_downloading(
                     installation,
                     accepted,
                     limits,
-                    deadline,
                     cancel,
                     &images,
                     attempt,
@@ -6000,7 +5999,6 @@ fn resumed_once_if_download_stopped(
     installation: &std::path::Path,
     accepted: Option<&EulaVersion>,
     limits: (Limits, Limits),
-    deadline: Instant,
     cancel: &Cancel,
     images: &crate::local_images::CliImages,
     attempt: &str,
@@ -6027,21 +6025,7 @@ fn resumed_once_if_download_stopped(
         cancel,
         images_limits,
     )?;
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
-        return Err(Failure::Timeout);
-    }
-    let limits = if downloaded {
-        Limits {
-            timeout: remaining,
-            ..limits.0
-        }
-    } else {
-        Limits {
-            timeout: remaining,
-            ..limits.1
-        }
-    };
+    let limits = if downloaded { limits.0 } else { limits.1 };
     setup(cli, installation, accepted, limits, cancel)
 }
 
