@@ -97,8 +97,7 @@ export function OnboardingFrame({
   demoFirst?: boolean;
 }) {
   const total = titles.length;
-  const shape =
-    "h-[52px] w-full rounded-full px-5 text-sm font-semibold lg:h-10 lg:w-auto lg:min-w-32 lg:rounded-lg";
+  const shape = "h-[52px] w-full px-5 lg:h-10 lg:w-auto lg:min-w-32";
   return (
     <div
       className="grid min-h-svh w-full min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_auto_1fr_auto] bg-background text-foreground lg:h-svh lg:grid-cols-[minmax(28rem,40rem)_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr_auto]"
@@ -199,7 +198,7 @@ export function OnboardingFrame({
               <button
                 className={cn(
                   buttonVariants({ variant: "ghost", size: "lg" }),
-                  "text-sm hidden font-semibold lg:order-first lg:inline-flex",
+                  "hidden lg:order-first lg:inline-flex",
                 )}
                 data-onboarding-back="desktop"
                 onClick={onBack}

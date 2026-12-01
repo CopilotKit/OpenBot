@@ -34,7 +34,8 @@ compatible means two things stay true, and a change is checked against both:
    drifted.
 2. **A stock shadcn theme restyles everything.** Set only shadcn's standard variables
    (`--background`, `--primary`, `--radius` and the rest) and the whole app follows: every
-   primitive, every screen, light and dark.
+   primitive, every screen, light and dark. Buttons take a theme's colors and type but not its
+   `--radius`: a button is a pill at any radius (see [Primitives](#primitives)).
 
 A customer's theme and every skin rely on the second. A change that makes either one false is a
 change of design system, not a change to this one.
@@ -94,7 +95,8 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   `--spacing-menu-item-x`, not `--radius-card`. A stock shadcn theme doesn't set them, so they stay
   at our values while everything else changes, and the theme is broken. A state is made from the
   tokens there are, as shadcn does it: hover is `hover:bg-primary/80` or `hover:bg-muted`, disabled
-  is `disabled:opacity-50`, focus is `ring-ring/50`, invalid is `destructive`.
+  is `disabled:opacity-50`, focus is a solid ring in `ring`, invalid is `destructive`. The ring is
+  never faded (`ring-ring/50` is under 3:1 on the page) and never takes a variant's color.
 - **A token is a token wherever it is declared.** `:root`, `.dark`, `@theme` or a component's own
   stylesheet: the rules above hold for all of them. The test reads only `:root` and `.dark`; the
   rule is wider than the test.
@@ -116,9 +118,13 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   `data-slot` on each part, `cn` for the classes. Check shadcn first: badge, radio group, kbd and
   the like are already there.
 - **A variant or a size keeps its meaning.** `default`, `secondary`, `outline`, `ghost`,
-  `destructive` and `link`, and `xs`, `sm`, `default` and `lg`, look and measure as they do today
-  and as a shadcn user expects. Moving `sm` by 4px, or making every button a pill, redraws every
-  screen at once. A new look is a new variant, agreed first.
+  `destructive` and `link`, and `xs`, `sm`, `default` and `lg`, measure as they do today and as a
+  shadcn user expects, and keep their colors. Moving `sm` by 4px redraws every screen at once. A
+  new look is a new variant, agreed first.
+- **A button is a pill.** Every variant and every size is `rounded-full`, and an icon button is a
+  circle. Its label is semibold, and its keyboard focus is a solid ring in `ring`, drawn outside it.
+  This is the button's shape, not a variant: a call site doesn't give a button corners of its own.
+  The one exception joins two buttons into one control (`rounded-r-none` beside `rounded-l-none`).
 - **One system.** No second kit beside the first, no "legacy" mode, no variant that switches
   between two looks. A skin keeps its own layout and wears the scheme's colors: it sets none of
   them under `:root[data-skin]`, and each color role of its own reads the scheme's token that means
