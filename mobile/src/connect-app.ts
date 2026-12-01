@@ -17,6 +17,7 @@ import type {
   ConnectionField,
   ConnectionKeyGuide,
   ConnectionStart,
+  DirectoryAppEntry,
   DisconnectPreview,
 } from "./api/generated/model";
 
@@ -27,11 +28,25 @@ import type {
  */
 export const RETURN_ADDRESS = "openbotmobile://connections/returned";
 
-/** Whether this OpenBot lets the phone connect an app: only where its `deployment` says so, never by its version. */
+/** Whether this OpenBot sends an app's sign-in back to the phone: only where its `deployment` says so, never by its version. */
 export function phoneConnects(
   deployment: { mobileConnections?: unknown } | undefined,
 ): boolean {
   return deployment?.mobileConnections === true;
+}
+
+/**
+ * Where an app's sign-in page sends the browser once it is done. `mobile`, back to the phone, where this OpenBot
+ * offers it ({@link phoneConnects}). Elsewhere `connections`, the web app's own Connections page, as the web app's
+ * sign-in ends: the person closes the browser there, and the phone asks the app whether the account is connected,
+ * which it is either way, since the app's sign-in keeps the account on OpenBot itself.
+ */
+export type ReturnTo = "mobile" | "connections";
+
+export function returnToFor(
+  deployment: { mobileConnections?: unknown } | undefined,
+): ReturnTo {
+  return phoneConnects(deployment) ? "mobile" : "connections";
 }
 
 /** What the address the browser came back to says: which app, and the server's code when it didn't go through. */
@@ -89,7 +104,7 @@ export type ConnectSteps = {
   start: (
     appId: string,
     body: {
-      returnTo: "mobile";
+      returnTo: ReturnTo;
       anotherAccount?: true;
       values?: Record<string, string>;
     },
@@ -153,11 +168,15 @@ export const NOT_HERE =
  */
 export async function connectAccount(
   appId: string,
-  request: { anotherAccount?: boolean; values?: Record<string, string> },
+  request: {
+    anotherAccount?: boolean;
+    values?: Record<string, string>;
+    returnTo?: ReturnTo;
+  },
   steps: ConnectSteps,
 ): Promise<ConnectOutcome> {
   const started = await steps.start(appId, {
-    returnTo: "mobile",
+    returnTo: request.returnTo ?? "mobile",
     ...(request.anotherAccount ? { anotherAccount: true as const } : {}),
     ...(request.values ? { values: request.values } : {}),
   });
@@ -248,6 +267,8 @@ export type YourApp = {
   /** How the person connects their account: with a key, or by signing in. Null where there is nothing to connect. */
   connect: "key" | "sign-in" | null;
   standing: AppStanding;
+  /** The address of the app's logo, where it has one. */
+  logo: string | null;
 };
 
 /** An app as listApps answers it, as far as Connections reads it. */
@@ -255,6 +276,7 @@ export type ListedApp = Pick<
   App,
   | "id"
   | "title"
+  | "logo"
   | "source"
   | "connectsWith"
   | "accountMode"
@@ -308,6 +330,7 @@ export function yourApps(input: {
     rows.push({
       id: app.id,
       title: app.title,
+      logo: app.logo ?? null,
       connect: "sign-in",
       standing: standing(app.id),
     });
@@ -318,6 +341,7 @@ export function yourApps(input: {
       rows.push({
         id: app.id,
         title: app.title,
+        logo: app.logo ?? null,
         connect: null,
         standing: "shared",
       });
@@ -325,6 +349,7 @@ export function yourApps(input: {
       rows.push({
         id: app.id,
         title: app.title,
+        logo: app.logo ?? null,
         connect: app.connectsWith === "key" ? "key" : "sign-in",
         standing: standing(app.id),
       });
@@ -336,14 +361,125 @@ export function yourApps(input: {
         ? {
             id: app.id,
             title: app.title,
+            logo: app.logo ?? null,
             connect: "sign-in",
             standing: standing(app.id),
           }
-        : { id: app.id, title: app.title, connect: null, standing: "on" },
+        : {
+            id: app.id,
+            title: app.title,
+            logo: app.logo ?? null,
+            connect: null,
+            standing: "on",
+          },
     );
   }
   const inUse = (row: YourApp) => row.standing !== "not_connected";
   return [...rows.filter(inUse), ...rows.filter((row) => !inUse(row))];
+}
+
+/** An app of OpenBot's catalogue the person can add and connect in one press, as the web app's Connect an app offers. */
+export type AppToAdd = {
+  /** The catalogue entry's id, for createApp's `directoryEntryId`. */
+  entryId: string;
+  title: string;
+  summary: string;
+  /** Whether connecting means signing in (`user-oauth`), or the app needs no account at all (`none`). */
+  signIn: boolean;
+};
+
+/** The catalogue's app every Bot has without adding it, which the web app never offers to add. */
+const ALWAYS_ON_APP = "routines";
+
+/** A catalogue entry as listAppDirectory answers it, as far as adding one reads it. */
+export type CatalogueToAdd = {
+  id: string;
+  source: string;
+  title: string;
+  summary: string;
+  auth: string;
+  appId: string | null;
+  perInstance: boolean;
+  oneStep: boolean;
+};
+
+/**
+ * The catalogue's apps nobody has added yet that one press adds and connects: the web app's rule
+ * (app/src/lib/connections/rows.ts `catalogueToAddRows`). Only those that need nothing typed first (`oneStep`), aren't
+ * one host per customer, and are reached by each person's own sign-in or need no account.
+ */
+export function appsToAdd(
+  catalogue: readonly CatalogueToAdd[],
+  added: ReadonlySet<string>,
+): AppToAdd[] {
+  return catalogue
+    .filter((entry) => {
+      const key = catalogueKey(entry.id);
+      return (
+        entry.source === "catalogue" &&
+        key !== ALWAYS_ON_APP &&
+        entry.appId === null &&
+        !added.has(key) &&
+        entry.oneStep &&
+        !entry.perInstance &&
+        (entry.auth === "user-oauth" || entry.auth === "none")
+      );
+    })
+    .map((entry) => ({
+      entryId: entry.id,
+      title: entry.title,
+      summary: entry.summary,
+      signIn: entry.auth === "user-oauth",
+    }));
+}
+
+/**
+ * Whether the person adds an app here, as the web app's Connections decides it (`useAppsOpen`): anybody on a personal
+ * OpenBot, and in an organization only while its apps are open (not locked down), when anybody adds one in the press
+ * that connects it. Locked down, an admin adds apps on the computer.
+ */
+export function addsApps(
+  edition: string | undefined,
+  lockedDown: boolean | undefined,
+): boolean {
+  if (edition === "personal") return true;
+  return lockedDown === false;
+}
+
+/** An entry's slug: its id without `directory:`, which an access request names. */
+export const slugOf = (entryId: string) => entryId.replace(/^directory:/, "");
+
+/** What a directory app's row says under its name. */
+export function directorySummary(
+  entry: Pick<DirectoryAppEntry, "title" | "summary" | "connectsWith">,
+): string {
+  return entry.connectsWith === "key"
+    ? `Needs a key from ${entry.title}`
+    : entry.summary;
+}
+
+/**
+ * The apps the person may turn off for the organization (deleteApp), as the web app's app page decides it: on a
+ * personal OpenBot its one person; in an organization an admin, and while apps are open the member who added it.
+ * The server holds the same rule.
+ */
+export function removableApps(
+  apps: readonly Pick<App, "id" | "addedBy">[],
+  who: { personal: boolean; admin: boolean; open: boolean; email?: string },
+): Set<string> {
+  const email = who.email?.toLocaleLowerCase();
+  return new Set(
+    apps
+      .filter(
+        (app) =>
+          who.personal ||
+          who.admin ||
+          (who.open &&
+            Boolean(email) &&
+            app.addedBy?.toLocaleLowerCase() === email),
+      )
+      .map((app) => app.id),
+  );
 }
 
 /** What disconnecting would also end, as the web app says it, or null when nothing. */

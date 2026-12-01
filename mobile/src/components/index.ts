@@ -3,6 +3,8 @@
  * A screen uses these first, then HeroUI Native's, and builds its own only when neither fits
  * (docs/app-guidelines.md).
  */
+export { AppLogo } from "./app-logo";
+export { type AppState, AppStateIcon } from "./app-state";
 export { BotIntro } from "./bot-intro";
 export { BotOrb } from "./bot-orb";
 export { BotTile } from "./bot-tile";
