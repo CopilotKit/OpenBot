@@ -779,7 +779,8 @@ describe("start.sh and the computer and supervisor tokens", () => {
 });
 
 describe("start.sh and the health check cadence", () => {
-  const DOCKER_29 = "1.52|Docker Engine - Community|Engine,containerd,runc,docker-init,";
+  const DOCKER_29 =
+    "1.52|Docker Engine - Community|Engine,containerd,runc,docker-init,";
 
   test("lays docker-compose.healthchecks.yml over the project on an engine that runs start_interval", async () => {
     const result = await runStart({
@@ -794,7 +795,8 @@ describe("start.sh and the health check cadence", () => {
   test("not on Docker Engine 24, where Compose refuses start_interval", async () => {
     const result = await runStart({
       processEnvironment: {
-        TEST_DOCKER_VERSION: "1.43|Docker Engine - Community|Engine,containerd,",
+        TEST_DOCKER_VERSION:
+          "1.43|Docker Engine - Community|Engine,containerd,",
       },
     });
     expect(result.exitCode).toBe(0);

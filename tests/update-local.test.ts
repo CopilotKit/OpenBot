@@ -558,7 +558,8 @@ test("host apply onto such a release leaves the migrations to the server that st
 
 /** A release's Compose file with no fallback for either token, as Compose resolves it from `.env`. */
 const MINTED = {
-  COMPUTER_TOKEN: "6f1d0c5e9a7b4c2d8e3f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d",
+  COMPUTER_TOKEN:
+    "6f1d0c5e9a7b4c2d8e3f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d",
   SUPERVISOR_TOKEN:
     "0d1c2b3a4f5e6d7c8b9a0f1e2d3c4b5a6f7e8d9c0b1a2f3e4d5c6b7a8f9e0d1c",
   COMPUTER_SUPERVISOR_URL: "http://supervisor:4300",

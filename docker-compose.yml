@@ -162,9 +162,10 @@ services:
         done
         if [ "$$code" = 78 ]; then
           echo "The server refused to start (exit 78), for the reason above. It tries again in 5 minutes; after changing the setting, run: docker compose up -d server" >&2
-          trap 'exit 78' TERM INT
           sleep 300 &
-          wait $$!
+          pause=$$!
+          trap 'kill "$$pause" 2>/dev/null; exit 78' TERM INT
+          wait "$$pause"
         fi
         exit "$$code"
     working_dir: /app/server

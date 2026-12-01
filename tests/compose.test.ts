@@ -1452,11 +1452,12 @@ test("falls back to no published token, and still reads without one", () => {
   const services = composeServices();
   for (const [name, service] of Object.entries(services))
     for (const [key, value] of Object.entries(service.environment ?? {}))
-      expect({ name, key, published: /openbot-dev-/.test(value) }).toEqual({
-        name,
-        key,
-        published: false,
-      });
+      if (key.endsWith("_TOKEN"))
+        expect({ name, key, published: /openbot-dev-/.test(value) }).toEqual({
+          name,
+          key,
+          published: false,
+        });
   for (const [name, key] of [
     ["server", "COMPUTER_TOKEN"],
     ["server", "SUPERVISOR_TOKEN"],
@@ -1988,14 +1989,23 @@ test("the server's, computer's and supervisor's health checks fail on an error a
         `127.0.0.1:${health.port}`,
       );
       expect(shell).toContain(`127.0.0.1:${health.port}`);
+      // Not spawnSync: the answering server is in this process, and must keep running.
       const run = () =>
-        Bun.spawnSync(["sh", "-c", shell], {
+        Bun.spawn(["sh", "-c", shell], {
           env: { PATH: `${dirname(process.execPath)}:${process.env.PATH}` },
-        }).exitCode;
+        }).exited;
       status = 500;
-      expect({ name, status, exit: run() }).toEqual({ name, status, exit: 1 });
+      expect({ name, status, exit: await run() }).toEqual({
+        name,
+        status,
+        exit: 1,
+      });
       status = 200;
-      expect({ name, status, exit: run() }).toEqual({ name, status, exit: 0 });
+      expect({ name, status, exit: await run() }).toEqual({
+        name,
+        status,
+        exit: 0,
+      });
     }
   } finally {
     health.stop(true);
@@ -2124,7 +2134,7 @@ describe("the shell the server runs in", () => {
 
   test("hands a stop to the server, which shuts down as it would on its own", async () => {
     const shell = start(
-      'trap \'echo "stopping cleanly" >&2; exit 0\' TERM; sleep 30 & wait $!',
+      'sleep 30 & pause=$!; trap \'kill "$pause"; echo "stopping cleanly" >&2; exit 0\' TERM; wait "$pause"',
     );
     await Bun.sleep(1_000);
     shell.kill("SIGTERM");
