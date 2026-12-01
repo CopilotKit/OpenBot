@@ -4,10 +4,19 @@ name: Contributor CI
 # CopilotKit's own has waited more than three minutes for a runner, the fork runs in progress or
 # queued are cancelled, with a comment on each pull request; once nothing of CopilotKit's is
 # waiting, they are re-run one at a time. Nothing here checks out or runs a pull request's code:
-# it reads and acts on runs through the API only.
+# it reads and acts on runs through the API only. On workflow_run the checkout is the default
+# branch, never the run's head.
+#
+# It looks when a run of CI or Desktop is requested (a job may soon be waiting for a runner, so it
+# watches for a few minutes while a contributor run is active) and when one completes (runners are
+# free, so a paused run can go again). The schedule is a slow fallback for a missed event.
 on:
+  workflow_run:
+    workflows: [CI, Desktop]
+    types: [requested, completed]
   schedule:
-    - cron: "*/5 * * * *"
+    # Off the top of the hour, when scheduled runs are most often delayed.
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -25,8 +34,13 @@ concurrency:
 jobs:
   yield:
     name: make way for CopilotKit's runs
-    runs-on: openbot-ubuntu-16core
-    timeout-minutes: 5
+    # A contributor's run being requested never makes the team wait, so it needs no look.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      github.event.action == 'completed' ||
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
     permissions:
       contents: read
       # To cancel and re-run contributors' runs.
@@ -37,6 +51,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout: scripts/contributor-ci.ts
+          sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.3
@@ -45,10 +61,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          WATCH: ${{ github.event_name == 'workflow_run' && github.event.action == 'requested' }}
         run: |
           set -euo pipefail
-          if [ "$DRY_RUN" = true ]; then
-            bun scripts/contributor-ci.ts --dry-run
-          else
-            bun scripts/contributor-ci.ts
-          fi
+          args=()
+          if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+          if [ "$WATCH" = true ]; then args+=(--watch); fi
+          bun scripts/contributor-ci.ts "${args[@]}"
