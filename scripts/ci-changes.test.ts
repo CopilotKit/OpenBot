@@ -2,11 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  CACHE_WRITERS,
   type Change,
   CI_RULES,
   DESKTOP_RULES,
   type Deps,
   decide,
+  decideMainPush,
   isBunTest,
   isCode,
   isDocs,
@@ -16,6 +18,7 @@ import {
   SHARDS,
   SUITE_RULE,
 } from "./ci-changes";
+import type { CiRun } from "./release-ci-gate";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -455,6 +458,127 @@ describe("everything runs", () => {
     );
     expect(decision.run.suite).toBe(true);
     expect(decision.run.static).toBe(true);
+  });
+});
+
+describe("main's run of a push", () => {
+  const SHA = "cad6dc08eb158054ed3fc37c0aa7b9d0cb3dc4eb";
+  const REPOSITORY = "CopilotKit/OpenBot";
+  /** CI's runs at a commit, as the Actions API lists them; the merge queue's by default. */
+  const ciRun = (overrides: Partial<CiRun> = {}): CiRun => ({
+    id: 46561913641,
+    html_url: "https://github.com/CopilotKit/OpenBot/actions/runs/46561913641",
+    path: ".github/workflows/ci.yml",
+    event: "merge_group",
+    head_branch:
+      "gh-readonly-queue/main/pr-2581-bff854d1ab9cc25580bd3efa3308a7f954069c5c",
+    head_sha: SHA,
+    status: "completed",
+    conclusion: "success",
+    head_repository: { full_name: REPOSITORY },
+    ...overrides,
+  });
+  const everyJob = [...CI_RULES.map((rule) => rule.output), "suite"].sort();
+
+  test("a commit the merge queue passed runs none of the checks again, and names the queue's run", () => {
+    const decision = decideMainPush([ciRun()], SHA, REPOSITORY, [
+      "app/src/lib/marks.ts",
+    ]);
+    expect(running(decision)).toEqual([]);
+    expect(decision.queueRun?.html_url).toBe(
+      "https://github.com/CopilotKit/OpenBot/actions/runs/46561913641",
+    );
+    expect(decision.reasons[0]).toContain(
+      "Tested in the merge queue: https://github.com/CopilotKit/OpenBot/actions/runs/46561913641",
+    );
+  });
+
+  test("a commit whose queue run failed, was cancelled or is still going runs everything", () => {
+    for (const run of [
+      ciRun({ conclusion: "failure" }),
+      ciRun({ conclusion: "cancelled" }),
+      ciRun({ status: "in_progress", conclusion: null }),
+    ]) {
+      const decision = decideMainPush([run], SHA, REPOSITORY, []);
+      expect(running(decision)).toEqual(everyJob);
+      expect(decision.queueRun).toBeUndefined();
+    }
+  });
+
+  test("a commit the queue never tested (an admin's merge, a direct push) runs everything", () => {
+    for (const runs of [
+      [],
+      // main's own run, a queue run of another commit or of another branch's queue: none stands in.
+      [ciRun({ event: "push", head_branch: "main" })],
+      [ciRun({ head_sha: "b".repeat(40) })],
+      [ciRun({ head_branch: "gh-readonly-queue/release/1.2/pr-7-abc" })],
+      [ciRun({ head_repository: { full_name: "someone/OpenBot" } })],
+      [ciRun({ path: ".github/workflows/desktop.yml" })],
+    ]) {
+      const decision = decideMainPush(runs, SHA, REPOSITORY, []);
+      expect(running(decision)).toEqual(everyJob);
+      expect(decision.queueRun).toBeUndefined();
+    }
+  });
+
+  test("a queue-tested push still runs the jobs whose cache key it changed", () => {
+    expect(
+      running(
+        decideMainPush([ciRun()], SHA, REPOSITORY, [
+          "mobile/package-lock.json",
+        ]),
+      ),
+    ).toEqual(["mobile"]);
+    expect(
+      running(
+        decideMainPush([ciRun()], SHA, REPOSITORY, [
+          "agent-crewai/requirements.txt",
+        ]),
+      ),
+    ).toEqual(["python_harness"]);
+    // Files it could not read run every job that writes a cache, never a check it can skip less.
+    expect(
+      running(decideMainPush([ciRun()], SHA, REPOSITORY, undefined)),
+    ).toEqual(["mobile", "python_harness", "startup"]);
+  });
+
+  test("ci.yml: every job that writes an Actions cache is one main keeps when it skips", () => {
+    // A cache written by a merge group is read only by its own ref, gone once it merges, so main
+    // writes them. `changes` writes Bun's on Linux itself, and `component dockerfile` the images'.
+    const parsed = Bun.YAML.parse(
+      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+    ) as {
+      jobs: Record<
+        string,
+        {
+          if?: string;
+          "runs-on"?: string;
+          strategy?: { matrix?: { os?: string[] } };
+          steps?: { uses?: string; with?: Record<string, unknown> }[];
+        }
+      >;
+    };
+    const keptBy = new Map(
+      CACHE_WRITERS.map((writer) => [writer.output, writer]),
+    );
+    for (const [id, job] of Object.entries(parsed.jobs)) {
+      if (id === "changes" || !job.if?.includes("needs.changes.outputs."))
+        continue;
+      const output = /needs\.changes\.outputs\.(\w+)/.exec(job.if)?.[1] ?? "";
+      for (const step of job.steps ?? []) {
+        const caches =
+          (step.uses?.startsWith("actions/setup-") &&
+            typeof step.with?.cache === "string") ||
+          (step.uses?.startsWith("oven-sh/setup-bun") &&
+            step.with?.["no-cache"] !== true &&
+            (job.strategy?.matrix?.os ?? []).some((os) =>
+              os.startsWith("macos"),
+            ));
+        if (caches) {
+          expect({ id, kept: keptBy.has(output) }).toEqual({ id, kept: true });
+        }
+      }
+    }
   });
 });
 
