@@ -554,7 +554,12 @@ pub struct CloudAccount {
 pub struct Limits {
     pub export: Duration,
     pub import: Duration,
+    /// How often the export here is asked about.
     pub poll: Duration,
+    /// The import on Cloud is asked about first after about this long, then less and less often
+    /// up to `import_poll_cap`: an import can take the whole hour, against production.
+    pub import_poll: Duration,
+    pub import_poll_cap: Duration,
     /// Tries for one part: a drop or a damaged part is fetched and sent again.
     pub part_tries: u32,
 }
@@ -565,6 +570,8 @@ impl Default for Limits {
             export: Duration::from_secs(60 * 60),
             import: Duration::from_secs(60 * 60),
             poll: Duration::from_secs(1),
+            import_poll: Duration::from_secs(2),
+            import_poll_cap: Duration::from_secs(30),
             part_tries: 4,
         }
     }
@@ -832,13 +839,40 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// The clock a wait reads and sleeps on: the real one, or a test's.
+pub(crate) trait Clock {
+    fn now(&self) -> Instant;
+    fn sleep(&mut self, wait: Duration);
+}
+
+struct RealClock;
+
+impl Clock for RealClock {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+    fn sleep(&mut self, wait: Duration) {
+        std::thread::sleep(wait);
+    }
+}
+
 /// The import, once Cloud has imported it: its `carried` names the apps connected there.
 fn wait_for_import(cloud: &mut dyn Cloud, id: &str, limits: Limits) -> Result<Import, Failure> {
+    wait_for_import_on(cloud, id, limits, &mut RealClock)
+}
+
+fn wait_for_import_on(
+    cloud: &mut dyn Cloud,
+    id: &str,
+    limits: Limits,
+    clock: &mut dyn Clock,
+) -> Result<Import, Failure> {
     let failed = |detail: String| Failure::Failed {
         stage: Stage::Import,
         detail,
     };
-    let deadline = Instant::now() + limits.import;
+    let deadline = clock.now() + limits.import;
+    let mut backoff = crate::backoff::Backoff::new(limits.import_poll, limits.import_poll_cap);
     // Applying a failed import goes on from where it stopped: once more, then it is a failure.
     let mut applies = 0;
     let mut import = cloud.apply(id).map_err(failed)?;
@@ -862,13 +896,13 @@ fn wait_for_import(cloud: &mut dyn Cloud, id: &str, limits: Limits) -> Result<Im
             }
             _ => {}
         }
-        if Instant::now() >= deadline {
+        if clock.now() >= deadline {
             return Err(failed(format!(
                 "the import hadn't finished after {:?}",
                 limits.import
             )));
         }
-        std::thread::sleep(limits.poll);
+        clock.sleep(backoff.next_wait());
         import = cloud.import(id).map_err(failed)?;
     }
 }
