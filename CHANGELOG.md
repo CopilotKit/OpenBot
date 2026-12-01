@@ -8,6 +8,42 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+**Before upgrading.**
+
+- **No migrations.** The database stays at `0206_artifacts_collab`, where 1.2.5 left it, so 1.2.5
+  upgrades to 1.2.6 with its servers rolling one by one, with no downtime. Upgrading from 1.2.4 or
+  older runs 1.2.5's migrations as well: read 1.2.5's Before upgrading first.
+- **No downtime, and nothing new is required.** No setting is added or changed.
+
+**Your account.**
+
+- **Deleting your account on OpenBot Cloud finishes.** Since 1.2.4 deleted an account at once, a
+  deletion could stop part-way and answer that it couldn't finish (503) when the person's own
+  organization was the one made for them when they signed up for OpenBot Cloud, which OpenBot may
+  not close. Each try, and each pass of the server's backstop, stopped at the same step. That
+  organization now stays with its owner, OpenBot's side of it is deleted with the account, and the
+  deletion finishes. A deletion already stopped this way finishes on the person's next try, or on
+  the backstop's next pass without them. A failure that may pass, such as the sign-in service out of
+  reach, still stops the deletion to be finished later.
+
+**Conversations.**
+
+- **A long conversation opens at its newest message.** Opened again, it could show its history
+  partway up, with the scroll-to-end button showing, when its newest turn arrived a moment after
+  the rest: a read of its history a moment behind, or a turn asked from another device while it was
+  closed. That turn was taken for one just sent and lifted to the top of the view, its answer below
+  the fold. Only a message sent in the open conversation is lifted now, so a turn sent from another
+  device while the conversation is open here is followed to the end instead.
+- **A Bot's wait for a person stops when it can never be carried on.** When a Bot handed its
+  browser to a person and the conversation was then deleted, or the person left it, every server
+  asked about that wait on every pass, for ever, and logged `person-wait-not-carried-on` each time
+  (about 36 times a minute on OpenBot Cloud for three such waits). Such a wait is now given up,
+  with the reason kept, and cleared after a week. A wait that may still be carried on, such as one
+  whose conversation another server is busy with, waits 30 seconds before it is tried again,
+  doubling to 15 minutes, and is given up after about a day. The person sees the same as before:
+  once the conversation is free, the turn is carried on with the call answered as it would have
+  been.
+
 ## 1.2.5
 
 **Before upgrading.**
@@ -103,14 +139,6 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 - **The web app turns on Trusted Types** (`require-trusted-types-for 'script'`), so the browser
   refuses to put script into the page except through OpenBot's own policies.
-
-**Conversations.**
-
-- **A long conversation opens at its newest message.** Opened again, it could show its history
-  partway up, with the scroll-to-end button showing, when its newest turn arrived a moment after
-  the rest: a read of its history a moment behind, or a turn asked from another device while it was
-  closed. That turn was taken for one just sent and lifted to the top of the view, its answer below
-  the fold. Only a message sent in the open conversation is lifted now.
 
 ## 1.2.4
 
