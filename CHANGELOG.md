@@ -133,6 +133,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   the run ended for about twenty seconds when the server has not written it yet, and follows a run
   still going again rather than calling it stopped. When it does lose touch with a run, it says so
   ("OpenBot lost touch with the Bot") instead of saying the Bot stopped.
+- **Carry on keeps every subagent's work.** When a Bot's run failed right after its subagents
+  answered (its model turning down the next step), one of the answers was lost, and the others
+  were kept as text quoted twice over. Carry on then told the Bot one subagent never
+  ran, and the Bot said that part gave nothing. Every answer is now kept, as it came back, and
+  Carry on hands all of them to the Bot.
 - **One person's subagents no longer slow everybody else on their server.** On OpenBot Cloud a Bot
   that handed its work to five subagents at once made the two servers running it answer other
   organizations in 10 to 30 seconds for minutes. The work in one organization now takes turns for
