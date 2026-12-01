@@ -143,7 +143,10 @@ function DialogFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="dialog-footer"
-      className={cn("flex flex-row items-center justify-end gap-2", className)}
+      className={cn(
+        "flex flex-row flex-wrap items-center justify-end gap-2",
+        className,
+      )}
       {...props}
     />
   );
@@ -154,7 +157,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
     <DialogPrimitive.Title
       data-slot="dialog-title"
       className={cn(
-        "font-heading font-medium text-base text-foreground",
+        "font-heading font-medium text-base text-balance text-foreground",
         className,
       )}
       {...props}
