@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.2.6
+
 **Before upgrading.**
 
 - **No migrations.** The database stays at `0206_artifacts_collab`, where 1.2.5 left it, so 1.2.5
