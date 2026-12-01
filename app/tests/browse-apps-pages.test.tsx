@@ -221,6 +221,23 @@ const reads = (page: Page) =>
 const sideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
 
+// Each popular pick costs exactly one first-page search, even when there is no exact match.
+const popularReads = [
+  "Slack",
+  "Google Drive",
+  "Gmail",
+  "Notion",
+  "GitHub",
+  "Linear",
+].map(
+  (name) =>
+    "?" +
+    new URLSearchParams({
+      source: "directory",
+      limit: "50",
+      search: name,
+    }).toString(),
+);
 describe.skipIf(!asked)("Browse apps, a page at a time", () => {
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)
@@ -240,9 +257,9 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
             await first.waitFor({ timeout: 15_000 });
             const shownAfter = Date.now() - started;
             // One request, one page, and the count of the whole directory.
-            expect(
-              (await reads(page)).filter((query) => !query.includes("search=")),
-            ).toEqual(["?source=directory&limit=50"]);
+            expect((await reads(page)).sort()).toEqual(
+              [...popularReads, "?source=directory&limit=50"].sort(),
+            );
             expect(shownAfter).toBeLessThan(FIRST_PAGE_MS);
             expect((await rows(page)).length).toBe(50);
             await page
@@ -282,6 +299,22 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
           }
         }, 120_000);
 
+        test(`a category draws its first page without walking the directory, in ${name}`, async () => {
+          const page = await open(engine, theme, width);
+          try {
+            await page.getByTestId("directory-app0000").waitFor();
+            const before = (await reads(page)).length;
+            await page.getByRole("button", { name: "Meetings" }).click();
+            await page.getByText("900 apps").waitFor();
+            expect((await reads(page)).slice(before)).toEqual([
+              "?source=directory&limit=50&search=meeting",
+            ]);
+            expect((await rows(page)).length).toBe(50);
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+
         test(`a search is read a page at a time and says how many match, in ${name}`, async () => {
           const page = await open(engine, theme, width);
           try {
@@ -296,12 +329,13 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
               .waitFor({ timeout: 15_000 });
             // App 1000 to App 1799, less the eighty that take a key, on the first page; all 800 counted.
             await page.getByText("800 matches").waitFor();
-            const searched = (await reads(page)).filter((query) =>
-              query.includes("limit=50&search="),
+            expect((await reads(page)).sort()).toEqual(
+              [
+                ...popularReads,
+                "?source=directory&limit=50",
+                "?source=directory&limit=50&search=app+1",
+              ].sort(),
             );
-            expect(searched).toEqual([
-              "?source=directory&limit=50&search=app+1",
-            ]);
             expect((await rows(page)).length).toBe(50);
             expect(await sideways(page)).toBe(false);
             await shoot(page, "search", name);

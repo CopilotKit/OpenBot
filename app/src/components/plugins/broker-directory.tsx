@@ -40,8 +40,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { myAppRequestsQueryOptions } from "@/lib/app-access/queries";
 import {
   categories,
+  categorySearch,
   type DiscoveryCategory,
-  inDiscoveryCategory,
   popularNames,
   sameAppName,
 } from "@/lib/apps/discovery";
@@ -50,8 +50,8 @@ import {
   type DirectoryApp,
   type DirectoryAppPage,
   directoryAppPagesQueryOptions,
-  directoryAppsQueryOptions,
   directorySlug,
+  popularAppQueryOptions,
 } from "@/lib/apps/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
@@ -139,7 +139,10 @@ export function BrokerDirectory({
    */
   const [query, setQuery] = React.useState("");
   React.useEffect(() => {
-    const timer = setTimeout(() => setQuery(search), 250);
+    const timer = setTimeout(() => {
+      if (search.trim()) setCategory(null);
+      setQuery(search);
+    }, 250);
     return () => clearTimeout(timer);
   }, [search]);
 
@@ -156,40 +159,37 @@ export function BrokerDirectory({
   const popular = discover && !category && !all && !query.trim();
   const picks = useQueries({
     queries: popularNames.map((name) => ({
-      ...directoryAppsQueryOptions(name),
+      ...popularAppQueryOptions(name),
       enabled: popular,
-      staleTime: 5 * 60_000,
     })),
   });
   const featured = picks.flatMap(
     (result, index) =>
-      result.data?.find((app) => sameAppName(app.title, popularNames[index])) ??
-      [],
+      result.data?.apps.find((app) =>
+        sameAppName(app.title, popularNames[index]),
+      ) ?? [],
   );
   const loadingPicks = popular && picks.some((result) => result.isPending);
   const showFeatured = popular && (loadingPicks || featured.length > 0);
-  // Category membership comes from every matching page, including apps beyond the first fifty.
-  const categoryApps = useQuery({
-    ...directoryAppsQueryOptions(""),
-    enabled: discover && category !== null,
-    staleTime: 5 * 60_000,
-  });
   const apps = useInfiniteQuery({
-    ...directoryAppPagesQueryOptions(query),
-    enabled: !category && !showFeatured,
+    ...directoryAppPagesQueryOptions(
+      category ? categorySearch[category] : query,
+    ),
+    enabled: !showFeatured,
   });
   const toolbar = React.useRef<HTMLDivElement>(null);
+  const results = React.useRef<HTMLDivElement>(null);
   function choose(next: DiscoveryCategory | null, showAll = false) {
     setCategory(next);
     setAll(showAll);
     setSearch("");
     setQuery("");
-    const scroller = toolbar.current?.closest(".overflow-y-auto");
-    const results = toolbar.current?.nextElementSibling;
-    if (scroller && toolbar.current && results && scroller.scrollTop > 0) {
-      scroller.scrollTop +=
-        results.getBoundingClientRect().top -
-        toolbar.current.getBoundingClientRect().bottom;
+    if (results.current && toolbar.current) {
+      const bottom = toolbar.current.getBoundingClientRect().bottom;
+      if (results.current.getBoundingClientRect().top < bottom) {
+        results.current.style.scrollMarginTop = `${toolbar.current.offsetHeight}px`;
+        results.current.scrollIntoView({ block: "start" });
+      }
     }
   }
   const personal = paths.edition === "personal";
@@ -221,29 +221,13 @@ export function BrokerDirectory({
   const press = useDirectoryPress(mode);
   const { tab, signingIn } = press;
   const { waiting } = tab;
-  const entries = category
-    ? (categoryApps.data ?? []).filter(
-        (entry) =>
-          inDiscoveryCategory(entry, category) &&
-          `${entry.title} ${entry.summary}`
-            .toLowerCase()
-            .includes(query.trim().toLowerCase()),
-      )
-    : showFeatured
-      ? featured
-      : (apps.data?.pages.flatMap((page) => page.apps) ?? []);
-  const pending = category
-    ? categoryApps.isPending
-    : showFeatured
-      ? loadingPicks && !featured.length
-      : apps.isPending;
-  const failure = category
-    ? categoryApps.error
-    : showFeatured
-      ? null
-      : apps.data
-        ? null
-        : apps.error;
+  const entries = showFeatured
+    ? featured
+    : (apps.data?.pages.flatMap((page) => page.apps) ?? []);
+  const pending = showFeatured
+    ? loadingPicks && !featured.length
+    : apps.isPending;
+  const failure = showFeatured || apps.data ? null : apps.error;
   /** How many the whole list holds; counted from the rows only once they are all here. */
   const total =
     apps.data?.pages[0]?.total ?? (apps.hasNextPage ? null : entries.length);
@@ -253,13 +237,12 @@ export function BrokerDirectory({
       connections: connections.data?.connections,
     });
 
-  const listed =
-    discover && !query.trim()
-      ? [
-          ...entries.filter((entry) => entry.appId === null),
-          ...entries.filter((entry) => entry.appId !== null),
-        ]
-      : entries;
+  const listed = showFeatured
+    ? [
+        ...entries.filter((entry) => entry.appId === null),
+        ...entries.filter((entry) => entry.appId !== null),
+      ]
+    : entries;
   const Rows = discover ? "div" : PageRows;
   /*
    * WHERE AN ADDED KEY VERSION'S PAGE IS, beside the sign-in it was offered under. Its key form opens
@@ -302,6 +285,7 @@ export function BrokerDirectory({
 
   return (
     <PageShell
+      className={discover ? "[&>header+nav+*]:mt-0" : undefined}
       backButton={
         discover
           ? undefined
@@ -318,11 +302,7 @@ export function BrokerDirectory({
               search={search}
               onSearch={setSearch}
               mayAdd={mode === "connect"}
-              placeholder={
-                category
-                  ? `Search ${category.toLowerCase()}`
-                  : "Search the app directory"
-              }
+              placeholder="Search the app directory"
             >
               <fieldset
                 className="mt-2 flex flex-wrap gap-1.5"
@@ -350,7 +330,10 @@ export function BrokerDirectory({
         title={discover ? undefined : "Apps"}
       >
         {discover && (
-          <div className="mb-3 flex items-center justify-between gap-2">
+          <div
+            ref={results}
+            className="mb-3 flex items-center justify-between gap-2"
+          >
             <h2 className="text-lg font-semibold">
               {category ??
                 (query
@@ -361,11 +344,9 @@ export function BrokerDirectory({
             </h2>
             {!showFeatured && (
               <span className="mr-auto text-sm text-muted-foreground">
-                {category
-                  ? `${listed.length} apps`
-                  : total !== null && !pending
-                    ? `${total.toLocaleString()} ${query ? (total === 1 ? "match" : "matches") : "apps"}`
-                    : null}
+                {total !== null && !pending
+                  ? `${total.toLocaleString()} ${query ? (total === 1 ? "match" : "matches") : "apps"}`
+                  : null}
               </span>
             )}
             <Button
@@ -632,7 +613,7 @@ export function BrokerDirectory({
                 })}
               </Rows>
             </div>
-            {!category && !showFeatured && (
+            {!showFeatured && (
               <MoreWhenSeen
                 failure={directoryReadFailure(provider)}
                 pages={apps}

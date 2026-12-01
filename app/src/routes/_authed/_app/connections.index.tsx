@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import * as React from "react";
-import { useElementVisible } from "@/components/computer/preview-visibility";
 import {
   AppsNavigation,
   AppsToolbar,
@@ -36,7 +35,6 @@ import {
   visibleLinkedNotice,
 } from "@/components/settings/linked-notice";
 import { Button } from "@/components/ui/button";
-
 import {
   Item,
   ItemActions,
@@ -91,7 +89,6 @@ import {
   moreAppsRow,
 } from "@/lib/plugins/provider-vocabulary";
 import {
-  brokeredAccountsQueryOptions,
   connectionsQueryOptions,
   personalConnections,
 } from "@/lib/plugins/queries";
@@ -620,11 +617,13 @@ function RouteComponent() {
 
   return (
     <PageShell
-      className="@container"
+      className="@container [&>header+nav+*]:mt-0"
       description={
         personal
           ? "Connect your accounts so your Bots can use apps on your behalf."
-          : "Connect your accounts so Bots can use apps on your behalf."
+          : browse && !mayAdd && role === "member"
+            ? "Connect your accounts here. To request another app, browse apps and ask an admin for it."
+            : "Connect your accounts so Bots can use apps on your behalf."
       }
       title="Apps"
     >
@@ -995,36 +994,6 @@ function ConnectionsLoading() {
   );
 }
 
-/** Fetch account identity only for visible connected tiles. The app summary remains the fallback. */
-function ConnectedAccountSummary({
-  appId,
-  fallback,
-}: {
-  appId: string;
-  fallback: string;
-}) {
-  const [ref, visible] = useElementVisible<HTMLParagraphElement>();
-  const accounts = useQuery({
-    ...brokeredAccountsQueryOptions(appId),
-    enabled: visible,
-    staleTime: 5 * 60_000,
-    retry: false,
-  });
-  const account =
-    accounts.data?.accounts.find((item) => item.isDefault) ??
-    accounts.data?.accounts[0];
-  const summary = account?.identity || account?.label || fallback;
-  return (
-    <ItemDescription
-      ref={ref}
-      title={summary}
-      className="min-h-4 truncate text-sm"
-    >
-      {summary}
-    </ItemDescription>
-  );
-}
-
 /**
  * One connection: its mark, its name, one line, and where it stands. Opens its own page, or, given
  * `onPress`, is the press that connects it (the personal edition's Connect and Add).
@@ -1065,12 +1034,7 @@ function ConnectionItem({
         <ItemTitle className="block w-auto truncate text-base font-semibold">
           {row.title}
         </ItemTitle>
-        {row.accountAppId && row.state === "connected" ? (
-          <ConnectedAccountSummary
-            appId={row.accountAppId}
-            fallback={row.summary}
-          />
-        ) : row.summary ? (
+        {row.summary ? (
           <ItemDescription
             className="line-clamp-1 break-all text-xs"
             title={row.summary}
@@ -1080,9 +1044,6 @@ function ConnectionItem({
         ) : null}
       </ItemContent>
       <ItemActions className="col-span-2 justify-between border-t pt-2">
-        {row.state === "needs_reconnect" && (
-          <span className="text-xs text-warning">Sign in again</span>
-        )}
         <ConnectionStateLabel pending={pending} row={row} />
         {!onPress && !row.requested && (
           <IconChevronRight className="size-4 text-muted-foreground" />

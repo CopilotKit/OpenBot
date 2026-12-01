@@ -28,8 +28,6 @@ export type ConnectionRow = {
   key: string;
   title: string;
   summary: string;
-  /** The directory app whose default account can identify this connected tile. */
-  accountAppId?: string;
   state: ConnectionState;
   /**
    * What pressing a tile that is not in use does, in the personal edition, where every app is a
@@ -157,7 +155,6 @@ export function connectionRows(input: {
       .map(
         (server): ConnectionRow => ({
           key: server.id,
-          accountAppId: server.id,
           title: server.title,
           // No line rather than "Connect your Todoist account.", which only repeated the tile's
           // Connect button. A key app not yet connected says it needs a key, so nobody who

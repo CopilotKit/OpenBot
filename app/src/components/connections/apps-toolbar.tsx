@@ -23,10 +23,7 @@ export function AppsNavigation({
       active && "border-foreground text-foreground",
     );
   return (
-    <nav
-      aria-label="App pages"
-      className="mt-6 flex gap-5 border-b [&+div]:mt-0!"
-    >
+    <nav aria-label="App pages" className="mt-6 flex gap-5 border-b">
       <Link
         to="/connections"
         aria-current={!browsing ? "page" : undefined}
