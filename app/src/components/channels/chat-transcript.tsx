@@ -189,6 +189,7 @@ import { FileTypeIcon } from "./file-icon";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { usePacedReveal } from "./paced-reveal";
+import { latestPlanPerTurn } from "./plan-turns";
 import { ResearchResults } from "./research-results";
 import { TeamBotConsentCard } from "./team-bot-consent";
 import { ReplyToolbar } from "./telemetry-assistant-message";
@@ -2578,8 +2579,9 @@ export function ChatTranscript({
    */
   /* Which row each tool step was drawn in, so a row keeps its key; see `groupToolSteps`. */
   const rowIdsRef = useRef(new Map<string, string>());
-  const visible = dropRepeatedAppCards(
-    toVisibleChatItems(messages, isComponent),
+  // One plan per turn, filling in where it first appeared (`latestPlanPerTurn`).
+  const visible = latestPlanPerTurn(
+    dropRepeatedAppCards(toVisibleChatItems(messages, isComponent)),
   );
   const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
   // Task threads fold narration too. Regular conversation only folds completed tool work.

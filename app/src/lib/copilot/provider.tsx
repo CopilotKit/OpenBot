@@ -26,6 +26,7 @@ import { GenerateImageTool } from "./generate-image-tool";
 import { GENERATIVE_UI_DESIGN_SKILL } from "./generative-ui";
 import { HandoffTool } from "./handoff-tool";
 import { OrchestrationTools } from "./orchestration-tools";
+import { PlanTool } from "./plan-tool";
 import { SandboxedTools } from "./sandboxed-tools";
 import { SignInTool } from "./sign-in-tool";
 import { SkillTools } from "./skill-tools";
@@ -107,6 +108,8 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
         <CheckInOfferTool />
         {/* A Bot making a picture: its card, from the call and its stored answer. Runs on the server. */}
         <GenerateImageTool />
+        {/* A Bot's checklist of a long job, open while it runs. Answered on the server. */}
+        <PlanTool />
         {/* A Bot reading, answering and resolving comments on an artifact. Runs on the server. */}
         <ArtifactCommentTools />
         {/* A coding harness Bot's own tools, which it runs itself: commands, diffs and its plan. */}
