@@ -258,13 +258,15 @@ Native's, and builds its own only when neither fits. The development build shows
   two, and one button when the way on is right there. No box around it. A page (`ScrollScreen`) and a
   tab's list (`ScreenList`) are as tall as what the bars leave, so it centers in what the person
   sees and the empty page doesn't scroll.
-- **The fade under the header is for what has scrolled under it.** A page at rest has none over its
-  own first lines.
+- **Nothing is drawn where a page meets the header**: no shadow, no line, no fade. What scrolls up
+  goes under the bar's own edge, as in the phone's own apps.
 - **Chats** is the word for conversations, everywhere a person reads it.
 - **A chat** is headed as iMessage heads one: the orbs of the Bots in it and their names, and
   tapping it opens the Bot's page, or a group's Bots. It reads from the top down, and opens at its
   newest message once it is longer than the screen. Only an empty chat shows the Bot in the middle
-  of the page; the first message flies its orb up into the header. Two or more Bots make a group:
+  of the page; the first message flies its orb up into the header. The header steps aside while
+  the person reads: it slides up under the status bar as they scroll down, and comes back as soon
+  as they scroll up, reach the top, or send (`mobile/src/hiding-header.tsx`). Two or more Bots make a group:
   every Bot reads what is sent, and each reply carries its Bot's orb and name.
 - **A Bot's work shows as it happens, as in the web app.** From the moment a message is sent there
   is one row under it that says what the Bot is doing and only changes its words: "Thinking…",
