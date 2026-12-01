@@ -221,15 +221,38 @@ test("when OpenBot answers again, every screen fills in by itself", async () => 
   expect(view.queryAllByRole("alert")).toEqual([]);
 }, 25_000);
 
-test("a browser with no desktop app around it still says a read failed, for there is no line", async () => {
+test("a browser that loses the network draws the same line, its screens wait, and fill in when it's back", async () => {
+  // No desktop app around the page: the network fails as a browser's does.
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (openbot === "unreachable") throw new TypeError("Failed to fetch");
+      return answer(input, init);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
   openbot = "unreachable";
   const view = draw();
+  const line = await view.findByRole(
+    "complementary",
+    { name: "Connection" },
+    { timeout: 5_000 },
+  );
+  expect(line.textContent).toBe(
+    "You're offline, or 127.0.0.1:53112 isn't answering. OpenBot will reconnect by itself.",
+  );
+  await act(() => new Promise((resolve) => setTimeout(resolve, 2_500)));
+  expect(view.queryAllByRole("alert")).toEqual([]);
+
+  openbot = "answers";
+  await waitFor(
+    () =>
+      expect(
+        view.queryByRole("complementary", { name: "Connection" }),
+      ).toBeNull(),
+    { timeout: 8_000 },
+  );
   expect(
-    await view.findByText(
-      "Couldn't load what OpenBot can do.",
-      {},
-      { timeout: 5_000 },
-    ),
+    await view.findByText("Edition: team", {}, { timeout: 5_000 }),
   ).toBeTruthy();
-  expect(view.queryByRole("complementary", { name: "Connection" })).toBeNull();
-}, 15_000);
+  expect(view.queryAllByRole("alert")).toEqual([]);
+}, 25_000);
