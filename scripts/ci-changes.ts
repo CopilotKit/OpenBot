@@ -799,15 +799,31 @@ type PullRequestEvent = {
   before?: string;
 };
 
-/** CI's merge-queue runs at a commit. */
+/**
+ * CI's merge-queue runs at a commit. The queue merges once `verify` passes, a moment before its run
+ * is marked completed, so a queue run still finishing is waited for, for up to two minutes.
+ */
 function queueRuns(repository: string, sha: string): CiRun[] {
-  return JSON.parse(
-    exec([
-      "gh",
-      "api",
-      `repos/${repository}/actions/workflows/ci.yml/runs?head_sha=${sha}&event=merge_group&per_page=100`,
-    ]),
-  ).workflow_runs as CiRun[];
+  const deadline = Date.now() + 120_000;
+  for (;;) {
+    const runs = JSON.parse(
+      exec([
+        "gh",
+        "api",
+        `repos/${repository}/actions/workflows/ci.yml/runs?head_sha=${sha}&event=merge_group&per_page=100`,
+      ]),
+    ).workflow_runs as CiRun[];
+    const finishing = runs.some(
+      (run) => testedMainAt(run, sha, repository) && run.status !== "completed",
+    );
+    if (
+      !finishing ||
+      queueRunAt(runs, sha, repository) ||
+      Date.now() > deadline
+    )
+      return runs;
+    Bun.sleepSync(10_000);
+  }
 }
 
 /** The files a push changed, or undefined when they cannot be read whole. */
