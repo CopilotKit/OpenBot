@@ -1,0 +1,830 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { Browser, BrowserType, Page, Route } from "playwright-core";
+import { compile } from "tailwindcss";
+import { parse } from "yaml";
+import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
+import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
+import { GetServiceTermsResponse } from "@/lib/api/generated/people/people.zod";
+import { personBody } from "./accounts-api";
+import { still } from "./page-still";
+import { test } from "./renderer-crash";
+
+/**
+ * OPENBOT DESKTOP'S WINDOW SIGNS IN AS A BROWSER DOES, on the OpenBot's own address with its own
+ * session cookie (OpenBot 1.2.8, "the Desktop window signs in with a first-party session cookie").
+ *
+ * In Chromium and WebKit, through the app's own routes: the signed-in gate (`_authed`), the sign-in
+ * screen (`/sign`) and `/desktop/signed-in`. The page is loaded at `http://openbot.test`, an address
+ * that is not this computer's, as the window loads my.open.bot. The desktop app is Tauri's own IPC,
+ * stood in for by the page's `__TAURI_INTERNALS__`, answering the commands a Desktop has and
+ * refusing the others in Tauri's words. Every request to OpenBot is answered here, a session cookie
+ * included.
+ *
+ * - `/desktop/signed-in#code=…&code_verifier=…&next=…`: the fragment is read and gone from the
+ *   address before anything is asked, the code and verifier are posted from the page's own origin,
+ *   and the window goes on to `next` only when it is a path on this app. A refused code tells
+ *   Desktop (`window_sign_in_failed`) and says the sign-in didn't finish.
+ * - The sign-in screen inside Desktop asks Desktop to sign in in the person's browser
+ *   (`sign_in_with_browser`). A desktop app without the command signs in as it always did.
+ * - OpenBot refusing the window (401) goes to the sign-in screen, as in a browser, and never asks
+ *   Desktop to sign out. On the relay (127.0.0.1) Desktop is still asked, as before.
+ * - Signing out signs out here, then asks Desktop to forget this address.
+ *
+ *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/desktop-window-sign-in.test.tsx
+ *
+ * With OPENBOT_APP_SHOTS=<dir> the screens are saved as desktop-window-<case>-<engine>.png.
+ */
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const shots = process.env.OPENBOT_APP_SHOTS;
+const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
+  .split(",")
+  .map((engine) => engine.trim())
+  .filter((engine) => engine === "chromium" || engine === "webkit") as (
+  | "chromium"
+  | "webkit"
+)[];
+
+const APP = join(import.meta.dir, "..");
+const ORIGIN = "http://openbot.test";
+const RELAY = "http://127.0.0.1:4999";
+const ORGANIZATION = "/api/v2/organizations/default";
+const ME = `${ORGANIZATION}/people/me`;
+const SESSION_COOKIE = "openbot.session_token";
+
+type Example = { value: Record<string, unknown> };
+const spec = parse(
+  readFileSync(join(APP, "..", "api", "openapi.yaml"), "utf8"),
+) as { components: { examples: Record<string, Example> } };
+const NO_TERMS = spec.components.examples.ServiceTermsNoneExample?.value;
+if (!NO_TERMS) throw new Error("the spec has no ServiceTermsNoneExample");
+
+/** The commands a Desktop with cookie mode has. */
+const NEW_DESKTOP = [
+  "connection",
+  "sign_out",
+  "sign_in_with_browser",
+  "window_sign_in_failed",
+];
+/** A Desktop from before cookie mode. */
+const OLDER_DESKTOP = ["connection", "sign_out"];
+
+type Way = "hosted" | "better-auth";
+type Sent = {
+  method: string;
+  path: string;
+  origin: string | undefined;
+  body: unknown;
+  /** The page's address when the request went out. */
+  pageUrl: string;
+};
+
+/** One OpenBot, answering every request the page makes to its address. */
+class FakeOpenBot {
+  sent: Sent[] = [];
+  /** OpenBot's requests and Desktop's commands (`desktop:<name>`), in the order they came. */
+  order: string[] = [];
+  signedIn = false;
+  /** What the window's code is answered with, one per request; the last one answers the rest. */
+  redeem: { status: number; body: unknown }[] = [
+    { status: 200, body: { ok: true } },
+  ];
+  /** Holds the code's answer until the test lets it go. */
+  hold: Promise<void> = Promise.resolve();
+  /**
+   * Keeps the session cookie in the browser, as its answer's Set-Cookie does. Playwright's WebKit
+   * keeps no cookie from an answer a test fulfils, so the browser is given it here as well.
+   */
+  keepCookie: () => Promise<void> = async () => {};
+  /**
+   * Whether the browser holds the session cookie for this address. Read from the browser's own
+   * store: Playwright's WebKit shows a request it routes without the cookies it will carry.
+   */
+  holdsCookie: () => Promise<boolean> = async () => false;
+
+  constructor(
+    readonly way: Way,
+    private readonly script: string,
+  ) {}
+
+  async handle(route: Route, page: Page) {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    if (path === "/screens.js")
+      return route.fulfill({
+        body: this.script,
+        contentType: "text/javascript",
+      });
+    if (!path.startsWith("/api/"))
+      return route.fulfill({
+        body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
+        contentType: "text/html; charset=utf-8",
+      });
+    const headers = await request.allHeaders();
+    const withSession = await this.holdsCookie();
+    const method = request.method();
+    this.order.push(path);
+    this.sent.push({
+      method,
+      path,
+      origin: headers.origin,
+      body: request.postData() ? JSON.parse(request.postData() ?? "") : null,
+      pageUrl: page.url(),
+    });
+    const json = (status: number, body: unknown, extra = {}) =>
+      route.fulfill({
+        status,
+        contentType: "application/json",
+        headers: extra,
+        body: JSON.stringify(body),
+      });
+
+    if (path === "/api/auth/window/session" && method === "POST") {
+      await this.hold;
+      const answer = (this.redeem.length > 1
+        ? this.redeem.shift()
+        : this.redeem[0]) ?? { status: 200, body: { ok: true } };
+      if (answer.status !== 200) return json(answer.status, answer.body);
+      this.signedIn = true;
+      await this.keepCookie();
+      return json(200, answer.body, {
+        "set-cookie": `${SESSION_COOKIE}=s1; Path=/; HttpOnly; SameSite=Lax`,
+      });
+    }
+    if (path === "/api/auth/sign-out" && method === "POST") {
+      this.signedIn = false;
+      return json(200, { success: true });
+    }
+    // Desktop's sign-in in the person's browser, which hands Desktop its code.
+    if (path === "/api/auth/window/sign-in")
+      return route.fulfill({
+        contentType: "text/html",
+        body: "<h1>Back to OpenBot Desktop</h1>",
+      });
+    if (path === "/api/auth/hosted/sign-in")
+      return route.fulfill({
+        contentType: "text/html",
+        body: "<h1>Sign in to CopilotKit</h1>",
+      });
+    if (path === "/api/auth/sign-in/social" && method === "POST")
+      return json(200, { url: `${ORIGIN}/provider`, redirect: false });
+    if (path === `${ORGANIZATION}/deployment`)
+      return json(
+        200,
+        GetDeploymentResponse.parse({
+          ...getGetDeploymentResponseMock(),
+          authProviders: this.way === "hosted" ? [] : ["google"],
+          ssoConfigured: false,
+          ssoRequired: false,
+          hostedSignIn: this.way === "hosted",
+        }),
+      );
+    if (!(this.signedIn && withSession))
+      return route.fulfill({
+        status: 401,
+        contentType: "application/problem+json",
+        body: JSON.stringify({
+          type: "https://open.bot/errors/auth-unauthenticated",
+          title: "Authentication is required.",
+          status: 401,
+          detail: "Authentication required.",
+          code: "AUTH_UNAUTHENTICATED",
+          category: "auth",
+          retryable: false,
+          requestId: "req_test",
+          traceId: "trace_test",
+        }),
+      });
+    if (path === ME && method === "GET")
+      return json(200, {
+        person: personBody({
+          id: "travis",
+          name: "Travis Reed",
+          email: "travis@example.com",
+          role: "member",
+          onboarding: { step: 1, completedAt: "2026-11-01T09:00:00.000Z" },
+        }),
+        openbotVersion: "v1.2.8",
+      });
+    if (path === `${ME}/terms`)
+      return json(200, GetServiceTermsResponse.parse(NO_TERMS));
+    if (path === `${ME}/preferences`)
+      return json(200, {
+        messageListEmphasis: "thread",
+        selfHostBannerDismissed: false,
+        narration: null,
+        skin: "openbot",
+        proactive: "on",
+      });
+    return route.fulfill({
+      status: 404,
+      contentType: "application/problem+json",
+      body: JSON.stringify({ detail: "Not found." }),
+    });
+  }
+
+  asked(path: string) {
+    return this.sent.filter((request) => request.path === path);
+  }
+}
+
+/** The vendored marks as data URIs, as Vite's `import.meta.glob` hands them to `@/lib/marks`. */
+function marksModule(): string {
+  const dir = join(APP, "..", "shared", "marks");
+  const marks = Object.fromEntries(
+    readdirSync(dir)
+      .filter((file) => file.endsWith(".svg"))
+      .map((file) => [
+        file.replace(".svg", ""),
+        `data:image/svg+xml;base64,${readFileSync(join(dir, file)).toString("base64")}`,
+      ]),
+  );
+  return `const marks = ${JSON.stringify(marks)}; export const markFor = (id) => (id && marks[id]) || null;`;
+}
+
+async function bundle(): Promise<string> {
+  const built = await Bun.build({
+    entrypoints: [join(import.meta.dir, "desktop-window-sign-in.fixture.tsx")],
+    target: "browser",
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    external: ["maplibre-gl"],
+    plugins: [
+      {
+        name: "marks",
+        setup(build) {
+          build.onResolve({ filter: /^@\/lib\/marks$/ }, () => ({
+            path: "marks",
+            namespace: "marks",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "marks" }, () => ({
+            contents: marksModule(),
+            loader: "js",
+          }));
+        },
+      },
+    ],
+  });
+  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  const script = built.outputs.find((output) => output.kind === "entry-point");
+  if (!script) throw new Error("bundle has no entry point");
+  return script.text();
+}
+
+function packageDir(name: string): string {
+  const dir = [
+    join(APP, "node_modules", name),
+    join(APP, "..", "node_modules", name),
+  ].find(existsSync);
+  if (!dir) throw new Error(`no package ${name}`);
+  return dir;
+}
+
+function packageStylesheet(id: string): string {
+  const parts = id.split("/");
+  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+  const dir = packageDir(name);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const subpath = `.${id.slice(name.length)}`;
+  const entry = pkg.exports?.[subpath];
+  const file =
+    typeof entry === "string"
+      ? entry
+      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
+  return join(dir, file);
+}
+
+/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
+async function stylesheet(classes: string[]): Promise<string> {
+  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
+  const entry = join(APP, "src", "styles.css");
+  const compiler = await compile(readFileSync(entry, "utf8"), {
+    base: dirname(entry),
+    loadStylesheet: async (id, base) => {
+      const path =
+        id === "tailwindcss"
+          ? join(tailwind, "index.css")
+          : id.startsWith(".")
+            ? join(base, id)
+            : packageStylesheet(id);
+      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
+    },
+  });
+  return compiler.build(classes);
+}
+
+const browsers = new Map<string, Browser>();
+let script: string;
+
+beforeAll(async () => {
+  if (!asked) return;
+  script = await bundle();
+  const playwright = await import("playwright-core");
+  for (const engine of engines) {
+    const type: BrowserType = playwright[engine];
+    browsers.set(
+      engine,
+      await type.launch(engine === "chromium" ? { channel: "chromium" } : {}),
+    );
+  }
+}, 120_000);
+
+afterAll(async () => {
+  for (const browser of browsers.values()) await browser.close();
+});
+
+type DesktopCall = { name: string; args: unknown };
+
+/**
+ * OpenBot Desktop's window at `origin + path`, its desktop app having `commands`, and OpenBot
+ * behind it. `run` gets the page, OpenBot, and every command the page asked Desktop.
+ */
+async function inWindow(
+  options: {
+    engine: string;
+    way?: Way;
+    origin?: string;
+    path: string;
+    /** The desktop app's commands, or null for the person's own browser, with no desktop app. */
+    commands?: string[] | null;
+    signedIn?: boolean;
+    prepare?: (openbot: FakeOpenBot) => void;
+  },
+  run: (
+    page: Page,
+    openbot: FakeOpenBot,
+    calls: DesktopCall[],
+  ) => Promise<void>,
+) {
+  const browser = browsers.get(options.engine);
+  if (!browser) throw new Error(`no ${options.engine}`);
+  const origin = options.origin ?? ORIGIN;
+  const openbot = new FakeOpenBot(options.way ?? "hosted", script);
+  options.prepare?.(openbot);
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    colorScheme: "light",
+    reducedMotion: "reduce",
+  });
+  const calls: DesktopCall[] = [];
+  await context.exposeBinding(
+    "__openbotDesktop",
+    (_source, name: string, args: unknown) => {
+      calls.push({ name, args });
+      openbot.order.push(`desktop:${name}`);
+    },
+  );
+  await context.addInitScript(
+    (commands: string[] | null) => {
+      // How long the tab's history was when it first opened this OpenBot, kept across its pages.
+      if (sessionStorage.getItem("test-history-start") === null)
+        sessionStorage.setItem("test-history-start", String(history.length));
+      if (commands === null) return;
+      const record = (
+        window as unknown as {
+          __openbotDesktop: (name: string, args: unknown) => Promise<void>;
+        }
+      ).__openbotDesktop;
+      (
+        window as unknown as { __TAURI_INTERNALS__: unknown }
+      ).__TAURI_INTERNALS__ = {
+        transformCallback: () => 0,
+        unregisterCallback: () => undefined,
+        invoke: async (command: string, args?: unknown) => {
+          const name = command.replace("plugin:openbot-desktop|", "");
+          await record(name, args ?? null);
+          // Tauri's own refusal of a command the app doesn't have (tauri/src/ipc/authority.rs).
+          if (!commands.includes(name))
+            throw `openbot-desktop.${name} not allowed. Command not found`;
+          if (name === "connection")
+            return { mode: "connected", address: "https://my.open.bot" };
+          return null;
+        },
+      };
+    },
+    options.commands === undefined ? NEW_DESKTOP : options.commands,
+  );
+  openbot.keepCookie = () =>
+    context.addCookies([{ name: SESSION_COOKIE, value: "s1", url: origin }]);
+  openbot.holdsCookie = async () =>
+    (await context.cookies(origin)).some(
+      (cookie) => cookie.name === SESSION_COOKIE && cookie.value === "s1",
+    );
+  if (options.signedIn) {
+    openbot.signedIn = true;
+    await openbot.keepCookie();
+  }
+  const page = await context.newPage();
+  // The whole app is one script here, and a loaded machine takes a while to run it.
+  page.setDefaultTimeout(90_000);
+  page.on("pageerror", (error) => console.error(error));
+  await page.route(`${origin}/**`, (route) => openbot.handle(route, page));
+  try {
+    // Not waiting for `load`: a case holds the page's own request for the code while it looks.
+    await page.goto(`${origin}${options.path}`, { waitUntil: "commit" });
+    await run(page, openbot, calls);
+  } catch (error) {
+    // What the window asked and saw, for a failure to be read.
+    console.error(
+      openbot.order.join("\n"),
+      "\nlanded:",
+      page.url(),
+      "\ncookies:",
+      JSON.stringify(await context.cookies()),
+      "\npage:",
+      (
+        await page
+          .locator("body")
+          .innerText()
+          .catch(() => "")
+      ).slice(0, 400),
+    );
+    throw error;
+  } finally {
+    await context.close();
+  }
+}
+
+async function shoot(page: Page, name: string) {
+  if (!shots) return;
+  const classes = await page.evaluate(() =>
+    [...document.querySelectorAll("[class]")].flatMap((element) => [
+      ...element.classList,
+    ]),
+  );
+  await page.addStyleTag({
+    content: await stylesheet([...new Set(classes)]),
+  });
+  await page.evaluate(() => document.fonts.ready);
+  await still(page);
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot({ path: join(shots, `${name}.png`) });
+}
+
+const landed = (page: Page) => {
+  const url = new URL(page.url());
+  return `${url.pathname}${url.search}${url.hash}`;
+};
+/** How many entries the tab's history gained since it first opened this OpenBot. */
+const historyAdded = (page: Page) =>
+  page.evaluate(
+    () => history.length - Number(sessionStorage.getItem("test-history-start")),
+  );
+/** Until `done` is true, checked every 50ms, failing after 10 seconds. */
+async function until(done: () => boolean, timeout = 10_000) {
+  const end = Date.now() + timeout;
+  while (!done()) {
+    if (Date.now() > end) throw new Error("timed out waiting");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+const named = (calls: DesktopCall[], name: string) =>
+  calls.filter((call) => call.name === name);
+const conversation = (page: Page) =>
+  page.getByRole("heading", { level: 1, name: "Conversation" }).waitFor();
+const home = (page: Page) => page.locator("[data-app-home]").waitFor();
+
+const fragment = (next: string) =>
+  `/desktop/signed-in#code=one-time-code&code_verifier=the-verifier&next=${encodeURIComponent(next)}`;
+
+describe.skipIf(!asked)(
+  "/desktop/signed-in swaps the code for the window's cookie",
+  () => {
+    for (const engine of engines) {
+      test(`reads the fragment, takes it off the address, posts it, and goes on to next, in ${engine}`, async () => {
+        let release = () => {};
+        await inWindow(
+          {
+            engine,
+            path: fragment("/channel/c_1?message=m1"),
+            prepare: (openbot) => {
+              openbot.hold = new Promise((done) => {
+                release = done;
+              });
+            },
+          },
+          async (page, openbot, calls) => {
+            // While the code is out: the address has no fragment, and no entry of the history does.
+            await page.waitForFunction(() => location.hash === "");
+            expect(landed(page)).toBe("/desktop/signed-in");
+            expect(await historyAdded(page)).toBe(0);
+            await shoot(page, `desktop-window-redeeming-${engine}`);
+            release();
+            await conversation(page);
+            expect(landed(page)).toBe("/channel/c_1?message=m1");
+            const [redeemed, ...again] = openbot.asked(
+              "/api/auth/window/session",
+            );
+            expect(again).toEqual([]);
+            expect(redeemed).toMatchObject({
+              method: "POST",
+              origin: ORIGIN,
+              body: { code: "one-time-code", code_verifier: "the-verifier" },
+            });
+            expect(redeemed?.pageUrl).toBe(`${ORIGIN}/desktop/signed-in`);
+            // The gate's own question went out with the session cookie the answer set.
+            expect(openbot.asked(ME).length).toBeGreaterThan(0);
+            // Replaced, never pushed: back doesn't return to the page with the code.
+            expect(await historyAdded(page)).toBe(0);
+            expect(named(calls, "window_sign_in_failed")).toEqual([]);
+          },
+        );
+      }, 240_000);
+
+      for (const [name, outside] of [
+        ["another site", "https://evil.test/steal"],
+        ["another host's //address", "//evil.test/steal"],
+        ["a backslash", "/\\evil.test"],
+      ])
+        test(`${name} as next lands on home, in ${engine}`, async () => {
+          await inWindow(
+            { engine, path: fragment(outside) },
+            async (page, openbot) => {
+              await home(page);
+              expect(landed(page)).toBe("/");
+              expect(openbot.asked("/api/auth/window/session")).toHaveLength(1);
+            },
+          );
+        }, 240_000);
+
+      test(`a refused code tells Desktop and says the sign-in didn't finish, in ${engine}`, async () => {
+        await inWindow(
+          {
+            engine,
+            path: fragment("/channel/c_1"),
+            prepare: (openbot) => {
+              openbot.redeem = [
+                { status: 400, body: { error: "invalid_code" } },
+              ];
+            },
+          },
+          async (page, openbot, calls) => {
+            await page
+              .getByRole("heading", { level: 1, name: "Couldn't sign in" })
+              .waitFor();
+            expect(landed(page)).toBe("/desktop/signed-in");
+            expect(named(calls, "window_sign_in_failed")).toEqual([
+              {
+                name: "window_sign_in_failed",
+                args: { reason: "invalid_code" },
+              },
+            ]);
+            // Not signed in, so the app behind the gate was never asked for.
+            expect(openbot.asked(ME)).toEqual([]);
+            await expect(
+              page.getByRole("link", { name: "Sign in" }).getAttribute("href"),
+            ).resolves.toBe("/sign");
+            await shoot(page, `desktop-window-sign-in-failed-${engine}`);
+          },
+        );
+      }, 240_000);
+
+      test(`a code refused for where it came from is sent once more, and signs in, in ${engine}`, async () => {
+        await inWindow(
+          {
+            engine,
+            path: fragment("/channel/c_1"),
+            prepare: (openbot) => {
+              openbot.redeem = [
+                { status: 403, body: { error: "invalid_origin" } },
+                { status: 200, body: { ok: true } },
+              ];
+            },
+          },
+          async (page, openbot, calls) => {
+            await conversation(page);
+            expect(openbot.asked("/api/auth/window/session")).toHaveLength(2);
+            expect(named(calls, "window_sign_in_failed")).toEqual([]);
+          },
+        );
+      }, 240_000);
+
+      test(`refused for where it came from twice, Desktop is told it was refused, in ${engine}`, async () => {
+        await inWindow(
+          {
+            engine,
+            path: fragment("/channel/c_1"),
+            prepare: (openbot) => {
+              openbot.redeem = [
+                { status: 403, body: { error: "invalid_origin" } },
+              ];
+            },
+          },
+          async (page, openbot, calls) => {
+            await page
+              .getByRole("heading", { level: 1, name: "Couldn't sign in" })
+              .waitFor();
+            expect(openbot.asked("/api/auth/window/session")).toHaveLength(2);
+            expect(named(calls, "window_sign_in_failed")).toEqual([
+              { name: "window_sign_in_failed", args: { reason: "refused" } },
+            ]);
+          },
+        );
+      }, 240_000);
+
+      test(`no code at all is a failed sign-in, and nothing is posted, in ${engine}`, async () => {
+        await inWindow(
+          { engine, path: "/desktop/signed-in" },
+          async (page, openbot, calls) => {
+            await page
+              .getByRole("heading", { level: 1, name: "Couldn't sign in" })
+              .waitFor();
+            expect(openbot.asked("/api/auth/window/session")).toEqual([]);
+            expect(named(calls, "window_sign_in_failed")).toHaveLength(1);
+          },
+        );
+      }, 240_000);
+    }
+  },
+);
+
+describe.skipIf(!asked)("Signing in inside Desktop in cookie mode", () => {
+  for (const engine of engines) {
+    test(`OpenBot Cloud's Sign in asks Desktop to sign in in the browser, with where to come back, in ${engine}`, async () => {
+      await inWindow(
+        { engine, way: "hosted", path: "/channel/c_1" },
+        async (page, openbot, calls) => {
+          // Refused, the window goes to the sign-in screen as a browser does.
+          await page.waitForURL(`${ORIGIN}/sign?next=%2Fchannel%2Fc_1`);
+          const button = page.getByRole("link", {
+            name: "Sign in or create an account",
+          });
+          await button.waitFor();
+          await shoot(page, `desktop-window-sign-screen-hosted-${engine}`);
+          await button.click();
+          await until(() => named(calls, "sign_in_with_browser").length > 0);
+          expect(named(calls, "sign_in_with_browser")).toEqual([
+            { name: "sign_in_with_browser", args: { next: "/channel/c_1" } },
+          ]);
+          // The window stayed: the hosted sign-in is the browser's, not this window's.
+          expect(openbot.asked("/api/auth/hosted/sign-in")).toEqual([]);
+          expect(landed(page)).toBe("/sign?next=%2Fchannel%2Fc_1");
+          await expect(button.textContent()).resolves.toBe(
+            "Sign in or create an account",
+          );
+        },
+      );
+    }, 240_000);
+
+    test(`a provider's button asks Desktop to sign in in the browser, in ${engine}`, async () => {
+      await inWindow(
+        { engine, way: "better-auth", path: "/sign" },
+        async (page, openbot, calls) => {
+          await page
+            .getByRole("button", { name: "Continue with Google" })
+            .click();
+          await until(() => named(calls, "sign_in_with_browser").length > 0);
+          expect(named(calls, "sign_in_with_browser")).toEqual([
+            { name: "sign_in_with_browser", args: {} },
+          ]);
+          expect(openbot.asked("/api/auth/sign-in/social")).toEqual([]);
+        },
+      );
+    }, 240_000);
+
+    test(`an older Desktop without the command signs in as before, in ${engine}`, async () => {
+      await inWindow(
+        {
+          engine,
+          way: "hosted",
+          path: "/sign?next=%2Fchannel%2Fc_1",
+          commands: OLDER_DESKTOP,
+        },
+        async (page, openbot, calls) => {
+          await page
+            .getByRole("link", { name: "Sign in or create an account" })
+            .click();
+          await page
+            .getByRole("heading", { name: "Sign in to CopilotKit" })
+            .waitFor();
+          expect(named(calls, "sign_in_with_browser")).toHaveLength(1);
+          expect(openbot.asked("/api/auth/hosted/sign-in")).toHaveLength(1);
+        },
+      );
+      await inWindow(
+        {
+          engine,
+          way: "better-auth",
+          path: "/sign",
+          commands: OLDER_DESKTOP,
+        },
+        async (page, openbot) => {
+          await page
+            .getByRole("button", { name: "Continue with Google" })
+            .click();
+          await until(
+            () => openbot.asked("/api/auth/sign-in/social").length > 0,
+          );
+          expect(openbot.asked("/api/auth/sign-in/social")).toHaveLength(1);
+        },
+      );
+    }, 240_000);
+  }
+});
+
+describe.skipIf(!asked)("OpenBot ending the window's session", () => {
+  for (const engine of engines) {
+    test(`a 401 in cookie mode goes to the sign-in screen and never asks Desktop to sign out, in ${engine}`, async () => {
+      await inWindow(
+        { engine, path: "/channel/c_1" },
+        async (page, _openbot, calls) => {
+          await page.waitForURL(`${ORIGIN}/sign?next=%2Fchannel%2Fc_1`);
+          await page
+            .getByRole("heading", {
+              level: 1,
+              name: "Sign in to OpenBot Cloud",
+            })
+            .waitFor();
+          expect(named(calls, "sign_out")).toEqual([]);
+          expect(named(calls, "sign_in_refused")).toEqual([]);
+        },
+      );
+    }, 240_000);
+
+    test(`on the relay a 401 still asks Desktop to end the sign-in, as before, in ${engine}`, async () => {
+      await inWindow(
+        { engine, origin: RELAY, path: "/channel/c_1" },
+        async (page, _openbot, calls) => {
+          await page.waitForURL(`${RELAY}/sign?next=%2Fchannel%2Fc_1`);
+          const ended = [
+            ...named(calls, "sign_out"),
+            ...named(calls, "sign_in_refused"),
+          ];
+          expect(ended.length).toBeGreaterThan(0);
+        },
+      );
+    }, 240_000);
+
+    test(`signing out signs out here, then asks Desktop to forget the address, in ${engine}`, async () => {
+      await inWindow(
+        { engine, path: "/settings", signedIn: true },
+        async (page, openbot, calls) => {
+          await page.getByRole("button", { name: "Sign out" }).click();
+          await until(() => named(calls, "sign_out").length > 0);
+          expect(named(calls, "sign_out")).toHaveLength(1);
+          expect(openbot.asked("/api/auth/sign-out")).toHaveLength(1);
+          // Signed out here first, then Desktop forgets the address.
+          expect(
+            openbot.order.indexOf("/api/auth/sign-out"),
+          ).toBeGreaterThanOrEqual(0);
+          expect(openbot.order.indexOf("/api/auth/sign-out")).toBeLessThan(
+            openbot.order.indexOf("desktop:sign_out"),
+          );
+          // Never the hosted sign-out, which would leave the window for another site.
+          expect(openbot.asked("/api/auth/hosted/sign-out")).toEqual([]);
+        },
+      );
+    }, 240_000);
+  }
+});
+
+/** Where Desktop's sign-in starts in the person's browser, as the server sends a signed-out one to sign in first. */
+const WINDOW_SIGN_IN_START =
+  "/api/auth/window/sign-in?code_challenge=abc&code_challenge_method=S256&state=s1&redirect_uri=http%3A%2F%2F127.0.0.1%3A5123%2Fcallback";
+
+describe.skipIf(!asked)("Desktop's sign-in in the person's own browser", () => {
+  for (const engine of engines) {
+    test(`signed in already, the sign-in screen opens the server's window sign-in as a page, in ${engine}`, async () => {
+      await inWindow(
+        {
+          engine,
+          commands: null,
+          signedIn: true,
+          path: `/sign?next=${encodeURIComponent(WINDOW_SIGN_IN_START)}`,
+        },
+        async (page, openbot) => {
+          await page
+            .getByRole("heading", { name: "Back to OpenBot Desktop" })
+            .waitFor();
+          expect(landed(page)).toBe(WINDOW_SIGN_IN_START);
+          expect(openbot.asked("/api/auth/window/sign-in")).toHaveLength(1);
+        },
+      );
+    }, 240_000);
+
+    test(`signed out, signing in comes back to the server's window sign-in, in ${engine}`, async () => {
+      await inWindow(
+        {
+          engine,
+          way: "better-auth",
+          commands: null,
+          path: `/sign?next=${encodeURIComponent(WINDOW_SIGN_IN_START)}`,
+        },
+        async (page, openbot) => {
+          await page
+            .getByRole("button", { name: "Continue with Google" })
+            .click();
+          await until(
+            () => openbot.asked("/api/auth/sign-in/social").length > 0,
+          );
+          expect(openbot.asked("/api/auth/sign-in/social")[0]?.body).toEqual(
+            expect.objectContaining({
+              callbackURL: `${ORIGIN}${WINDOW_SIGN_IN_START}`,
+            }),
+          );
+        },
+      );
+    }, 240_000);
+  }
+});

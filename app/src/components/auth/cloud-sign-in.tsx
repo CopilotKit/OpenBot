@@ -18,6 +18,11 @@ import {
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { hostedSignInAddress } from "@/lib/auth/hosted";
+import {
+  inDesktopCookieMode,
+  signInWithBrowser,
+  windowReturnPath,
+} from "@/lib/desktop/window-sign-in";
 import { cn } from "@/lib/utils";
 
 /** The sign-in screen's heading on OpenBot Cloud. */
@@ -119,7 +124,24 @@ export function CloudSignIn({
           opening && "pointer-events-none opacity-50",
         )}
         href={hostedSignInAddress(resumeUrl)}
-        onClick={() => setOpening(true)}
+        onClick={(event) => {
+          setOpening(true);
+          /*
+           * Inside OpenBot Desktop's window on this OpenBot's own address, the person signs in in
+           * their own browser, and Desktop brings the window back signed in. A desktop app from
+           * before follows the link as it always did.
+           */
+          if (!inDesktopCookieMode()) return;
+          event.preventDefault();
+          const address = event.currentTarget.href;
+          signInWithBrowser(windowReturnPath(resumeUrl)).then(
+            (way) =>
+              way === "here"
+                ? cloudSignInDeps.open(address)
+                : setOpening(false),
+            () => setOpening(false),
+          );
+        }}
       >
         {opening ? "Opening sign-in…" : "Sign in or create an account"}
       </a>

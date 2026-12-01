@@ -1,0 +1,110 @@
+import { QueryClientProvider, useMutation } from "@tanstack/react-query";
+import {
+  createBrowserHistory,
+  createRootRouteWithContext,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { createRoot } from "react-dom/client";
+import { ThemeProvider } from "@/components/theme-provider";
+import { signOutMutationOptions } from "@/lib/auth/mutations";
+import { setCurrentOrganization } from "@/lib/organizations/current";
+import { parseSearchText } from "@/lib/search-text";
+import { queryClient } from "@/query-client";
+import type { RouterContext } from "@/router-context";
+import { Route as AuthedRoute } from "@/routes/_authed";
+import { Route as WindowSignedInRoute } from "@/routes/desktop.signed-in";
+import { Route as SignRoute } from "@/routes/sign";
+
+/**
+ * The signed-in gate, the sign-in screen and `/desktop/signed-in`, for desktop-window-sign-in.test.tsx
+ * to bundle and load in a browser, as OpenBot Desktop's window loads them on the OpenBot's own
+ * address. Each is the app's own route: `_authed`'s `beforeLoad`, `/sign`'s route and screen, and
+ * `/desktop/signed-in`'s page. Behind the gate, a conversation's address that says its name, home,
+ * and a page with the app's own sign-out.
+ */
+setCurrentOrganization("default");
+
+const rootRoute = createRootRouteWithContext<RouterContext>()({
+  component: () => <Outlet />,
+});
+
+const authedRoute = createRoute({
+  id: "/_authed",
+  getParentRoute: () => rootRoute,
+  beforeLoad: async (options) => {
+    await (
+      AuthedRoute.options.beforeLoad as unknown as (
+        given: typeof options,
+      ) => Promise<void>
+    )(options);
+  },
+  component: () => <Outlet />,
+});
+
+const own = <T,>(route: T, path: string) =>
+  (route as unknown as { update: (options: unknown) => T }).update({
+    id: path,
+    path,
+    getParentRoute: () => rootRoute,
+  });
+
+function SignOutPage() {
+  const signOut = useMutation(signOutMutationOptions(queryClient));
+  return (
+    <main className="flex h-dvh items-center justify-center">
+      <button onClick={() => signOut.mutate()} type="button">
+        Sign out
+      </button>
+    </main>
+  );
+}
+
+const router = createRouter({
+  history: createBrowserHistory(),
+  context: { queryClient },
+  parseSearch: parseSearchText,
+  routeTree: rootRoute.addChildren([
+    own(SignRoute, "/sign") as never,
+    own(WindowSignedInRoute, "/desktop/signed-in") as never,
+    authedRoute.addChildren([
+      createRoute({
+        getParentRoute: () => authedRoute,
+        path: "/channel/$id",
+        component: () => (
+          <main className="flex h-dvh items-center justify-center">
+            <h1 className="font-medium text-2xl">Conversation</h1>
+          </main>
+        ),
+      }),
+      createRoute({
+        getParentRoute: () => authedRoute,
+        path: "/settings",
+        component: SignOutPage,
+      }),
+      createRoute({
+        getParentRoute: () => authedRoute,
+        path: "/",
+        component: () => (
+          <main className="flex h-dvh items-center justify-center">
+            <h1 className="font-medium text-2xl" data-app-home="">
+              Home
+            </h1>
+          </main>
+        ),
+      }),
+    ]),
+  ]),
+});
+
+const root = document.getElementById("root");
+if (root)
+  createRoot(root).render(
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider>
+        <RouterProvider router={router as never} />
+      </ThemeProvider>
+    </QueryClientProvider>,
+  );
