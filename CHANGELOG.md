@@ -11,6 +11,28 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - Browse apps opens with popular apps and category shortcuts. Search and Add custom MCP stay
   within reach as you scroll through the directory or your connections.
 
+## 1.2.7
+
+**Before upgrading.**
+
+- **No migrations.** The database stays at `0206_artifacts_collab`, where 1.2.5 left it, so 1.2.5
+  and 1.2.6 upgrade to 1.2.7 with their servers rolling one by one, with no downtime. Upgrading from
+  1.2.4 or older runs 1.2.5's migrations as well: read 1.2.5's Before upgrading first.
+- **No downtime, and nothing new is required.** No setting is added or changed.
+
+**Signing in.**
+
+- **OpenBot Desktop signs in to OpenBot Cloud again.** Since 1.2.5, choosing "Continue with OpenBot
+  by CopilotKit" in OpenBot Desktop stopped at once with `[query.returnTo] Too big: expected string
+  to have <=2048 characters`. Desktop asks for every permission the server offers, and the artifact
+  permissions 1.2.5 added took the address it returns to past that limit. A return address that long
+  now stays on the server for up to an hour while the person signs in, and is used once, so the
+  sign-in goes through with any number of permissions. It is checked as a return before it is kept
+  and again when the person comes back, as before. Desktop needs no update. The web app and the phone
+  app were never affected.
+- **A refused hosted sign-in is logged.** It writes `hosted-sign-in-refused`, with the step and the
+  reason but never the value sent, and counts on `/metrics` as `openbot.hosted_sign_in.refusals`.
+
 ## 1.2.6
 
 **Before upgrading.**
