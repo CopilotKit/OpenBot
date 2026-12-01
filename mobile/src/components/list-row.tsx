@@ -76,7 +76,7 @@ export function ListRow({
 /**
  * A row of a list of settings, edge to edge as `ListRow` is but shorter, as the phone's own Settings and the web
  * app's settings list are drawn: the part's glyph, its name, what it is set to now when that says something (the
- * organization worked in), and a chevron. A row that acts where it is (Sign out) has no chevron, and one that
+ * organization worked in) under it, and a chevron. A row that acts where it is (Sign out) has no chevron, and one that
  * can't be taken back is in the scheme's red.
  */
 export function SettingRow({
@@ -91,7 +91,7 @@ export function SettingRow({
 }: {
   icon: TablerIcon;
   title: string;
-  /** What the part is set to now, quiet, before the chevron. */
+  /** What the part is set to now, small and quiet under its name. */
   value?: string;
   onPress: () => void;
   tone?: "default" | "danger";
@@ -118,18 +118,20 @@ export function SettingRow({
           strokeWidth={1.75}
           color={danger ? "accent-danger" : "accent-foreground"}
         />
-        <Text
-          tone={danger ? "danger" : "default"}
-          numberOfLines={1}
-          className="flex-1 text-base"
-        >
-          {title}
-        </Text>
-        {value ? (
-          <Text tone="muted" numberOfLines={1} className="max-w-[45%]">
-            {value}
+        <View className="flex-1">
+          <Text
+            tone={danger ? "danger" : "default"}
+            numberOfLines={1}
+            className="text-base"
+          >
+            {title}
           </Text>
-        ) : null}
+          {value ? (
+            <Text tone="muted" numberOfLines={1} className="text-sm leading-5">
+              {value}
+            </Text>
+          ) : null}
+        </View>
         {chevron ? (
           <Icon icon={IconChevronRight} size={16} color="accent-muted" />
         ) : null}
