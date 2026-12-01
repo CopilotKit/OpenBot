@@ -1,127 +1,116 @@
-import { router, useFocusEffect } from "expo-router";
-import { Button } from "heroui-native/button";
+import { type Href, router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
-import { ActivityIndicator, Alert, View } from "react-native";
-import { useCSSVariable } from "uniwind";
-import {
-  chooseOrganization,
-  ME,
-  organizationChoices,
-  rereadOrganizations,
-} from "../../../src/api";
-import { removeOrganizationMember } from "../../../src/api/generated/organizations/organizations";
+import { View } from "react-native";
+import { organizationChoices } from "../../../src/api";
 import { getAccountDeletion } from "../../../src/api/generated/people/people";
 import { authClient, serverUrl } from "../../../src/auth";
 import {
-  Icon,
-  ListRow,
-  Monogram,
+  ListHeading,
   Notice,
   PersonAvatar,
   ScrollScreen,
-  type SwipeAction,
-  SwipeRow,
+  SettingRow,
   Text,
 } from "../../../src/components";
-import { IconCheck, IconLogout, IconTrash } from "../../../src/icons";
+import {
+  IconBell,
+  IconBook,
+  IconBrain,
+  IconBuilding,
+  IconChecks,
+  IconClock,
+  IconLogout,
+  IconPlug,
+  IconSettings,
+  IconSparkles,
+  IconTrash,
+  type TablerIcon,
+} from "../../../src/icons";
 import { unregisterPush } from "../../../src/notifications";
-import { type ListedOrganization, wayOut } from "../../../src/organization";
 import { useLoad } from "../../../src/use-load";
 
+/** A part of Account's list: its glyph, its name, and the screen it opens over the tabs. */
+type Part = { icon: TablerIcon; title: string; href: Href };
+
+/** What is the person's own, as the web app's settings group it under "You". Organization follows, from the list. */
+const YOU: Part[] = [
+  { icon: IconSettings, title: "General", href: "/general" },
+  { icon: IconBell, title: "Notifications", href: "/notification-settings" },
+];
+
+/** What every one of the person's Bots works with, as the web app's settings group it under "Every Bot". */
+const EVERY_BOT: Part[] = [
+  { icon: IconSparkles, title: "AI providers", href: "/setup/ai" },
+  { icon: IconChecks, title: "Approvals", href: "/rules" },
+  { icon: IconClock, title: "Routines", href: "/routines" },
+  { icon: IconBrain, title: "Memory", href: "/memory" },
+  { icon: IconBook, title: "Skills", href: "/skills" },
+  { icon: IconPlug, title: "Connections", href: "/connections" },
+];
+
 /**
- * Your account, a tab of its own: who is signed in, the organizations they can work in, and the two ways out.
+ * Your account, a tab of its own, and everything a person sets: the web app's settings, as the phone's own
+ * Settings draws a list. Who is signed in heads it. Under them, in two groups, what is theirs (General,
+ * Notifications, the organization they work in) and what every one of their Bots works with (AI providers,
+ * Approvals, Routines, Memory, Skills, Connections), each a row that opens its screen. Sign out and Delete account
+ * are the last rows, in red, and which OpenBot this is under them.
  *
- * Everything starts on one line down the screen, as the other tabs' lists do, with no cards. Who is signed in
- * is the first row. An organization is a row with its letter, and the one worked in has the tick: a tap works
- * in another, and a swipe to the left is the way out of one (src/organization.ts), where its owner deletes it,
- * anybody else leaves it, and the person's own has none. Sign out and Delete account are the two buttons at
- * the foot, the second in the quieter red of what can't be taken back, and which OpenBot this is under them.
- * Notifications are in More (app/approvals.tsx).
+ * What only a computer has (the computer itself, the setup checklist, troubleshooting logs) and an admin's
+ * consoles stay on the web app.
  */
 export default function Account() {
   const { data: session } = authClient.useSession();
-  const muted = useCSSVariable("--color-muted") as string | undefined;
-  const [busy, setBusy] = useState("");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const loadOrganizations = useCallback(() => organizationChoices(), []);
-  // The person's own list, whichever organization they work in: it stays on screen while it is read again.
+  // The organization worked in, said on its row; it stays on screen while it is read again.
   const organizations = useLoad(loadOrganizations, Boolean(session), {
     keep: true,
   });
   // Deleting the account is offered where this OpenBot has it: one that answers where the deletion stands.
-  // The person's own too, so the button stays while it is read again.
   const loadDeletion = useCallback(() => getAccountDeletion(), []);
   const deletion = useLoad(loadDeletion, Boolean(session), { keep: true });
-  // Read again each time the tab comes back: an organization deleted in the sheet over it is gone from the list.
+  // Read again each time the tab comes back: the organization may have changed on the screen over it.
   const rereadList = organizations.refresh;
   useFocusEffect(
     useCallback(() => {
       void rereadList();
     }, [rereadList]),
   );
-  async function act(name: string, work: () => Promise<unknown>) {
-    setBusy(name);
+  async function signOut() {
+    setBusy(true);
     setError("");
     try {
-      await work();
+      await unregisterPush();
+      await authClient.signOut();
     } catch (failure) {
       setError(
         failure instanceof Error
           ? failure.message
-          : "Couldn't do that. Try again.",
+          : "Couldn't sign out. Try again.",
       );
     } finally {
-      setBusy("");
+      setBusy(false);
     }
-  }
-  /** What a row offers when it is swiped: the way out of that organization, asked about before it is done. */
-  function swipe(organization: ListedOrganization): SwipeAction | undefined {
-    const name = organization.name ?? organization.id;
-    const way = wayOut(organization);
-    if (way === "delete")
-      return {
-        label: `Delete ${name}`,
-        icon: IconTrash,
-        tone: "danger",
-        // The sheet says what goes with it, and waits for its name to be typed.
-        onPress: () =>
-          router.push({
-            pathname: "/delete-organization",
-            params: { id: organization.id, name },
-          }),
-      };
-    if (way === "leave")
-      return {
-        label: `Leave ${name}`,
-        icon: IconLogout,
-        onPress: () =>
-          Alert.alert(
-            `Leave ${name}?`,
-            "You stop being a member. What you made there stays there.",
-            [
-              { text: "Cancel", style: "cancel" },
-              {
-                text: "Leave",
-                style: "destructive",
-                onPress: () =>
-                  void act(organization.id, async () => {
-                    await removeOrganizationMember(organization.id, ME);
-                    await rereadOrganizations();
-                    await organizations.refresh();
-                  }),
-              },
-            ],
-          ),
-      };
-    return undefined;
   }
   const person = session?.user.name || session?.user.email || "";
   const listed = organizations.data?.organizations ?? [];
+  const current = listed.find(
+    (organization) => organization.id === organizations.data?.currentId,
+  );
+  const row = (part: Part) => (
+    <SettingRow
+      key={part.title}
+      icon={part.icon}
+      title={part.title}
+      onPress={() => router.push(part.href)}
+    />
+  );
   // The OpenBot this phone is signed in to, as its address reads without the scheme.
   const server = serverUrl.replace(/^https?:\/\//, "").replace(/\/$/, "");
   return (
     <ScrollScreen className="gap-0 px-0 pt-5">
-      <View className="flex-row items-center gap-4 px-4">
+      <View className="flex-row items-center gap-4 px-4 pb-2">
         <PersonAvatar name={person} size={60} />
         <View className="flex-1 gap-0.5">
           <Text variant="heading" numberOfLines={1} className="text-xl">
@@ -134,93 +123,45 @@ export default function Account() {
           ) : null}
         </View>
       </View>
-      {error || organizations.error ? (
-        <View className="px-4 pt-5">
-          <Notice message={error || organizations.error} />
+      {error ? (
+        <View className="px-4 pt-4">
+          <Notice message={error} />
         </View>
       ) : null}
+      <ListHeading>You</ListHeading>
+      {YOU.map(row)}
       {listed.length > 0 ? (
-        <>
-          <Text
-            variant="caption"
-            tone="muted"
-            accessibilityRole="header"
-            className="px-4 pt-8 pb-1.5 font-medium"
-          >
-            {listed.length > 1 ? "Organizations" : "Organization"}
-          </Text>
-          {listed.map((organization) => {
-            const current = organization.id === organizations.data?.currentId;
-            const name = organization.name ?? organization.id;
-            return (
-              <SwipeRow
-                key={organization.id}
-                action={swipe(organization)}
-                disabled={Boolean(busy)}
-              >
-                <ListRow
-                  leading={<Monogram name={name} />}
-                  title={name}
-                  accessibilityLabel={
-                    current ? `${name}, you're working here` : `Work in ${name}`
-                  }
-                  accessibilityState={{
-                    selected: current,
-                    busy: busy === organization.id,
-                  }}
-                  trailing={
-                    busy === organization.id ? (
-                      <ActivityIndicator color={muted} />
-                    ) : current ? (
-                      <Icon icon={IconCheck} size={20} />
-                    ) : undefined
-                  }
-                  disabled={Boolean(busy)}
-                  onPress={
-                    current
-                      ? undefined
-                      : () =>
-                          void act(organization.id, async () => {
-                            await chooseOrganization(organization.id);
-                            await organizations.refresh();
-                            // Anything open over the tabs is the other organization's. Nothing is
-                            // open when Account is a tab, and there is then nothing to dismiss.
-                            if (router.canDismiss()) router.dismissAll();
-                            router.replace("/");
-                          })
-                  }
-                />
-              </SwipeRow>
-            );
-          })}
-        </>
+        <SettingRow
+          icon={IconBuilding}
+          title={listed.length > 1 ? "Organizations" : "Organization"}
+          value={current?.name ?? undefined}
+          onPress={() => router.push("/organizations")}
+        />
       ) : null}
-      <View className="gap-2.5 px-4 pt-8">
-        <Button
-          variant="secondary"
-          isDisabled={Boolean(busy)}
-          onPress={() =>
-            void act("sign-out", async () => {
-              await unregisterPush();
-              await authClient.signOut();
-            })
-          }
-        >
-          {busy === "sign-out" ? "Signing out…" : "Sign out"}
-        </Button>
+      <ListHeading>Every Bot</ListHeading>
+      {EVERY_BOT.map(row)}
+      <View className="pt-7">
+        <SettingRow
+          icon={IconLogout}
+          title={busy ? "Signing out…" : "Sign out"}
+          tone="danger"
+          chevron={false}
+          disabled={busy}
+          onPress={() => void signOut()}
+        />
         {deletion.data ? (
-          <Button
-            variant="danger-soft"
-            isDisabled={Boolean(busy)}
+          <SettingRow
+            icon={IconTrash}
+            title="Delete account"
+            tone="danger"
+            disabled={busy}
             onPress={() => router.push("/delete-account")}
-          >
-            Delete account
-          </Button>
+          />
         ) : null}
-        <Text variant="caption" tone="muted" className="pt-1.5 text-center">
-          {`Signed in to ${server}`}
-        </Text>
       </View>
+      <Text variant="caption" tone="muted" className="pt-6 text-center">
+        {`Signed in to ${server}`}
+      </Text>
     </ScrollScreen>
   );
 }

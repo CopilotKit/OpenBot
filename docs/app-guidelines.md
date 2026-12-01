@@ -229,32 +229,31 @@ Native's, and builds its own only when neither fits. The development build shows
   Welcome, or swells and fades into a signed-in screen. Nothing else draws a loading screen of its
   own while the app opens.
 - **The tabs** are the signed-in app's four, in the platform's tab bar, as icons with no words:
-  Chats, Bots (OpenBot's orb as a flat glyph), your Account, and More (Routines, Notifications,
-  Memory, Skills and Connections). More's badge counts what waits on the person, which
-  Notifications lists. Each tab is a stack of its own with the native header, its title at the
-  start of the bar. A conversation, a Bot and everything else opened from a tab open in the app's
-  stack over the tabs, so the tab bar steps aside and the message box has the bottom to itself.
-- **More is a menu.** The bar's last button opens a small menu above the bar, over the tab the
-  person is on, and what is picked opens in the app's stack. A tab that only held a list of five
-  links cost a screen and a second tap. On Android it is Material's own menu
-  (`mobile/src/more-menu.android.tsx`), as one surface with a line between its two parts:
-  Material's grouped menu draws two surfaces, and one casts its shadow onto the other. On iOS it is drawn by the app with the phone's own glass
-  and SF Symbols (`mobile/src/more-menu.tsx`), because iOS's own menu (`@expo/ui`'s `Menu`) always
-  opens over the button that opens it, so it covered the tab bar, and can't be hung from anything
-  else. Both read `mobile/src/more-items.ts`, and so does More as a screen, which opens where a
-  press reaches the tab itself.
-- **Notifications is one place**, in More: the phone's switch for them, and under it everything
-  that waits on the person, by kind: approvals and questions from their Bots, what the Bots'
-  check-ins found, and the tasks that wait. It was the approval inbox and the Needs you tab. The
-  address `needs-you`, which a ping's notification opens, goes there.
-- **A tab's own list runs to the screen's edges, with no card** (`ListRow`): Chats, Bots, and your
-  Account, where an organization is a row with its letter and the one worked in has the tick. A
+  Chats, Bots (OpenBot's orb as a flat glyph), Notifications, and your Account. Notifications'
+  badge counts what waits on the person there. Each tab is a stack of its own with the native
+  header, its title at the start of the bar. A conversation, a Bot and everything else opened from
+  a tab open in the app's stack over the tabs, so the tab bar steps aside and the message box has
+  the bottom to itself.
+- **Account is the settings list.** Under who is signed in, two groups of rows (`SettingRow`), as
+  the web app's settings group them: "You" (General, Notifications, Organization) and "Every Bot"
+  (AI providers, Approvals, Routines, Memory, Skills, Connections). Each row opens its screen in
+  the app's stack. Sign out and Delete account are the last rows, in red. What only a computer has
+  (the computer, the setup checklist, troubleshooting logs) and an admin's consoles stay on the web
+  app.
+- **Notifications is one place**, a tab: everything that waits on the person, by kind: approvals
+  and questions from their Bots, what the Bots' check-ins found, and the tasks that wait. While
+  this phone isn't told, its switch is the first row; once it is, the switch goes. Which kinds go
+  where is Account, Notifications. The address `needs-you`, which a ping's notification opens,
+  goes there.
+- **A tab's own list runs to the screen's edges, with no card** (`ListRow`): Chats, Bots,
+  Notifications, and Organizations, where an organization is a row with its letter and the one
+  worked in has the tick. A
   card of rows with hairlines and icon tiles (`Rows`) is for a page of settings opened from one.
   What a row is about shows in its shape: a person is a circle, a Bot its orb, an organization a
   rounded square with its letter.
 - **A row's own action is a swipe** (`SwipeRow`): the row slides left and one button, its glyph
   alone, is in the room it leaves, as in the phone's own lists. A swipe alone never does it, and what deletes still asks
-  first. An organization on Account swipes for Delete (its owner) or Leave (anybody else).
+  first. An organization swipes for Delete (its owner) or Leave (anybody else).
 - **An empty list says so in the middle of the screen** (`EmptyState`): a glyph, its name, a line or
   two, and one button when the way on is right there. No box around it. A page (`ScrollScreen`) and a
   tab's list (`ScreenList`) are as tall as what the bars leave, so it centers in what the person

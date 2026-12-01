@@ -40,11 +40,7 @@ import {
   Toggle,
 } from "../src/components";
 import { IconBell } from "../src/icons";
-import {
-  pushTurnedOn,
-  registerPush,
-  unregisterPush,
-} from "../src/notifications";
+import { pushTurnedOn, registerPush } from "../src/notifications";
 import { waitingTasks } from "../src/tasks";
 import { useAction } from "../src/use-action";
 import { useLoad } from "../src/use-load";
@@ -65,8 +61,9 @@ function Kind({ children }: { children: string }) {
 }
 
 /**
- * Notifications: whether this phone is told, and everything that waits on the person. The phone's own switch
- * is the first row. Under it, by kind: what the person's Bots want to do and asked first about, each with only
+ * Notifications: everything that waits on the person, and the switch that has this phone told. The switch is the
+ * first row while this phone isn't told, and goes once it is: it is there to be turned on, and a phone turns its
+ * notifications off in its own settings. Under it, by kind: what the person's Bots want to do and asked first about, each with only
  * the answers the server takes, and the questions they asked; what the Bots' check-ins found that the person
  * hasn't started or hidden; and the tasks started from those that wait on the person. Each is a row like a
  * chat's, under its Bot's orb. A notification opens it, at the approval or question it is about, which is
@@ -78,25 +75,29 @@ export default function ApprovalsScreen() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [pushOn, setPushOn] = useState(false);
+  // Undefined until this phone has said, so the switch doesn't show for a moment on a phone that is told.
+  const [pushOn, setPushOn] = useState<boolean>();
+  const [turningOn, setTurningOn] = useState(false);
   // Said as it is on this phone, not as it was before the app last started.
   useEffect(() => {
     void pushTurnedOn()
       .then(setPushOn)
       .catch(() => {});
   }, []);
-  /** The switch moves at once, and goes back if the phone or OpenBot refuses. */
-  function setNotifications(on: boolean) {
-    setPushOn(on);
+  /** The switch moves at once; the row goes once the phone and OpenBot have it, and the switch goes back if not. */
+  function turnOnNotifications() {
+    setTurningOn(true);
     setError("");
-    void (on ? registerPush() : unregisterPush()).catch((failure) => {
-      setPushOn(!on);
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Couldn't change notifications. Try again.",
-      );
-    });
+    void registerPush()
+      .then(() => setPushOn(true))
+      .catch((failure) =>
+        setError(
+          failure instanceof Error
+            ? failure.message
+            : "Couldn't turn on notifications. Try again.",
+        ),
+      )
+      .finally(() => setTurningOn(false));
   }
   const load = useCallback(() => loadApprovalInbox(), []);
   const inbox = useLoad(load, Boolean(session));
@@ -126,7 +127,7 @@ export default function ApprovalsScreen() {
   const botName = (id: string) => bots.data?.find((bot) => bot.id === id)?.name;
   const botSeed = (id: string) =>
     bots.data?.find((bot) => bot.id === id)?.avatarSeed || id;
-  // More's badge follows what this screen lists, once every part of it has been read.
+  // The tab's badge follows what this screen lists, once every part of it has been read.
   const listed =
     inbox.data && items.data && tasks.data
       ? inbox.data.requests.filter((request) => request.status === "pending")
@@ -205,22 +206,22 @@ export default function ApprovalsScreen() {
           <Notice message={problem} />
         </View>
       ) : null}
-      <ListRow
-        leading={<RowGlyph icon={IconBell} />}
-        title="Allow notifications"
-        description={
-          pushOn
-            ? "Bots tell you when they finish or need you."
-            : "Get told when a Bot finishes or needs you."
-        }
-        trailing={
-          <Toggle
-            value={pushOn}
-            onValueChange={setNotifications}
-            label="Allow notifications"
-          />
-        }
-      />
+      {pushOn === false ? (
+        <ListRow
+          leading={<RowGlyph icon={IconBell} />}
+          title="Allow notifications"
+          description="Get told when a Bot finishes or needs you."
+          trailing={
+            <Toggle
+              value={turningOn}
+              onValueChange={(on) => {
+                if (on && !turningOn) turnOnNotifications();
+              }}
+              label="Allow notifications"
+            />
+          }
+        />
+      ) : null}
       {asked ? <Kind>Approvals and questions</Kind> : null}
       {pending?.map((request, index) => {
         // In the web card's words: what the Bot wants to do, why it asks, and what would change.
