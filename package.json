@@ -1,6 +1,6 @@
 {
   "name": "openbot",
-  "version": "1.2.3",
+  "version": "1.2.5",
   "license": "MIT",
   "private": true,
   "packageManager": "bun@1.4.3",
@@ -25,6 +25,7 @@
     "api:generate": "bun run api:bundle && orval --config app/orval.config.ts && orval --config mobile/orval.config.ts && orval --config extension/orval.config.ts",
     "api:live:diff": "bun api/asyncapi-diff.ts",
     "tokens:generate": "bun tokens/generate.ts",
+    "artifacts:kit": "bun app/scripts/build-artifacts-kit.ts",
     "test:ci": "bun scripts/test-ci.ts",
     "pretest": "bun run generate:app-config",
     "test:smoke": "OPENBOT_SMOKE=1 bun test tests/smoke",
@@ -40,6 +41,7 @@
     "@noble/curves": "2.4.0",
     "@redocly/cli": "2.72.1",
     "@types/bun": "^1.3.3",
+    "esbuild": "0.28.2",
     "orval": "8.45.0",
     "roughjs": "^4.6.6",
     "typescript": "^5.9.3",

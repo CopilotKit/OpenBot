@@ -5,6 +5,7 @@ import {
   SEND_FILE_TOOL,
   SEND_FILE_TOOL_DESCRIPTION,
 } from "@openbot/shared/send-file";
+import { useContext } from "react";
 import { z } from "zod";
 import { SentFileCard } from "@/components/channels/sent-file-card";
 import { ToolLine } from "@/components/channels/tool-line";
@@ -15,6 +16,7 @@ import {
   STILL_STARTING_DETAIL,
   TerminalStep,
 } from "@/components/computer/terminal-block";
+import { TurnInFlightContext } from "@/components/gallery/streaming";
 import { reportBotDecline } from "@/lib/api/generated/bots/bots";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { noteBrowsed, readOutcome } from "@/lib/computers/activity";
@@ -73,6 +75,29 @@ async function waitForSecret(
     await new Promise((resolve) => setTimeout(resolve, WAIT_POLL_MS));
   }
   return "gave up";
+}
+
+/**
+ * A command's line, running only while its turn is. The SDK's status says `inProgress` for any call
+ * with no answer, so a command whose turn the person stopped read "Running a command" for good; with
+ * its turn over and no answer, it was stopped under way (`commandCall`).
+ */
+function CommandLine({
+  computerId,
+  command,
+  result,
+}: {
+  computerId: string | undefined;
+  command: unknown;
+  result: string | undefined;
+}) {
+  const live = useContext(TurnInFlightContext);
+  return (
+    <TerminalStep
+      computerId={computerId}
+      {...commandCall(command, result, live)}
+    />
+  );
 }
 
 /** What a computer tool's render can read back out of its own result. */
@@ -858,10 +883,15 @@ export function ComputerTools() {
       "same ones the file tools see. Commands run in bash, so pipes and && work. Long output is " +
       "truncated from the start, and a command that runs too long is stopped. " +
       "Installed: Python 3 (`python3`) with pip, openpyxl, pandas, python-docx, python-pptx, " +
-      "matplotlib, pypdf, pdfplumber and reportlab; Node.js and Bun; curl, unzip and the usual " +
-      "Linux tools. There is no LibreOffice, so nothing here calculates spreadsheet formulas: " +
-      "write them with openpyxl and Excel or Google Sheets calculates them when the file is " +
-      "opened. `pip install <package>` adds a Python package. " +
+      "XlsxWriter, matplotlib, pypdf, pdfplumber and reportlab; Node.js and Bun with pptxgenjs, " +
+      "docx and playwright, which a script loads from any directory with require or import, no " +
+      "npm install needed; LibreOffice (`soffice`); curl, unzip and the usual Linux tools. For a " +
+      "real file: .xlsx with XlsxWriter or openpyxl, .pptx with pptxgenjs or python-pptx, .docx " +
+      "with docx or python-docx, and a PDF or PNG of a web page with Playwright, launched as " +
+      '`chromium.launch({ channel: "chromium" })` because that is the installed browser; never ' +
+      "run `playwright install`. Check a file you made by opening it again with the library that " +
+      "reads it, or with `soffice --headless --convert-to pdf <file>`, which also calculates its " +
+      "formulas. `pip install <package>` adds a Python package. " +
       "For package installation, check `id -u` first. As root (0), use " +
       "`apt-get update && apt-get install -y <package>` directly; otherwise use " +
       "`sudo openbot-apt update && sudo openbot-apt install <package>`, which takes package " +
@@ -899,10 +929,11 @@ export function ComputerTools() {
      * holding somebody's logins, so what it printed is always reachable here rather than taken on
      * the model's word. Beside other steps it is one row of their folded line (`ToolActivity`).
      */
-    render: ({ args, result, status }) => (
-      <TerminalStep
+    render: ({ args, result }) => (
+      <CommandLine
+        command={args?.command}
         computerId={bot.current}
-        {...commandCall(args?.command, result, status !== "complete")}
+        result={result}
       />
     ),
   });

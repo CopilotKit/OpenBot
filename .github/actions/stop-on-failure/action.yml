@@ -1,0 +1,35 @@
+name: Stop on failure
+description: >-
+  Marks this run as failed, so Stop on failure (ci-stop.yml, scripts/ci-stop.ts) cancels the rest of
+  it at once, and from CI the pull request's other checks too. A job's last step, with `if: failure()`.
+
+# Only on a pull request from this repository: the one run Stop on failure watches. A fork's token
+# cannot cancel anything, and a merge group, a push to main, a schedule and the release's own call
+# of these checks (whose event is the release's push) run everything, as they always have.
+#
+# Why a mark and not `gh run cancel` here: cancelling needs `actions: write`, and the release calls
+# CI granting `actions: read`. A called job cannot ask for more than its caller grants, so a job here
+# that asked for it would stop the release's call of CI from starting. An artifact needs no grant.
+#
+# Why an action and not a `run:` step: the upstream upgrade (scripts/integrate-upstream.ts) runs
+# the `run` steps of ci.yml's `static` and `test` jobs as written and refuses one with a condition.
+# It skips a `uses` step.
+
+runs:
+  using: composite
+  steps:
+    - if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      shell: bash
+      env:
+        JOB: ${{ github.job }}
+      run: |
+        mkdir -p "$RUNNER_TEMP/stop-on-failure"
+        printf '%s\n' "$JOB" > "$RUNNER_TEMP/stop-on-failure/job.txt"
+    # The name is scripts/ci-stop.ts's STOP_ARTIFACT. Several failing jobs write the same one.
+    - if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: stop-on-failure
+        path: ${{ runner.temp }}/stop-on-failure
+        overwrite: true
+        retention-days: 1

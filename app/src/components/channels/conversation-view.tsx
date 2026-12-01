@@ -63,6 +63,7 @@ export function ConversationView({
   queueWhileBusy = false,
   restoring = false,
   readOnly = false,
+  kept = false,
   intro,
   starterSuggestions,
   onSubmit,
@@ -151,6 +152,11 @@ export function ConversationView({
    * `ChatTranscript`.
    */
   readOnly?: boolean;
+  /**
+   * The messages are what this conversation showed the last time it was open, drawn while its history
+   * is read again (`lib/copilot/kept-transcripts.ts`). They do not slide in; see `ChatTranscript`.
+   */
+  kept?: boolean;
   /**
    * The top of the conversation, drawn above the first message and scrolled away with it. Only
    * where Bots are orbs (`useBotLook`); elsewhere the transcript starts at its first message.
@@ -568,6 +574,7 @@ export function ConversationView({
           queued={queued}
           restoring={restoring}
           readOnly={readOnly}
+          kept={kept}
           {...(stopped ? { stopped } : {})}
           {...(refusals ? { refusals } : {})}
           {...((stopped || refusals) && stoppedNotice ? { stoppedNotice } : {})}

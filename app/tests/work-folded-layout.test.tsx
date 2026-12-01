@@ -191,7 +191,7 @@ const WINDOWS: Window[] = [
 ];
 
 /** The line that folds the whole run of the Bot's work, by what it says. */
-const WORK_LINE = "Browsed dev.to, ran 3 commands and used Gmail";
+const WORK_LINE = "Worked through 7 steps";
 
 describe.skipIf(!asked)("a Bot's work in a conversation", () => {
   for (const engine of engines)

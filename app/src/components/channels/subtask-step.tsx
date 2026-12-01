@@ -4,6 +4,7 @@ import { humanise, readToolName } from "@openbot/shared/tool-name";
 import { useQuery } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 import { TurnInFlightContext } from "@/components/gallery/streaming";
+import { IconChevronRight } from "@/components/icons";
 import { subagentStepsQueryOptions } from "@/lib/subagents/queries";
 import { toVisibleChatItems, type VisibleChatItem } from "./chat-messages";
 import {
@@ -90,11 +91,12 @@ export function SubtaskStep({
         onToggle={(event) => setOpen(event.currentTarget.open)}
       >
         <summary className="flex cursor-pointer list-none items-center gap-1.5">
+          {/* The chevron every line that opens wears (`ToolLine`). */}
           <span
             aria-hidden
-            className="tool-line-chevron shrink-0 text-xs text-muted-foreground transition-transform"
+            className="tool-line-chevron shrink-0 text-muted-foreground motion-safe:transition-transform"
           >
-            ▸
+            <IconChevronRight className="size-3.5" />
           </span>
           <span className="flex min-w-0 items-center gap-2">
             <StepIcon kind="subtask" />

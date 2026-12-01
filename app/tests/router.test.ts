@@ -1,10 +1,13 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { router } from "../src/router";
 import {
   routeBuildRollupOutputOptions,
   routeCodeSplittingOptions,
   selectedRouteSplitBehavior,
   selectOpenBotManualChunk,
+  shareZodSettings,
 } from "../vite.config";
 
 test("provides the generated index route", () => {
@@ -96,6 +99,66 @@ test("does not manually chunk lazy content or dependencies", () => {
       "/repo/node_modules/.bun/react-dom@19.2.0/node_modules/react-dom/client.js",
     ),
   ).toBeUndefined();
+});
+
+test("puts Trusted Types' policies, what they import and Vite's helpers in a chunk of their own", () => {
+  const trustedTypes = "/repo/app/src/lib/trusted-types.ts";
+  const importedBy = (...importers: string[]) => ({
+    getModuleInfo: () => ({ importers }),
+  });
+  expect(selectOpenBotManualChunk(trustedTypes)).toBe("trusted-types");
+  expect(
+    selectOpenBotManualChunk(
+      "/repo/node_modules/.bun/dompurify@3.5.0/node_modules/dompurify/dist/purify.es.mjs",
+      importedBy(
+        trustedTypes,
+        "/repo/app/src/components/artifacts/kinds/sanitize.ts",
+      ),
+    ),
+  ).toBe("trusted-types");
+  expect(selectOpenBotManualChunk("\0vite/preload-helper.js")).toBe(
+    "trusted-types",
+  );
+  expect(selectOpenBotManualChunk("\0vite/modulepreload-polyfill.js")).toBe(
+    "trusted-types",
+  );
+  // Another copy of DOMPurify, which the policies don't import, stays where the bundler puts it.
+  expect(
+    selectOpenBotManualChunk(
+      "/repo/node_modules/.bun/dompurify@3.4.14/node_modules/dompurify/dist/purify.es.mjs",
+      importedBy(
+        "/repo/node_modules/.bun/mermaid@11.17.1/node_modules/mermaid/dist/mermaid.core.mjs",
+      ),
+    ),
+  ).toBeUndefined();
+});
+
+test("makes a Zod copy with settings of its own read the shared ones, and leaves the rest", () => {
+  // Every copy of Zod installed, as the build finds them.
+  const store = join(import.meta.dir, "..", "..", "node_modules", ".bun");
+  const copies = [
+    ...new Bun.Glob("zod@*/node_modules/zod/v4/core/core.js").scanSync(store),
+  ].map((file) => join(store, file));
+  const major = (file: string) =>
+    Number(/zod@(\d+)\./.exec(file)?.[1] ?? Number.NaN);
+  const older = copies.filter((file) => major(file) === 3);
+  const newer = copies.filter((file) => major(file) >= 4);
+  expect(older.length).toBeGreaterThan(0);
+  expect(newer.length).toBeGreaterThan(0);
+  for (const file of older) {
+    const shared = shareZodSettings(readFileSync(file, "utf8"), file);
+    expect(shared).toContain(
+      "export const globalConfig = (globalThis.__zod_globalConfig ??= {});",
+    );
+    expect(shared).not.toContain("export const globalConfig = {};");
+  }
+  // Zod 4.4 and later share them already.
+  for (const file of newer)
+    expect(shareZodSettings(readFileSync(file, "utf8"), file)).toBeNull();
+  // Only Zod's own file.
+  expect(
+    shareZodSettings("export const globalConfig = {};", "/repo/app/src/x.ts"),
+  ).toBeNull();
 });
 
 test("preloads on intent and leaves freshness to the query cache", () => {

@@ -6,6 +6,11 @@ import {
 } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
+import {
+  deliverArtifactActivity,
+  parseArtifactActivity,
+  resyncArtifacts,
+} from "@/lib/artifacts/activity";
 import { HELD_OUT_NOW, holdOut, SSO_REQUIRED_CLOSE } from "@/lib/auth/held-out";
 import { CAPABILITIES } from "@/lib/client";
 import { nudgeMoment } from "@/lib/notices";
@@ -407,7 +412,9 @@ function readAgainWhenLanded(queryClient: QueryClient, query: Query): void {
 function readTasksOfConversation(queryClient: QueryClient, channelId: string) {
   const cache = queryClient.getQueryCache();
   for (const query of cache.findAll({ queryKey: taskKeys.ones })) {
-    const card = query.state.data as BotTask | undefined;
+    const card = query.state.data as BotTask | null | undefined;
+    // A task this OpenBot has no such task for (`taskQueryOptions`) is never asked about again.
+    if (card === null) continue;
     // A task with no conversation that asked for it (a check-in's) is read on any change, as before.
     if (
       card?.originChannelId &&
@@ -646,6 +653,8 @@ export function useChannelEvents() {
          * let go of: the read below is the best word there is. This tab's own turns stay held.
          */
         forgetHeardBusy();
+        // An artifact open on screen reads its comments and viewers again, as the roster does.
+        resyncArtifacts();
         // Recover events missed while the socket was disconnected.
         void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
         void queryClient.invalidateQueries({ queryKey: channelKeys.details() });
@@ -653,12 +662,22 @@ export function useChannelEvents() {
       };
 
       socket.onmessage = (message) => {
+        /*
+         * What changed on an artifact this person has open (lib/artifacts/activity.ts): its own
+         * listeners take it, and the roster never sees it. It names no conversation.
+         */
+        const artifact = parseArtifactActivity(message.data);
+        if (artifact) {
+          deliverArtifactActivity(artifact);
+          return;
+        }
         const parsed = parseChannelSocketMessage(message.data);
         if (!parsed) return;
 
         // Refetch rather than patch: there is no delta to apply. Checked before anything reads
         // `channelId`, because this message has none.
         if (isResync(parsed)) {
+          resyncArtifacts();
           void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
           void queryClient.invalidateQueries({
             queryKey: channelKeys.details(),

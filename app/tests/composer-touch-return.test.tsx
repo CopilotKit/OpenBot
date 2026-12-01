@@ -19,6 +19,9 @@ import { test } from "./renderer-crash";
  * character an input method is composing never sends; WebKit sends that one after
  * `compositionend` with the key code 229, and it used to send the message on a Mac.
  *
+ * Once a message is sent on a phone, the box lets go of the caret, so the keyboard drops and the
+ * person can watch the answer. A computer keeps the caret in the box, to type the next one.
+ *
  * Drawn in a real browser with a phone's touch screen (an iPhone's in WebKit, an Android phone's in
  * Chromium) and with a computer's mouse, because whether a finger is the only pointer is the
  * browser's to say. The composer is the real component, bundled from the fixture beside this file,
@@ -28,7 +31,8 @@ import { test } from "./renderer-crash";
  *
  * Chromium by default. OPENBOT_APP_ENGINES=chromium,webkit adds WebKit. With
  * OPENBOT_APP_SHOTS=<dir> each box is saved, holding two lines, as
- * composer-touch-return-<engine>-<device>-<layout>.png.
+ * composer-touch-return-<engine>-<device>-<layout>.png, and the phone's box before and after a
+ * send as composer-dismiss-keyboard-<engine>-phone-<layout>-<before|after>.png.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
@@ -165,6 +169,9 @@ const editor = (page: Page) => page.getByRole("textbox", { name: "Message" });
 const sent = (page: Page) => page.evaluate(() => window.sent);
 const typed = (page: Page) =>
   editor(page).evaluate((box) => (box as HTMLElement).innerText);
+/** The caret is in the box: on a phone, what keeps its keyboard up. */
+const focused = (page: Page) =>
+  editor(page).evaluate((box) => box.contains(document.activeElement));
 
 /** Tapped on a touch screen, clicked with a mouse. */
 async function press(page: Page, device: "phone" | "computer", name: string) {
@@ -220,6 +227,69 @@ describe.skipIf(!asked)("Return in the message box", () => {
           await settle(page);
           expect(await sent(page)).toEqual(["Pick up milk\nand eggs"]);
           expect((await typed(page)).trim()).toBe("");
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      test(`on a phone Send lets go of the box, so the keyboard drops, in ${engine} (${layout})`, async () => {
+        const page = await open(engine, "phone", layout);
+        try {
+          await focus(page, "phone");
+          await page.keyboard.type("What's on today?");
+          expect(await focused(page)).toBe(true);
+          if (shots) {
+            mkdirSync(shots, { recursive: true });
+            await page.screenshot({
+              path: join(
+                shots,
+                `composer-dismiss-keyboard-${engine}-phone-${layout}-before.png`,
+              ),
+            });
+          }
+
+          await press(page, "phone", "Send message");
+          await page.waitForFunction(() => window.sent.length === 1);
+          // Past the point where a finished send puts the caret back on a computer.
+          await settle(page);
+          if (shots) {
+            await page.screenshot({
+              path: join(
+                shots,
+                `composer-dismiss-keyboard-${engine}-phone-${layout}-after.png`,
+              ),
+            });
+          }
+          expect(await sent(page)).toEqual(["What's on today?"]);
+          expect(await focused(page)).toBe(false);
+
+          // The next message starts with a tap on the box, as any field on a phone does.
+          await focus(page, "phone");
+          expect(await focused(page)).toBe(true);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      test(`on a computer the box keeps the caret after a send, in ${engine} (${layout})`, async () => {
+        const page = await open(engine, "computer", layout);
+        try {
+          await focus(page, "computer");
+          await page.keyboard.type("Sent with Enter");
+          await page.keyboard.press("Enter");
+          await page.waitForFunction(() => window.sent.length === 1);
+          await settle(page);
+          expect(await focused(page)).toBe(true);
+
+          await page.keyboard.type("Sent with the button");
+          await press(page, "computer", "Send message");
+          await page.waitForFunction(() => window.sent.length === 2);
+          await settle(page);
+          expect(await sent(page)).toEqual([
+            "Sent with Enter",
+            "Sent with the button",
+          ]);
+          expect(await focused(page)).toBe(true);
         } finally {
           await page.close();
         }

@@ -357,7 +357,8 @@ else
 fi
 
 info "1/4  Docker services"
-SERVICES=(postgres)
+# The database, and the versioned store artifacts are kept in (docker-compose.yml, object-storage).
+SERVICES=(postgres object-storage)
 if [ "$ONE_COMPUTER_EACH" = "true" ]; then
   SERVICES+=(supervisor)
 fi
@@ -414,6 +415,13 @@ fi
 # images were fetched above.
 if ! COMPOSE_PROGRESS=quiet docker compose up -d --build "${SERVICES[@]}" >/dev/null; then
   red "  The Docker services did not start. The OpenBot images are at $OPENBOT_BACKEND_TAG (backend-images.env)."
+  exit 1
+fi
+# The artifacts bucket, made and versioned before the server starts, which it does below with
+# `--no-deps` and so without the set-up `docker-compose.yml` makes it wait for. Run to its end here:
+# it makes the bucket only if it is missing, and switches versioning on, every start.
+if ! COMPOSE_PROGRESS=quiet docker compose run --rm object-storage-init >"$LOGS/object-storage.log" 2>&1; then
+  red "  The artifacts store did not set up its bucket. Log: $LOGS/object-storage.log"
   exit 1
 fi
 # No migration step here: the server applies its own migrations when it starts, below.

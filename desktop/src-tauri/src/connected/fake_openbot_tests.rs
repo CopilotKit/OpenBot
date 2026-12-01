@@ -133,6 +133,8 @@ struct State {
     /// The status of every gateway page it answered (`sign_in_ids::taken_then`), in order, as
     /// put on the response.
     gateway_answered: Vec<u16>,
+    /// Paths answered 429 for now, with the `Retry-After` each says: see `rate_limit`.
+    rate_limited: HashMap<String, u64>,
 }
 
 pub struct FakeOpenBot {
@@ -364,6 +366,21 @@ impl FakeOpenBot {
         self.state.lock().unwrap().submitted.clone()
     }
 
+    /// From now on `path` is answered as the real OpenBot answers a person, an API key or an
+    /// organization over its limit: 429, `application/problem+json` with `code: RATE_LIMITED`, and
+    /// `Retry-After: <seconds>`. Until `lift_rate_limit`.
+    pub fn rate_limit(&self, path: &str, seconds: u64) {
+        self.state
+            .lock()
+            .unwrap()
+            .rate_limited
+            .insert(path.to_owned(), seconds);
+    }
+
+    pub fn lift_rate_limit(&self, path: &str) {
+        self.state.lock().unwrap().rate_limited.remove(path);
+    }
+
     /// From now on the token endpoint answers only `delay` after a request arrives. The grant is
     /// decided, and a refresh token rotated, on arrival: a client that stops waiting has still
     /// used its refresh token up.
@@ -440,11 +457,32 @@ async fn answer(
             )
         })
         .collect();
-    state.lock().unwrap().seen.push(Seen {
-        method: method.clone(),
-        path: path.clone(),
-        headers: headers.clone(),
-    });
+    let limited = {
+        let mut state = state.lock().unwrap();
+        state.seen.push(Seen {
+            method: method.clone(),
+            path: path.clone(),
+            headers: headers.clone(),
+        });
+        state.rate_limited.get(&path).copied()
+    };
+    if let Some(seconds) = limited {
+        return Ok(Response::builder()
+            .status(StatusCode::TOO_MANY_REQUESTS)
+            .header("content-type", "application/problem+json")
+            .header("retry-after", seconds.to_string())
+            .body(full(
+                serde_json::json!({
+                    "type": "https://open.bot/errors/rate-limited",
+                    "title": "Too Many Requests",
+                    "status": 429,
+                    "code": "RATE_LIMITED",
+                    "detail": "Too many call attempts. Try again in a moment.",
+                })
+                .to_string(),
+            ))
+            .unwrap());
+    }
 
     match &shape {
         Shape::WebPage => {
