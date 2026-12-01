@@ -61,6 +61,17 @@ export const AI_PROVIDERS: AiProvider[] = [
     mark: "xai",
   },
   {
+    id: "cloudflare",
+    name: "Cloudflare",
+    summary:
+      "Sign in with Cloudflare to use AI Gateway models on your credits.",
+    // Never drawn: the row has no key or address to offer, so a plain browser does not list it.
+    keySummary:
+      "Sign in with Cloudflare to use AI Gateway models on your credits.",
+    logins: ["oauth"],
+    mark: "cloudflare",
+  },
+  {
     id: "trustedrouter",
     name: "TrustedRouter",
     summary: "Use a TrustedRouter API key for models from many providers.",
@@ -122,6 +133,15 @@ export const ENDPOINT_PRESETS: Partial<
     keyUrl: "https://portal.privatemode.ai",
     keyLink: "Get a Privatemode API key",
   },
+};
+
+/**
+ * The model a sign-in row starts with where the provider has no endpoint preset to take it from.
+ * Cloudflare's AI Gateway names a model by who serves it (`provider/model`), and this is the one
+ * new Bots run on (shared/model-providers.json), as the setup window's `signInModels`.
+ */
+export const SIGN_IN_MODELS: Partial<Record<AiConnectionProvider, string>> = {
+  cloudflare: "openai/gpt-5.5",
 };
 
 /**

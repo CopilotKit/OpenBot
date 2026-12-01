@@ -87,6 +87,7 @@ import {
   isEndpointAddress,
   isSignIn,
   loginsHere,
+  SIGN_IN_MODELS,
   personalLogins,
   providerById,
   sharedLogins,
@@ -521,7 +522,12 @@ export function ChooseConnection({
     const nextKept = keptSignIn(mode, next ?? undefined, nextLogin);
     setApiKey("");
     setBaseUrl(nextPreset?.baseUrl ?? "");
-    setModel(nextKept?.model ?? nextPreset?.model ?? "");
+    setModel(
+      nextKept?.model ??
+        nextPreset?.model ??
+        (next ? SIGN_IN_MODELS[next.id] : "") ??
+        "",
+    );
     setUseSaved(true);
     setSignedIn(nextKept !== null);
     setSignInFailure(null);
@@ -572,6 +578,8 @@ export function ChooseConnection({
     (provider && login === "oauth" ? ownModel(provider.id) : null) ??
     kept?.model ??
     preset?.model ??
+    // No address of its own to take one from: the model new Bots run on, as AI Gateway names it.
+    (provider ? SIGN_IN_MODELS[provider.id] : undefined) ??
     ""
   ).trim();
 
@@ -756,7 +764,9 @@ export function ChooseConnection({
         // Otherwise the browser comes back to Desktop, and it finishes on its own.
         await finishPlanSignIn(plan);
       } else {
-        const begun = await beginProviderSignIn();
+        const begun = await beginProviderSignIn(
+          provider.id as "xai" | "cloudflare",
+        );
         if (!current()) {
           void cancelProviderSignIn(begun.attemptId).catch(() => {});
           return;
@@ -949,7 +959,16 @@ export function ChooseConnection({
           aria-label="AI provider"
           className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
         >
-          {(provider ? [provider] : AI_PROVIDERS).map((row) => {
+          {(provider
+            ? [provider]
+            : // A row with no way in this page can offer (Cloudflare signs in through Desktop)
+              // would open onto nothing, so it is listed only once it is connected.
+              AI_PROVIDERS.filter(
+                (row) =>
+                  loginsFor(row, mode).length > 0 ||
+                  adding?.connected.some((one) => one.provider === row.id),
+              )
+          ).map((row) => {
             // In the list, one already connected reads as connected (adding several).
             const entry = provider
               ? undefined
@@ -1310,6 +1329,8 @@ const SIGN_IN_SAYS: Record<string, string> = {
   openai:
     "OpenAI opens in your browser. It finishes on its own once you approve.",
   xai: "Authorize OpenBot to use models available to your xAI account.",
+  cloudflare:
+    "Choose one Cloudflare account in your browser and approve the request. Model calls go through that account's AI Gateway and are billed to its credits.",
 };
 
 /**
