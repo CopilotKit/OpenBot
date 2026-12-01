@@ -15,10 +15,6 @@ import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
-  type AuthenticatedUser,
-  currentUserQueryOptions,
-} from "@/lib/auth/queries";
-import {
   type AgentChannel,
   type ChannelPage,
   channelKeys,
@@ -66,18 +62,6 @@ const LONG: AgentChannel = {
 };
 
 const CONVERSATIONS = [DESIGN, NOTES, LONG];
-
-// The person, read before any screen draws, as the app's signed-in gate reads them (`signedInUser`).
-const DANA: AuthenticatedUser = {
-  id: "dana",
-  email: "dana.reyes@northwind.example",
-  name: "Dana Reyes",
-  role: "admin",
-  onboarding: null,
-  openbotVersion: "v1.2.0",
-  providers: [],
-};
-queryClient.setQueryData(currentUserQueryOptions().queryKey, DANA);
 
 queryClient.setQueryDefaults(channelKeys.list(), { staleTime: Infinity });
 queryClient.setQueryData<InfiniteData<ChannelPage>>(channelKeys.list(), {

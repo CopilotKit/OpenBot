@@ -20,7 +20,6 @@ import {
   channelKeys,
 } from "@/lib/channels/queries";
 import { applyChannelEvent } from "@/lib/channels/use-channel-events";
-import { forgetAgents } from "@/lib/copilot/kept-agents";
 import { queryClient } from "@/query-client";
 import { Route as ChannelRoute } from "@/routes/_authed/_app/channel/$channelId";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
@@ -35,7 +34,6 @@ import {
 } from "./ask-person-replay.fixture";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { answerBotsList, botPath } from "./bots-api";
-import { botComponentsPath, botComponentsResponse } from "./components-api";
 import { conversationOf, conversationPath } from "./conversations-api";
 import {
   ANSWER_TEXT,
@@ -46,6 +44,7 @@ import {
   lookupsReplayStart,
   lookupsStored,
 } from "./parallel-lookups.fixture";
+import { botComponentsPath, botComponentsResponse } from "./components-api";
 
 /*
  * Opening a conversation joins its thread, and the join replays the thread onto the screen. A Bot's
@@ -531,13 +530,6 @@ test("a reply is shown once and whole after leaving its conversation and coming 
   // The person goes elsewhere in the app while the Bot is still answering, and comes back.
   await act(() => router.navigate({ to: "/" }));
   await view.findByText("Home page");
-  /*
-   * With its agent let go meanwhile (as one is when too many conversations have been opened since,
-   * or when it is running a turn), so it joins its thread again with an agent of its own: the join
-   * this guards. One whose agent is kept and still joined takes that join back instead, live
-   * (conversation-return-running.test.tsx).
-   */
-  forgetAgents();
   let release: () => void = () => {};
   joinHeld = new Promise((resolve) => {
     release = resolve;
