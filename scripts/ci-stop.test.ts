@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   DISCOVERY_SECONDS,
+  failedJobs,
   type Run,
   STOP_ARTIFACT,
   toCancel,
@@ -91,6 +92,25 @@ describe("a pull request's checks stop at the first failure", () => {
         (watched) => watched.id,
       ),
     ).toEqual([3, 2]);
+  });
+
+  test("the log names the failed job while it is still running its mark, as the jobs API shows it then", () => {
+    expect(
+      failedJobs([
+        {
+          name: "tests (shard 5 of 5)",
+          conclusion: null,
+          steps: [
+            { conclusion: "success" },
+            { conclusion: "failure" },
+            { conclusion: null },
+          ],
+        },
+        { name: "tests (shard 1 of 5)", conclusion: null, steps: [] },
+        { name: "API spec", conclusion: "success" },
+        { name: "static", conclusion: "failure" },
+      ]),
+    ).toEqual(["tests (shard 5 of 5)", "static"]);
   });
 
   test("the watch ends once every run is over or cancelled, and not before a late run could appear", () => {

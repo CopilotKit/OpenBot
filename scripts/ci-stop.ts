@@ -76,6 +76,26 @@ export function watchedRuns(
   return workflows.flatMap((path) => newest.get(path) ?? []);
 }
 
+export type Job = {
+  name: string;
+  conclusion: string | null;
+  steps?: { conclusion: string | null }[];
+};
+
+/**
+ * The jobs that failed, by name, for the log. A job that has just left its mark is usually still
+ * running (the mark is its last step), so a failed step counts as well as a failed job.
+ */
+export function failedJobs(jobs: Job[]): string[] {
+  return jobs
+    .filter(
+      (job) =>
+        job.conclusion === "failure" ||
+        (job.steps ?? []).some((step) => step.conclusion === "failure"),
+    )
+    .map((job) => job.name);
+}
+
 /**
  * What a mark cancels: the marked run, and when it is the primary workflow's, every watched run
  * still going. Runs already over, and runs this already cancelled, are left out.
@@ -233,16 +253,12 @@ async function main() {
       );
       if (!marks.body?.total_count) continue;
 
-      const failed = await api.request<{
-        jobs: { name: string; conclusion: string | null }[];
-      }>(
+      const jobs = await api.request<{ jobs: Job[] }>(
         "GET",
         `actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
         false,
       );
-      const names = (failed.body?.jobs ?? [])
-        .filter((job) => job.conclusion === "failure")
-        .map((job) => job.name);
+      const names = failedJobs(jobs.body?.jobs ?? []);
       const why = names.length ? names.join(", ") : "a job";
       for (const target of toCancel(run, watched, primary, cancelled)) {
         const answer = await api.request(
