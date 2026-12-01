@@ -246,7 +246,7 @@ function BotRow({
               {waiting ? (
                 <span
                   aria-label={waiting}
-                  className="size-2 shrink-0 rounded-full bg-primary"
+                  className="size-2 shrink-0 rounded-full bg-warning"
                   role="img"
                 />
               ) : null}
