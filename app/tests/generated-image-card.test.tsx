@@ -9,7 +9,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
@@ -125,10 +125,13 @@ function draw(stored: unknown[], busy = false) {
     routeTree: rootRoute,
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
-  return render(
-    <QueryClientProvider client={client}>
-      <RouterProvider router={router as never} />
-    </QueryClientProvider>,
+  return Object.assign(
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router as never} />
+      </QueryClientProvider>,
+    ),
+    { router },
   );
 }
 
@@ -358,6 +361,116 @@ for (const [reason, heading, message] of [
     expect(note.queryByRole("button")).toBeNull();
     expect(view.queryByRole("figure")).toBeNull();
   });
+
+/*
+ * FOUND BY THE END-TO-END TEST. With no image model, the card's way to fix it is OpenBot's own
+ * settings page, and the button read "Open 127.0.0.1" and opened it in a new tab: a link was named
+ * by its address. It says what the person does there, and a page of OpenBot opens in place.
+ */
+test("no image model offers to connect one, on OpenBot's own page, opened in place", async () => {
+  const message =
+    "None of the AI you use in OpenBot can make images. Connect an OpenAI or Gemini key in Settings, under AI providers, to make them.";
+  const view = draw(
+    storedThread(
+      { prompt: PROMPT },
+      {
+        ok: false,
+        reason: "no_image_model",
+        message,
+        // The app's own address, as the server gives it.
+        fixUrl: `${location.origin}/settings/ai-providers`,
+      },
+    ),
+  );
+  const note = within(
+    await view.findByRole("note", { name: "No image model to use" }),
+  );
+  const fix = note.getByRole("button", { name: "Connect an image model" });
+  expect(fix.textContent).not.toContain("Open");
+  expect(fix.getAttribute("href")).toBe("/settings/ai-providers");
+  expect(fix.getAttribute("target")).toBeNull();
+  fix.click();
+  await waitFor(() =>
+    expect(view.router.state.location.pathname).toBe("/settings/ai-providers"),
+  );
+});
+
+for (const [reason, label] of [
+  ["needs_verification", "Verify your organization"],
+  ["limit_reached", "Upgrade your plan"],
+  ["refused", "Read the model's rules"],
+] as const)
+  test(`a provider's page to fix it (${reason}) is named for what it's for and opens in a new tab`, async () => {
+    const view = draw(
+      storedThread(
+        { prompt: PROMPT },
+        {
+          ok: false,
+          reason,
+          message: "The image model can't make this yet.",
+          fixUrl: "https://platform.openai.com/settings/organization/general",
+        },
+      ),
+    );
+    const fix = await view.findByRole("button", { name: label });
+    expect(fix.textContent).not.toContain("platform.openai.com");
+    expect(fix.getAttribute("href")).toBe(
+      "https://platform.openai.com/settings/organization/general",
+    );
+    expect(fix.getAttribute("target")).toBe("_blank");
+  });
+
+/*
+ * FOUND BY THE END-TO-END TEST. A Bot asked another for a picture, and the asked Bot's answer came
+ * back under its own face and name, words and picture together (`answerMessageId`). The words sat
+ * inside its block, set in beside its face; the picture sat under them at the column's edge, as if
+ * the asking Bot had made it. The picture is inside the asked Bot's block, its edge on the words'.
+ */
+test("a picture another Bot made when asked sits inside that Bot's answer", async () => {
+  const view = draw([
+    {
+      id: "u1",
+      role: "user",
+      content: "Ask the Stock Picture Agent for a round retro sticker",
+    },
+    {
+      id: "bot-answer:stock-picture-agent:4c6f2c7f-3ad1-4163-9d24-ac1d28641c14",
+      role: "assistant",
+      content: "Here is the picture of a round retro teal sticker.",
+      toolCalls: [
+        {
+          id: "call_0f3a9c1d2e4b5a6c7d8e9f00_0",
+          name: GENERATE_IMAGE_TOOL,
+          args: { prompt: PROMPT },
+        },
+      ],
+    },
+    {
+      id: "call_0f3a9c1d2e4b5a6c7d8e9f00_0:result",
+      role: "tool",
+      toolCallId: "call_0f3a9c1d2e4b5a6c7d8e9f00_0",
+      content: JSON.stringify(made()),
+    },
+  ]);
+  const card = await view.findByRole("figure", {
+    name: `Picture from the Bot: ${NAME}`,
+  });
+  const block = card.closest("[data-answer-from]");
+  expect(block?.getAttribute("data-answer-from")).toBe("stock-picture-agent");
+  // Set in by the face's width and the gap beside it, as the words are.
+  expect(block?.className).toContain("pl-8");
+  const words = view.getByText(
+    "Here is the picture of a round retro teal sticker.",
+  );
+  expect(words.closest('[data-speaker="stock-picture-agent"]')).not.toBeNull();
+  // A Bot's own picture, not asked of another, stays at the column's edge.
+  cleanup();
+  const own = draw(storedThread({ prompt: PROMPT }, made()));
+  const ownCard = await own.findByRole("figure", {
+    name: `Picture from the Bot: ${NAME}`,
+  });
+  expect(ownCard.closest("[data-answer-from]")).toBeNull();
+});
 
 /*
  * FOUND BY THE END-TO-END TEST. While a call's arguments stream, the card is drawn from whatever has

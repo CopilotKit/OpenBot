@@ -2,6 +2,7 @@ import type {
   GenerateImageResult,
   ImageAspect,
 } from "@openbot/shared/generate-image";
+import { useRouter } from "@tanstack/react-router";
 import { useReducedMotion } from "motion/react";
 import { type CSSProperties, useCallback, useEffect, useState } from "react";
 import {
@@ -14,9 +15,11 @@ import {
 } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { attachmentAddress } from "@/lib/channels/attachments";
-import { fileSize } from "@/lib/computers/sent-file";
+import { fileSize, kindLabel, type SentFile } from "@/lib/computers/sent-file";
+import { inAppPath } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 import { AttachmentLightbox, unavailableSentence } from "./attachment-view";
+import { FileTypeIcon } from "./file-icon";
 
 /**
  * A picture a Bot made for the person (`generate_image`), as it sits in the conversation.
@@ -65,12 +68,22 @@ const NOT_MADE: Record<
   failed: "Couldn't make the image",
 };
 
-/** What the link to fix it says, for the reasons that come with one of their own. */
-const FIX_LABEL: Partial<
-  Record<Extract<GenerateImageResult, { ok: false }>["reason"], string>
+/**
+ * What the link to fix it says, by why no picture was made: what the person does there, never where
+ * it is. Named by its address, the link for an organization with no image model read "Open
+ * 127.0.0.1" (found by the end-to-end test).
+ */
+const FIX_LABEL: Record<
+  Extract<GenerateImageResult, { ok: false }>["reason"],
+  string
 > = {
+  no_image_model: "Connect an image model",
+  unknown_model: "See your image models",
+  refused: "Read the model's rules",
   needs_verification: "Verify your organization",
   limit_reached: "Upgrade your plan",
+  too_large: "See how to fix it",
+  failed: "See how to fix it",
 };
 
 /**
@@ -266,43 +279,102 @@ export function GeneratedImageCard({
         tone="muted"
       />
     );
-  return <Picture aspect={aspect} prompt={prompt} result={result ?? null} />;
+  return (
+    <Picture
+      aspect={aspect}
+      made={
+        result
+          ? {
+              image: result.image,
+              caption: result.prompt || prompt || result.image.name,
+              model: result.model.label,
+              otherModels: result.otherModels,
+              generated: true,
+            }
+          : null
+      }
+      prompt={prompt}
+    />
+  );
 }
+
+/**
+ * A picture file in a group conversation's reply, drawn as the picture card's finished state.
+ *
+ * A group keeps each Bot's words and the files it sent with them (`files` on the message), not the
+ * call that made them, so there is no model and no prompt to read: the card names the file, and
+ * its size is read from the picture once it loads when the server gives none. Drawn as a sent
+ * file's card, a Bot's generated picture sat small and letterboxed in a group, under a "WebP image ·
+ * 1.6 MB" line, where the same picture in a conversation with one Bot fills the card (found by the
+ * end-to-end test).
+ */
+export function PictureFileCard({ file }: { file: SentFile }) {
+  return (
+    <Picture made={{ image: file, caption: file.name, generated: false }} />
+  );
+}
+
+/** A picture that is there to show: the stored file, and what the card says under it. */
+type Made = {
+  image: SentFile & { width?: number; height?: number };
+  /** What was asked for, or the file's name when nobody can say. */
+  caption: string;
+  /** The model that made it, when the card knows. */
+  model?: string;
+  /** On a person's first picture, the other models they could ask for. */
+  otherModels?: { id: string; label: string }[];
+  /** Made by `generate_image`, rather than a file the Bot had. */
+  generated: boolean;
+};
 
 /** The picture being made, and then made: one figure throughout, so nothing moves when it lands. */
 function Picture({
   prompt,
   aspect,
-  result,
+  made,
 }: {
   prompt?: string;
   aspect?: ImageAspect;
-  result: Extract<GenerateImageResult, { ok: true }> | null;
+  made: Made | null;
 }) {
   // Painted in only when it starts out being made; a card drawn finished (a reload) is just there.
-  const [paint] = useState(() => result === null);
+  const [paint] = useState(() => made === null);
   const frame = usePaintPhase(0, paint);
   const picture = usePaintPhase(1, paint);
   const tile = usePaintPhase(2, paint);
   const words = usePaintPhase(3, paint);
 
-  const image = result?.image;
+  const image = made?.image;
   const address = image ? attachmentAddress(image.url) : undefined;
-  const [wide, high] =
+  // The picture's own size once it has loaded, for a file whose size nobody gave.
+  const [natural, setNatural] = useState<readonly [number, number] | null>(
+    null,
+  );
+  const given =
     image?.width && image.height
-      ? [image.width, image.height]
-      : // Only a shape the card knows: anything else is square until it is known.
-        Object.hasOwn(ASPECT_SIZE, aspect ?? "")
-        ? ASPECT_SIZE[aspect as ImageAspect]
-        : ASPECT_SIZE.square;
+      ? ([image.width, image.height] as const)
+      : natural;
+  const [wide, high] =
+    given ??
+    // Only a shape the card knows: anything else is square until it is known.
+    (Object.hasOwn(ASPECT_SIZE, aspect ?? "")
+      ? ASPECT_SIZE[aspect as ImageAspect]
+      : ASPECT_SIZE.square);
   const ratio = wide / high;
   const aspectRatio = `${wide} / ${high}`;
   const [loaded, setLoaded] = useState(false);
   const [failedToLoad, setFailedToLoad] = useState(false);
-  // A picture the browser already holds can be complete before React listens for its load.
-  const seeIfLoaded = useCallback((element: HTMLImageElement | null) => {
-    if (element?.complete && element.naturalWidth > 0) setLoaded(true);
+  const landed = useCallback((element: HTMLImageElement) => {
+    setLoaded(true);
+    setNatural((was) => was ?? [element.naturalWidth, element.naturalHeight]);
   }, []);
+  // A picture the browser already holds can be complete before React listens for its load.
+  const seeIfLoaded = useCallback(
+    (element: HTMLImageElement | null) => {
+      if (element?.complete && element.naturalWidth > 0) landed(element);
+    },
+    [landed],
+  );
 
   if (image && failedToLoad)
     return (
@@ -315,8 +387,8 @@ function Picture({
       </div>
     );
 
-  const askedFor = result?.prompt || prompt || "";
-  const making = !result;
+  const askedFor = made?.caption || prompt || "";
+  const making = !made;
 
   return (
     <figure
@@ -325,7 +397,7 @@ function Picture({
         image ? `Picture from the Bot: ${image.name}` : "Making the image"
       }
       className={cn(
-        "my-2 flex w-full flex-col overflow-hidden rounded-xl border transition-colors duration-200",
+        "@container my-2 flex w-full flex-col overflow-hidden rounded-xl border transition-colors duration-200",
         frame === "outline"
           ? "border-border border-dashed bg-transparent"
           : "border-border bg-muted/40",
@@ -359,7 +431,7 @@ function Picture({
                 loaded ? "opacity-100" : "opacity-0",
               )}
               onError={() => setFailedToLoad(true)}
-              onLoad={() => setLoaded(true)}
+              onLoad={(event) => landed(event.currentTarget)}
               ref={seeIfLoaded}
               src={address}
               style={{ aspectRatio }}
@@ -374,7 +446,11 @@ function Picture({
         )}
       >
         <IconTile phase={tile}>
-          <IconPhotoAi aria-hidden className="size-5" />
+          {made && !made.generated ? (
+            <FileTypeIcon className="size-5" mimeType={made.image.mimeType} />
+          ) : (
+            <IconPhotoAi aria-hidden className="size-5" />
+          )}
         </IconTile>
         <span className="min-w-0 flex-1">
           {making ? (
@@ -405,15 +481,19 @@ function Picture({
               >
                 {askedFor || image?.name}
               </span>
-              {/* The model that made it and the picture's size, on one line even on a phone. */}
+              {/*
+               * The model that made it, or the file's kind when nobody can say, and the picture's
+               * size, on one line even on a phone.
+               */}
               <span
                 className="block truncate text-muted-foreground text-xs"
-                title={`Made with ${result.model.label}`}
+                title={made.model ? `Made with ${made.model}` : undefined}
               >
-                {result.model.label} ·{" "}
-                {image?.width && image.height
-                  ? `${image.width} × ${image.height}`
-                  : fileSize(image?.sizeBytes ?? 0)}
+                {made.model ?? kindLabel(made.image.mimeType, made.image.name)}{" "}
+                ·{" "}
+                {given
+                  ? `${given[0]} × ${given[1]}`
+                  : fileSize(made.image.sizeBytes)}
               </span>
             </>
           )}
@@ -422,21 +502,26 @@ function Picture({
           <Button
             aria-label={`Download ${image.name}`}
             nativeButton={false}
+            className="@max-xs:px-1.5"
             render={<a download={image.name} href={address} />}
             size="sm"
             variant="outline"
           >
             <IconDownload data-icon="inline-start" />
-            Download
+            {/*
+             * On a card narrower than a phone's column (a tall picture's), the button is its icon,
+             * so what the picture is and its size keep the room.
+             */}
+            <span className="@max-xs:sr-only">Download</span>
           </Button>
         ) : null}
       </figcaption>
-      {result?.otherModels?.length ? (
+      {made?.otherModels?.length ? (
         <p className="flex items-start gap-2 border-border border-t px-3 py-2 text-muted-foreground text-xs">
           <IconSparkles aria-hidden className="mt-px size-3.5 shrink-0" />
           <span>
             You can also ask for{" "}
-            {orList(result.otherModels.map((model) => model.label))} by name.
+            {orList(made.otherModels.map((model) => model.label))} by name.
           </span>
         </p>
       ) : null}
@@ -458,18 +543,12 @@ function NotMade({
   message: string;
   prompt?: string;
   fixUrl?: string;
-  /** What the link says; "Open <its site>" when the reason has no words of its own. */
+  /** What the link says: what the person does there (`FIX_LABEL`). */
   fixLabel?: string;
   /** When an image limit ends, in words (`resetsWhen`), or null when nobody said. */
   resets?: string | null;
   tone: "muted" | "destructive";
 }) {
-  let host = "";
-  try {
-    host = fixUrl ? new URL(fixUrl).hostname : "";
-  } catch {
-    host = "";
-  }
   return (
     <div
       aria-label={heading}
@@ -501,21 +580,62 @@ function NotMade({
           ) : null}
         </span>
       </div>
-      {fixUrl && host ? (
+      {fixUrl && fixLabel ? (
         <div className="flex justify-end">
-          <Button
-            nativeButton={false}
-            render={
-              <a href={fixUrl} rel="noopener noreferrer" target="_blank" />
-            }
-            size="sm"
-            variant="outline"
-          >
-            {fixLabel ?? `Open ${host}`}
-            <IconExternalLink data-icon="inline-end" />
-          </Button>
+          <FixLink label={fixLabel} url={fixUrl} />
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The way to fix it. A page of OpenBot (the settings where an image model is connected) opens in
+ * place, as the app's own links do: sent to a new tab, it opened a second window in OpenBot Desktop
+ * and left the conversation behind. Anywhere else (a provider's verification page, a plan's
+ * upgrade page) opens in a new tab, marked as leaving.
+ */
+function FixLink({ url, label }: { url: string; label: string }) {
+  const router = useRouter({ warn: false });
+  const path = inAppPath(url);
+  if (path !== null && !path.startsWith("/api/"))
+    return (
+      <Button
+        nativeButton={false}
+        render={
+          <a
+            href={path}
+            onClick={(event) => {
+              if (
+                !router ||
+                event.defaultPrevented ||
+                event.button !== 0 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              )
+                return;
+              event.preventDefault();
+              void router.navigate({ href: path });
+            }}
+          />
+        }
+        size="sm"
+        variant="outline"
+      >
+        {label}
+      </Button>
+    );
+  return (
+    <Button
+      nativeButton={false}
+      render={<a href={url} rel="noopener noreferrer" target="_blank" />}
+      size="sm"
+      variant="outline"
+    >
+      {label}
+      <IconExternalLink data-icon="inline-end" />
+    </Button>
   );
 }
