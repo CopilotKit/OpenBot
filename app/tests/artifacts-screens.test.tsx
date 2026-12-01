@@ -732,7 +732,7 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
       });
       try {
         // The deck's slide is measured and scaled after it is drawn: let it settle.
-        await page.waitForTimeout(500);
+        await still(page);
         const placed = await page.evaluate(() => {
           const aside = document
             .querySelector('[aria-label="Comments beside the artifact"]')
