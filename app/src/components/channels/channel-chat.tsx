@@ -111,7 +111,13 @@ import {
 } from "@/lib/copilot/carried-turn";
 import { ConversationProvider } from "@/lib/copilot/conversation";
 import { afterMs, joinWithin } from "@/lib/copilot/join-thread";
-import { heardRuns, joinKept, useKeptAgent } from "@/lib/copilot/kept-agents";
+import {
+  heardRuns,
+  joinKept,
+  joinsEnded,
+  liveJoin,
+  useKeptAgent,
+} from "@/lib/copilot/kept-agents";
 import {
   keepTranscript,
   keptTranscript,
@@ -958,6 +964,25 @@ export function ChannelChat({
       return;
     }
     let current = true;
+    /*
+     * THE AGENT KEPT FROM LAST TIME IS STILL JOINED, ITS BOT STILL ANSWERING (`liveJoin`): what it
+     * holds is the conversation as it is, and it goes on streaming in. So it is drawn as it stands,
+     * and nothing is joined or read over it. Joined again, the stored copy drawn meanwhile has the
+     * command the Bot is running but not its end, and read "Run a command, interrupted" until the
+     * new join caught up. Once that join is over, the conversation joins as any does, from where it
+     * left off, which brings in anything it did not hear and reads the history.
+     */
+    if (liveJoin(agent)) {
+      setRestoring(false);
+      openJoined.current();
+      openJoinGate.current();
+      void joinsEnded(agent).then(() => {
+        if (current) setJoins((count) => count + 1);
+      });
+      return () => {
+        current = false;
+      };
+    }
     const version = ++historyReadVersion.current;
     // Before the connect: it is handed the subscribers the agent has when it starts.
     const lastRun = followLastRun(agent);

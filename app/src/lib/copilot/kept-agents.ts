@@ -133,16 +133,50 @@ export async function joinKept(
   },
   agent: AbstractAgent,
 ): Promise<unknown> {
-  cursorLost.delete(agent);
-  const joined = await copilotkit.connectAgent({ agent });
-  if (!cursorLost.has(agent)) return joined;
-  cursorLost.delete(agent);
-  agent.setMessages([]);
-  agent.setState({});
-  const forget = (agent as { clearReplayCursor?: unknown }).clearReplayCursor;
-  if (typeof forget === "function" && agent.threadId)
-    forget.call(agent, agent.threadId);
-  return copilotkit.connectAgent({ agent });
+  joins.set(agent, (joins.get(agent) ?? 0) + 1);
+  try {
+    cursorLost.delete(agent);
+    const joined = await copilotkit.connectAgent({ agent });
+    if (!cursorLost.has(agent)) return joined;
+    cursorLost.delete(agent);
+    agent.setMessages([]);
+    agent.setState({});
+    const forget = (agent as { clearReplayCursor?: unknown }).clearReplayCursor;
+    if (typeof forget === "function" && agent.threadId)
+      forget.call(agent, agent.threadId);
+    return await copilotkit.connectAgent({ agent });
+  } finally {
+    const left = (joins.get(agent) ?? 1) - 1;
+    if (left > 0) joins.set(agent, left);
+    else {
+      joins.delete(agent);
+      for (const resolve of joinsOver.get(agent) ?? []) resolve();
+      joinsOver.delete(agent);
+    }
+  }
+}
+
+/** How many joins of `joinKept` each agent has going. */
+const joins = new WeakMap<AbstractAgent, number>();
+/** Who is waiting for an agent's joins to be over. */
+const joinsOver = new WeakMap<AbstractAgent, (() => void)[]>();
+
+/** Settles once `agent` has no join of `joinKept` going: at once when it has none. */
+export function joinsEnded(agent: AbstractAgent): Promise<void> {
+  if ((joins.get(agent) ?? 0) === 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    joinsOver.set(agent, [...(joinsOver.get(agent) ?? []), resolve]);
+  });
+}
+
+/**
+ * Whether `agent` is joined to its thread right now, and running only because of that join: the
+ * thread's run streaming in, as it was when the conversation was left. Such an agent is live, and
+ * a screen that takes it back draws what it holds as it goes on, which is the conversation as it
+ * is. Not a run of a turn: see `useKeptAgent`.
+ */
+export function liveJoin(agent: AbstractAgent): boolean {
+  return agent.isRunning && (joins.get(agent) ?? 0) > 0;
 }
 
 /**
@@ -299,12 +333,19 @@ export function heardRuns(agent: AbstractAgent): RunStory | undefined {
  * `useAgent` for a conversation, with the agent kept from the last time it was open.
  *
  * Asked for once when the conversation opens, and again only when what it is kept by changes or it
- * has been let go. A kept agent still busy when the conversation opens again (a join or a turn left
- * running when the person went elsewhere) is not taken back: it goes on, unregistered, as a closed
- * conversation's agent always did, and this one starts afresh and joins the thread as before.
- * Taken back, the screen would not hear that run: the SDK hands a run's events to the subscribers
- * the agent had when the run began, and the screen's subscription is newer. `busyElsewhere` says
- * whether a turn of this conversation is still going in a screen that closed.
+ * has been let go.
+ *
+ * A kept agent still JOINED when the conversation opens again (its Bot was answering when the person
+ * went elsewhere, and the join is streaming that run in) is taken back as it is: live, so the screen
+ * shows the run going on, never a stored copy that has the command but not yet its end, which read
+ * "interrupted" until a new join caught up. The SDK passes a join's events on as the messages
+ * change, which every subscriber hears, the screen's included (see `liveJoin`).
+ *
+ * A kept agent running a TURN (one a screen that has closed started, `busyElsewhere`, or any other
+ * run) is not taken back: it goes on, unregistered, as a closed conversation's agent always did, and
+ * this screen starts afresh and joins the thread as before. Taken back, the screen would not hear
+ * that run: the SDK hands a run's events to the subscribers the agent had when the run began, and
+ * the screen's subscription is newer.
  */
 export function useKeptAgent({
   agentId,
@@ -358,7 +399,8 @@ export function useKeptAgent({
       // Only as the conversation opens: an agent this screen is running is never swapped for another.
       const waiting = now === null ? kept.peek(id)?.agent : undefined;
       const fresh =
-        waiting !== undefined && (waiting.isRunning || busyElsewhere());
+        waiting !== undefined &&
+        (busyElsewhere() || (waiting.isRunning && !liveJoin(waiting)));
       held.current = {
         without,
         core: copilotkit,
