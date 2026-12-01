@@ -2889,7 +2889,7 @@ const PODMAN_BEFORE_PROMPT =
 const PODMAN_PROMPTING =
   "Your Mac will ask for your password so OpenBot can install what it needs to run.";
 const PODMAN_DECLINED =
-  "OpenBot needs your password to install what it needs to run. It asks again in a moment, or choose Try again.";
+  "OpenBot needs your password to install what it needs to run. Choose Try again when you're ready.";
 
 /**
  * The 1.2.0 Mac run: Podman's package was in while the person signed in, Install said "Your Mac

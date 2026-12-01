@@ -38,7 +38,7 @@
 //!   the package downloads while the person signs in, then OpenBot's window says the prompt comes
 //!   next and why, and raises it only once they choose Continue (`install_with_password`). The
 //!   prompt comes up over every window, so a line on a timer is not enough (`GoAhead`). A prompt
-//!   closed without a password is asked again. The prompt itself says why in OpenBot's words
+//!   closed without a password is asked again on Try again. The prompt itself says why in OpenBot's words
 //!   (`PODMAN_PASSWORD_PROMPT`).
 //! - **Linux.** Podman there is not a binary but a set of them (`conmon`, `crun`, `netavark`,
 //!   `slirp4netns`), wired to the distribution's own paths, so downloading one file would produce
@@ -327,13 +327,13 @@ pub fn podman_before_prompt() -> StepLine {
 }
 
 /// After the person closed macOS's password prompt without a password: said plainly, with Try
-/// again in the window, and asked again by itself after `ASK_AGAIN_AFTER`.
+/// again in the window. The prompt comes up again only on Try again.
 pub fn podman_declined() -> StepLine {
     StepLine::asks(
-        "OpenBot needs your password to install what it needs to run. It asks again in a moment, \
-         or choose Try again.",
+        "OpenBot needs your password to install what it needs to run. Choose Try again when \
+         you're ready.",
     )
-    .logged("The password prompt was closed, so Podman isn't installed yet; asking again.")
+    .logged("The password prompt was closed, so Podman isn't installed yet; waiting for Try again.")
 }
 
 /// What macOS's password prompt says, under the name of the process that raised it.
@@ -345,9 +345,6 @@ pub const PODMAN_PASSWORD_PROMPT: &str =
 /// prompt waits for Continue instead.
 pub const BEFORE_PROMPT: Duration = Duration::from_millis(2500);
 
-/// How long after a closed prompt OpenBot asks again by itself.
-pub const ASK_AGAIN_AFTER: Duration = Duration::from_secs(15);
-
 /**
 The person's go-ahead for the system's password prompt, given in OpenBot's window.
 
@@ -358,9 +355,10 @@ person is looking at. On the 1.2.0 Mac run it came up over the browser's sign-in
 the package was in, while OpenBot's window and its line sat behind the browser. Only a click in the
 window proves the person read why before the prompt.
 
-After a prompt closed without a password, it waits for Try again, or asks by itself after a while.
-A go-ahead given while nothing waits counts for nothing, so a click left over never brings a prompt
-early.
+After a prompt closed without a password, it waits for Try again, again with no limit. Closing the
+prompt is the person's answer: 1.2.7 raised it again every 15 s, forever, over whatever they were
+doing. A go-ahead given while nothing waits counts for nothing, so a click left over never brings a
+prompt early.
 */
 pub struct GoAhead {
     state: Mutex<Asked>,
@@ -368,7 +366,7 @@ pub struct GoAhead {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Asked {
+pub(crate) enum Asked {
     Nothing,
     Waiting,
     Given,
@@ -403,41 +401,19 @@ impl GoAhead {
         true
     }
 
-    /// Say why, then wait until Try again or `limit`, whichever comes first. `cancelled` (Stop or
+    /// Say why, then wait for Continue or Try again, however long that takes. `cancelled` (Stop or
     /// Quit) ends the wait with nothing asked.
-    pub fn wait(
+    pub(crate) fn wait_for_go_ahead(
         &self,
-        limit: Duration,
-        ask: impl FnOnce(),
-        cancelled: &dyn Fn() -> bool,
-    ) -> Result<(), Problem> {
-        self.wait_until(Some(limit), ask, cancelled)
-    }
-
-    /// Say why, then wait for Continue, however long that takes. `cancelled` (Stop or Quit) ends
-    /// the wait with nothing asked.
-    pub fn wait_for_go_ahead(
-        &self,
-        ask: impl FnOnce(),
-        cancelled: &dyn Fn() -> bool,
-    ) -> Result<(), Problem> {
-        self.wait_until(None, ask, cancelled)
-    }
-
-    fn wait_until(
-        &self,
-        limit: Option<Duration>,
+        clock: &dyn Clock,
         ask: impl FnOnce(),
         cancelled: &dyn Fn() -> bool,
     ) -> Result<(), Problem> {
         *self.state() = Asked::Waiting;
         ask();
-        let until = limit.map(|limit| std::time::Instant::now() + limit);
         let mut state = self.state();
         loop {
-            if *state == Asked::Given
-                || until.is_some_and(|until| std::time::Instant::now() >= until)
-            {
+            if *state == Asked::Given {
                 *state = Asked::Nothing;
                 return Ok(());
             }
@@ -445,12 +421,107 @@ impl GoAhead {
                 *state = Asked::Nothing;
                 return Err(stopped_before_installing());
             }
-            state = self
-                .changed
-                .wait_timeout(state, Duration::from_millis(100))
-                .unwrap_or_else(|held| held.into_inner())
-                .0;
+            state = clock.pause(&self.changed, state, Duration::from_millis(100));
         }
+    }
+}
+
+/**
+Time as a wait for the person sees it. `SystemClock` is the computer's own. A test's clock
+(`SimulatedClock`) moves on by itself, so an hour of waiting for Try again passes in a moment and
+the prompts raised in it can be counted.
+*/
+pub(crate) trait Clock: Sync {
+    /// Wait for `changed`, or until `step` has passed, with `state` let go meanwhile.
+    fn pause<'a>(
+        &self,
+        changed: &Condvar,
+        state: std::sync::MutexGuard<'a, Asked>,
+        step: Duration,
+    ) -> std::sync::MutexGuard<'a, Asked>;
+}
+
+/// The computer's own clock.
+pub(crate) struct SystemClock;
+
+impl Clock for SystemClock {
+    fn pause<'a>(
+        &self,
+        changed: &Condvar,
+        state: std::sync::MutexGuard<'a, Asked>,
+        step: Duration,
+    ) -> std::sync::MutexGuard<'a, Asked> {
+        changed
+            .wait_timeout(state, step)
+            .unwrap_or_else(|held| held.into_inner())
+            .0
+    }
+}
+
+/**
+A clock for tests that runs on by itself, as far as the test lets it (`run_to`), with no real time
+passing. Past that point a pause waits in real time, still woken by Try again, until the test lets
+it run on again.
+*/
+#[cfg(test)]
+pub(crate) struct SimulatedClock {
+    /// Now, and how far it may run on.
+    times: Mutex<(Duration, Duration)>,
+}
+
+#[cfg(test)]
+impl SimulatedClock {
+    pub(crate) fn new() -> Self {
+        Self {
+            times: Mutex::new((Duration::ZERO, Duration::ZERO)),
+        }
+    }
+
+    /// Let the clock run on to `until`.
+    pub(crate) fn run_to(&self, until: Duration) {
+        self.times.lock().unwrap().1 = until;
+    }
+
+    /// Wait, in real time, until the clock has run on to `at`.
+    pub(crate) fn reached(&self, at: Duration) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        while self.now() < at {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the clock stopped at {:?}",
+                self.now()
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// How far the clock has run on.
+    pub(crate) fn now(&self) -> Duration {
+        self.times.lock().unwrap().0
+    }
+}
+
+#[cfg(test)]
+impl Clock for SimulatedClock {
+    fn pause<'a>(
+        &self,
+        changed: &Condvar,
+        state: std::sync::MutexGuard<'a, Asked>,
+        step: Duration,
+    ) -> std::sync::MutexGuard<'a, Asked> {
+        let real = {
+            let mut times = self.times.lock().unwrap();
+            if times.0 + step <= times.1 {
+                times.0 += step;
+                Duration::ZERO
+            } else {
+                Duration::from_millis(1)
+            }
+        };
+        changed
+            .wait_timeout(state, real)
+            .unwrap_or_else(|held| held.into_inner())
+            .0
     }
 }
 
@@ -488,9 +559,9 @@ raise it once the person chooses Continue.
 The download needs nobody, so it runs while the person signs in. Then the step waits for Continue
 (`GoAhead::wait_for_go_ahead`), however long that is: macOS's prompt comes up over every window, so a
 prompt raised on a timer covered the browser's sign-in page while OpenBot's explanation sat unseen
-behind it (see `GoAhead`). A prompt closed without a password is said plainly and asked again, by
-itself after `ask_again_after` or at once on Try again, rather than failing Install behind a screen
-with no way to start it again.
+behind it (see `GoAhead`). A prompt closed without a password is said plainly and asked again when
+the person chooses Try again, never by itself, and never as a failure behind a screen with no way to
+start it again. `clock` is what the waits for the person run on (`SystemClock`).
 */
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn install_with_password(
@@ -500,12 +571,12 @@ fn install_with_password(
     cancelled: &dyn Fn() -> bool,
     mut prompt: impl FnMut(&str) -> Prompted,
     back: &dyn Fn(),
-    ask_again_after: Duration,
+    clock: &dyn Clock,
 ) -> Result<(), Problem> {
     progress(podman_downloading());
     let package = fetch()?;
     let script = podman_install_script(&package);
-    go_ahead.wait_for_go_ahead(|| progress(podman_before_prompt()), cancelled)?;
+    go_ahead.wait_for_go_ahead(clock, || progress(podman_before_prompt()), cancelled)?;
     loop {
         if cancelled() {
             return Err(stopped_before_installing());
@@ -517,7 +588,7 @@ fn install_with_password(
         match prompted {
             Prompted::Installed => return Ok(()),
             Prompted::Declined => {
-                go_ahead.wait(ask_again_after, || progress(podman_declined()), cancelled)?
+                go_ahead.wait_for_go_ahead(clock, || progress(podman_declined()), cancelled)?
             }
             Prompted::Failed(problem) => return Err(problem),
         }
@@ -1107,7 +1178,7 @@ fn install_podman(
         cancelled,
         run_administrator_script,
         back,
-        ASK_AGAIN_AFTER,
+        &SystemClock,
     )
 }
 
@@ -2048,7 +2119,7 @@ esac
                 Prompted::Installed
             },
             &|| seen.add("back"),
-            Duration::from_secs(60),
+            &SystemClock,
         );
         window.join().unwrap();
         assert!(installed.is_ok(), "{installed:?}");
@@ -2094,7 +2165,7 @@ esac
                         Prompted::Installed
                     },
                     &|| seen.add("back"),
-                    Duration::from_secs(60),
+                    &SystemClock,
                 )
             })
         };
@@ -2115,34 +2186,60 @@ esac
         assert_eq!(seen.prompts(), 0, "{:?}", seen.all());
     }
 
+    /// An hour, as the waits for the person count it.
+    const AN_HOUR: Duration = Duration::from_secs(60 * 60);
+
     /// Closing the prompt without a password is a decision, and recoverable: no failure, the step
-    /// says plainly that OpenBot needs it, and asks again by itself after a short wait. Continue is
-    /// asked for once, before the first prompt.
+    /// says plainly that OpenBot needs it, with Try again. It never asks again by itself: in 1.2.7
+    /// it did every 15 s, forever, and the person who closed it could not get the prompt to stay
+    /// closed. Over an hour on the step's own clock the prompt has come up once; on Try again it
+    /// comes up once more.
     #[test]
-    fn a_closed_password_prompt_asks_again_by_itself_without_an_error() {
+    fn a_closed_password_prompt_waits_for_try_again_however_long_that_is() {
         let gate = std::sync::Arc::new(GoAhead::new());
+        let clock = std::sync::Arc::new(SimulatedClock::new());
+        let tried_again = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let seen = Seen::default();
-        let window = {
-            let (gate, seen) = (gate.clone(), seen.clone());
+        let install = {
+            let (gate, clock, tried_again, seen) = (
+                gate.clone(),
+                clock.clone(),
+                tried_again.clone(),
+                seen.clone(),
+            );
             std::thread::spawn(move || {
-                seen.wait_for("continue: ", 1);
-                assert!(gate.give());
+                install_with_password(
+                    || Ok(PathBuf::from(PACKAGE)),
+                    &mut |line| seen.line(line),
+                    &gate,
+                    &|| false,
+                    |_| {
+                        seen.add("prompt");
+                        if tried_again.load(std::sync::atomic::Ordering::SeqCst) {
+                            Prompted::Installed
+                        } else {
+                            Prompted::Declined
+                        }
+                    },
+                    &|| seen.add("back"),
+                    &*clock,
+                )
             })
         };
-        let mut answers = [Prompted::Declined, Prompted::Installed].into_iter();
-        let installed = install_with_password(
-            || Ok(PathBuf::from(PACKAGE)),
-            &mut |line| seen.line(line),
-            &gate,
-            &|| false,
-            |_| {
-                seen.add("prompt");
-                answers.next().unwrap()
-            },
-            &|| seen.add("back"),
-            Duration::from_millis(300),
+        seen.wait_for("continue: ", 1);
+        assert!(gate.give());
+        seen.wait_for("asks: ", 1);
+        clock.run_to(AN_HOUR);
+        clock.reached(AN_HOUR);
+        assert_eq!(
+            seen.prompts(),
+            1,
+            "asked again without Try again: {:?}",
+            seen.all()
         );
-        window.join().unwrap();
+        tried_again.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(gate.give(), "nothing waited for Try again");
+        let installed = install.join().unwrap();
         assert!(installed.is_ok(), "{installed:?}");
         assert_eq!(
             seen.all(),
@@ -2152,13 +2249,39 @@ esac
                 PROMPT_UP,
                 "prompt",
                 "back",
-                "asks: OpenBot needs your password to install what it needs to run. It asks again \
-                 in a moment, or choose Try again.",
+                "asks: OpenBot needs your password to install what it needs to run. Choose Try \
+                 again when you're ready.",
                 PROMPT_UP,
                 "prompt",
                 "back",
             ]
         );
+    }
+
+    /// What `osascript` says when the person closes the password prompt: AppleScript's error -128,
+    /// "User canceled." Raised here by the real `osascript` with no prompt on screen, the same
+    /// error and exit as Cancel on the prompt. It reads as the person's decision, not a failure.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn osascript_saying_user_canceled_is_a_closed_prompt() {
+        let said = crate::quiet::command("osascript")
+            .args(["-e", "error number -128"])
+            .output()
+            .unwrap();
+        assert!(!said.status.success());
+        assert!(
+            crate::quiet::said(&said.stderr).contains("User canceled. (-128)"),
+            "{}",
+            crate::quiet::said(&said.stderr)
+        );
+        assert!(matches!(
+            run_administrator_script("error number -128"),
+            Prompted::Declined
+        ));
+        assert!(matches!(
+            run_administrator_script("error \"disk full\" number -34"),
+            Prompted::Failed(_)
+        ));
     }
 
     /// Try again, in the window after a closed prompt, asks again at once.
@@ -2187,7 +2310,7 @@ esac
                 answers.next().unwrap()
             },
             &|| {},
-            Duration::from_secs(60),
+            &SystemClock,
         );
         window.join().unwrap();
         assert!(installed.is_ok(), "{installed:?}");
@@ -2214,7 +2337,7 @@ esac
                 Prompted::Installed
             },
             &|| seen.add("back"),
-            Duration::from_secs(60),
+            &SystemClock,
         )
         .unwrap_err();
         assert_eq!(
@@ -2233,6 +2356,7 @@ esac
         let asked_once = std::sync::atomic::AtomicUsize::new(0);
         // The earlier click is not taken: the wait ends only by the stop.
         let waited = gate.wait_for_go_ahead(
+            &SystemClock,
             || {
                 asked_once.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             },

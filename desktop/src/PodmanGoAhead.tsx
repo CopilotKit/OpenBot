@@ -47,9 +47,8 @@ function useKeptInView(offered: RefObject<HTMLElement | null>) {
 
 /**
  * The button that lets Install go on (`allow_podman_install`): Continue before macOS's password
- * prompt, Try again after the person closed it. Install also asks again by itself a short while
- * after a closed prompt (`install::ASK_AGAIN_AFTER`), so nobody has to find Try again. Before the
- * first prompt nothing goes on until Continue.
+ * prompt, Try again after the person closed it. Nothing goes on until the person chooses one: a
+ * closed prompt is their answer, and Install never raises it again by itself.
  *
  * Give it `key={line}`: asked again after the prompt was closed again, the button works again.
  */
