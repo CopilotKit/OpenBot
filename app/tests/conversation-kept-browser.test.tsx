@@ -20,8 +20,6 @@ import { test } from "./renderer-crash";
  * - back in a conversation, its messages are on screen before its history read answers, and a
  *   message added since on another device comes in once it does, for a built-in Bot and a Bot
  *   connected over AG-UI alike;
- * - that read asks only for what follows the turn before the newest (`after=`), is sent only that,
- *   and the whole conversation is still on screen, each message once;
  * - signed out with a conversation open, and back, nothing of it is kept: it loads as a
  *   conversation never opened;
  * - a Bot still running a command on another device reads as running when its conversation is
@@ -58,8 +56,6 @@ const PLAN_THREAD = "plan-thread";
 const NOTES_THREAD = "notes-thread";
 const WORK_THREAD = "work-thread";
 
-const PLAN_EARLIER_QUESTION = "Who is on the launch team?";
-const PLAN_EARLIER_ANSWER = "Ana, Ben and Chloe are on the launch team.";
 const PLAN_QUESTION = "What is the plan for the launch?";
 const PLAN_ANSWER = "The plan has three steps: write, review, ship.";
 const PLAN_ADDED = "Added on another device: ship on Friday.";
@@ -74,17 +70,6 @@ const added = { plan: false, notes: false };
 function storedMessages(threadId: string): unknown[] {
   if (threadId === PLAN_THREAD)
     return [
-      // A turn before the newest: what a read of a conversation opened again asks after.
-      {
-        id: "plan-earlier-asked",
-        role: "user",
-        content: PLAN_EARLIER_QUESTION,
-      },
-      {
-        id: "plan-earlier-answer",
-        role: "assistant",
-        content: PLAN_EARLIER_ANSWER,
-      },
       { id: "plan-asked", role: "user", content: PLAN_QUESTION },
       { id: "plan-answer", role: "assistant", content: PLAN_ANSWER },
       ...(added.plan
@@ -120,32 +105,6 @@ function storedMessages(threadId: string): unknown[] {
 }
 /** How many history reads each thread has had in the current test. */
 const reads = new Map<string, number>();
-/**
- * Each history read in the current test, in the order asked: the message it asked after, and how
- * many it was sent.
- */
-const asks: { threadId: string; after: string | null; sent: number }[] = [];
-/** The plan thread's history reads, in the order asked. */
-const planAsks = () => asks.filter((ask) => ask.threadId === PLAN_THREAD);
-
-/**
- * A thread's stored messages as Intelligence answers a read of them (`GET /api/threads/:id/messages`):
- * asked `after` a message it holds once, only those after it and `after: { messageId, found: true }`;
- * asked after one it doesn't, all of them and `found: false`.
- */
-function threadBody(threadId: string, after: string | null) {
-  const messages = storedMessages(threadId) as { id: string }[];
-  if (after === null) return { messages };
-  const at = messages.findIndex((message) => message.id === after);
-  const once =
-    at >= 0 && messages.filter((message) => message.id === after).length === 1;
-  return once
-    ? {
-        messages: messages.slice(at + 1),
-        after: { messageId: after, found: true },
-      }
-    : { messages, after: { messageId: after, found: false } };
-}
 
 const BOT = {
   ...getGetBotResponseMock().bot,
@@ -296,6 +255,11 @@ function answer(
     return { status: 204 };
   if (/\/conversations\/[^/]+\/voice-sessions$/.test(path))
     return { json: { sessions: [], nextCursor: null } };
+  const thread = path.match(/\/threads\/([^/]+)\/messages$/);
+  if (thread) {
+    const threadId = decodeURIComponent(thread[1] ?? "");
+    return { json: { messages: storedMessages(threadId) } };
+  }
   return undefined;
 }
 
@@ -439,15 +403,8 @@ async function reply(request: Request, url: URL): Promise<Response> {
     if (thread) {
       const threadId = decodeURIComponent(thread[1] ?? "");
       reads.set(threadId, (reads.get(threadId) ?? 0) + 1);
-      const body = threadBody(threadId, url.searchParams.get("after"));
-      asks.push({
-        threadId,
-        after: url.searchParams.get("after"),
-        sent: body.messages.length,
-      });
       // Held back, as a hosted read of a long thread is.
       await sleep(READ_MS);
-      return Response.json(body);
     }
     const said = answer(path, request.method);
     if (!said) return Response.json({ detail: "Not found." }, { status: 404 });
@@ -588,15 +545,12 @@ describe.skipIf(!asked)("going back to a conversation", () => {
         added.plan = false;
         added.notes = false;
         reads.clear();
-        asks.length = 0;
         const name = `${engine}-${theme}`;
         const page = await open(engine, theme, "plan-conversation");
         try {
           // Opened for the first time in this page: it loads as before.
           await page.getByText(PLAN_ANSWER).waitFor({ timeout: 15_000 });
           await shoot(page, "plan-first-open", name);
-          // Nothing kept yet, so the whole history is asked for.
-          expect(planAsks().filter((ask) => ask.after !== null)).toEqual([]);
 
           // To the conversation with the connected Bot, opened for the first time.
           await switchTo(page, "Meeting notes");
@@ -622,16 +576,6 @@ describe.skipIf(!asked)("going back to a conversation", () => {
           const fresh = await words(page);
           expect(fresh.split(PLAN_ANSWER).length - 1).toBe(1);
           expect(fresh.split(PLAN_QUESTION).length - 1).toBe(1);
-          // Only what follows the turn before the newest was asked for and sent: the newest turn
-          // and the message added since. The turn before it is still on screen, once.
-          expect(planAsks()[planReads]).toEqual({
-            threadId: PLAN_THREAD,
-            after: "plan-earlier-answer",
-            sent: 3,
-          });
-          expect(fresh.split(PLAN_EARLIER_QUESTION).length - 1).toBe(1);
-          expect(fresh.split(PLAN_EARLIER_ANSWER).length - 1).toBe(1);
-          expect(fresh.split(PLAN_ADDED).length - 1).toBe(1);
 
           // The connected Bot's conversation the same way.
           added.notes = true;
@@ -645,7 +589,6 @@ describe.skipIf(!asked)("going back to a conversation", () => {
           await shoot(page, "notes-back-fresh", name);
 
           // Signed out with the notes open, from the account menu.
-          const planReadsBeforeSignOut = reads.get(PLAN_THREAD) ?? 0;
           await page
             .getByRole("button", { name: /Dana Reyes/ })
             .first()
@@ -678,15 +621,6 @@ describe.skipIf(!asked)("going back to a conversation", () => {
           await page
             .getByText(PLAN_ADDED)
             .waitFor({ timeout: READ_MS + 5_000 });
-          // Nothing kept past the sign-out, so the whole history is asked for again.
-          const sinceSignOut = planAsks().slice(planReadsBeforeSignOut);
-          expect(sinceSignOut[0]).toEqual({
-            threadId: PLAN_THREAD,
-            after: null,
-            sent: 5,
-          });
-          expect(sinceSignOut.filter((ask) => ask.after !== null)).toEqual([]);
-          expect(await words(page)).toContain(PLAN_EARLIER_ANSWER);
         } finally {
           await page.close();
         }

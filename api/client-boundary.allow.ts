@@ -248,8 +248,7 @@ export const ALLOWED: Allowed[] = [
   },
   {
     file: "app/src/lib/copilot/thread-messages.ts",
-    // The last slot is `&after=<id>` when the screen already has the history up to that message.
-    what: "/api/copilotkit/threads/{}/messages?agentId={}{}",
+    what: "/api/copilotkit/threads/{}/messages?agentId={}",
     rule: "runtime",
     why: "a conversation's stored runs, read back from the runtime to replay them",
   },

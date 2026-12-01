@@ -112,12 +112,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   conversation catches up. One whose turn you started was still going joins as before. When the
   gateway can't find where a conversation left off, it is loaded again from the start, never left
   out of date. Signing out or switching organization lets every kept agent go.
-- **A conversation opened again reads only what is new.** It used to read its whole history on
-  every visit. It now asks for what follows the turns it already has, from the start of its newest
-  turn, and keeps the rest. This needs a CopilotKit Intelligence and a CopilotKit runtime that
-  understand `after` on a thread's messages; against older ones the whole history is read, as
-  before. OpenBot's server now runs on CopilotKit 1.88.1-canary.openbot-thread-after, which is
-  1.88.0 with only that change added. AG-UI stays 1.0.2.
+- **OpenBot's server runs on CopilotKit 1.88.1-canary.openbot-thread-after,** which is 1.88.0
+  with `after` on a thread's messages added. AG-UI stays 1.0.2.
 - **A long conversation opens with its history.** Its history takes the server several
   seconds to read, and the app gave each read 1.5 seconds before asking again, up to five times on
   one opening. None could answer in time, so a long conversation opened empty with "Couldn't load
