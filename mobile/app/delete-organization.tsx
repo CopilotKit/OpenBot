@@ -55,10 +55,10 @@ export default function DeleteOrganization() {
   }
 
   return (
-    <Screen fade={false}>
+    <Screen>
       <Stack.Screen options={{ title: TITLE }} />
       <SheetTitle title={TITLE} />
-      <ScrollScreen className="gap-5 pt-3" fade={false}>
+      <ScrollScreen className="gap-5 pt-3">
         <Notice message={error} />
         <Text>
           <Text className="font-semibold">{name || "This organization"}</Text>
