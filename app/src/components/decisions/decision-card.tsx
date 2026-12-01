@@ -297,7 +297,10 @@ export function DecisionCard({
             transition={{ ...fold, delay: reduceMotion ? 0 : 0.06 }}
           >
             <p className="flex min-w-0 items-center gap-2 border-border border-t px-4 py-2.5 text-sm">
-              <IconCheck aria-hidden className="size-4 shrink-0 text-success" />
+              <IconCheck
+                aria-hidden
+                className="size-4 shrink-0 text-muted-foreground"
+              />
               <span className="font-medium">
                 {answer.choice ?? answer.label}
               </span>
@@ -321,7 +324,7 @@ function Dot({ on }: { on: boolean }) {
       aria-hidden
       className={cn(
         "mt-0.5 size-3.5 shrink-0 rounded-full border transition-[border-width,border-color] duration-150",
-        on ? "border-[4.5px] border-primary" : "border-foreground/25",
+        on ? "border-4 border-primary" : "border-muted-foreground",
       )}
     />
   );
