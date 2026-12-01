@@ -39,6 +39,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   the run ended for about twenty seconds when the server has not written it yet, and follows a run
   still going again rather than calling it stopped. When it does lose touch with a run, it says so
   ("OpenBot lost touch with the Bot") instead of saying the Bot stopped.
+- **Carry on keeps every subagent's work.** When a Bot's run failed right after its subagents
+  answered (its model turning down the next step), the answer that came back last was lost, and
+  the others were kept as text quoted twice over. Carry on then told the Bot one subagent never
+  ran, and the Bot said that part gave nothing. Every answer is now kept, as it came back, and
+  Carry on hands all of them to the Bot.
 - **Over the request limit, a save says it is saved, and a conversation keeps its history.** A
   save that worked kept its button on "Saving…" for up to a minute when the refresh after it was
   refused for too many requests; it now says it is saved at once and refreshes quietly after. A
