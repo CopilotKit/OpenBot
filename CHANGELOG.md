@@ -8,6 +8,17 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+**The account menu.**
+
+- **The menu under your name is shorter.** It was eleven rows. Now it starts with your name and
+  email, then your current organization, then Admin, Settings and Help, then Sign out. The current
+  organization shows its avatar and opens a list of your organizations. Your own one reads
+  Personal. Invitations waiting for you and New organization are in that list too. Help holds Get
+  the desktop app, Get troubleshooting logs and the version. OpenBot for Business is offered only
+  when you aren't working in a shared organization.
+- **Teams is in Settings, under Organization.** Organization settings and Teams left the menu.
+  Teams' pages are now at `/settings/teams`, and links to `/teams` still open them.
+
 ## 1.2.6
 
 **Before upgrading.**
