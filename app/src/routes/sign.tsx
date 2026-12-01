@@ -28,6 +28,7 @@ import {
 } from "@/lib/desktop/window-sign-in";
 import { appConfig } from "@/lib/generated/application-config";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
+import { EASE_OUT } from "@/lib/motion";
 import { inNoOrganization } from "@/lib/organizations/in-no-organization";
 import { searchText, searchTextEntry } from "@/lib/search-text";
 import { cn } from "@/lib/utils";
@@ -36,8 +37,6 @@ import {
   authProvidersQueryOptions,
   signedInUser,
 } from "../lib/auth/queries";
-
-const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 
 const ENTRANCE_SECONDS = 0.4;
 const ENTRANCE_STAGGER_SECONDS = 0.08;
