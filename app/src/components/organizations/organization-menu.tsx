@@ -1,10 +1,4 @@
-import {
-  IconBuilding,
-  IconMail,
-  IconPlus,
-  IconSettings,
-  IconUserCircle,
-} from "@/components/icons";
+import { IconMail, IconPlus } from "@/components/icons";
 import { Link } from "@tanstack/react-router";
 import {
   DropdownMenuGroup,
@@ -13,6 +7,9 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
   Tooltip,
@@ -25,16 +22,27 @@ import type {
   OwnOrganizations,
 } from "@/lib/organizations/queries";
 import { cn } from "@/lib/utils";
+import { OrganizationAvatar } from "./organization-avatar";
 
 /**
- * The person's organizations at the top of the account menu: the one they are working in checked,
- * the others one click away, its settings, the invitations waiting for their answer, and New
- * organization for somebody who may create one.
+ * What the account menu calls an organization. The person's own one is "Personal" wherever they
+ * switch to it: it is their own space, and its stored name ("Ada's organization") read like a
+ * second company next to the one they work for.
+ */
+export function organizationLabel(organization: OrganizationSummary): string {
+  return organization.personal ? "Personal" : organization.name;
+}
+
+/**
+ * The organization row in the account menu, under the label "Current organization" and set apart
+ * from the account's pages by a divider: the one the person is working in, which opens the
+ * switcher. In it, every organization they belong to with the current one checked, the invitations
+ * waiting for their answer, and New organization for somebody who may create one. What there is to
+ * set about an organization, and its teams, are in Settings, so none of it is here.
  *
  * Drawn only where OpenBot lists the person's organizations (`useOrganizationChoices`), so for
- * everybody else the menu is the one it always was. The rows take the menu's own item spacing from
- * `itemClassName`. The account menu grows to a long name (`accountMenuClassName`), and a name too
- * long even for that reads whole in a tooltip.
+ * everybody else the menu has no organization row. The rows take the menu's own item spacing from
+ * `itemClassName`. A waiting invitation's count is on the row too, so it is seen without opening it.
  */
 export function OrganizationMenuItems({
   choices,
@@ -58,63 +66,95 @@ export function OrganizationMenuItems({
    */
   switching: { pending: boolean; run: (organizationId: string) => void };
 }) {
+  const current = choices.organizations.find(
+    (organization) => organization.id === choices.currentId,
+  );
+  const showInvitations = invitationsWaiting === null || invitationsWaiting > 0;
   return (
     <>
       <DropdownMenuGroup>
-        <DropdownMenuLabel className="px-2">Organizations</DropdownMenuLabel>
-        <DropdownMenuRadioGroup
-          onValueChange={(organizationId: string) =>
-            switching.run(organizationId)
-          }
-          value={choices.currentId}
-        >
-          {choices.organizations.map((organization) => (
-            <OrganizationRow
-              className={itemClassName}
-              disabled={switching.pending}
-              key={organization.id}
-              organization={organization}
-            />
-          ))}
-        </DropdownMenuRadioGroup>
-        {choices.organizations.length > 0 ? (
-          <DropdownMenuItem
+        {/* Names the group, so the row is read as "Current organization" and then its name. */}
+        <DropdownMenuLabel className="px-2">
+          Current organization
+        </DropdownMenuLabel>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger
             className={itemClassName}
-            nativeButton={false}
-            render={<Link to="/settings/organization" />}
+            data-slot="organization-switcher"
           >
-            <IconSettings />
-            Organization settings
-          </DropdownMenuItem>
-        ) : null}
-        {invitationsWaiting === null || invitationsWaiting > 0 ? (
-          <DropdownMenuItem
-            className={itemClassName}
-            nativeButton={false}
-            render={<Link to="/invitations" />}
-          >
-            <IconMail />
-            Invitations
-            {invitationsWaiting === null ? null : (
-              <span
-                className="ml-auto pl-3 text-muted-foreground text-xs tabular-nums"
-                data-slot="invitations-waiting"
+            {current ? <OrganizationAvatar organization={current} /> : null}
+            <span className="min-w-0 flex-1 truncate">
+              {current ? organizationLabel(current) : "Organizations"}
+            </span>
+            {invitationsWaiting ? (
+              <InvitationsCount
+                count={invitationsWaiting}
+                said="invitations waiting"
+              />
+            ) : null}
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className={accountSubmenuClassName}>
+            <DropdownMenuRadioGroup
+              onValueChange={(organizationId: string) =>
+                switching.run(organizationId)
+              }
+              value={choices.currentId}
+            >
+              {choices.organizations.map((organization) => (
+                <OrganizationRow
+                  className={itemClassName}
+                  disabled={switching.pending}
+                  key={organization.id}
+                  organization={organization}
+                />
+              ))}
+            </DropdownMenuRadioGroup>
+            {showInvitations || choices.canCreate ? (
+              <DropdownMenuSeparator />
+            ) : null}
+            {showInvitations ? (
+              <DropdownMenuItem
+                className={itemClassName}
+                nativeButton={false}
+                render={<Link to="/invitations" />}
               >
-                <span aria-hidden="true">{invitationsWaiting}</span>
-                <span className="sr-only">, {invitationsWaiting} waiting</span>
-              </span>
-            )}
-          </DropdownMenuItem>
-        ) : null}
-        {choices.canCreate ? (
-          <DropdownMenuItem className={itemClassName} onClick={onNew}>
-            <IconPlus />
-            New organization
-          </DropdownMenuItem>
-        ) : null}
+                <IconMail />
+                Invitations
+                {invitationsWaiting === null ? null : (
+                  <InvitationsCount count={invitationsWaiting} said="waiting" />
+                )}
+              </DropdownMenuItem>
+            ) : null}
+            {choices.canCreate ? (
+              <DropdownMenuItem className={itemClassName} onClick={onNew}>
+                <IconPlus />
+                New organization
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
       </DropdownMenuGroup>
       <DropdownMenuSeparator />
     </>
+  );
+}
+
+/** The account menu's submenus: at least 14rem, wider for their words up to 24rem, never past the window. */
+export const accountSubmenuClassName =
+  "w-max min-w-56 max-w-[min(24rem,var(--available-width))] p-1.5";
+
+/** How many invitations wait, as a quiet number; `said` is what a screen reader hears after it. */
+function InvitationsCount({ count, said }: { count: number; said: string }) {
+  return (
+    <span
+      className="ml-auto pl-3 text-muted-foreground text-xs tabular-nums"
+      data-slot="invitations-waiting"
+    >
+      <span aria-hidden="true">{count}</span>
+      <span className="sr-only">
+        , {count} {said}
+      </span>
+    </span>
   );
 }
 
@@ -151,11 +191,15 @@ function OrganizationRow({
         }
       >
         {/* The person's own organization carries a person's mark; one they share, a building. */}
-        {organization.personal ? <IconUserCircle /> : <IconBuilding />}
-        <span className="min-w-0 truncate">{organization.name}</span>
+        <OrganizationAvatar organization={organization} />
+        <span className="min-w-0 truncate">
+          {organizationLabel(organization)}
+        </span>
       </TooltipTrigger>
       <TooltipContent side="right" sideOffset={12}>
-        <span className="min-w-0 break-words">{organization.name}</span>
+        <span className="min-w-0 break-words">
+          {organizationLabel(organization)}
+        </span>
       </TooltipContent>
     </Tooltip>
   );

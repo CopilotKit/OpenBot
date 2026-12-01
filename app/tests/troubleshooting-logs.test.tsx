@@ -49,6 +49,7 @@ import {
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { organizationKeys } from "@/lib/organizations/queries";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
+import { chooseInSubmenu, openAccountSubmenu } from "./account-menu";
 import {
   installDesktopShell,
   removeDesktopShell,
@@ -262,10 +263,12 @@ async function chooseGetTroubleshootingLogs() {
   const items = within(menu)
     .getAllByRole("menuitem")
     .map((item) => item.textContent?.trim());
-  // Just above Sign out, where a person looks for help.
-  expect(items.slice(-2)).toEqual(["Get troubleshooting logs", "Sign out"]);
-  await user.click(
-    within(menu).getByRole("menuitem", { name: "Get troubleshooting logs" }),
+  // Under Help, just above Sign out, where a person looks for help.
+  expect(items.slice(-2)).toEqual(["Help", "Sign out"]);
+  const help = await openAccountSubmenu(view, user, menu, "Help");
+  await chooseInSubmenu(
+    user,
+    within(help).getByRole("menuitem", { name: "Get troubleshooting logs" }),
   );
 }
 
@@ -321,7 +324,9 @@ test("with nothing gone wrong, the file says so", async () => {
   await settleReactWork();
   setProblemClock(clock);
   await user.click(await view.findByRole("button", { name: /Maya Chen/ }));
-  await user.click(
+  await openAccountSubmenu(view, user, await view.findByRole("menu"), "Help");
+  await chooseInSubmenu(
+    user,
     await view.findByRole("menuitem", { name: "Get troubleshooting logs" }),
   );
   await waitFor(() => expect(downloads).toHaveLength(1));
@@ -341,7 +346,9 @@ test("a web app with no build label names the release it was built from", async 
   await settleReactWork();
   setProblemClock(clock);
   await user.click(await view.findByRole("button", { name: /Maya Chen/ }));
-  await user.click(
+  await openAccountSubmenu(view, user, await view.findByRole("menu"), "Help");
+  await chooseInSubmenu(
+    user,
     await view.findByRole("menuitem", { name: "Get troubleshooting logs" }),
   );
   await waitFor(() => expect(downloads).toHaveLength(1));
