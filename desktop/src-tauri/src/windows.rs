@@ -907,8 +907,18 @@ impl Blocker {
 }
 
 /// The exit code that means the person said no to the administrator prompt: `ERROR_CANCELLED`.
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-const DECLINED: i32 = 1223;
+pub(crate) const DECLINED: i32 = 1223;
+
+/// PowerShell for the `catch` of a `Start-Process -Verb RunAs`: exit `DECLINED` when the person
+/// said no to the prompt. Windows PowerShell's Start-Process keeps the Win32 error's text and drops
+/// its code (`NativeErrorCode` is empty), so the text is compared with Windows' own for
+/// `ERROR_CANCELLED`, which is in the same language.
+pub(crate) fn exit_if_declined() -> String {
+    format!(
+        "if ($_.Exception.Message.Contains([ComponentModel.Win32Exception]::new({DECLINED}).Message)) \
+         {{ exit {DECLINED} }}"
+    )
+}
 
 /// The script as PowerShell's `-EncodedCommand` takes it: UTF-16LE, base64. Nothing in it is
 /// quoted twice, which is what passing a script through `Start-Process` otherwise comes to.
@@ -933,11 +943,11 @@ try {{
   $process = Start-Process -FilePath powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand','{}'
   exit $process.ExitCode
 }} catch {{
-  $error_ = $_.Exception
-  while ($error_) {{ if ($error_.NativeErrorCode -eq {DECLINED}) {{ exit {DECLINED} }}; $error_ = $error_.InnerException }}
+  {}
   throw
 }}"#,
-        encoded(&inner)
+        encoded(&inner),
+        exit_if_declined()
     )
 }
 
