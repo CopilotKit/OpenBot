@@ -89,9 +89,20 @@ export function apiUrl(path: string): string {
   return c ? new URL(path, c.apiBaseUrl).href : path;
 }
 
+/**
+ * What else keeps state about the configuration and is cleared with it in tests: the session code
+ * (lib/embed/session.ts) registers its own reset here, which this module cannot import.
+ */
+const testResets: (() => void)[] = [];
+
+export function onEmbedResetForTests(reset: () => void): void {
+  testResets.push(reset);
+}
+
 export function resetEmbedForTests(): void {
   configured = undefined;
   globalRead = false;
   globalError = undefined;
   generation++;
+  for (const reset of testResets) reset();
 }

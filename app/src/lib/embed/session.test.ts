@@ -214,3 +214,18 @@ test("signed out while the host was asked for its assertion, nothing is traded i
   expect(posts).toHaveLength(0);
   expect(discarded).toBe(0);
 });
+
+test("resetting the configuration in tests forgets a renewal left under way", async () => {
+  embed();
+  const answer = held<Response>();
+  fakeFetch(() => answer.promise);
+  const abandoned = renewEmbedSession();
+  while (posts.length === 0) await Promise.resolve();
+  resetEmbedForTests();
+  embed();
+  fakeFetch(() => new Response("{}", { status: 200 }));
+  // A fresh attempt, not the abandoned one still waiting for its answer.
+  expect(await renewEmbedSession()).toBe("ok");
+  answer.release(new Response("{}", { status: 200 }));
+  await abandoned;
+});

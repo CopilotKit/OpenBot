@@ -6,7 +6,12 @@
  * asks the host for a fresh assertion and trades it in again, without asking the person anything.
  */
 import { withClientName } from "../client";
-import { apiUrl, embedConfig, embedConfigGeneration } from "./config";
+import {
+  apiUrl,
+  embedConfig,
+  embedConfigGeneration,
+  onEmbedResetForTests,
+} from "./config";
 
 /** Where the host's assertion is traded for an OpenBot session. */
 export const EMBED_SESSION_PATH = "/api/auth/embed/session";
@@ -80,6 +85,14 @@ let inFlight: Promise<"ok" | EmbedRefusal> | undefined;
 let held = 0;
 /** The configuration the person signed out under (`markEmbeddedSignedOut`). */
 let signedOutUnder: number | undefined;
+
+/** Everything this module keeps, forgotten with the configuration in tests (`resetEmbedForTests`). */
+export function resetEmbedSessionForTests(): void {
+  inFlight = undefined;
+  held = 0;
+  signedOutUnder = undefined;
+}
+onEmbedResetForTests(resetEmbedSessionForTests);
 
 async function renew(): Promise<"ok" | EmbedRefusal> {
   const noAssertion: EmbedRefusal = {
