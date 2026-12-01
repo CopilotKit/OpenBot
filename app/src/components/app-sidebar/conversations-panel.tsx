@@ -422,7 +422,7 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
               />
             </SidebarMenuItem>
             <SidebarMenuItem>
-              <InputGroup className="bg-background text-sm rounded-lg h-9">
+              <InputGroup className="bg-background text-sm">
                 <InputGroupInput
                   aria-label="Search conversations"
                   aria-describedby={

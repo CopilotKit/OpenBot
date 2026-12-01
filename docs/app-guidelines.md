@@ -226,7 +226,9 @@ things are drawn, not how big they are.
 4. **Surfaces.** The frame (`sidebar`), the panel the page sits in (`background`), cards on it
    (`card`). A card has a hairline border in light and in dark. Every line (`border`, a field's
    `input`, the sidebar's `sidebar-border`) is the text color at 20% in light and 16% in dark,
-   about 1.6:1 against a card in both, so no line in the app is fainter than another.
+   about 1.6:1 against a card in both, so no line in the app is fainter than another. That is a
+   field's edge at rest: under the pointer it darkens to `foreground/30`. An invalid field has a
+   `destructive` edge on a `destructive/10` fill, and a read-only one a `muted` fill.
 5. **Shadows.** A shadow says how far something floats, as Linear draws it, and Tailwind's own
    steps only:
    - none for everything in the page: the panel, cards, rows, fields, the sidebar;
