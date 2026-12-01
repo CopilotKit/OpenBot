@@ -8,6 +8,24 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+**Conversations.**
+
+- **Long answers are easier to read.** A Bot's reply, and the Markdown in an interface it draws,
+  are set with shadcn/typeset: more space between paragraphs and above headings, a longer line
+  height, list markers outside the text, and a quote as a plain rule instead of grey italics.
+  Tables, code blocks and formulas are drawn as before.
+- **A document a Bot cites is a link at the size of the sentence.** A Google Doc, Sheet, Slides,
+  Drive file or Notion page was a small bordered pill; it is now underlined like any other link,
+  with a small glyph for its kind in front. Screen readers still hear its kind.
+- **A conversation's text is 15px.** The person's messages, the message box and the Bot's replies
+  are set at the size the rest of the app's text uses, down from 16px. The message box still opens
+  two lines tall.
+- **A Bot keeps a plan on a long job, and the person watches it fill in.** On a job of three or more
+  steps, a Bot whose server offers the `update_plan` tool writes a short checklist and ticks it off
+  as it goes. It is drawn as a quiet list under the question while the job runs, and folds with the
+  rest of the work once the answer is in. An app from before this release shows the plan's calls
+  as ordinary steps.
+
 ## 1.2.5
 
 **Before upgrading.**
