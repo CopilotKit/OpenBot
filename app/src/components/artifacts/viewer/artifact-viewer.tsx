@@ -363,9 +363,12 @@ function Opened({
       version={shown}
     />
   ) : null;
+  // A typed kind is drawn by our own renderers, which bring no gutter of their own: the viewer gives
+  // them one, as it gives its toolbar, so a document's text, a deck's slide or a dashboard's cards
+  // never sit against the panel's edge. A page fills its frame, edge to edge, as it was built.
   const previewClass = cn(
     "min-h-0 flex-1",
-    artifact.kind === "page" ? "flex flex-col" : "overflow-y-auto",
+    artifact.kind === "page" ? "flex flex-col" : "overflow-y-auto p-4",
   );
 
   return (

@@ -126,8 +126,12 @@ export function VersionBar({
           <time dateTime={current.createdAt}>
             {relativeTime(current.createdAt)}
           </time>
-          {current.restoredFrom ? ` · Restored v${current.restoredFrom}` : null}
-          {current.note ? ` · ${current.note}` : null}
+          {/* A restore's note says what it restored ("Restored version 1"): one or the other, never both. */}
+          {current.note
+            ? ` · ${current.note}`
+            : current.restoredFrom
+              ? ` · Restored v${current.restoredFrom}`
+              : null}
         </p>
       ) : null}
     </div>

@@ -68,7 +68,8 @@ export function authorName(
 
 /** The audience, as the viewer and the lists say it. */
 export const VISIBILITY_NAMES: Record<ArtifactVisibility, string> = {
-  private: "Only people added",
+  // The Share dialog's own words for the same choice (sharing/known.ts `audienceChoice`).
+  private: "Only people with access",
   organization: "Everyone in the organization",
   public: "Anyone with the link",
 };

@@ -112,7 +112,7 @@ export function ArtifactCard({
           </p>
           <p className="truncate text-muted-foreground text-xs">
             {kindName(artifact.kind)} · v{artifact.version}
-            {artifact.restoredFrom
+            {artifact.restoredFrom && !artifact.note
               ? ` · Restored v${artifact.restoredFrom}`
               : null}
           </p>
