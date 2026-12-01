@@ -520,6 +520,13 @@
  * Home's first view of a visit (`useHomeIntro` in components/home/home-field.tsx): the heading, the
  * message box and Explore Bots rise in from a slight blur, one after another, while the orb's field
  * draws itself behind them. Not at all with less motion asked for.
+ *
+ * The blur ends at `blur(0)`, not `none`. WebKit on Linux (WPE, which the WebKit tests run in)
+ * crashed its web process now and then while the rise ran, from `blur(4px)` to `none` with the
+ * transform beside it: a null pointer in its compositor thread (`ThreadedCompositor`) as it painted
+ * the layers. Each half alone never crashed it, nor did the same blur ended at `blur(0)`, which
+ * draws the same. The rise fills backwards only, so once it is over nothing of it is left on the
+ * page, `blur(0)` included, exactly as `none` left it.
  */
 @keyframes home-rise {
   from {
@@ -530,11 +537,19 @@
   to {
     opacity: 1;
     transform: none;
-    filter: none;
+    filter: blur(0);
   }
 }
+/*
+ * Filled BACKWARDS, not both: held at its first frame through the delay, then let go. An animation of
+ * `transform` or `filter` that still applies makes the element the frame fixed elements inside it
+ * are placed in, and the box's `/` and `@` menus are fixed at the caret's place in the window: held
+ * at its last frame, the rise moved them as far from the box as the box is from the window's corner,
+ * off the screen (home-holds-still.test.tsx, "Home's / menu"). The last frame is the element's own
+ * look, so letting go of it changes nothing that can be seen.
+ */
 .home-intro [data-intro] {
-  animation: home-rise 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: home-rise 700ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 .home-intro [data-intro="heading"] {
   animation-delay: 150ms;
