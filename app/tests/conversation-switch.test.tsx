@@ -748,12 +748,17 @@ async function drawn(page: Page) {
   };
 }
 
-/** Until the answer reads whole, or the time is up: what it last read as. */
+/** Until the answer reads whole under its question, or the time is up: what it last read as. */
 async function settled(page: Page, timeoutMs = 10_000) {
   const until = Date.now() + timeoutMs;
   let last = await drawn(page);
   while (Date.now() < until) {
-    if (last.paragraphs.every((count) => count === 1)) return last;
+    /*
+     * The question too: this gateway replays only the Bot's side of the turn, so the person's
+     * question comes from the history read, which follows the join that carried the answer in.
+     */
+    if (last.paragraphs.every((count) => count === 1) && last.question === 1)
+      return last;
     await sleep(200);
     last = await drawn(page);
   }
