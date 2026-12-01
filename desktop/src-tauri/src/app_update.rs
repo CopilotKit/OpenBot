@@ -301,6 +301,9 @@ pub fn ask(feed: Option<&Feed>, current: &Version, known: &Known) -> Result<Aske
     };
     let answer = feed.read();
     known.record(&answer);
+    if let Ok(Some(version)) = &answer {
+        known.asked_about(version);
+    }
     Ok(match answer? {
         Some(version) => Asked::Available {
             ready: known.readiness(&version),
@@ -449,9 +452,48 @@ pub struct Known {
     newer: Mutex<Option<Version>>,
     installing: Mutex<Option<Installing>>,
     ready: Mutex<Option<(Version, Readiness)>>,
+    asked: Mutex<Option<Version>>,
+    asks: std::sync::atomic::AtomicU64,
 }
 
 impl Known {
+    /// Somebody asked about updates and was told of `version`: it is got ready whether or not they
+    /// closed the offer on it before (`to_get_ready`), and the next try comes at once (`asks`).
+    fn asked_about(&self, version: &Version) {
+        *self.asked.lock().unwrap() = Some(version.clone());
+        self.asks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// How many times somebody has asked about updates and been told of a newer version.
+    pub fn asks(&self) -> u64 {
+        self.asks.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Close the offer on `version` (Not now), on disk in `config` (`dismiss`). Having asked about
+    /// it before no longer counts: it is not got ready either.
+    pub fn close(&self, config: &Path, version: &Version) -> std::io::Result<()> {
+        dismiss(config, version)?;
+        let mut asked = self.asked.lock().unwrap();
+        if asked.as_ref().is_some_and(|asked| asked <= version) {
+            *asked = None;
+        }
+        Ok(())
+    }
+
+    /**
+    The newer version to get ready in the background (`update_ready`): the one the feed names,
+    unless this person closed the offer on it (Not now) and has not asked about updates since. Not
+    now means not this version: nothing downloads for it, gigabytes of it on a slow or metered line,
+    until the feed names a newer one or they check for updates and are told of it again.
+    */
+    pub fn to_get_ready(&self, config: Option<&Path>) -> Option<Version> {
+        let newer = self.newer()?;
+        if self.asked.lock().unwrap().as_ref() == Some(&newer) {
+            return Some(newer);
+        }
+        to_offer(Some(&newer), config.and_then(dismissed).as_ref())
+    }
+
     /// Keep a check's answer. A failed check changes nothing: the last good answer stands, so a
     /// laptop that goes offline keeps offering what it last saw rather than forgetting it.
     pub fn record(&self, answer: &Result<Option<Version>, String>) {
@@ -955,6 +997,49 @@ mod tests {
         dismiss(&config, &v("0.3.2")).unwrap();
         assert_eq!(dismissed(&config), Some(v("0.3.3")));
         assert_eq!(shown(&known), None);
+        let _ = std::fs::remove_dir_all(&config);
+    }
+
+    /**
+    Not now on a version means nothing downloads for it in the background either: not after a
+    restart, and not when the six-hourly read names it again. It is got ready again when the feed
+    names a newer version, or when this person checks for updates and is told of it, until they
+    say Not now to it again.
+    */
+    #[test]
+    fn a_version_closed_with_not_now_is_not_got_ready_in_the_background() {
+        let config = crate::test_support::temp_root("app-update-not-now");
+        let known = Known::default();
+        known.record(&Ok(Some(v("0.3.2"))));
+        assert_eq!(known.to_get_ready(Some(&config)), Some(v("0.3.2")));
+
+        known.close(&config, &v("0.3.2")).unwrap();
+        assert_eq!(known.to_get_ready(Some(&config)), None);
+        // The scheduled read names it again: still closed.
+        known.record(&Ok(Some(v("0.3.2"))));
+        assert_eq!(known.to_get_ready(Some(&config)), None);
+        let restarted = Known::default();
+        restarted.record(&Ok(Some(v("0.3.2"))));
+        assert_eq!(restarted.to_get_ready(Some(&config)), None);
+
+        // Check for updates, which names it even though it was closed: it is got ready.
+        let (url, server) = serve(vec![(200, feed_for_this_machine("0.3.2"))]);
+        let feed = Feed::of(&v("0.3.1"), false, Some(&release_updater(&url)));
+        let asks = known.asks();
+        assert!(matches!(
+            ask(feed.as_ref(), &v("0.3.1"), &known),
+            Ok(Asked::Available { .. })
+        ));
+        server.join().unwrap();
+        assert_eq!(known.asks(), asks + 1);
+        assert_eq!(known.to_get_ready(Some(&config)), Some(v("0.3.2")));
+        // Not now in that answer's prompt closes it again.
+        known.close(&config, &v("0.3.2")).unwrap();
+        assert_eq!(known.to_get_ready(Some(&config)), None);
+
+        // A newer version than the one closed is got ready.
+        known.record(&Ok(Some(v("0.3.3"))));
+        assert_eq!(known.to_get_ready(Some(&config)), Some(v("0.3.3")));
         let _ = std::fs::remove_dir_all(&config);
     }
 
