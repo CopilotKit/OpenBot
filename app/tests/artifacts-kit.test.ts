@@ -319,20 +319,30 @@ describe("the artifacts kit", () => {
     expect(css).toContain("@custom-variant data-open");
     expect(css).toContain("--animate-in");
 
-    const fontFace = /@font-face\s*{[^}]*}/.exec(css)?.[0] ?? "";
-    expect(fontFace).toContain('font-family: "Figtree Variable"');
-    expect(fontFace).toContain("font-display: swap");
-    const data = /url\("data:font\/woff2;base64,([A-Za-z0-9+/=]+)"\)/.exec(
-      fontFace,
-    )?.[1];
-    expect(data).toBeDefined();
+    // The face, under the app's name for it and under the font's own name, which is what a Bot
+    // writes in a page ("font-family: Figtree"). Both from the same bytes.
     const face = readFileSync(
       join(
         APP,
         "node_modules/@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2",
       ),
     );
-    expect(Buffer.from(data as string, "base64").equals(face)).toBe(true);
+    const faces = [...css.matchAll(/@font-face\s*{[^}]*}/g)].map(
+      (match) => match[0],
+    );
+    const families = faces.map(
+      (rule) => /font-family:\s*"([^"]+)"/.exec(rule)?.[1],
+    );
+    expect(families).toEqual(["Figtree Variable", "Figtree"]);
+    for (const rule of faces) {
+      expect(rule).toContain("font-display: swap");
+      expect(rule).toContain("font-weight: 300 900");
+      const data = /url\("data:font\/woff2;base64,([A-Za-z0-9+/=]+)"\)/.exec(
+        rule,
+      )?.[1];
+      expect(data).toBeDefined();
+      expect(Buffer.from(data as string, "base64").equals(face)).toBe(true);
+    }
   });
 
   test("tokens.css holds every token, light and dark", () => {
@@ -633,6 +643,45 @@ describe.if(browserAsked)("a page built from the kit, in a browser", () => {
     },
     60_000,
   );
+
+  // A Bot that names the font writes "Figtree", not the app's "Figtree Variable". The text must
+  // draw in Figtree either way, never in a fallback system face.
+  test("a page that names Figtree draws in Figtree", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 900, height: 300 },
+    });
+    try {
+      const sample = "Quarterly plan, ready for review: 1,234 items";
+      await page.setContent(
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${await kitStylesheet([])}</style></head><body>` +
+          `<span id="named" style="font: 400 32px Figtree, monospace">${sample}</span><br>` +
+          `<span id="app" style="font: 400 32px 'Figtree Variable', monospace">${sample}</span><br>` +
+          `<span id="fallback" style="font: 400 32px monospace">${sample}</span>` +
+          "</body></html>",
+      );
+      const result = await page.evaluate(async () => {
+        const named = await document.fonts.load("400 32px Figtree");
+        await document.fonts.ready;
+        const width = (id: string) =>
+          document.getElementById(id)?.getBoundingClientRect().width ?? 0;
+        return {
+          facesNamedFigtree: named.length,
+          named: width("named"),
+          app: width("app"),
+          fallback: width("fallback"),
+        };
+      });
+      expect(result.facesNamedFigtree).toBeGreaterThan(0);
+      expect(result.named).toBeCloseTo(result.app, 1);
+      expect(Math.abs(result.named - result.fallback)).toBeGreaterThan(20);
+      if (shots) {
+        mkdirSync(shots, { recursive: true });
+        await page.screenshot({ path: join(shots, "kit-page-figtree.png") });
+      }
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 
   // Dialog runs on Base UI's store, which reads use-sync-external-store: the kit's ES module of it.
   test("a Dialog from the kit opens and closes", async () => {

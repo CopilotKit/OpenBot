@@ -449,16 +449,24 @@ function themeCss() {
   const woff2 = readFileSync(
     join(faceDir, "files/figtree-latin-wght-normal.woff2"),
   );
-  const fontFace = [
-    "@font-face {",
-    '  font-family: "Figtree Variable";',
-    "  font-style: normal;",
-    "  font-display: swap;",
-    "  font-weight: 300 900;",
-    `  src: url("data:font/woff2;base64,${woff2.toString("base64")}") format("woff2-variations");`,
-    `  unicode-range: ${unicodeRange};`,
-    "}",
-  ].join("\n");
+  // Registered under the name the app's stylesheet uses ("Figtree Variable") and under the font's
+  // own name ("Figtree"), which is what a Bot writes when it names the font. CSS has no aliases, so
+  // the face is declared once per name, from the same bytes.
+  const src = `url("data:font/woff2;base64,${woff2.toString("base64")}") format("woff2-variations")`;
+  const fontFace = ["Figtree Variable", "Figtree"]
+    .map((family) =>
+      [
+        "@font-face {",
+        `  font-family: "${family}";`,
+        "  font-style: normal;",
+        "  font-display: swap;",
+        "  font-weight: 300 900;",
+        `  src: ${src};`,
+        `  unicode-range: ${unicodeRange};`,
+        "}",
+      ].join("\n"),
+    )
+    .join("\n");
 
   return [
     "/*",
