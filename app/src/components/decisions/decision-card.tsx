@@ -151,11 +151,12 @@ export function DecisionCard({
         {/* Swapped in place, so the badge's change of word is the only thing that moves. */}
         <AnimatePresence initial={false} mode="popLayout">
           <motion.span
-            animate={{ opacity: 1, scale: 1 }}
+            // A 2px blur while the two words cross, so they read as one badge changing, not two overlapping.
+            animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
             // The title's line height, centred, so the badge sits level with the title.
             className="flex h-5 shrink-0 items-center"
-            exit={{ opacity: 0, scale: 0.9 }}
-            initial={{ opacity: 0, scale: 0.9 }}
+            exit={{ opacity: 0, scale: 0.9, filter: "blur(2px)" }}
+            initial={{ opacity: 0, scale: 0.9, filter: "blur(2px)" }}
             key={answer ? "answered" : "waiting"}
             transition={fold}
           >
