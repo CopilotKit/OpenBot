@@ -111,7 +111,7 @@ function FittedScreen({ children }: { children: ReactNode }) {
     >
       <div className="flex size-full items-center justify-center" ref={measure}>
         <div
-          className="relative shrink-0 overflow-hidden rounded-sm bg-background shadow-sm ring-1 ring-border"
+          className="relative shrink-0 overflow-hidden rounded-md bg-background shadow-xs ring-1 ring-border"
           data-slot="artifact-page-screen"
           style={{
             width: SCREEN_WIDTH * scale,

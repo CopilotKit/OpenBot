@@ -639,7 +639,7 @@ export function SlidesView({
       >
         <ScaledSlide
           fitHeight
-          frameClassName="rounded-sm shadow-sm ring-1 ring-border"
+          frameClassName="rounded-md shadow-xs ring-1 ring-border"
         >
           <SlideCanvas
             content={content}

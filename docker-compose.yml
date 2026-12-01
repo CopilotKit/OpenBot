@@ -293,7 +293,7 @@ services:
       # nothing else, so it is always loopback. The one address in this list a browser opens rather
       # than one the server dials. Unset, as `scripts/start.sh` leaves it, there is no artifacts
       # host and pages are not framed.
-      ARTIFACTS_PUBLIC_HOST: ${ARTIFACTS_PORT:+127.0.0.1:${ARTIFACTS_PORT}}
+      ARTIFACTS_PUBLIC_HOST: ${ARTIFACTS_PORT:+127.0.0.1:${ARTIFACTS_PORT-}}
       # Where artifacts are kept: the versioned bucket in `object-storage` above, by name on `data`,
       # path-style as an S3-compatible store is addressed. Under `openbot/`, so the store's keys
       # match the ones every other deployment's bucket has.
