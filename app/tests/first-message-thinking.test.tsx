@@ -603,6 +603,14 @@ async function watchFrames(page: Page, by: By) {
       watch.frames = [];
       watch.sent = null;
       watch.watching = true;
+      const diag = watch as unknown as { long: number[][] };
+      diag.long = [];
+      try {
+        new PerformanceObserver((list) => {
+          for (const entry of list.getEntries())
+            diag.long.push([Math.round(entry.startTime), Math.round(entry.duration)]);
+        }).observe({ type: "longtask" });
+      } catch {}
       watch.laidOut = null;
       watch.free = null;
       watch.observer?.disconnect();
@@ -635,8 +643,10 @@ async function watchFrames(page: Page, by: By) {
           if (
             watch.sent === null &&
             (by === "starter" || (event as KeyboardEvent).key === "Enter")
-          )
+          ) {
             watch.sent = performance.now();
+            (watch as unknown as { eventAt: number }).eventAt = event.timeStamp;
+          }
         },
         { capture: true },
       );
@@ -762,11 +772,19 @@ async function framesToWords(page: Page) {
       free: number | null;
     };
     watch.watching = false;
+    const diag = watch as unknown as { eventAt: number; long: number[][] };
+    const s = watch.sent;
+    const between = watch.frames.filter(
+      (f) => watch.laidOut !== null && watch.free !== null && f.at > watch.laidOut && f.at < watch.free,
+    ).length;
+    const before = watch.frames.filter((f) => f.at >= s && watch.laidOut !== null && f.at < watch.laidOut).length;
+    (globalThis as unknown as { lastDiag: string }).lastDiag = "";
     return {
       frames: watch.frames,
       sent: watch.sent,
       laidOut: watch.laidOut,
       free: watch.free,
+      diag: `firstFrameAfterIn=${(() => { const f = watch.frames.find((x) => watch.laidOut !== null && x.at >= watch.laidOut); return f ? Math.round(f.at - s) : null; })()} inputDelay=${Math.round(s - diag.eventAt)} framesSentToIn=${before} framesInToFree=${between} long=${JSON.stringify(diag.long.filter(([at, d]) => at + d >= s - 50 && at <= (watch.free ?? s) + 50).map(([at, d]) => [at - Math.round(s), d]))}`,
     };
   });
 }
@@ -883,7 +901,11 @@ describe.skipIf(!asked)(
             while (chunks.sent < chunks.asked)
               await new Promise((done) => setTimeout(done, 50));
             await sendWatched(page, sent.by);
-            const seen = read(await framesToWords(page));
+            const got = await framesToWords(page);
+            const seen = read(got);
+            console.log(
+              `DIAG ${engine} ${named(sent)} laidOut=${seen.laidOutAfterMs} free=${seen.freeAfterMs} shown=${seen.shownAfterMs} ${got.diag}`,
+            );
             expect(new URL(page.url()).pathname).toMatch(OPENS(sent.adds));
             expect(seen.wordsDrawn).toBe(true);
             expect(seen.shownAfterMs).not.toBeNull();
