@@ -9044,6 +9044,37 @@ fn trust_owned_app<R: tauri::Runtime>(app: &tauri::AppHandle<R>, address: &str) 
     intelligence_bridge::allow(app, address);
 }
 
+/**
+Record `origin` as the OpenBot the window shows at its own origin, signed in there with OpenBot's
+own session cookie (`desktop_connected::show_window_at`), and grant its pages exactly what the
+relay's pages are granted (`allow_app_page`), before the window goes there. That exact origin and
+nothing else: the address metadata named it, and only as the address itself or a sibling of it
+(`connected::window`). Not the Intelligence row: there is no backend on this computer to ask.
+*/
+fn trust_window_origin<R: tauri::Runtime>(app: &tauri::AppHandle<R>, origin: &str) {
+    let Ok(url) = origin.parse::<tauri::Url>() else {
+        return;
+    };
+    if !matches!(url.scheme(), "https" | "http") {
+        return;
+    }
+    let origin = url.origin().ascii_serialization();
+    {
+        let shell = app.state::<Shell>();
+        let mut trusted = shell.owned_app_origins.lock().unwrap();
+        if !trusted.contains(&origin) {
+            trusted.push(origin);
+        }
+    }
+    let known = app
+        .state::<Shell>()
+        .app_page_grants_known
+        .load(std::sync::atomic::Ordering::SeqCst);
+    if known {
+        allow_app_page(app, &url);
+    }
+}
+
 /// Lets `trust_owned_app` grant OpenBot's page its permissions before the page loads. Only for an
 /// app built by `generate_context!`, which compiles them in.
 fn know_app_page_grants<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
@@ -15229,6 +15260,13 @@ fn main() {
             // A new page in the main window is not taking progress until it sends a heartbeat. The
             // setup page has to send one, or it is reloaded once (`desktop_stall`).
             if window.label() == "main" {
+                // A load on the window's own origin that never shows a page is never left on the
+                // webview's error page (`desktop_connected::watch_window_load`).
+                desktop_connected::watch_window_load(
+                    window.app_handle(),
+                    payload.url(),
+                    payload.event() == tauri::webview::PageLoadEvent::Finished,
+                );
                 match payload.event() {
                     tauri::webview::PageLoadEvent::Started => {
                         desktop_stall::page_loaded(window, page == WindowPage::Setup);
@@ -15459,6 +15497,13 @@ fn main() {
             macos_quit::install(app.handle());
             if let Some(address) = desktop_test_app_url() {
                 show_test_app(app.handle(), &address);
+            }
+            #[cfg(debug_assertions)]
+            if let Some(address) = std::env::var("OPENBOT_DESKTOP_TEST_CONNECT")
+                .ok()
+                .filter(|address| !address.is_empty())
+            {
+                desktop_connected::connect_at_launch_for_test(app.handle(), address);
             }
             Ok(())
         })
@@ -21853,6 +21898,7 @@ mod tests {
                 mode: choice::Mode::Connected,
                 address: Some("https://api.open.bot".into()),
                 organization_id: Some("org_mine".into()),
+                window: None,
             },
         )
         .unwrap();
@@ -21915,6 +21961,7 @@ mod tests {
                 mode: choice::Mode::Local,
                 address: Some("https://api.open.bot".into()),
                 organization_id: None,
+                window: None,
             },
         )
         .unwrap();
@@ -29129,6 +29176,7 @@ fn main() {
                 mode: choice::Mode::Connected,
                 address: Some("https://cloud.openbot.example".into()),
                 organization_id: None,
+                window: None,
             },
         )
         .unwrap();

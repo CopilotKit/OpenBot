@@ -3830,6 +3830,26 @@ describe.skipIf(!asked)("an OpenBot this app is too old for", () => {
       said: "You're offline, or openbot.example.com isn't answering.",
       way: { role: "button", name: "Stop reconnecting" },
     },
+    // The window signed in at OpenBot's own address, and its page couldn't trade the browser's
+    // code for its session: the connect screen says which, with the way on.
+    {
+      name: "window-sign-in-expired",
+      at: "#connect-window-expired",
+      said: "Your sign-in at openbot.example.com didn't go through.",
+      way: { role: "button", name: "Sign in again" },
+    },
+    {
+      name: "window-sign-in-refused",
+      at: "#connect-window-refused",
+      said: "OpenBot couldn't sign you in at openbot.example.com.",
+      way: { role: "button", name: "Sign in again" },
+    },
+    {
+      name: "window-sign-in-unreachable",
+      at: "#connect-window-unreachable",
+      said: "OpenBot couldn't reach openbot.example.com.",
+      way: { role: "button", name: "Try again" },
+    },
   ];
   for (const state of states) {
     for (const [width, height] of [

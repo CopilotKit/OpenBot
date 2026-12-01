@@ -41,6 +41,7 @@ export const PAGE_COMMANDS = [
   "plugin:openbot-desktop|set_usage_data",
   "plugin:openbot-desktop|settle_ai_connection",
   "plugin:openbot-desktop|sign_in_refused",
+  "plugin:openbot-desktop|sign_in_with_browser",
   "plugin:openbot-desktop|sign_out",
   "plugin:openbot-desktop|speech_abort",
   "plugin:openbot-desktop|speech_available",
@@ -50,6 +51,7 @@ export const PAGE_COMMANDS = [
   "plugin:openbot-desktop|stop",
   "plugin:openbot-desktop|update_offer",
   "plugin:openbot-desktop|usage_data",
+  "plugin:openbot-desktop|window_sign_in_failed",
   "plugin:openbot-desktop|zoom",
 ] as const;
 
@@ -58,7 +60,9 @@ export type PageCommand = (typeof PAGE_COMMANDS)[number];
 /**
  * A resolved call to one of these sends the real window back to the setup screens
  * (app/src/lib/desktop/mutations.ts). `sign_in_refused` resolves only when the sign-in has ended;
- * it refuses, and the window stays, while the sign-in is kept.
+ * it refuses, and the window stays, while the sign-in is kept. `window_sign_in_failed` puts the
+ * setup window back at the connect screen, saying why. (`sign_in_with_browser` is not one: once
+ * the browser signs in, the window goes on to OpenBot's own page, not to setup.)
  */
 export const HANDBACK_COMMANDS = [
   "plugin:openbot-desktop|change_ai_connection",
@@ -67,4 +71,5 @@ export const HANDBACK_COMMANDS = [
   "plugin:openbot-desktop|sign_in_refused",
   "plugin:openbot-desktop|sign_out",
   "plugin:openbot-desktop|stop",
+  "plugin:openbot-desktop|window_sign_in_failed",
 ] as const;

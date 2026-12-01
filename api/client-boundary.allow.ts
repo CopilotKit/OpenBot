@@ -403,6 +403,18 @@ export const ALLOWED: Allowed[] = [
   },
   // Desktop connecting to an OpenBot that runs somewhere else.
   {
+    file: "desktop/src-tauri/src/connected/sign_in.rs",
+    what: "/api/auth/signed-out",
+    rule: "sign-in-protocol",
+    why: "the page OpenBot's backend serves to a browser coming back from ending its session, which Desktop's sign-out names as where to come back to",
+  },
+  {
+    file: "desktop/src-tauri/src/connected/window.rs",
+    what: "/api/auth/sign-out",
+    rule: "sign-in-protocol",
+    why: "Better Auth's own sign-out, which Desktop asks with the window's session cookie when the person signs out from the menu, not from the page",
+  },
+  {
     file: "desktop/src-tauri/src/connected/address.rs",
     what: "/api/v2/organizations/default/deployment",
     rule: "hand-built-v2",

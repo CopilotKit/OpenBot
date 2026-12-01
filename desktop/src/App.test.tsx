@@ -1280,6 +1280,14 @@ const CONNECT_PROBLEMS: Array<{
     offer: "Sign in again",
     said: "OpenBot couldn't sign you in at openbot.example.com. Try again, or ask whoever runs your OpenBot.",
   },
+  // The window's own sign-in, whose page couldn't trade the browser's code for its session: a new
+  // sign-in gets a new code.
+  {
+    kind: "sign-in-expired",
+    at: "connect",
+    offer: "Sign in again",
+    said: "Your sign-in at openbot.example.com didn't go through. Sign in again to keep going.",
+  },
   {
     kind: "access-refused",
     at: "connect",

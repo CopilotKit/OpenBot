@@ -3141,6 +3141,12 @@
           "markdownDescription": "Enables the sign_in_refused command without any pre-configured scope."
         },
         {
+          "description": "Enables the sign_in_with_browser command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-sign-in-with-browser",
+          "markdownDescription": "Enables the sign_in_with_browser command without any pre-configured scope."
+        },
+        {
           "description": "Enables the sign_out command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:allow-sign-out",
@@ -3193,6 +3199,12 @@
           "type": "string",
           "const": "openbot-desktop:allow-usage-data",
           "markdownDescription": "Enables the usage_data command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the window_sign_in_failed command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-window-sign-in-failed",
+          "markdownDescription": "Enables the window_sign_in_failed command without any pre-configured scope."
         },
         {
           "description": "Enables the zoom command without any pre-configured scope.",
@@ -3399,6 +3411,12 @@
           "markdownDescription": "Denies the sign_in_refused command without any pre-configured scope."
         },
         {
+          "description": "Denies the sign_in_with_browser command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-sign-in-with-browser",
+          "markdownDescription": "Denies the sign_in_with_browser command without any pre-configured scope."
+        },
+        {
           "description": "Denies the sign_out command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:deny-sign-out",
@@ -3451,6 +3469,12 @@
           "type": "string",
           "const": "openbot-desktop:deny-usage-data",
           "markdownDescription": "Denies the usage_data command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the window_sign_in_failed command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-window-sign-in-failed",
+          "markdownDescription": "Denies the window_sign_in_failed command without any pre-configured scope."
         },
         {
           "description": "Denies the zoom command without any pre-configured scope.",

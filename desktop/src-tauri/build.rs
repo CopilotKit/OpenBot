@@ -105,6 +105,11 @@ fn main() {
                     // The page refused as not signed in: the desktop decides whether the sign-in
                     // has really ended, and keeps it unless OpenBot itself refused it.
                     "sign_in_refused",
+                    // The window signed in at OpenBot's own origin: its sign-in screen signs in in
+                    // the person's browser, and its page says when the code didn't trade for the
+                    // window's session cookie. See `src/connected/window.rs`.
+                    "sign_in_with_browser",
+                    "window_sign_in_failed",
                     "change_connection",
                     "set_organization",
                     // Settings' Move to OpenBot Cloud. See `src/desktop_move.rs`.
