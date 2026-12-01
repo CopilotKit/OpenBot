@@ -31,7 +31,9 @@ import { embedConfig } from "../lib/embed/config";
 import {
   EMBED_REFUSED_DEFAULT_MESSAGE,
   type EmbedRefusal,
+  embeddedSignedOut,
   renewEmbedSession,
+  SIGNED_OUT,
   withoutEmbedRenewal,
 } from "../lib/embed/session";
 import { CopilotProvider } from "../lib/copilot/provider";
@@ -115,6 +117,13 @@ export const Route = createFileRoute("/_authed")({
 });
 
 async function guard({ context, location, preload }: GuardArgs) {
+  /*
+   * Embedded, a person who signed out here is refused before anybody is read: a session a renewal
+   * started as they signed out may have outlived the attempt to end it (lib/embed/session.ts), and
+   * reading the person with it would show them the app again.
+   */
+  if (embedConfig() && embeddedSignedOut())
+    throw refused(SIGNED_OUT, location.href);
   /*
    * Embedded, asked without renewing: each request in this read would renew on its own refusal
    * (lib/client.ts), and the host's assertion is good for one use. The visit renews once, below.

@@ -35,21 +35,44 @@ export const EMBED_SIGNED_OUT = "EMBED_SIGNED_OUT";
 export const EMBED_SIGNED_OUT_MESSAGE =
   "Open OpenBot again from your app to sign back in.";
 
-const SIGNED_OUT: EmbedRefusal = {
+/** The refusal for a person who signed out here (`markEmbeddedSignedOut`). */
+export const SIGNED_OUT: EmbedRefusal = {
   code: EMBED_SIGNED_OUT,
   message: EMBED_SIGNED_OUT_MESSAGE,
 };
 
 /**
- * What the renewal leans on that a test replaces: ending a session that a renewal started after the
- * person signed out (`renew`). Better Auth's own sign-out, loaded only then.
+ * What the renewal leans on that a test replaces: Better Auth's own sign-out, loaded only when a
+ * session a renewal started after the person signed out has to be ended again (`discard`), and how
+ * long to wait between tries.
  */
 export const embedSessionDeps = {
-  discard: async (): Promise<void> => {
+  signOut: async (): Promise<{ error?: unknown } | null | undefined> => {
     const { authClient } = await import("../auth/client");
-    await authClient.signOut();
+    return authClient.signOut();
   },
+  retryDelayMs: 250,
 };
+
+/** How many times ending such a session is tried before it is left to the sign-in gate. */
+const DISCARD_TRIES = 3;
+
+/**
+ * End the session a renewal just started. Better Auth answers a refusal rather than throwing, so an
+ * answer with an error is a failure as much as a network one, and both are tried again a few times.
+ * Whether it ended or not, the person stays signed out here: the sign-in gate refuses them before it
+ * reads who is signed in (routes/_authed.tsx), so a session that survives never shows the app.
+ */
+async function discard(): Promise<boolean> {
+  for (let tried = 1; ; tried++) {
+    const answered = await embedSessionDeps.signOut().catch(() => null);
+    if (answered && !answered.error) return true;
+    if (tried >= DISCARD_TRIES) return false;
+    await new Promise((resolve) =>
+      setTimeout(resolve, embedSessionDeps.retryDelayMs * tried),
+    );
+  }
+}
 
 /**
  * What the refusal page says for each refusal it knows, by code. The page shows only these, never a
@@ -126,7 +149,7 @@ async function renew(): Promise<"ok" | EmbedRefusal> {
      * this did, so the session it just started is ended again rather than signing the person back in.
      */
     if (embeddedSignedOut()) {
-      await embedSessionDeps.discard().catch(() => undefined);
+      await discard();
       return SIGNED_OUT;
     }
     return "ok";

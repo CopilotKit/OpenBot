@@ -13,7 +13,9 @@ import { configureEmbed, resetEmbedForTests } from "@/lib/embed/config";
 import {
   EMBED_SESSION_PATH,
   EMBED_SIGNED_OUT,
+  embedSessionDeps,
   markEmbeddedSignedOut,
+  renewEmbedSession,
 } from "@/lib/embed/session";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -37,11 +39,20 @@ let sessionPosts: number;
 /** How OpenBot answers a session asked for: accepted, or refused with this. */
 let sessionAnswer: "accept" | { code: string; message: string };
 const realRenew = authedGuardDeps.renew;
+/** Run as OpenBot answers a session asked for, before the answer goes back. */
+let duringSessionPost: (() => void) | undefined;
+/** Sign-outs asked of OpenBot, which this server never serves: each is refused. */
+let signOuts: number;
+/** Every path asked of OpenBot, in order. */
+let asked: string[];
 
 async function answer(request: Request): Promise<Response> {
   const path = new URL(request.url).pathname;
+  asked.push(path);
+  if (path === "/api/auth/sign-out") signOuts++;
   if (path === EMBED_SESSION_PATH) {
     sessionPosts++;
+    duringSessionPost?.();
     if (sessionAnswer === "accept") {
       signedIn = true;
       return NativeResponse.json({}, { status: 201 });
@@ -111,6 +122,10 @@ beforeAll(() => {
   GlobalRegistrator.register({ url: `http://127.0.0.1:${openbot.port}/` });
 });
 beforeEach(() => {
+  duringSessionPost = undefined;
+  signOuts = 0;
+  asked = [];
+  embedSessionDeps.retryDelayMs = 0;
   signedIn = false;
   renewals = 0;
   assertions = 0;
@@ -134,6 +149,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   authedGuardDeps.renew = realRenew;
+  embedSessionDeps.retryDelayMs = 250;
   resetEmbedForTests();
   await settleReactWork();
   queryClient.clear();
@@ -282,4 +298,26 @@ test("not embedded, nobody signed in still goes to sign-in", async () => {
   const options = redirectOf(await runGuard());
   expect(options.to).toBe("/sign");
   expect(renewals).toBe(0);
+});
+
+test("a person who signed out is refused before anybody is read, though a session is still there", async () => {
+  signedIn = true;
+  markEmbeddedSignedOut();
+  const options = redirectOf(await runGuard(false, "/channel/c1"));
+  expect(options.to).toBe("/embed-refused");
+  expect(options.search).toMatchObject({ code: EMBED_SIGNED_OUT });
+  expect(asked).toEqual([]);
+});
+
+test("a session started as the person signed out, that OpenBot would not end, never shows the app", async () => {
+  sessionAnswer = "accept";
+  // The person signs out while OpenBot is starting the session the renewal asked for.
+  duringSessionPost = () => markEmbeddedSignedOut();
+  expect(await renewEmbedSession()).toMatchObject({ code: EMBED_SIGNED_OUT });
+  // Ending it again was refused every time it was tried, so the session is still there.
+  expect(signOuts).toBe(3);
+  expect(signedIn).toBe(true);
+  const options = redirectOf(await runGuard());
+  expect(options.to).toBe("/embed-refused");
+  expect(options.search).toMatchObject({ code: EMBED_SIGNED_OUT });
 });
