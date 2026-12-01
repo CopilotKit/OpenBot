@@ -806,10 +806,9 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
     });
     try {
       const tiles = page.locator("[data-slot=artifact-tile]");
-      await page.waitForFunction(
-        () =>
-          document.querySelectorAll("[data-slot=artifact-tile]").length === 6,
-      );
+      // However many the list holds (the fixtures grow), Delete takes exactly one away.
+      await tiles.first().waitFor();
+      const before = await tiles.count();
       await page.getByRole("button", { name: "More actions" }).click();
       await page.getByRole("menuitem", { name: "Delete" }).click();
       const dialog = page.getByRole("dialog", {
@@ -826,10 +825,12 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
       );
       await page.getByText("Deleted “Q3 launch plan”").waitFor();
       await page.waitForFunction(
-        () =>
-          document.querySelectorAll("[data-slot=artifact-tile]").length === 5,
+        (left) =>
+          document.querySelectorAll("[data-slot=artifact-tile]").length ===
+          left,
+        before - 1,
       );
-      expect(await tiles.count()).toBe(5);
+      expect(await tiles.count()).toBe(before - 1);
       const deletes = (await asks(page)).filter(
         (one) => one.method === "DELETE",
       );
