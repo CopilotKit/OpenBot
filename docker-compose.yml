@@ -285,10 +285,18 @@ services:
       # `.openbot/refusal`, through the mount below. OpenBot Desktop reads it there, which does not
       # depend on catching the container stopped between the engine's restarts.
       OPENBOT_REFUSAL_FILE: /openbot/refusal
+      # The artifacts host: where an artifact's page is served, sandboxed, for the app to frame. On
+      # a port of its own (ARTIFACTS_PORT, published below), so a page never runs on the app's
+      # origin, and on 127.0.0.1 alone, so nothing but this machine can open it. Not a public host:
+      # a local OpenBot has no address anybody else can open, so it makes no public links, and the
+      # server refuses anything but loopback here in single-user mode. Made from the port and
+      # nothing else, so it is always loopback. The one address in this list a browser opens rather
+      # than one the server dials. Unset, as `scripts/start.sh` leaves it, there is no artifacts
+      # host and pages are not framed.
+      ARTIFACTS_PUBLIC_HOST: ${ARTIFACTS_PORT:+127.0.0.1:${ARTIFACTS_PORT}}
       # Where artifacts are kept: the versioned bucket in `object-storage` above, by name on `data`,
       # path-style as an S3-compatible store is addressed. Under `openbot/`, so the store's keys
-      # match the ones every other deployment's bucket has. No public host: a local OpenBot has no
-      # address anybody else can open, so it makes no public links.
+      # match the ones every other deployment's bucket has.
       ARTIFACTS_STORE: s3
       ARTIFACTS_BUCKET: openbot-artifacts
       ARTIFACTS_PREFIX: openbot/
@@ -328,6 +336,11 @@ services:
       - "[::1]:${SERVER_APP_PORT-${APP_PORT:-3010}}:3001"
       - "127.0.0.1:${SERVER_PORT:-3001}:3001"
       - "[::1]:${SERVER_PORT:-3001}:3001"
+      # And a third, the artifacts host's (ARTIFACTS_PUBLIC_HOST above): the same server, which
+      # answers a request by the host it names. 127.0.0.1 only, because that is the one name the
+      # host has; IPv6 loopback can be switched off and `localhost` may resolve to it. Unset is a
+      # port of the engine's choosing that nothing names, as SERVER_APP_PORT set empty is.
+      - "127.0.0.1:${ARTIFACTS_PORT-}:3001"
     # For whatever stays on the host and is addressed as such: a model endpoint on this machine, and
     # anything else the Bots below already reach the same way. OpenBot Desktop sets
     # `OPENBOT_HOST_GATEWAY` under rootless Podman on Linux, where `host-gateway` is not this

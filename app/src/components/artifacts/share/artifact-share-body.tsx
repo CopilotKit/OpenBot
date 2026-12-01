@@ -1,3 +1,5 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Fragment, type ReactNode, useId, useState } from "react";
 import {
   IconCopy,
   IconLink,
@@ -5,8 +7,6 @@ import {
   IconUserQuestion,
   IconUsersGroup,
 } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Fragment, type ReactNode, useId, useState } from "react";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
 import { PeopleTypeahead } from "@/components/teams/people-typeahead";
 import { Button } from "@/components/ui/button";
@@ -37,8 +37,8 @@ import {
   audienceChoice,
   type KnownVisibility,
   knownInviteStatus,
-  knownRole,
   knownPolicy,
+  knownRole,
   knownVisibility,
   noPublicAddress,
   outsideInvitesUnavailable,
@@ -126,7 +126,14 @@ function ShareSections({
   organizationName: string | undefined;
 }) {
   const canShare = sharing.access.canShare;
-  const edition = useQuery(deploymentCapabilitiesQueryOptions()).data?.edition;
+  const deployment = useQuery(deploymentCapabilitiesQueryOptions());
+  const capabilities = deployment.data;
+  const edition = capabilities?.edition;
+  // One person and no teams (single-user mode, as the server says: OpenBot Desktop), so there is
+  // nobody to add. Not offered, and nothing asks for the people or teams that aren't there, not even
+  // for the moment before the server has said which this is.
+  const onlyYou = capabilities?.localEvaluation === true;
+  const othersToAdd = !deployment.isPending && !onlyYou;
   // With no public address (OpenBot Desktop), nothing that reaches outside is offered, and one line
   // says why. The server refuses both anyway, a Bot's artifact_share included.
   const unreachable = noPublicAddress(sharing, edition);
@@ -178,11 +185,12 @@ function ShareSections({
         onChange={(next) =>
           visibility.mutate({ ...reference, visibility: next })
         }
+        onlyYou={onlyYou}
         organizationName={organizationName}
         sharing={sharing}
         unreachable={unreachable}
       />
-      {canShare ? (
+      {canShare && othersToAdd ? (
         <AddPeopleAndTeams
           busy={busy}
           onPerson={(personId, role) =>
@@ -312,12 +320,15 @@ function Audience({
   busy,
   onChange,
   unreachable,
+  onlyYou,
 }: {
   sharing: ArtifactSharing;
   organizationName: string | undefined;
   busy: boolean;
   onChange: (visibility: KnownVisibility) => void;
   unreachable: string | null;
+  /** One person and no teams: nobody below to open it but its owner. */
+  onlyYou: boolean;
 }) {
   const id = useId();
   const [copied, setCopied] = useState(false);
@@ -388,7 +399,9 @@ function Audience({
       <p className="text-muted-foreground text-sm">
         {current === "public" && effective !== "public"
           ? "An admin turned off public links, so only people in the organization can open it now."
-          : chosen.description}
+          : onlyYou && current === "private"
+            ? "Only you can open it."
+            : chosen.description}
         {!sharing.access.canChangeVisibility
           ? " Only its owner can change this."
           : current !== "public" && publicChoice.unavailable && !unreachable

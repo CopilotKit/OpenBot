@@ -76,6 +76,8 @@ class World {
     publicLinksAvailable: true,
   };
   writes: { method: string; path: string; body: unknown }[] = [];
+  /** Every API path the page asked, in order. */
+  asked: string[] = [];
 
   sharing(): ArtifactSharing {
     const shared = this.everywhere();
@@ -184,6 +186,7 @@ class World {
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
+    this.asked.push(path);
     if (path === `${ORGANIZATION}/settings/artifacts`) {
       if (method === "PATCH") {
         const body = request.postDataJSON() as Partial<ArtifactPolicy>;
@@ -197,8 +200,15 @@ class World {
     if (path === `${ORGANIZATION}/deployment`)
       return {
         status: 200,
-        json: deploymentBody({ edition: this.desktop ? "personal" : "team" }),
+        // OpenBot Desktop is single-user mode, which the deployment says as `localEvaluation`.
+        json: deploymentBody({
+          edition: this.desktop ? "personal" : "team",
+          localEvaluation: this.desktop,
+        }),
       };
+    // One person and no teams: the real server mounts no teams there, so the address is not found.
+    if (this.desktop && path === `${ORGANIZATION}/teams`)
+      return { status: 404, json: { detail: "Not found." } };
     if (path === `${ORGANIZATION}/people/me`)
       return {
         status: 200,
@@ -552,8 +562,9 @@ describe.skipIf(!asked)("artifact sharing screens", () => {
         }, 60_000);
 
         test(`OpenBot Desktop's Share dialog offers nothing that reaches outside, and says why, in ${tag}`, async () => {
+          const world = new World(true);
           const page = await open(
-            new World(true),
+            world,
             "/share",
             engine,
             theme,
@@ -573,6 +584,26 @@ describe.skipIf(!asked)("artifact sharing screens", () => {
             expect(
               await page.getByLabel("Email address to invite").count(),
             ).toBe(0);
+            // One person and no teams: nobody to add, so nothing offers to, and nothing asks the
+            // server for the teams it doesn't have (that list was a 404 on every open).
+            expect(
+              await page.getByText("Share with people and teams").count(),
+            ).toBe(0);
+            expect(
+              await page.getByLabel("Add a person by name or email").count(),
+            ).toBe(0);
+            expect(await page.getByText("Only you can open it.").count()).toBe(
+              1,
+            );
+            await still(page);
+            expect(
+              world.asked.filter(
+                (path) =>
+                  path === `${ORGANIZATION}/teams` ||
+                  path.startsWith(`${ORGANIZATION}/people?`) ||
+                  path === `${ORGANIZATION}/people`,
+              ),
+            ).toEqual([]);
             await look(page, `share-dialog-desktop-${tag}`);
             // The audience offers only who can open it here.
             await page

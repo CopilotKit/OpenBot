@@ -47,6 +47,9 @@ pub struct Ports {
     pub computer: u16,
     pub langgraph: u16,
     pub supervisor: u16,
+    /// The artifacts host's: where an artifact's page is served for the app to frame, on an
+    /// origin of its own (`ARTIFACTS_PUBLIC_HOST`, which `docker-compose.yml` makes from it).
+    pub artifacts: u16,
     pub harness: Option<u16>,
 }
 
@@ -59,19 +62,21 @@ impl Default for Ports {
             computer: 4100,
             langgraph: 4201,
             supervisor: 4500,
+            artifacts: 3011,
             harness: None,
         }
     }
 }
 
 /// The `.env` keys a deployment's host ports are kept under.
-const PORT_KEYS: [&str; 7] = [
+const PORT_KEYS: [&str; 8] = [
     "APP_PORT",
     "SERVER_PORT",
     "POSTGRES_PORT",
     "COMPUTER_PORT",
     "LANGGRAPH_PORT",
     "SUPERVISOR_PORT",
+    "ARTIFACTS_PORT",
     "PICKED_HARNESS_HOST_PORT",
 ];
 
@@ -150,6 +155,7 @@ impl Ports {
             ("COMPUTER_PORT", &mut ports.computer),
             ("LANGGRAPH_PORT", &mut ports.langgraph),
             ("SUPERVISOR_PORT", &mut ports.supervisor),
+            ("ARTIFACTS_PORT", &mut ports.artifacts),
         ] {
             if let Some(value) = values.get(key) {
                 *port = parse_port(key, value)?;
@@ -192,6 +198,7 @@ impl Ports {
             ("COMPUTER_PORT", self.computer),
             ("LANGGRAPH_PORT", self.langgraph),
             ("SUPERVISOR_PORT", self.supervisor),
+            ("ARTIFACTS_PORT", self.artifacts),
         ]
         .into_iter()
         .map(|(key, port)| (key.to_string(), port.to_string()))
@@ -260,6 +267,7 @@ impl Ports {
             computer: choose(self.computer)?,
             langgraph: choose(self.langgraph)?,
             supervisor: choose(self.supervisor)?,
+            artifacts: choose(self.artifacts)?,
             harness: harness
                 .map(|default| choose(self.harness.unwrap_or(default)))
                 .transpose()?,
@@ -448,6 +456,7 @@ mod port_tests {
                 computer: port,
                 langgraph: port,
                 supervisor: port,
+                artifacts: port,
                 harness: None,
             };
             let chosen = preferred.available(&HashSet::new(), None).unwrap();
@@ -470,6 +479,7 @@ mod port_tests {
             computer: port,
             langgraph: port,
             supervisor: port,
+            artifacts: port,
             harness: Some(port),
         };
         let (chosen, held) = preferred.reserve(&HashSet::new(), Some(port)).unwrap();
@@ -478,7 +488,7 @@ mod port_tests {
             .values()
             .map(|value| value.parse().unwrap())
             .collect();
-        assert_eq!(values.len(), 7);
+        assert_eq!(values.len(), 8);
         assert!(!values.contains(&port));
         // Checked on the binds that chose them, still open. Given back and bound again here, a
         // port can still be taken: a process another test is starting holds a copy of every open
@@ -3091,6 +3101,32 @@ HTTPS_PROXY=http://proxy:8080
         assert_eq!(origins.first(), Some(&"http://127.0.0.1:3010"));
         assert!(origins.contains(&"http://localhost:3010"));
         assert!(origins.contains(&"http://[::1]:3010"));
+    }
+
+    /**
+    An artifact's page opened nowhere on Desktop ("This page can't be shown here"): the server frames
+    a page only from an artifacts host, and Desktop gave it none. Start now records a port of the
+    artifacts host's own, which `docker-compose.yml` publishes on 127.0.0.1 and names to the server
+    as `ARTIFACTS_PUBLIC_HOST`. It is never the app's or the server's port, and never one of the
+    app's trusted origins: a page there is untrusted, and must not be able to write as the app.
+    */
+    #[test]
+    fn start_records_an_artifacts_port_of_its_own_that_the_app_never_trusts() {
+        let env = fresh();
+        let artifacts = &env["ARTIFACTS_PORT"];
+        assert_eq!(artifacts, "3011");
+        assert_ne!(artifacts, &env["APP_PORT"]);
+        assert_ne!(artifacts, &env["SERVER_PORT"]);
+        for origin in env["TRUSTED_ORIGINS"].split(',') {
+            assert!(!origin.ends_with(&format!(":{artifacts}")), "{origin}");
+        }
+        // Kept across Starts like every other port, and moved like them when somebody holds it.
+        let root = crate::test_support::temp_root("artifacts-port");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(".env"), "ARTIFACTS_PORT=52111\n").unwrap();
+        assert_eq!(Ports::read(&root).unwrap().artifacts, 52111);
+        assert!(Ports::recorded(&root).unwrap().contains(&52111));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

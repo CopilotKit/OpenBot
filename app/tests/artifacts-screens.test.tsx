@@ -994,6 +994,78 @@ describe.skipIf(!asked)("glimpses show every kind as itself", () => {
     }
   }, 60_000);
 
+  /*
+   * A page's picture is its 1280 by 720 first screen. The card cut it from the top into a wider,
+   * shorter box (`object-cover`), so the card showed mostly empty top and lost the page's lower half.
+   * Now it is drawn whole, 16:9, as large as fits inside the card's preview, as a deck's slide is.
+   * The page running in its sandbox before its picture comes is fitted the same way.
+   */
+  for (const theme of THEMES)
+    for (const window of [WIDE, PHONE])
+      test(`a page's card shows its whole picture, 16:9, inside the preview, ${theme} ${window.width}px`, async () => {
+        const { page } = await open({
+          entry: "conversation",
+          path: conversation(),
+          theme,
+          window,
+          ready: cardsReady,
+        });
+        try {
+          /** The drawn box's shape and whether it fits its card's preview whole, and fills it. */
+          const fit = async (title: string, slot: string) => {
+            const glimpse = cardOf(page, title)
+              .first()
+              .locator("[data-slot=artifact-glimpse]");
+            await glimpse.scrollIntoViewIfNeeded();
+            const drawn = glimpse.locator(`[data-slot=${slot}]`);
+            // Drawn by classes the stylesheet was not built for yet: attached first, styled, then seen.
+            await drawn.waitFor({ state: "attached" });
+            await restyle(page);
+            await drawn.waitFor();
+            await still(page);
+            const outer = await glimpse.boundingBox();
+            const inner = await drawn.boundingBox();
+            if (!outer || !inner) return null;
+            return {
+              inside: await inside(glimpse, [drawn]),
+              ratio: Math.round((inner.width / inner.height) * 100) / 100,
+              // As large as fits: as tall as the preview, or as wide, less the room around it.
+              fills:
+                Math.abs(inner.height - (outer.height - 24)) <= 1.5 ||
+                Math.abs(inner.width - (outer.width - 24)) <= 1.5,
+            };
+          };
+          const whole = { inside: true, ratio: 1.78, fills: true };
+          expect(
+            await fit("Pricing calculator", "artifact-page-thumbnail"),
+          ).toEqual(whole);
+          expect(
+            await fit("Mortgage calculator", "artifact-page-live"),
+          ).toEqual(whole);
+          if (shots) {
+            mkdirSync(shots, { recursive: true });
+            await cardOf(page, "Pricing calculator")
+              .first()
+              .screenshot({
+                path: join(
+                  shots,
+                  `card-page-whole-${theme}-${window.width}.png`,
+                ),
+              });
+            await cardOf(page, "Board update, November")
+              .first()
+              .screenshot({
+                path: join(
+                  shots,
+                  `card-slides-beside-${theme}-${window.width}.png`,
+                ),
+              });
+          }
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
   for (const window of [WIDE, PHONE])
     test(`a deck's card and tile show its whole first slide, and a diagram's card the whole diagram, ${window.width}px`, async () => {
       const { page } = await open({
