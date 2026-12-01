@@ -96,14 +96,8 @@
   padding-inline-end: 0;
 }
 
-:is(
-    [data-reply-actions],
-    [data-reply-prose]
-      :is(
-        [data-streamdown="code-block-actions"],
-        [data-streamdown="table-wrapper"]
-      )
-  )
+[data-reply-prose]
+  :is([data-streamdown="code-block-actions"], [data-streamdown="table-wrapper"])
   button {
   border-radius: var(--radius-md);
 }
@@ -302,6 +296,11 @@
   to {
     opacity: 0.7;
   }
+}
+
+/* Keep closed content out of layout even when WebKit gives nested disclosures a box. */
+.tool-line:not([open]) > :not(summary) {
+  display: none;
 }
 
 .tool-line[open] > summary > .tool-line-chevron {

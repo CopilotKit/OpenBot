@@ -24,6 +24,7 @@ import { ToolLine } from "@/components/channels/tool-line";
 import { type ApprovalInboxData, approvalInboxOptions } from "@/lib/approvals";
 import { briefDuration, useSecondsSince } from "@/lib/elapsed";
 import { FolderNamesContext } from "@/lib/folders/folder-steps";
+import { researchRoleOfCall } from "@/lib/plugins/research-results";
 import { subscribeToQueryCache } from "@/lib/query-cache-store";
 import {
   type BotTask,
@@ -234,8 +235,11 @@ function WorkLine({
     const tools =
       item.kind === "tools" ? item.steps : item.kind === "tool" ? [item] : [];
     return tools.flatMap(({ toolCall }) => {
-      const [namespace, appId, action] = toolCall.function.name.split("__");
-      return namespace === "mcp" && appId && action ? [appId] : [];
+      const name = toolCall.function.name;
+      const [namespace, appId, action] = name.split("__");
+      return namespace === "mcp" && appId && action && !researchRoleOfCall(name)
+        ? [appId]
+        : [];
     });
   });
   return (

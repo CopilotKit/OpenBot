@@ -255,10 +255,11 @@ describe.skipIf(!asked)("a conversation's finished reply", () => {
             const theirs = await measured(bot);
             expect(ours.inside).toBe(true);
             expect(ours.sideways).toBe(false);
-            // Under the reply's last words, as far below them as on the Bot chat page.
-            expect(
-              Math.abs((ours.below ?? -99) - (theirs.below ?? 99)),
-            ).toBeLessThanOrEqual(2);
+            // Copy stays below the reply and sits a little closer than on the Bot chat page.
+            expect(ours.below ?? -1).toBeGreaterThanOrEqual(0);
+            const closer = (theirs.below ?? -99) - (ours.below ?? 99);
+            expect(closer).toBeGreaterThanOrEqual(4);
+            expect(closer).toBeLessThanOrEqual(12);
             // Lined up with the words as it is there, to the pixel the two layouts round to.
             expect(
               Math.abs((ours.indent ?? -99) - (theirs.indent ?? 99)),

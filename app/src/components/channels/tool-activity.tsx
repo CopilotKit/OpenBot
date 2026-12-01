@@ -1041,7 +1041,7 @@ function IconStack({ marks }: { marks: { kind: StepKind; appId?: string }[] }) {
   );
   if (icons.length === 1) {
     const [mark] = icons;
-    if (mark) return <StepIcon appId={mark.appId} kind={mark.kind} />;
+    if (mark?.appId) return <StepIcon appId={mark.appId} kind={mark.kind} />;
   }
   return (
     <span aria-hidden className="flex items-center">
