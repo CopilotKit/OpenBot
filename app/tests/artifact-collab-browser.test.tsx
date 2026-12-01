@@ -164,7 +164,7 @@ async function personBrowser(
     reducedMotion: "reduce",
   });
   contexts.push(context);
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const face = join(packageDir("@fontsource-variable/figtree"), "files");
   await context.routeWebSocket(/conversation-events/, (ws) => {
     sockets.push({ who, ws });
   });
@@ -191,7 +191,7 @@ async function personBrowser(
         },
         body: `<!doctype html><html><head><meta charset="utf-8"><script>${runtime.replaceAll("</script", "<\\/script")}</script><style>body{font-family:system-ui,sans-serif;margin:24px;color:var(--foreground,#0f172a);background:var(--background,#fff)}h1{font-size:20px;margin:0 0 8px}.row{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}button{font:inherit;color:inherit;padding:6px 12px;border:1px solid var(--border,#cbd5e1);border-radius:6px;background:transparent}ul{padding-left:20px}</style></head><body><script>${pageScript.replaceAll("</script", "<\\/script")}</script></body></html>`,
       });
-    const font = join(inter, url.pathname.split("/").pop() ?? "");
+    const font = join(face, url.pathname.split("/").pop() ?? "");
     if (url.pathname.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The file a Bot sent, drawn beside the comment cards for comparison.
