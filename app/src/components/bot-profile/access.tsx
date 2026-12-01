@@ -43,6 +43,7 @@ import {
   type GiveableApp,
   giveableAppsQueryOptions,
 } from "@/lib/app-access/queries";
+import { SHARED_BOT_APPS } from "@/lib/app-access/restriction";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -209,7 +210,7 @@ function YourApps({ agent }: { agent: AgentProfile }) {
               variant="outline"
             >
               <IconPlug />
-              Connections
+              Open Apps
             </Button>
           }
           icon={IconApps}
@@ -359,6 +360,17 @@ function YourSkills({ agentId }: { agentId: string }) {
 }
 
 /**
+ * What is missing for one app on a shared Bot, where the page already says the Bot is shared and
+ * who gives it apps: switched off, or not given to this Bot. The chat card, with no page around it,
+ * says the whole sentence instead (`appAccessSentence`).
+ */
+function missingOnSharedBot(app: AppAccess): string {
+  return app.state === "disabled"
+    ? `${app.displayName} isn't turned on yet.`
+    : `This Bot hasn't been given ${app.displayName} yet.`;
+}
+
+/**
  * Everything this Bot holds, read from the same snapshot a run is offered, and what each app is for
  * the person looking.
  *
@@ -457,12 +469,22 @@ function Granted({
   const shownStates = kind === "apps" ? states : [];
   const skills = kind === "skills" ? plugins.data.skills : [];
   const count = shownStates.length + rest.length + skills.length;
+  /** The section's description says the Bot is shared and who gives it apps (below). */
+  const saysShared = kind === "apps" && ownerless && !admin && count > 0;
   return (
     <PageSection
       description={
-        kind === "apps"
-          ? "Review the apps this Bot can use, and check which are ready for you. It can't use apps outside this list."
-          : "These are the skills this Bot can use. It can't use skills outside this list."
+        kind !== "apps"
+          ? "These are the skills this Bot can use. It can't use skills outside this list."
+          : saysShared
+            ? /*
+               * A Bot nobody owns, to a member: whose it is and why only an admin gives it apps,
+               * said as its card and rows say it, with the admins named. FOUND IN THE END-TO-END
+               * RUN: a shared Bot that already held apps said none of it here. With none, its empty
+               * state says it instead.
+               */
+              `${withAdmins(SHARED_BOT_APPS, admins)} Add apps to your own Bot instead.`
+            : "Review the apps this Bot can use, and check which are ready for you. It can't use apps outside this list."
       }
       title={kind === "apps" ? "Apps it can use" : "Skills it has"}
     >
@@ -488,17 +510,19 @@ function Granted({
         <PageEmpty icon={IconApps} title="No apps yet">
           {/*
            * The personal edition has no Your apps and no admin: every Bot gets every app you
-           * connect, so the one way in is Connections.
+           * connect, so the one way in is Apps in the sidebar.
            */}
           {edition === "personal" ? (
             <>
-              Connect one on <Link to="/connections">Connections</Link>.
+              Connect one under <Link to="/connections">Apps</Link> in the
+              sidebar.
             </>
-          ) : ownerless && admin ? (
-            "An admin has to give it some. Until then this Bot can only talk with you."
           ) : ownerless ? (
-            // Nobody owns it, so nobody but an admin can give it one, apps open or not.
-            `${withAdmins("Only an admin can give it apps.", admins)} Until then this Bot can only talk with you.`
+            /*
+             * Nobody owns it, so nobody but an admin can give it one, apps open or not: said as the
+             * card and its rows say it (`SHARED_BOT_APPS`), with the admins named to a member.
+             */
+            `${admin ? SHARED_BOT_APPS : withAdmins(SHARED_BOT_APPS, admins)} Until then this Bot can only talk with you.`
           ) : open && mine ? (
             "Give it one under Your apps. Until then this Bot can only talk with you."
           ) : open ? (
@@ -531,18 +555,25 @@ function Granted({
                         ? [appAccessSentence(app, undefined, edition, admin)]
                             .concat(labels.length > 0 ? [toolList(labels)] : [])
                             .join(" ")
-                        : appAccessSentence(
-                            app,
-                            undefined,
-                            edition,
-                            admin,
-                            admins,
-                            open,
-                            ownerless,
-                          )}
+                        : saysShared && app.restrictedBy === "bot_ownerless"
+                          ? /*
+                             * Said once: the section above says the Bot is shared and who gives
+                             * it apps, so the row says only what is missing for this app.
+                             */
+                            missingOnSharedBot(app)
+                          : appAccessSentence(
+                              app,
+                              undefined,
+                              edition,
+                              admin,
+                              admins,
+                              open,
+                              ownerless,
+                            )}
                     </ItemDescription>
                   </ItemContent>
-                  <ItemActions>
+                  {/* A line of their own while a request's note is open under the row. */}
+                  <ItemActions className="has-data-[slot=request-note]:basis-full">
                     {app.state === "ready" ? (
                       <ToolCount count={labels.length} />
                     ) : (

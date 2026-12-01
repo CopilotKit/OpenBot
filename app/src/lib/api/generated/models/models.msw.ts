@@ -43,6 +43,16 @@ export const getGetModelCatalogueResponseMock = (): ModelCatalogue => ({
   ],
   choosable: true,
   listed: true,
+  imageModels: [
+    { id: "gpt-image-2", label: "GPT Image 2", vendor: "openai", edits: true },
+    {
+      id: "gemini-3.1-flash-image",
+      label: "Nano Banana 2",
+      vendor: "google",
+      edits: true,
+    },
+  ],
+  imageModel: "gpt-image-2",
 });
 
 export const getGetModelChoiceResponseMock = (): ModelChoice => ({

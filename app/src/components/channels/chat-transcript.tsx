@@ -35,6 +35,8 @@ import {
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { motion, useReducedMotion } from "motion/react";
 import {
+  type ComponentProps,
+  type CSSProperties,
   createContext,
   Fragment,
   memo,
@@ -97,6 +99,7 @@ import {
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
+  useMessageScrollerScrollable,
 } from "@/components/ui/message-scroller";
 import { Skeleton } from "@/components/ui/skeleton";
 import { agentListQueryOptions } from "@/lib/agents/queries";
@@ -184,10 +187,12 @@ import { ReplyToolbar } from "./telemetry-assistant-message";
 import {
   dropRepeatedAppCards,
   groupToolSteps,
+  ServerStepIcon,
   ToolActivity,
   type ToolGroup,
   type TranscriptItem,
   useDrawnTool,
+  useReportsDesktopActivity,
 } from "./tool-activity";
 import { ToolRenderBoundary, toolCallFinal } from "./tool-boundary";
 import { ToolLine } from "./tool-line";
@@ -770,6 +775,39 @@ function Queued({
  * alternative is threading a ref out through three components with no other reason to know a
  * scroller exists.
  */
+/**
+ * While the reader is scrolled up, the transcript fades out under the scroll-to-latest button, so
+ * the button never sits on text.
+ *
+ * The scroller's own fade is the height of a few lines, and the button stood on the half of it
+ * that was still readable: card text like "Taken over and handed back" showed through behind it
+ * (long-tasks screenshots, 2026-11-27, at every width). Here the fade is taller, and the bottom half
+ * of it, where the button is, is fully clear. A mask rather than a band of colour, so it is right on
+ * every background, theme and skin.
+ *
+ * Only while there is more below, which is when the button shows. The fade grows in as the reader
+ * scrolls away from the end and is gone at it (`scroll-fade-b`); where a browser can't drive it by
+ * scrolling, it would otherwise stay over the last message.
+ */
+const UNDER_BUTTON_FADE = {
+  "--scroll-fade-b-size": "calc(var(--spacing) * 24)",
+  "--scroll-fade-mask":
+    "linear-gradient(to bottom, #000 0, #000 calc(100% - var(--scroll-fade-b, 0px)), transparent calc(100% - var(--scroll-fade-b, 0px) / 2), transparent 100%)",
+} as CSSProperties;
+
+function TranscriptViewport({
+  style,
+  ...props
+}: ComponentProps<typeof MessageScrollerViewport>) {
+  const more = useMessageScrollerScrollable().end;
+  return (
+    <MessageScrollerViewport
+      {...props}
+      style={more ? { ...style, ...UNDER_BUTTON_FADE } : style}
+    />
+  );
+}
+
 function ScrollNewestQueuedIntoView({
   newest,
   onQueued,
@@ -1053,9 +1091,17 @@ function ResponsibilityFiring({
  *
  * It is also what keeps the entrance honest — no remount means no replay of the fade.
  */
+/**
+ * Shown when the pointer is over the message, or the keyboard is in it. A screen with no hover (a
+ * phone, a tablet) shows it always: there is no pointer to bring it out with.
+ */
+const ON_HOVER =
+  "transition-opacity focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/message:opacity-100";
+
 const TranscriptMessage = memo(function TranscriptMessage({
   commandLabels = "",
   copy,
+  newestReply = false,
   role,
   slackNames = NO_SLACK_NAMES,
   streaming = false,
@@ -1072,6 +1118,11 @@ const TranscriptMessage = memo(function TranscriptMessage({
    * them. See `replyCopies`.
    */
   copy?: string;
+  /**
+   * This is the conversation's latest reply: its Copy is always shown. An earlier reply's shows on
+   * hover, so a long conversation isn't a column of Copy buttons (Atai, 2026-11-25).
+   */
+  newestReply?: boolean;
   role: "user" | "assistant";
   /** The turn this message asked for was refused before it ran: a routine's says it didn't run. */
   refused?: boolean;
@@ -1252,6 +1303,22 @@ const TranscriptMessage = memo(function TranscriptMessage({
                 </div>
               )}
             </BubbleContent>
+            {/*
+             * Copy for the person's own message, on hover, beside the bubble's last line: it takes no
+             * room, so the conversation's spacing is what it was. What they typed, as they typed it.
+             * No thread is passed, so copying their own words is not counted as copying an answer.
+             */}
+            {isUser && said.trim() !== "" ? (
+              <div
+                className={cn(
+                  "absolute right-full bottom-0 mr-1 w-max",
+                  ON_HOVER,
+                )}
+                data-slot="own-message-copy"
+              >
+                <ReplyToolbar messageId={messageId} text={said} />
+              </div>
+            ) : null}
           </Bubble>
           {/*
            * The Bot chat page's own toolbar, under a finished reply: Copy, as it has there, and as
@@ -1260,11 +1327,20 @@ const TranscriptMessage = memo(function TranscriptMessage({
            * Its room is kept while the reply is still being written, unseen and out of reach, so the
            * reply does not move when its turn ends and the toolbar shows: the transcript holds a
            * reply still at that moment (transcript-room.test.tsx).
+           *
+           * ONLY WHILE IT IS THE NEWEST ROW. A line the Bot says on the way, with a step drawn after
+           * it, is the last words of the reply so far too, and kept the room: the step under way sat
+           * about 80 pixels under it, three times the gap between any other two rows, until the
+           * Bot said its next line (step-rows-layout.test.tsx).
            */}
-          {!isUser && copy !== undefined ? (
+          {!isUser && copy !== undefined && (settled || streaming) ? (
             <div
               aria-hidden={settled ? undefined : true}
-              className={cn("mt-5", !settled && "invisible")}
+              className={cn(
+                "mt-5",
+                !settled && "invisible",
+                !newestReply && ON_HOVER,
+              )}
               inert={!settled}
             >
               <ReplyToolbar
@@ -1802,7 +1878,12 @@ const ToolCallBody = memo(function ToolCallBody({
             fallback={
               // OpenBot settings' tools draw their own cards (components/settings-tools).
               settingsToolCardFor(name) ? (
-                <SettingsToolCall args={args} name={name} result={result} />
+                <SettingsToolCall
+                  args={args}
+                  name={name}
+                  place={{ toolCallId, latest }}
+                  result={result}
+                />
               ) : (
                 <ServerToolLine
                   args={args}
@@ -1874,6 +1955,7 @@ const ToolRow = memo(function ToolRow({
   spokeAfter,
 }: ToolRowProps) {
   const [only] = steps;
+  useReportsDesktopActivity(steps, active);
   return (
     <TurnInFlightContext.Provider value={inFlight}>
       <Arriving>
@@ -2030,6 +2112,7 @@ export function ServerToolLine({
       <ToolLine
         {...(detail ? { detail } : {})}
         bare
+        icon={<ServerStepIcon name={name} />}
         label={label}
         running={running}
       >
@@ -2050,6 +2133,7 @@ export function ServerToolLine({
       {...(failed && ownToolFailedLabel(name)
         ? { failedLabel: ownToolFailedLabel(name) ?? undefined }
         : {})}
+      icon={<ServerStepIcon name={name} />}
       label={label}
       refused={refused}
       failed={failed}
@@ -2187,6 +2271,12 @@ const SEND_SCROLL_MS = 700;
  * of a channel being opened: the conversation visibly loaded and then slid. The first id seen once
  * history is in is the baseline, never a send.
  *
+ * And history keeps arriving after that baseline, too: the gateway snapshot can lag the store, so
+ * the stored thread merges in once the restore gate lifts (a join still answering at its deadline
+ * shows what has arrived so far); a slow voice service delivers its cards late; a roster re-read
+ * can add a turn. Any of those can bring a newer user message, which is the same signal a send
+ * gives, so the glide also asks what arrived with the new id: see `arrivedAsOneSend`.
+ *
  * Exported so it can be checked without mounting anything.
  */
 export function shouldGlideOnSend({
@@ -2194,18 +2284,46 @@ export function shouldGlideOnSend({
   next,
   restoring,
   reducedMotion,
+  oneSend,
 }: {
   previous: string | null;
   next: string | null;
   restoring: boolean;
   reducedMotion: boolean;
+  /** Whether the rows that arrived with the new id are one send: see `arrivedAsOneSend`. */
+  oneSend: boolean;
 }): boolean {
   return (
     !restoring &&
     !reducedMotion &&
     previous !== null &&
     next !== null &&
-    previous !== next
+    previous !== next &&
+    oneSend
+  );
+}
+
+/**
+ * Whether the rows that arrived in one commit are a single send from the person.
+ *
+ * A send is one turn of the person's own: their words, and the files sent with them, which are a
+ * row of their own (`${messageId}:attachments`), so a send with a file and words is two rows. The
+ * Bot's answer arrives after it, in renders of its own. History is anything else arriving at once:
+ * more than one of the person's turns (the stored thread merging in), or the Bot's rows alongside
+ * theirs (a turn read back with its answer). That never glides.
+ *
+ * `arrived` is the rows whose ids were not in the transcript at the last commit, in order.
+ * Exported so it can be checked without mounting anything.
+ */
+export function arrivedAsOneSend(arrived: readonly TranscriptItem[]): boolean {
+  const first = arrived[0];
+  if (first === undefined) return false;
+  const turn = turnOf(first);
+  return arrived.every(
+    (item) =>
+      turnOf(item) === turn &&
+      (item.kind === "attachments" ||
+        (item.kind === "text" && isPersonSentMessage(item.role, item.text))),
   );
 }
 
@@ -2214,6 +2332,7 @@ function useSmoothSendScroll(
   newestUserMessageId: string | null,
   restoring: boolean,
   onSend: () => void,
+  items: readonly TranscriptItem[],
 ) {
   const reducedMotion = useReducedMotion();
   const seenRef = useRef<string | null>(null);
@@ -2223,6 +2342,25 @@ function useSmoothSendScroll(
    * that holds only firings, the person's first message has nothing before it and is still a send.
    */
   const openRef = useRef(false);
+  /*
+   * The rows on screen at the last commit, and whether what this commit added is one send.
+   *
+   * WORKED OUT IN AN EFFECT THAT RUNS ON EVERY COMMIT, NOT IN RENDER. Render can run more than once
+   * for one commit (StrictMode does it on every update in development), and a count kept in render
+   * saw the send the first time and nothing the second, so a send never glided. A commit happens
+   * once. And on every commit, not only when the newest person-sent id changes: the Bot's rows
+   * arrive in commits of their own, and must be counted as seen by the time the next send lands.
+   * Declared before the glide's effect, so it has run by the time that one reads it.
+   */
+  const committedIdsRef = useRef<ReadonlySet<string> | null>(null);
+  const oneSendRef = useRef(false);
+  useLayoutEffect(() => {
+    const committed = committedIdsRef.current;
+    oneSendRef.current =
+      committed !== null &&
+      arrivedAsOneSend(items.filter((item) => !committed.has(item.id)));
+    committedIdsRef.current = new Set(items.map((item) => item.id));
+  });
 
   useLayoutEffect(() => {
     const element = viewport.current;
@@ -2249,6 +2387,7 @@ function useSmoothSendScroll(
         next: newestUserMessageId,
         restoring,
         reducedMotion: reducedMotion ?? false,
+        oneSend: oneSendRef.current,
       })
     ) {
       return;
@@ -2347,6 +2486,8 @@ export function ChatTranscript({
     items,
     (id) => folds.inside.has(id) || readTaskReport(id)?.kind === "steer",
   );
+  // The latest reply's Copy stays shown; earlier ones show on hover (`TranscriptMessage`).
+  const newestReply = [...replies.keys()].at(-1);
   /*
    * The folders this conversation's "Check your folders" steps named, for its other folder steps.
    * The same map while the names are the same: a new one on every render is a new context value,
@@ -2469,6 +2610,7 @@ export function ChatTranscript({
     newestUserMessageId,
     restoring,
     followOnSend,
+    items,
   );
 
   /* Which tool calls are still the latest thing, for an app card: see `latestFrom`. */
@@ -2767,6 +2909,7 @@ export function ChatTranscript({
         threadId={threadId}
         messageId={item.id}
         copy={replies.get(item.id)}
+        newestReply={item.id === newestReply}
         settled={!busy || index < turnStart}
         commandLabels={commandLabels}
         role={item.role}
@@ -2863,7 +3006,7 @@ export function ChatTranscript({
               scrollPreviousItemPeek={48}
             >
               <MessageScroller className="@container">
-                <MessageScrollerViewport
+                <TranscriptViewport
                   {...follow.viewportHandlers}
                   data-following={follow.following}
                   onScroll={(event) => {
@@ -2993,7 +3136,7 @@ export function ChatTranscript({
                         renderRow(item, pages.split + offset),
                       )}
                   </MessageScrollerContent>
-                </MessageScrollerViewport>
+                </TranscriptViewport>
                 <MessageScrollerButton
                   onClick={(event) => {
                     // Ours, not the scroller's: it would scroll before it had been told to follow again.

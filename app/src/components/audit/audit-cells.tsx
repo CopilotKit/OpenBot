@@ -649,10 +649,10 @@ function notConnectedLine(prompt: ConnectPrompt, storedNames: boolean): string {
       ? `The Bot needed more of ${prompt.title} to ${prompt.need.replace(/^to\s+/i, "").replace(/[\s.]+$/, "")}.`
       : `The Bot needed more of ${prompt.title} than it was given.`;
   if (prompt.reason === "reconnect")
-    return `${prompt.title} is no longer connected. Reconnect it in Connections.`;
+    return `${prompt.title} is no longer connected. Reconnect it in Apps.`;
   if (prompt.reason === "shared")
     return `${prompt.title} uses a shared account nobody has connected yet. Ask an admin to connect it.`;
-  return `${prompt.title} isn't connected. Connect it in Connections.`;
+  return `${prompt.title} isn't connected. Connect it in Apps.`;
 }
 
 /**

@@ -232,8 +232,8 @@ describe.skipIf(!asked)("the composer's model picker", () => {
               reducedMotion: "reduce",
             });
             page.on("pageerror", (error) => console.error(error));
-            const inter = join(
-              packageDir("@fontsource-variable/inter"),
+            const figtree = join(
+              packageDir("@fontsource-variable/figtree"),
               "files",
             );
             await page.route(`${ORIGIN}/**`, (route) => {
@@ -243,7 +243,7 @@ describe.skipIf(!asked)("the composer's model picker", () => {
                   contentType: "text/javascript",
                   body: script,
                 });
-              const font = join(inter, path.split("/").pop() ?? "");
+              const font = join(figtree, path.split("/").pop() ?? "");
               if (path.startsWith("/files/") && existsSync(font))
                 return route.fulfill({ path: font });
               return route.fulfill({

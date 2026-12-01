@@ -1,0 +1,56 @@
+{
+  "captured": "2026-11-30, ChatGPT Pro plan, POST /backend-api/codex/images/generations",
+  "request": {
+    "prompt": "A small retro teal robot holding a paintbrush, flat vector illustration, plain cream background",
+    "background": "opaque",
+    "model": "gpt-image-2",
+    "quality": "auto",
+    "size": "1024x1024"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "x-codex-active-limit": "imagegen_premium",
+    "x-codex-plan-type": "pro",
+    "x-codex-primary-used-percent": "0",
+    "x-codex-secondary-used-percent": "0",
+    "x-codex-primary-window-minutes": "1440",
+    "x-codex-primary-over-secondary-limit-percent": "0",
+    "x-codex-secondary-window-minutes": "0",
+    "x-codex-primary-reset-after-seconds": "86400",
+    "x-codex-secondary-reset-after-seconds": "0",
+    "x-codex-primary-reset-at": "1796156853",
+    "x-codex-secondary-reset-at": "",
+    "x-codex-credits-has-credits": "True",
+    "x-codex-credits-balance": "",
+    "x-codex-credits-unlimited": "False",
+    "x-codex-imagegen-request-id": "4225da1f-a77d-460a-ba49-1d333ab32c66"
+  },
+  "body": {
+    "created": 1796070466,
+    "background": "opaque",
+    "data": [
+      {
+        "b64_json": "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",
+        "generation_id": "0617ef03-424f-42f9-a055-e95a15825e7a"
+      }
+    ],
+    "output_format": "png",
+    "quality": "low",
+    "safety_identifier": null,
+    "size": "1312x1199",
+    "usage": {
+      "input_tokens": 23,
+      "input_tokens_details": {
+        "image_tokens": 0,
+        "text_tokens": 23
+      },
+      "output_tokens": 472,
+      "output_tokens_details": {
+        "image_tokens": 472,
+        "text_tokens": 0
+      },
+      "total_tokens": 495
+    }
+  }
+}

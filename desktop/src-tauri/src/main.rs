@@ -9,6 +9,7 @@ mod desktop_connected;
 mod desktop_connection;
 mod desktop_host_access;
 mod desktop_move;
+mod desktop_onepassword;
 mod desktop_page;
 mod desktop_reload;
 mod desktop_stall;
@@ -135,6 +136,9 @@ struct Shell {
     page_problems: openbot_desktop_lib::page_problems::Recorder,
     /// The move from OpenBot (Self-Contained) to OpenBot Cloud. See `desktop_move`.
     moving: desktop_move::State,
+    /// 1Password fills: the prompt limits (the gate), the picker window's state and the bundled
+    /// helper. See `desktop_onepassword`.
+    onepassword: desktop_onepassword::State,
     /// The last security floor this app verified (`security_floor`).
     security_floor: security_floor::Known,
     /// This run already stopped OpenBot here for the security floor and showed its notice.
@@ -1036,7 +1040,8 @@ const PAGE_ERROR_STACK: usize = 6_000;
 An error in the setup window's page, for the Desktop log: a screen that failed to draw (caught by
 the page's error boundary, which shows "OpenBot hit a problem" in its place), an uncaught error, or
 a promise rejected with nothing to catch it. Before this, a page that broke left a plain window and
-nothing in the log. `kind` is which of the three; the log's own scrub takes out keys and the like.
+nothing in the log. `kind` is which of the three, or a command a window asked for that failed
+(`failed command`); the log's own scrub takes out keys and the like.
 */
 #[tauri::command]
 async fn page_error(kind: String, message: String, stack: Option<String>) {
@@ -8099,6 +8104,12 @@ enum WindowPage {
     Other,
 }
 
+/// Whether a page gets the quit and zoom shortcut scripts: not one outside the app's own pages,
+/// and not the 1Password window, which may ask neither command (it has no capability).
+fn takes_shortcut_scripts(label: &str, page: WindowPage) -> bool {
+    page != WindowPage::Other && label != desktop_onepassword::PICKER
+}
+
 /// The main window's guard: from OpenBot's own pages, a site outside OpenBot opens in the person's
 /// default browser and the window stays where it is. The booking calendar a page embeds loads in
 /// its frame. See `outside_links`.
@@ -9160,7 +9171,7 @@ mod app_page_tests {
         // Read as text, as the outside-links test does: the real webview cannot be built here.
         let main = include_str!("main.rs");
         assert!(main.contains(
-            "if cfg!(target_os = \"windows\") && page != WindowPage::Other {\n                let _ = window.eval(desktop_page::QUIT_SHORTCUT_PAGE);"
+            "if cfg!(target_os = \"windows\") && takes_shortcuts {\n                let _ = window.eval(desktop_page::QUIT_SHORTCUT_PAGE);"
         ));
         assert!(desktop_page::QUIT_SHORTCUT_PAGE.contains("\"plugin:openbot-desktop|quit\""));
     }
@@ -9289,7 +9300,7 @@ mod app_page_tests {
             "if let Some(step) = zoom::Step::of_menu(other) {\n                zoom_windows(app, step);"
         ));
         assert!(main.contains(
-            "if cfg!(any(target_os = \"windows\", target_os = \"macos\")) && page != WindowPage::Other {\n                let _ = window.eval(zoom::shortcut_page());"
+            "if cfg!(any(target_os = \"windows\", target_os = \"macos\")) && takes_shortcuts {\n                let _ = window.eval(zoom::shortcut_page());"
         ));
         assert_eq!(
             zoom::shortcut_page().starts_with("window.__openbotZoomMenu = true;"),
@@ -13728,12 +13739,16 @@ pub(crate) async fn begin_provider_sign_in_now(
 }
 
 /// Run the plan's engine the connection needs, alone. See `ai_connection::prepare`.
+///
+/// A failure keeps both registers: `said` for the person and `detail` for whoever is debugging.
+/// The page draws them together (`InlineFailure`); collapsing to `said` alone left the setup
+/// sentence promising "details below" with nothing under it.
 pub(crate) async fn prepare_ai_connection_now(
     app: tauri::AppHandle,
     provider: String,
     login: String,
-) -> Result<(), String> {
-    let (root, address) = running_installation(&app)?;
+) -> Result<(), Problem> {
+    let (root, address) = running_installation(&app).map_err(Problem::plain)?;
     tauri::async_runtime::spawn_blocking(move || {
         // Not while a Start or a Stop is under way: they own the whole stack.
         let shell = app.state::<Shell>();
@@ -13747,10 +13762,10 @@ pub(crate) async fn prepare_ai_connection_now(
                 problem.detail.as_deref().unwrap_or(&problem.said)
             );
         }
-        prepared.map_err(|problem| problem.said)
+        prepared
     })
     .await
-    .map_err(|error| error.to_string())?
+    .map_err(|error| Problem::plain(error.to_string()))?
 }
 
 /// Settle on the connection now in use. See `ai_connection::settle`.
@@ -13876,6 +13891,10 @@ fn chose(app: &tauri::AppHandle, item: &str) {
         // connected to (`gather_connected_troubleshooting_logs`).
         "logs" => save_troubleshooting_logs_from_menu(app.clone()),
         app_update::MENU_ID => check_for_updates_from_menu(app.clone()),
+        // Only here, the person's own choice, lifts a pause on 1Password fills: no page command
+        // can. Chosen from a stale menu after the pause ended, it lifts nothing, and only rebuilds
+        // the menus without the item.
+        desktop_onepassword::RESUME_FILLS => resume_onepassword_fills(app),
         // Exit rather than hide: quitting is a decision to stop, and the exit handler is what stops
         // the processes with it.
         "quit" => {
@@ -13890,6 +13909,14 @@ fn chose(app: &tauri::AppHandle, item: &str) {
             }
         }
     }
+}
+
+/// Allow 1Password Fills Again, chosen from a menu: lift the pause on the gate the page's fills
+/// enter, and rebuild the menus without the item. Its own function, over any runtime, so a test can
+/// run what `chose` runs: `chose` itself takes the app's own runtime.
+fn resume_onepassword_fills<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    desktop_onepassword::gate(app).resume();
+    desktop_onepassword::menu_refresh(app).now();
 }
 
 /// Whether Get Troubleshooting Logs… chosen from a menu is still gathering. See
@@ -14191,10 +14218,15 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
         )
         .map(MenuEntry::Plain)
     };
+    // Allow 1Password Fills Again, from `desktop_onepassword::fill_menu_entry`.
+    let resume_fills = |(id, label): (&str, &str)| {
+        MenuItem::with_id(app, id, label, true, None::<&str>).map(MenuEntry::Plain)
+    };
 
     /*
      * The menu bar's menu, laid out as Mac menu bar apps have theirs: what is running, with a
-     * status dot, then the things to do, each with an icon, then About, then Quit.
+     * status dot, then the things to do, each with an icon, then About and the app's own items
+     * (Check for Updates…, Allow 1Password Fills Again), then Quit.
      *
      * No line carries the app's name. The icon it opens from already says whose menu it is, the
      * name is a brand that builds change (OpenBot, Soar, a company's own), and a verb in front of
@@ -14203,6 +14235,9 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
      */
     let tray_entries = || -> tauri::Result<Vec<MenuEntry<R>>> {
         let icon = |name: &str| menu_icon(name, dark);
+        // Only while 1Password fills are paused, in both branches below.
+        let resume =
+            desktop_onepassword::fill_menu_entry(desktop_onepassword::gate(app).is_paused());
         if connected {
             let mut entries = vec![
                 MenuEntry::Icon(IconMenuItem::with_id(
@@ -14243,6 +14278,7 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
             ];
             // The app itself still updates.
             entries.extend(updates.then(check_for_updates).transpose()?);
+            entries.extend(resume.map(resume_fills).transpose()?);
             entries.push(MenuEntry::Native(PredefinedMenuItem::separator(app)?));
             entries.push(MenuEntry::Icon(IconMenuItem::with_id(
                 app,
@@ -14301,6 +14337,7 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
         if updates {
             entries.push(check_for_updates()?);
         }
+        entries.extend(resume.map(resume_fills).transpose()?);
         entries.push(MenuEntry::Native(PredefinedMenuItem::separator(app)?));
         entries.push(MenuEntry::Icon(IconMenuItem::with_id(
             app,
@@ -14335,6 +14372,12 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
             true,
             None::<&str>,
         )?));
+        // Only while 1Password fills are paused, connected or not.
+        entries.extend(
+            desktop_onepassword::fill_menu_entry(desktop_onepassword::gate(app).is_paused())
+                .map(resume_fills)
+                .transpose()?,
+        );
         if connected {
             entries.push(MenuEntry::Plain(MenuItem::with_id(
                 app,
@@ -15001,6 +15044,11 @@ fn main() {
             open_log_folder,
             troubleshooting_logs,
             save_troubleshooting_logs,
+            // The 1Password picker window's own. See `desktop_onepassword`.
+            desktop_onepassword::onepassword_session,
+            desktop_onepassword::onepassword_begin_answer,
+            desktop_onepassword::onepassword_pick_answer,
+            desktop_onepassword::onepassword_forget,
             // The app connected to an OpenBot that runs elsewhere. See `desktop_connected`.
             desktop_connected::connection,
             desktop_connected::check_openbot_address,
@@ -15083,13 +15131,14 @@ fn main() {
                 // What View → Reload would lose, and the reload (`desktop_reload`).
                 let _ = window.eval(desktop_reload::PAGE);
             }
+            let takes_shortcuts = takes_shortcut_scripts(window.label(), page);
             // Ctrl+Q quits, as the tray says. Windows only: no menu there carries the shortcut.
-            if cfg!(target_os = "windows") && page != WindowPage::Other {
+            if cfg!(target_os = "windows") && takes_shortcuts {
                 let _ = window.eval(desktop_page::QUIT_SHORTCUT_PAGE);
             }
             // A browser's zoom keys: all of them on Windows, and on macOS the one the View menu
             // never receives, Command and +.
-            if cfg!(any(target_os = "windows", target_os = "macos")) && page != WindowPage::Other {
+            if cfg!(any(target_os = "windows", target_os = "macos")) && takes_shortcuts {
                 let _ = window.eval(zoom::shortcut_page());
             }
             if matches!(page, WindowPage::OwnedApp | WindowPage::LocalApp)
@@ -15137,6 +15186,7 @@ fn main() {
         .setup(move |app| {
             build_main_window(app.handle())?;
             log_launch(app.handle(), local_offset);
+            desktop_onepassword::start(app.handle());
             // The window is built visible, so this is its first show: a launch the installer
             // started comes forward now, while Starting OpenBot is what it shows.
             forward_at_first_show(from_installer, |why| bring_to_front(app.handle(), why));
@@ -16344,6 +16394,7 @@ mod tests {
     include!("logging_file_tests.rs");
     include!("connected_ipc_tests.rs");
     include!("security_floor_ipc_tests.rs");
+    include!("onepassword_ipc_tests.rs");
 
     // The release half (it starts the install thread) is the app's own launch; a test runs a debug build.
     #[cfg(debug_assertions)]

@@ -35,6 +35,8 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
 
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
+/** Who a member's request went to: the fixture's admins, owners first. */
+const SENT_TO = "Sent to Priya Raman and Ines Duarte.";
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
@@ -152,6 +154,8 @@ async function open(
   role: "admin" | "member",
   path: string,
   apps: "open" | "locked" = "locked",
+  /** More of the fixture's query, such as `&asked=linear`. */
+  more = "",
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -161,12 +165,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const at = new URL(route.request().url()).pathname;
     if (at === "/connections.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, at.split("/").pop() ?? "");
+    const font = join(figtree, at.split("/").pop() ?? "");
     if (at.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The fixture answers the API itself; anything that reaches the network has nowhere to go.
@@ -176,7 +180,9 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/connections.js"></script></body></html>`,
     });
   });
-  await page.goto(`${ORIGIN}${path}?theme=${theme}&role=${role}&apps=${apps}`);
+  await page.goto(
+    `${ORIGIN}${path}?theme=${theme}&role=${role}&apps=${apps}${more}`,
+  );
   return page;
 }
 
@@ -214,7 +220,7 @@ const events = (page: Page) =>
   page.evaluate(() => (window as unknown as { __events: string[] }).__events);
 
 async function search(page: Page, term: string) {
-  await page.getByRole("textbox", { name: "Search connections" }).fill(term);
+  await page.getByRole("textbox", { name: "Search apps" }).fill(term);
 }
 
 describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
@@ -327,6 +333,83 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
             `POST ${myConnectionPath("composio-slack", "connect")}`,
           ]);
           expect(done).not.toContain(`POST ${APP_ACCESS_REQUESTS_PATH}`);
+        } finally {
+          await page.close();
+        }
+      }, 90_000);
+
+      test(`apps locked down, an app a member asked for names the admins it went to, on its tile and in Browse apps, in ${engine}, ${theme}`, async () => {
+        const page = await open(
+          engine,
+          theme,
+          "member",
+          "/connections",
+          "locked",
+          "&asked=linear",
+        );
+        try {
+          await page.getByTestId("account-browse").waitFor({ timeout: 15_000 });
+          await search(page, "linear");
+          const tile = page.getByTestId("directory-linear");
+          await tile
+            .getByText(SENT_TO, { exact: true })
+            .waitFor({ timeout: 15_000 });
+          expect(await tile.innerText()).toContain("Requested");
+          await shoot(page, "member-requested-named", name);
+          expect(await fits(page)).toEqual({ sideways: false, inside: true });
+
+          await page.goto(
+            `${ORIGIN}/connections/browse/composio?theme=${theme}&role=member&apps=locked&asked=linear`,
+          );
+          await search(page, "linear");
+          const row = page.getByTestId("directory-linear");
+          await row
+            .getByText(SENT_TO, { exact: true })
+            .waitFor({ timeout: 15_000 });
+          expect(await row.innerText()).toContain("Requested");
+          await shoot(page, "member-browse-requested-named", name);
+          expect(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth > innerWidth,
+            ),
+          ).toBe(false);
+        } finally {
+          await page.close();
+        }
+      }, 90_000);
+
+      test(`apps open, an app a member asked for alone is offered to connect, not Requested, in ${engine}, ${theme}`, async () => {
+        const page = await open(
+          engine,
+          theme,
+          "member",
+          "/connections",
+          "open",
+          "&asked=linear",
+        );
+        try {
+          await page.getByTestId("account-browse").waitFor({ timeout: 15_000 });
+          await search(page, "linear");
+          const tile = page.getByTestId("directory-linear");
+          await tile.waitFor({ timeout: 15_000 });
+          expect(await tile.innerText()).toContain("Connect");
+          expect(await tile.innerText()).not.toContain("Requested");
+
+          await page.goto(
+            `${ORIGIN}/connections/browse/composio?theme=${theme}&role=member&apps=open&asked=linear`,
+          );
+          await search(page, "linear");
+          await page
+            .getByTestId("directory-linear")
+            .getByRole("button", { name: "Connect Linear" })
+            .waitFor({ timeout: 15_000 });
+          expect(
+            await page
+              .getByTestId("directory-linear")
+              .getByText("Requested")
+              .count(),
+          ).toBe(0);
+          await shoot(page, "member-open-browse-asked", name);
         } finally {
           await page.close();
         }

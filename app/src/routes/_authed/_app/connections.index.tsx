@@ -27,6 +27,7 @@ import { RowMark } from "@/components/layout/row-mark";
 import { MovedAppsNotice } from "@/components/moves/moved-apps-notice";
 import { directoryPressMode } from "@/components/plugins/broker-directory";
 import { AppInitial, PluginLogo } from "@/components/plugins/plugin-logo";
+import { RefusalSaid } from "@/components/plugins/refusal-said";
 import {
   type DirectoryPress,
   useDirectoryPress,
@@ -78,10 +79,12 @@ import {
   identityProvidersQueryOptions,
   linkedAccountsQueryOptions,
 } from "@/lib/identity/queries";
-import { failureSaid, isHeld, loadFailure } from "@/lib/load-failure";
+import { isHeld, loadFailure } from "@/lib/load-failure";
 import { keyedLookup } from "@/lib/lookup";
 import { useManagePaths } from "@/lib/manage-paths";
 import { useReturnToReconnectList } from "@/lib/moves/use-moved-apps";
+import { sentTo } from "@/lib/organizations/admin-names";
+import { useOrganizationAdmins } from "@/lib/organizations/queries";
 import {
   addedByUrlListedOn,
   brokeredAccountsListedOn,
@@ -554,7 +557,7 @@ function RouteComponent() {
   const directoryEntries: DirectoryApp[] = directoryCurrent
     ? (directory.data ?? [])
     : [];
-  const found = directoryRows({
+  const directoryFound = directoryRows({
     entries: directoryEntries,
     mayAdd,
     listed: new Set(
@@ -562,6 +565,19 @@ function RouteComponent() {
     ),
     requested,
   });
+  /*
+   * WHO A REQUEST WENT TO, on a tile asked for and waiting: the organization's admins, any of whom
+   * can answer it, so the person knows who to follow up with. In the tile's one line, where the
+   * app's own line was, and whole in its tooltip. Read only while such a tile is on the page.
+   */
+  const asked = sentTo(
+    useOrganizationAdmins(directoryFound.some((row) => row.requested)),
+  );
+  const found = asked
+    ? directoryFound.map((row) =>
+        row.requested ? { ...row, summary: asked } : row,
+      )
+    : directoryFound;
   // Waiting on the directory for what is typed now: nothing claims "No matches" until it answers.
   const directoryWaiting =
     searchesDirectory &&
@@ -637,7 +653,7 @@ function RouteComponent() {
           ? "Connect your accounts so your Bots can use apps on your behalf."
           : "Connect your accounts so Bots can use apps on your behalf."
       }
-      title="Connections"
+      title="Apps"
     >
       {/*
        * For `?connected=` only the failure is worth saying. A success needs no sentence: the row it
@@ -672,12 +688,12 @@ function RouteComponent() {
       ) : null}
       {connectApp.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {failureSaid(connectApp.error)}
+          <RefusalSaid error={connectApp.error} />
         </p>
       ) : null}
       {press.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {failureSaid(press.error)}
+          <RefusalSaid error={press.error} />
         </p>
       ) : null}
       <SignInNote
@@ -693,7 +709,7 @@ function RouteComponent() {
       <MovedAppsNotice />
       {/*
        * The first section has no heading of its own: in the team edition it is the page's one list,
-       * and "Your connections" under "Connections" said the same thing twice. It holds the search,
+       * and "Your connections" under the page's own title said the same thing twice. It holds the search,
        * which filters every section under it. In the personal edition Your apps and Connect an app
        * follow as sections of their own.
        */}
@@ -716,10 +732,10 @@ function RouteComponent() {
               {loadFailure(
                 [...appReads.map((read) => read.error), connections.error],
                 edition === "team"
-                  ? "Couldn't load your connections. Try again, or ask an admin if it keeps happening."
+                  ? "Couldn't load your apps. Try again, or ask an admin if it keeps happening."
                   : edition === "personal"
-                    ? "Couldn't load your connections. Try again, or check Setup if it keeps happening."
-                    : "Couldn't load your connections. Try again.",
+                    ? "Couldn't load your apps. Try again, or check Setup if it keeps happening."
+                    : "Couldn't load your apps. Try again.",
               )}
             </p>
             <div className="flex gap-2">
@@ -777,8 +793,8 @@ function RouteComponent() {
                 <IconSearch aria-hidden="true" className="size-4" />
               </InputGroupAddon>
               <InputGroupInput
-                aria-label="Search connections"
-                placeholder="Search connections"
+                aria-label="Search apps"
+                placeholder="Search apps"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
@@ -999,7 +1015,7 @@ function SignInNote({
  */
 function ConnectionsLoading() {
   return (
-    <div aria-label="Loading your connections" role="status">
+    <div aria-label="Loading your apps" role="status">
       <div aria-hidden="true">
         <Skeleton className="h-9 w-full rounded-md bg-muted/60 motion-reduce:animate-none" />
         <div className="mt-4 grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">

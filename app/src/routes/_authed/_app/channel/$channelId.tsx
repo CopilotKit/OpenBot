@@ -12,7 +12,6 @@ import { ChannelChat } from "@/components/channels/channel-chat";
 import { ConversationActions } from "@/components/channels/conversation-actions";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
-import { useAutoWatchScreen } from "@/components/computer/use-auto-watch-screen";
 import { useCardsFirst } from "@/components/computer/use-cards-first";
 import {
   DetailPanel,
@@ -21,6 +20,7 @@ import {
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
+import { agentQueryOptions } from "@/lib/agents/queries";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import {
@@ -100,13 +100,20 @@ function RouteComponent() {
   /** Channel routing currently supports one coworker. */
   const agentId = channel.data?.agentIds[0];
   const noComputers = useNoBotComputers() === true;
+  // Read with the conversation, as the deployment is: the Computer waits for the Bot to say which
+  // computer it works on (Bot.computer), and on a phone a sheet whose content arrives after it opened
+  // is drawn below the screen in WebKit.
+  useQuery({
+    ...agentQueryOptions(agentId ?? ""),
+    enabled: agentId !== undefined,
+  });
 
   useMarkOpenChannelRead(channelId);
 
   // Whether the Computer has room beside the conversation, or would be a sheet over it.
   const [computerFits, setComputerFits] = useState(false);
   // Over the conversation, a card waiting on the person closes the Computer and keeps it shut.
-  const { cardWaiting } = useCardsFirst({
+  useCardsFirst({
     botId: agentId,
     threadId: channel.data?.threadId,
     covers: !computerFits,
@@ -115,31 +122,16 @@ function RouteComponent() {
     computers: !noComputers,
   });
 
-  // Browser activity may auto-open the screen once per run unless this run was dismissed.
-  const autoWatch = useAutoWatchScreen({
-    botId: agentId,
-    watching: isWatching,
-    busy: isSettingsOpen,
-    covers: !computerFits && cardWaiting,
-    open: () =>
-      navigate({
-        search: (previous) => ({
-          ...previous,
-          settings: undefined,
-          watch: true,
-        }),
-      }),
-    close: () =>
-      navigate({ search: (previous) => ({ ...previous, watch: undefined }) }),
-  });
+  /*
+   * A Bot using its browser no longer opens the screen: the Computer button marks it
+   * (`ComputerChatControls`), and the person opens it to watch.
+   */
 
   // A command in the chat clicked opens the Computer on its terminal.
   useOpenComputerOnRequest(agentId, () => show("watch"));
 
   // Settings, watch and a task's details share one pane; opening one clears the others' URL flags.
   const show = (next: "settings" | "watch" | "details" | null) => {
-    // Dismissal applies only to the current browser-activity run.
-    if (next !== "watch" && isWatching) autoWatch.dismiss();
     return navigate({
       search: (previous) => ({
         ...previous,

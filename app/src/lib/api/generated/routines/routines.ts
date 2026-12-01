@@ -44,6 +44,7 @@ import type {
   RoutineSwitch,
   RunRoutineHeaders,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UpdateRoutineHeaders,
@@ -127,6 +128,7 @@ export const getListRoutinesQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -168,6 +170,7 @@ export type ListRoutinesQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -178,6 +181,7 @@ export function useListRoutines<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -208,6 +212,7 @@ export function useListRoutines<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -238,6 +243,7 @@ export function useListRoutines<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -264,6 +270,7 @@ export function useListRoutines<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -349,6 +356,7 @@ export const getCreateRoutineMutationOptions = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -397,6 +405,7 @@ export type CreateRoutineMutationError =
   | ForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateRoutineMutationVariables = {
@@ -415,6 +424,7 @@ export const useCreateRoutine = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -494,6 +504,7 @@ export const getReadRoutineSentenceMutationOptions = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -544,6 +555,7 @@ export type ReadRoutineSentenceMutationError =
   | ForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ModelFailedResponse
   | ModelNotConfiguredResponse
@@ -564,6 +576,7 @@ export const useReadRoutineSentence = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -654,6 +667,7 @@ export const getUpdateRoutineMutationOptions = <
     | ForbiddenResponse
     | RoutineNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -708,6 +722,7 @@ export type UpdateRoutineMutationError =
   | ForbiddenResponse
   | RoutineNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateRoutineMutationVariables = {
@@ -727,6 +742,7 @@ export const useUpdateRoutine = <
     | ForbiddenResponse
     | RoutineNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -803,6 +819,7 @@ export const getDeleteRoutineMutationOptions = <
     | ForbiddenResponse
     | RoutineNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -851,6 +868,7 @@ export type DeleteRoutineMutationError =
   | ForbiddenResponse
   | RoutineNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteRoutineMutationVariables = {
@@ -869,6 +887,7 @@ export const useDeleteRoutine = <
     | ForbiddenResponse
     | RoutineNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -948,6 +967,7 @@ export const getPauseRoutineMutationOptions = <
     | ForbiddenResponse
     | RoutineNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -996,6 +1016,7 @@ export type PauseRoutineMutationError =
   | ForbiddenResponse
   | RoutineNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type PauseRoutineMutationVariables = {
@@ -1014,6 +1035,7 @@ export const usePauseRoutine = <
     | ForbiddenResponse
     | RoutineNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1093,6 +1115,7 @@ export const getResumeRoutineMutationOptions = <
     | ForbiddenResponse
     | RoutineNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1141,6 +1164,7 @@ export type ResumeRoutineMutationError =
   | ForbiddenResponse
   | RoutineNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ResumeRoutineMutationVariables = {
@@ -1159,6 +1183,7 @@ export const useResumeRoutine = <
     | ForbiddenResponse
     | RoutineNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1236,6 +1261,7 @@ export const getRunRoutineMutationOptions = <
     | ForbiddenResponse
     | RoutineNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1285,6 +1311,7 @@ export type RunRoutineMutationError =
   | ForbiddenResponse
   | RoutineNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RunRoutineMutationVariables = {
@@ -1304,6 +1331,7 @@ export const useRunRoutine = <
     | ForbiddenResponse
     | RoutineNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1383,6 +1411,7 @@ export const getListRoutineRunsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | RoutineNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1438,6 +1467,7 @@ export type ListRoutineRunsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | RoutineNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1448,6 +1478,7 @@ export function useListRoutineRuns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | RoutineNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1483,6 +1514,7 @@ export function useListRoutineRuns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | RoutineNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1518,6 +1550,7 @@ export function useListRoutineRuns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | RoutineNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1549,6 +1582,7 @@ export function useListRoutineRuns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | RoutineNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(

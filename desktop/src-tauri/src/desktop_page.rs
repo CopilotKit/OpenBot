@@ -50,6 +50,14 @@
 //!
 //! And Settings' Move to OpenBot Cloud (`move_to_cloud`): the setup window at the move, with
 //! OpenBot left running here (`desktop_move`).
+//!
+//! And a sign-in request filled from the person's 1Password (`onepassword_available`,
+//! `onepassword_fill`). The page names only the request: the desktop reads its site from the
+//! server itself, asks the person in its own window before 1Password is asked anything, confirms
+//! in its own dialog, and submits the login itself. The page is told how the sign-in went, or a
+//! refusal's sentence (`onepassword::Refusal::said`): one of the desktop's fixed sentences, or the
+//! OpenBot server's own problem sentence, cleaned. Never a value, a title or an id; and nothing
+//! about a fill is emitted (`desktop_onepassword`).
 
 use openbot_desktop_lib::{app_update, local_eval, local_eval_state, speech, stack};
 use tauri::Manager;
@@ -60,7 +68,7 @@ pub const PLUGIN: &str = "openbot-desktop";
 pub const QUIT_SHORTCUT_PAGE: &str = include_str!("quit-shortcut.js");
 
 /// The permissions a page needs for every command here.
-pub const PERMISSIONS: [&str; 40] = [
+pub const PERMISSIONS: [&str; 42] = [
     "openbot-desktop:allow-connection",
     "openbot-desktop:allow-sign-out",
     "openbot-desktop:allow-change-connection",
@@ -101,6 +109,8 @@ pub const PERMISSIONS: [&str; 40] = [
     "openbot-desktop:allow-quit",
     "openbot-desktop:allow-zoom",
     "openbot-desktop:allow-move-to-cloud",
+    "openbot-desktop:allow-onepassword-available",
+    "openbot-desktop:allow-onepassword-fill",
 ];
 
 /**
@@ -489,12 +499,15 @@ struct Prepared {
 
 /// Start the one plan engine the connection needs, alone, and wait until it answers. Nothing else
 /// is started, stopped or restarted. Ready at once for a connection with no engine of its own.
+///
+/// Refuses with the full `Problem` (`said` and `detail`), so the page can show the technical
+/// details the setup sentence points at.
 #[tauri::command]
 async fn prepare_ai_connection(
     app: tauri::AppHandle,
     provider: String,
     login: String,
-) -> Result<Prepared, String> {
+) -> Result<Prepared, crate::Problem> {
     crate::prepare_ai_connection_now(app, provider, login).await?;
     Ok(Prepared { ready: true })
 }
@@ -553,6 +566,27 @@ async fn zoom(app: tauri::AppHandle, step: crate::zoom::Step) {
     crate::zoom_windows(&app, step);
 }
 
+/// Whether this desktop can fill a sign-in from 1Password. Never asks 1Password.
+#[tauri::command]
+pub async fn onepassword_available<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> crate::desktop_onepassword::Available {
+    crate::desktop_onepassword::available_now(&app)
+}
+
+/// Fill the sign-in request `sign_in_request_id` from the person's 1Password. The desktop reads
+/// the request's site from the server itself, asks the person in its own window before it asks
+/// 1Password anything, offers only matching logins, confirms in its own dialog, and submits the login
+/// itself without keeping its value. Answers only how the sign-in went; a refusal is its sentence
+/// (`onepassword::Refusal::said`).
+#[tauri::command]
+pub async fn onepassword_fill<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    sign_in_request_id: String,
+) -> Result<openbot_desktop_lib::onepassword::fill::Filled, String> {
+    crate::desktop_onepassword::fill_now(app, sign_in_request_id).await
+}
+
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::new(PLUGIN)
         .invoke_handler(tauri::generate_handler![
@@ -595,7 +629,9 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             sign_out,
             change_connection,
             set_organization,
-            move_to_cloud
+            move_to_cloud,
+            onepassword_available,
+            onepassword_fill
         ])
         .build()
 }
@@ -627,6 +663,22 @@ mod tests {
             .unwrap()
             .iter()
             .any(|window| window == "main"));
+    }
+
+    /// The two 1Password commands are the page's own, each with its permission, listed once.
+    #[test]
+    fn the_page_may_ask_the_two_1password_commands() {
+        assert_eq!(super::PERMISSIONS.len(), 42);
+        for permission in [
+            "openbot-desktop:allow-onepassword-available",
+            "openbot-desktop:allow-onepassword-fill",
+        ] {
+            assert!(super::PERMISSIONS.contains(&permission), "{permission}");
+        }
+        let mut unique = super::PERMISSIONS.to_vec();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), super::PERMISSIONS.len());
     }
 
     /// Every command here is async. Tauri runs a plugin's command holding its plugin store, and a

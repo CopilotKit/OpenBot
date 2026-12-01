@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { PageCard, PageShell } from "@/components/layout/page-shell";
+import { RefusalSaid } from "@/components/plugins/refusal-said";
 import { Button } from "@/components/ui/button";
 import {
   Field,
@@ -24,6 +25,8 @@ import { useAppsOpen } from "@/lib/enterprise/apps-open";
 import { setEnterpriseSettingMutationOptions } from "@/lib/enterprise/mutations";
 import { enterpriseOverviewQueryOptions } from "@/lib/enterprise/queries";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
+import { type AdminName, withAdmins } from "@/lib/organizations/admin-names";
+import { useOrganizationAdmins } from "@/lib/organizations/queries";
 import {
   type AddServerFormValues,
   addServerFormSchema,
@@ -69,7 +72,7 @@ export function AddServerPage({
       }
     : admin
       ? { label: "Apps", linkProps: { to: "/admin/plugins" as const } }
-      : { label: "Connections", linkProps: { to: "/connections" as const } };
+      : { label: "Apps", linkProps: { to: "/connections" as const } };
   /** A server's own page, under the list this form was opened from. */
   const openServer = (key: string) =>
     admin
@@ -106,6 +109,17 @@ export function AddServerPage({
   const approve = useMutation(setEnterpriseSettingMutationOptions(queryClient));
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [signingIn, setSigningIn] = useState<string | null>(null);
+  /*
+   * WHO A MEMBER GOES TO, where this page tells them only an admin can take the step: adding a
+   * server while apps are locked down, or giving the key a server needs. Read only then, and never
+   * for an admin, who is never told to ask one.
+   */
+  const admins = useOrganizationAdmins(
+    !personal &&
+      me != null &&
+      !isOrganizationAdmin(me.role) &&
+      (!mayAdd || refusal?.code === "needs-key"),
+  );
 
   async function signIn(serverId: string, title: string) {
     setSigningIn(title);
@@ -138,12 +152,13 @@ export function AddServerPage({
 
   async function submit(value: AddServerFormValues) {
     setRefusal(null);
+    const token = mayGiveKey ? value.token.trim() : "";
+    const tokenHeader = token ? value.tokenHeader.trim() : "";
     const outcome = await add.mutateAsync({
       title: value.title.trim(),
       url: value.url.trim(),
-      ...(mayGiveKey && value.token.trim()
-        ? { token: value.token.trim() }
-        : {}),
+      ...(token ? { token } : {}),
+      ...(tokenHeader ? { tokenHeader } : {}),
     });
     if (!outcome.added) {
       setRefusal(outcome);
@@ -156,7 +171,12 @@ export function AddServerPage({
     await added(outcome.server.id);
   }
 
-  const defaultValues: AddServerFormValues = { title, url: "", token: "" };
+  const defaultValues: AddServerFormValues = {
+    title,
+    url: "",
+    token: "",
+    tokenHeader: "",
+  };
   const form = useForm({
     defaultValues,
     validators: { onSubmit: addServerFormSchema },
@@ -187,8 +207,10 @@ export function AddServerPage({
       <PageShell backButton={back} title="Add custom MCP">
         <PageCard>
           <p className="text-sm" data-testid="add-server-admin-only">
-            Only an admin can add a server, because it's added for everyone in
-            the organization. Ask an admin to add it.
+            {withAdmins(
+              "Only an admin can add a server, because it's added for everyone in the organization. Ask an admin to add it.",
+              admins,
+            )}
           </p>
         </PageCard>
       </PageShell>
@@ -331,11 +353,60 @@ export function AddServerPage({
                 )}
               </form.Field>
             ) : null}
+            {mayGiveKey ? (
+              // Asked only once there is a key to send. Most servers read it as Authorization: Bearer.
+              <form.Subscribe selector={(state) => !!state.values.token.trim()}>
+                {(hasKey) =>
+                  hasKey ? (
+                    <form.Field name="tokenHeader">
+                      {(field) => {
+                        const isInvalid =
+                          field.state.meta.isTouched &&
+                          !field.state.meta.isValid;
+                        return (
+                          <Field data-invalid={isInvalid}>
+                            <FieldLabel htmlFor={field.name}>
+                              Key header{" "}
+                              <span className="font-normal text-muted-foreground">
+                                (optional)
+                              </span>
+                            </FieldLabel>
+                            <FieldDescription>
+                              Leave it empty to send the key as Authorization:
+                              Bearer. Set it when the server reads its key from
+                              its own header, such as x-api-key.
+                            </FieldDescription>
+                            <Input
+                              aria-invalid={isInvalid}
+                              autoCapitalize="off"
+                              autoComplete="off"
+                              id={field.name}
+                              name={field.name}
+                              onBlur={field.handleBlur}
+                              onChange={(event) =>
+                                field.handleChange(event.target.value)
+                              }
+                              placeholder="x-api-key"
+                              spellCheck={false}
+                              value={field.state.value}
+                            />
+                            {isInvalid ? (
+                              <FieldError errors={field.state.meta.errors} />
+                            ) : null}
+                          </Field>
+                        );
+                      }}
+                    </form.Field>
+                  ) : null
+                }
+              </form.Subscribe>
+            ) : null}
           </FieldGroup>
 
           {refusal ? (
             <RefusalNotice
               admin={admin}
+              admins={admins}
               busy={busy}
               mayGiveKey={mayGiveKey}
               onApprove={() => void approveAndAdd()}
@@ -362,6 +433,7 @@ export function AddServerPage({
 function RefusalNotice({
   refusal,
   admin,
+  admins,
   mayGiveKey,
   busy,
   onApprove,
@@ -369,6 +441,8 @@ function RefusalNotice({
   refusal: Refusal;
   /** Opened from Admin's Apps page, so "Open it" opens the server's page there. */
   admin: boolean;
+  /** Who a member asks, named after a sentence telling them to (`withAdmins`). */
+  admins: readonly AdminName[];
   mayGiveKey: boolean;
   busy: boolean;
   onApprove: () => void;
@@ -376,8 +450,10 @@ function RefusalNotice({
   const sentence: Failure =
     refusal.code === "needs-key" && !mayGiveKey
       ? {
-          message:
+          message: withAdmins(
             "This server needs a key, and only an admin can add one. Ask an admin to add it.",
+            admins,
+          ),
         }
       : refusal.error;
   return (
@@ -386,7 +462,8 @@ function RefusalNotice({
       data-testid="add-server-refusal"
     >
       <p className="break-words text-destructive text-sm" role="alert">
-        {failureSaid(sentence)}
+        {/* The server's own refusal names the admins too, where it says the step is theirs. */}
+        <RefusalSaid error={sentence} />
       </p>
       {refusal.code === "not-approved" && mayGiveKey ? (
         <Button

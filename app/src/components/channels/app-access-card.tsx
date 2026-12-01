@@ -12,6 +12,7 @@ import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { Button } from "@/components/ui/button";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { type AppAccess, botAppQueryOptions } from "@/lib/app-access/queries";
+import { SHARED_BOT_APPS } from "@/lib/app-access/restriction";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { useDeclaredBotId } from "@/lib/copilot/active-bot";
@@ -58,9 +59,15 @@ import { ConnectAppCard } from "./connect-app-card";
 export function AppAccessCard({
   prompt,
   place,
+  inline = false,
 }: {
   prompt: ConnectPrompt;
   place?: CardPlace;
+  /**
+   * Drawn inside another card that already shows the app (a settings card that added it): only the
+   * sentence and its button, with no border, logo or name of its own.
+   */
+  inline?: boolean;
 }) {
   const declared = useDeclaredBotId();
   const agentId = prompt.agentId ?? declared;
@@ -69,15 +76,24 @@ export function AppAccessCard({
    * to ask about, so the card it was drawn as then is the card it is drawn as now.
    */
   if (!agentId) return <ConnectAppCard {...prompt} place={place} />;
-  return <LiveAppAccessCard agentId={agentId} place={place} prompt={prompt} />;
+  return (
+    <LiveAppAccessCard
+      agentId={agentId}
+      inline={inline}
+      place={place}
+      prompt={prompt}
+    />
+  );
 }
 
 function LiveAppAccessCard({
   agentId,
+  inline,
   place,
   prompt,
 }: {
   agentId: string;
+  inline: boolean;
   place: CardPlace | undefined;
   prompt: ConnectPrompt;
 }) {
@@ -147,59 +163,71 @@ function LiveAppAccessCard({
    */
   const becameReady = blockedWhenAsked || sawBlocked;
   if (fallsBack) return <ConnectAppCard {...prompt} place={place} />;
+  /*
+   * Nothing while the read is open — no placeholder, per the data-access rule — and a sentence of
+   * the card's own if it failed. NOT the refusal's message: that was written for the model ("do not
+   * browse to its website"), and reads as an instruction to the wrong reader. Otherwise the state,
+   * which is the server's.
+   */
+  const sentence =
+    live.isPending || knownOwnerless === undefined ? null : access ? (
+      <p className="text-muted-foreground text-sm">
+        {access.state !== "ready"
+          ? refusedSentence(
+              access,
+              prompt,
+              bot,
+              edition,
+              admin,
+              admins,
+              open,
+              ownerless,
+            )
+          : becameReady && (carried || inHand || offer)
+            ? `${name} is ready now.`
+            : prompt.reason !== "access"
+              ? `${name} is ready now. Ask again and the Bot can use it.`
+              : refusedSentence(
+                  access,
+                  prompt,
+                  bot,
+                  edition,
+                  admin,
+                  admins,
+                  open,
+                  ownerless,
+                )}
+      </p>
+    ) : (
+      <p className="text-muted-foreground text-sm" role="alert">
+        {name}'s status couldn't be loaded. Try again in a moment.
+      </p>
+    );
   return (
     <div
-      className="my-2 flex w-full max-w-2xl flex-col gap-3 rounded-xl border border-border p-4"
+      className={
+        inline
+          ? "flex w-full flex-col gap-3"
+          : "my-2 flex w-full max-w-2xl flex-col gap-3 rounded-xl border border-border p-4"
+      }
       data-app-access={prompt.serverId}
+      // No mark beside the sentence: what opens under it starts where the sentence does.
+      data-inline-card={inline ? "" : undefined}
       data-state={access?.state}
     >
-      <div className="flex items-start gap-3">
-        <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border">
-          <PluginLogo logo={access?.logo} />
+      {inline ? (
+        sentence
+      ) : (
+        <div className="flex items-start gap-3">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border">
+            <PluginLogo logo={access?.logo} />
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <p className="font-medium text-sm">{name}</p>
+            {sentence}
+          </div>
         </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <p className="font-medium text-sm">{name}</p>
-          {/*
-           * Nothing while the read is open — no placeholder, per the data-access rule — and a
-           * sentence of the card's own if it failed. NOT the refusal's message: that was written for
-           * the model ("do not browse to its website"), and reads as an instruction to the wrong
-           * reader. Otherwise the state, which is the server's.
-           */}
-          {live.isPending || knownOwnerless === undefined ? null : access ? (
-            <p className="text-muted-foreground text-sm">
-              {access.state !== "ready"
-                ? refusedSentence(
-                    access,
-                    prompt,
-                    bot,
-                    edition,
-                    admin,
-                    admins,
-                    open,
-                    ownerless,
-                  )
-                : becameReady && (carried || inHand || offer)
-                  ? `${name} is ready now.`
-                  : prompt.reason !== "access"
-                    ? `${name} is ready now. Ask again and the Bot can use it.`
-                    : refusedSentence(
-                        access,
-                        prompt,
-                        bot,
-                        edition,
-                        admin,
-                        admins,
-                        open,
-                        ownerless,
-                      )}
-            </p>
-          ) : (
-            <p className="text-muted-foreground text-sm" role="alert">
-              {name}'s status couldn't be loaded. Try again in a moment.
-            </p>
-          )}
-        </div>
-      </div>
+      )}
       {access && access.state !== "ready" ? (
         <div className="flex justify-end">
           <AppAccessAction
@@ -278,6 +306,23 @@ function refusedSentence(
     prompt.reason === "tools" &&
     (access.state === "not_granted" || access.state === "owner_grantable")
   ) {
+    // The server's reason, where it gives one, decides who is named (`restrictedBy`).
+    if (
+      access.restrictedBy !== undefined &&
+      access.state === "not_granted" &&
+      edition === "team" &&
+      !admin
+    )
+      return toolsSentence(
+        access.displayName,
+        prompt.need,
+        bot,
+        access.restrictedBy === null,
+        admins,
+        access.restrictedBy === "bot_not_yours",
+        access.request !== null,
+        access.restrictedBy === "bot_ownerless",
+      );
     const ownersGive =
       open !== null &&
       edition === "team" &&
@@ -306,7 +351,7 @@ function refusedSentence(
     return admin
       ? `Your organization's ${access.displayName} account needs reconnecting.`
       : withAdmins(
-          `Your organisation's ${access.displayName} account needs reconnecting. Only an admin can reconnect it.`,
+          `Your organization's ${access.displayName} account needs reconnecting. Only an admin can reconnect it.`,
           admins,
         );
   return appAccessSentence(
@@ -335,6 +380,8 @@ function toolsSentence(
   admins: readonly AdminName[],
   ownersGive = false,
   requested = false,
+  /** A Bot nobody owns: said as a shared Bot is everywhere (`SHARED_BOT_APPS`). */
+  shared = false,
 ): string {
   const who = bot ?? "This Bot";
   const doing = plainNeed(need);
@@ -342,6 +389,7 @@ function toolsSentence(
     ? `${who} can't ${doing} yet.`
     : `${who} needs more of ${app} for this.`;
   if (gives) return first;
+  if (shared) return `${first} ${withAdmins(SHARED_BOT_APPS, admins)}`;
   if (ownersGive)
     return `${first} Only its owner or an admin can give it that.${requested ? "" : " Request access to ask for it."}`;
   return withAdmins(`${first} Only an admin can give it that.`, admins);
