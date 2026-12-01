@@ -47004,6 +47004,53 @@ components:
         pinned:
           type: boolean
           description: Pin it for the caller, or unpin it.
+    ArtifactAsset:
+      type: object
+      description: A file an artifact uses, stored by the SHA-256 of its bytes.
+      required:
+        - sha256
+        - contentType
+        - bytes
+        - url
+        - ref
+      properties:
+        sha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        contentType:
+          type: string
+          description: The type it was uploaded as.
+        bytes:
+          type: integer
+          minimum: 0
+        url:
+          type: string
+          description: Its address here (downloadArtifactAsset).
+        ref:
+          type: string
+          pattern: ^asset:[0-9a-f]{64}$
+          description: 'How content names it: asset: and its SHA-256. A renderer turns a ref into the address of this artifact''s asset wherever it shows the artifact, so content never holds an address and a duplicate or a moved artifact keeps its files.'
+    ArtifactThumbnail:
+      type: object
+      description: 'A still picture of one version of a page: the top of the page as a 1280 by 720 screen shows it, once in OpenBot''s light look and once in its dark one. Each is a file of the artifact, stored by the SHA-256 of its bytes and read with downloadArtifactAsset, so only somebody who can open the artifact can read it. A version never changes, so neither does its picture.'
+      required:
+        - width
+        - height
+        - light
+        - dark
+      properties:
+        width:
+          type: integer
+          minimum: 1
+          description: Each picture's width, in pixels.
+        height:
+          type: integer
+          minimum: 1
+          description: Each picture's height, in pixels.
+        light:
+          $ref: '#/components/schemas/ArtifactAsset'
+        dark:
+          $ref: '#/components/schemas/ArtifactAsset'
     ArtifactVersionContent:
       type: object
       description: One version of an artifact and its content.
@@ -47023,6 +47070,11 @@ components:
           $ref: '#/components/schemas/ArtifactContent'
         contentUrl:
           $ref: '#/components/schemas/ArtifactContentUrl'
+        thumbnail:
+          description: For a page, a still picture of this version, to show where the page itself isn't run (a card, a list). Null while the picture is being made after a save, where this OpenBot can't draw pictures, and for a typed kind, which OpenBot draws with its own components. Absent from servers that don't make pictures.
+          oneOf:
+            - $ref: '#/components/schemas/ArtifactThumbnail'
+            - type: 'null'
     SaveArtifactContentRequest:
       type: object
       additionalProperties: false
@@ -47284,32 +47336,6 @@ components:
           type: string
           format: binary
           description: The file. Its type is kept and answered when it is downloaded.
-    ArtifactAsset:
-      type: object
-      description: A file an artifact uses, stored by the SHA-256 of its bytes.
-      required:
-        - sha256
-        - contentType
-        - bytes
-        - url
-        - ref
-      properties:
-        sha256:
-          type: string
-          pattern: ^[0-9a-f]{64}$
-        contentType:
-          type: string
-          description: The type it was uploaded as.
-        bytes:
-          type: integer
-          minimum: 0
-        url:
-          type: string
-          description: Its address here (downloadArtifactAsset).
-        ref:
-          type: string
-          pattern: ^asset:[0-9a-f]{64}$
-          description: 'How content names it: asset: and its SHA-256. A renderer turns a ref into the address of this artifact''s asset wherever it shows the artifact, so content never holds an address and a duplicate or a moved artifact keeps its files.'
     ArtifactSharingVisibility:
       type: string
       description: Who an artifact is open to, as ArtifactVisibilityChoice says. A client reads a value it doesn't know as private.
