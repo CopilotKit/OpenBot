@@ -380,29 +380,28 @@ export const markdownComponents = {
         <a
           {...rest}
           /*
-           * `align-middle` and the tighter line height keep a chip from pushing the line it sits in
-           * taller than its neighbours, which is what turns a paragraph with three citations in it
-           * into a ragged block.
+           * A LINK AT THE SIZE OF THE WORDS AROUND IT, WITH THE DOCUMENT'S GLYPH IN FRONT. It used to
+           * be a bordered pill in smaller type, which kept the line even but made the name harder to
+           * read than the sentence it sat in, and a paragraph citing three documents read as three
+           * boxes. Now it is underlined as every link is, and the glyph says it is a document and of
+           * which kind. Nothing in it is taller than the text, so the line keeps its height.
            */
-          className="inline-flex max-w-full items-center gap-1.5 rounded-md border bg-muted/40 px-1.5 py-0.5 align-middle text-xs leading-tight no-underline transition-colors hover:bg-muted"
-          // A component, so a reply's typeset leaves it alone (`replyMarkdownComponents`).
-          data-slot="document-chip"
+          className="underline underline-offset-2 hover:decoration-current"
           href={href}
           rel="noreferrer noopener"
           target="_blank"
         >
-          <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-          {/* Truncated rather than wrapped: a long file name should not reflow the sentence around it. */}
-          <span className="truncate">{children}</span>
+          <Icon
+            aria-hidden
+            className="mr-1 inline-block size-4 align-text-bottom text-muted-foreground"
+          />
+          {children}
           {/*
-           * The type, after the name. It answers "can I open this, and with what" without the reader
-           * hovering to read a URL, and it is the part a file name often leaves out.
+           * The type, for a screen reader and nobody else: the glyph says it to the eye. Left out of
+           * a table's copy, as before.
            */}
-          <span
-            className="shrink-0 text-muted-foreground"
-            {...TABLE_EXPORT_SKIP}
-          >
-            {kind.label}
+          <span className="sr-only" {...TABLE_EXPORT_SKIP}>
+            , {kind.label}
           </span>
         </a>
       );
