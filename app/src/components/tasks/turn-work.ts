@@ -8,6 +8,13 @@ import { isPersonSentMessage } from "@/components/channels/transcript-turns";
 import { readOutcome } from "@/lib/computers/activity";
 import { sentFileOf } from "@/lib/computers/sent-file";
 import { claudeCodeCall } from "@/lib/copilot/coding-calls";
+import {
+  asText,
+  cutOffStep,
+  refusalOf,
+  toolResultFailed,
+  unofferedTool,
+} from "@/lib/plugins/tool-result";
 
 /*
  * A task's thread, read the way dots reads one: what it was asked, one "Worked for 2m" row, and
@@ -92,6 +99,22 @@ function isPersons(item: TranscriptItem): boolean {
   );
 }
 
+function hasVisibleOutcome(item: TranscriptItem): boolean {
+  const steps =
+    item.kind === "tools" ? item.steps : item.kind === "tool" ? [item] : [];
+  return steps.some(({ result, toolCall }) => {
+    if (result === undefined) return false;
+    return (
+      cutOffStep(result) ||
+      refusalOf(asText(result)) !== undefined ||
+      unofferedTool(result) ||
+      toolResultFailed(result) ||
+      (toolCall.function.name.startsWith("computer_") &&
+        readOutcome(result)?.ok === false)
+    );
+  });
+}
+
 /**
  * The folds of a task thread's turns. `running` says the last turn is still under way: the person's
  * browser is streaming it, or the task reads Working. `waiting` is the tool calls held for the
@@ -101,6 +124,7 @@ export function foldTurnWork(
   items: readonly TranscriptItem[],
   running: boolean,
   waiting: ReadonlySet<string> = new Set(),
+  scope: "task" | "conversation" = "task",
 ): TurnWorkFolds {
   const folds: TurnWorkFolds = { at: new Map(), inside: new Set() };
   // Where each turn starts: just after what the person (or the brief) said.
@@ -131,14 +155,19 @@ export function foldTurnWork(
         ? end - 1
         : -1
       : (said.at(-1) ?? -1);
+    // Every piece of a conversation reply stays visible, including text around a chart.
+    // Leave work visible while the turn is live or when the Bot never produced an answer.
+    if (scope === "conversation" && (inFlight || answer === -1)) return;
     const rows: TurnWork["rows"] = [];
     for (let index = start.from; index < end; index += 1) {
       const item = items[index];
       if (!item || index === answer) continue;
+      // Keep existing refusal and issue notices at their original place in conversation replies.
+      if (scope === "conversation" && hasVisibleOutcome(item)) continue;
       if (
         (item.kind === "tools" && !waitsOnThePerson(item, inFlight, waiting)) ||
         (item.kind === "tool" && isWorkStep(item)) ||
-        (item.kind === "text" && item.role === "assistant")
+        (scope === "task" && item.kind === "text" && item.role === "assistant")
       )
         rows.push({ item, index });
     }

@@ -13,7 +13,8 @@ import { useEffect } from "react";
  *   pointer), so reading back up the conversation keeps the keyboard.
  *
  * Opening a menu, a select or a sheet needs nothing here: each moves focus into itself as it opens.
- * Sending a message keeps the keyboard up, as a chat app does: the message box keeps its focus.
+ * Sending a message puts it away too, but that is the message box's own doing on every touch
+ * keyboard, in the app or not (`components/channels/composer/composer.tsx`).
  */
 
 /** Where a phone shows its keyboard: a text field, a text area or an editable box. */
