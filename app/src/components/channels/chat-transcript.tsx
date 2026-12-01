@@ -2396,6 +2396,54 @@ export function arrivedAsOneSend(arrived: readonly TranscriptItem[]): boolean {
   );
 }
 
+/**
+ * The person's rows that arrived in this view as a send: the only rows the scroller may lift.
+ *
+ * THE SCROLLER LIFTS ANY PERSON'S MESSAGE APPENDED TO IT, AS IF IT HAD JUST BEEN SENT. It finds a
+ * new turn by position (see the block drawn first in the scroll content) and lifts the first
+ * `data-scroll-anchor` row among the rows appended to the top of the view, with the room under it
+ * for the reply. But history keeps arriving after a conversation is drawn: the read taken with the
+ * join can be a moment behind, so the turn that ended just before the conversation opened comes in
+ * with the replay or the read after it; a conversation gone back to is drawn from what was kept and
+ * the read brings what was said meanwhile, on a phone say. Each of those brought a turn, the
+ * scroller lifted its question to the top, and the conversation opened partway up its history with
+ * its newest message below the fold and the scroll-to-end button showing (the 1.2.4 Windows upgrade
+ * test). And a row the history drew stayed an anchor the scroller had never lifted, so a later
+ * change that kept the number of rows had it lift the first of them instead (its `Ge`).
+ *
+ * So a row is an anchor only if it arrived as a send, told apart from history as the glide tells
+ * them apart (`arrivedAsOneSend`): one turn of the person's own, in a commit of its own, after the
+ * conversation was drawn. Everything the conversation opened with, and everything that arrived
+ * with history, is drawn without one, and the scroller then follows the end as it does for any
+ * other row.
+ *
+ * Decided in render, because the attribute has to be on the row in the commit that adds it: that is
+ * when the scroller looks. Against the rows of the last commit, so a render run twice (StrictMode)
+ * decides the same both times. Forgotten while restoring, so a conversation opened again starts with
+ * no sends.
+ */
+function useSentHere(
+  items: readonly TranscriptItem[],
+  restoring: boolean,
+): ReadonlySet<string> {
+  const committedRef = useRef<ReadonlySet<string> | null>(null);
+  const sentRef = useRef<Set<string>>(new Set());
+  if (restoring) {
+    if (sentRef.current.size > 0) sentRef.current = new Set();
+  } else if (committedRef.current !== null) {
+    const committed = committedRef.current;
+    const arrived = items.filter((item) => !committed.has(item.id));
+    if (arrivedAsOneSend(arrived))
+      for (const item of arrived) sentRef.current.add(item.id);
+  }
+  useLayoutEffect(() => {
+    committedRef.current = restoring
+      ? null
+      : new Set(items.map((item) => item.id));
+  });
+  return sentRef.current;
+}
+
 function useSmoothSendScroll(
   viewport: React.RefObject<HTMLDivElement | null>,
   newestUserMessageId: string | null,
@@ -2703,6 +2751,8 @@ export function ChatTranscript({
 
   /* One rule for both kinds of row — see `anchorRowIds`, which is where it is written down. */
   const anchorRows = anchorRowIds(items);
+  /* Of those, the ones sent here: history is never lifted. See `useSentHere`. */
+  const sentHere = useSentHere(items, restoring);
   /* The tasks' results drawn directly under their own card, which says which task each is about. */
   const underTheirCards = reportsUnderTheirCards(items);
 
@@ -3059,7 +3109,7 @@ export function ChatTranscript({
         messageId={item.id}
         scrollAnchor={
           item.kind === "text" || item.kind === "attachments"
-            ? anchorRows.has(item.id)
+            ? anchorRows.has(item.id) && sentHere.has(item.id)
             : undefined
         }
         {...openingProps(item.id)}
