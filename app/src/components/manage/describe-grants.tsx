@@ -161,6 +161,7 @@ function ActionRows<T extends ChangedAction>({
       {actions.length > SHOWN ? (
         <div>
           <Button
+            aria-expanded={open}
             onClick={() => setOpen(!open)}
             size="sm"
             type="button"

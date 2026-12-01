@@ -1368,6 +1368,7 @@ export function StepOutput({
       </div>
       {long ? (
         <button
+          aria-expanded={open}
           className="mt-1 text-muted-foreground hover:text-foreground"
           onClick={() => setOpen(!open)}
           type="button"
