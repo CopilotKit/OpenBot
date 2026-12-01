@@ -10,6 +10,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 - **One set of colors, skins included.** OpenDuet, OpenFuse and OpenDots keep their own layout and
   wear OpenBot's colors, in light and in dark, so a customer's theme now reaches them too.
+- **Over the request limit, a save says it is saved, and a conversation keeps its history.** A
+  save that worked kept its button on "Saving…" for up to a minute when the refresh after it was
+  refused for too many requests; it now says it is saved at once and refreshes quietly after. A
+  conversation whose history read was refused said "Couldn't load earlier messages" and never read
+  it again; it now waits the time the server gives and reads it, keeping what it already shows.
 - **Going back to a conversation shows it at once.** Each click between conversations drew an
   empty transcript, then every message sliding in again, while the conversation joined its thread
   and read its history. The app now keeps what the conversations opened most recently showed (up

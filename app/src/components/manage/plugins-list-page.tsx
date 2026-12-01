@@ -132,8 +132,11 @@ function summaryFor(
  */
 export function PluginsListPage({
   children,
+  request,
 }: {
   children?: React.ReactNode;
+  /** The request a notice about it opened: Admin, Apps' `?request=`. */
+  request?: string;
 } = {}) {
   const paths = useManagePaths();
   const edition = useQuery(deploymentCapabilitiesQueryOptions()).data?.edition;
@@ -213,7 +216,7 @@ export function PluginsListPage({
            * First, because each one is somebody waiting. All of them, not only those about an app
            * that is connected: an app nobody has switched on has no page of its own to list them on.
            */}
-          <AccessRequestsSection />
+          <AccessRequestsSection focus={request} />
 
           <PageSection
             description="Added for everybody. Open one to set it up and choose which Bots get its tools."

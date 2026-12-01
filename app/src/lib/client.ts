@@ -250,7 +250,7 @@ export class ClientError extends Error {
  * `Retry-After` as milliseconds from now: a number of seconds, or a date (RFC 9110). Undefined when
  * there is none, or it is neither.
  */
-function retryAfterOf(response: Response): number | undefined {
+export function retryAfterOf(response: Response): number | undefined {
   const value = response.headers.get("Retry-After")?.trim();
   if (!value) return undefined;
   if (/^\d+$/.test(value)) return Number(value) * 1000;
