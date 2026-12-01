@@ -234,9 +234,14 @@
   padding-top: 40px;
 }
 
-/* While the sidebar's edge is dragged, it follows the pointer rather than easing after it. */
+/*
+ * While the sidebar's edge is dragged, it follows the pointer rather than easing after it. Toggled
+ * from the keyboard (`data-instant`), it lands at once, its rows included.
+ */
 [data-slot="sidebar-wrapper"][data-resizing] [data-slot="sidebar-container"],
-[data-slot="sidebar-wrapper"][data-resizing] [data-slot="sidebar-gap"] {
+[data-slot="sidebar-wrapper"][data-resizing] [data-slot="sidebar-gap"],
+[data-slot="sidebar-wrapper"][data-instant] [data-slot="sidebar"],
+[data-slot="sidebar-wrapper"][data-instant] [data-slot="sidebar"] * {
   transition: none;
 }
 
