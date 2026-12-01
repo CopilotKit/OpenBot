@@ -33,6 +33,28 @@ export function noteArtifactVersion(
 }
 
 /**
+ * An artifact was renamed, as a Bot's rename drawn in the conversation names it. Its record and every
+ * list it is in are read again, so an open viewer, the artifact's other cards and the Artifacts page
+ * show the new name at once. (Viewers elsewhere hear it on the artifact's socket.)
+ *
+ * Does nothing when the app already has that name, or has never read the artifact, so the cards
+ * drawn again on a reload don't read everything again.
+ */
+export function noteArtifactRenamed(
+  queryClient: QueryClient,
+  event: { artifactId: string; title: string },
+): void {
+  const known = queryClient.getQueryData<Artifact>(
+    artifactKeys.detail(event.artifactId),
+  );
+  if (!known || known.title === event.title) return;
+  void queryClient.invalidateQueries({
+    queryKey: artifactKeys.detail(event.artifactId),
+  });
+  void queryClient.invalidateQueries({ queryKey: artifactKeys.lists() });
+}
+
+/**
  * How often an open viewer asks whether a newer version landed. The artifact's socket says when
  * who may see it changes, not when it is saved, so a save by a Bot in another conversation, or by
  * a person elsewhere, is found by asking.

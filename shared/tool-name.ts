@@ -5,6 +5,7 @@ import {
   ARTIFACT_LIST_TOOL,
   ARTIFACT_PATCH_TOOL,
   ARTIFACT_READ_TOOL,
+  ARTIFACT_RENAME_TOOL,
   ARTIFACT_RESTORE_TOOL,
   ARTIFACT_REWRITE_TOOL,
   ARTIFACT_SHARE_TOOL,
@@ -760,6 +761,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Updated an artifact",
     attempted: "Update an artifact",
     failed: "Didn't update the artifact",
+  },
+  [ARTIFACT_RENAME_TOOL]: {
+    running: "Renaming an artifact",
+    done: "Renamed an artifact",
+    attempted: "Rename an artifact",
+    failed: "Didn't rename the artifact",
   },
   [ARTIFACT_READ_TOOL]: {
     running: "Reading an artifact",

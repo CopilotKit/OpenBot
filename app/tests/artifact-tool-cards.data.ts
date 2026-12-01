@@ -1,4 +1,5 @@
 import type { Message } from "@ag-ui/core";
+import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 import {
   ARTIFACT_CREATE_TOOL,
   ARTIFACT_EDIT_TOOL,
@@ -6,6 +7,7 @@ import {
   ARTIFACT_LIST_TOOL,
   ARTIFACT_PATCH_TOOL,
   ARTIFACT_READ_TOOL,
+  ARTIFACT_RENAME_TOOL,
   ARTIFACT_RESTORE_TOOL,
   ARTIFACT_REWRITE_TOOL,
   ARTIFACT_SHARE_TOOL,
@@ -13,7 +15,6 @@ import {
   type ArtifactAnswer,
   type ArtifactRef,
 } from "@openbot/shared/artifacts/tools";
-import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 
 /**
  * Artifact tool calls and the answers the server writes for them, shaped exactly as
@@ -46,6 +47,12 @@ function ref(
 
 export const PLAN = ref(PLAN_ID, "Q4 launch plan", "document", 3);
 export const DECK = ref(DECK_ID, "Board update, November", "slides", 5);
+export const CALCULATOR = ref(
+  "c0ffee00c0ffee00c0ffee00c0ffee00",
+  "Q4 pricing calculator",
+  "page",
+  7,
+);
 
 export type Case = {
   /** What the test and the shots call it. */
@@ -110,6 +117,84 @@ export const CASES = {
       ],
     },
     answer: { ok: true, artifact: DECK, note: "Retitled the first slide" },
+  },
+  rename: {
+    key: "rename",
+    tool: ARTIFACT_RENAME_TOOL,
+    args: { id: PLAN.id, title: "Q4 launch plan, final" },
+    answer: {
+      ok: true,
+      artifact: { ...PLAN, title: "Q4 launch plan, final" },
+      renamed: { from: "Q4 launch plan" },
+    },
+  },
+  renameRunning: {
+    key: "rename-running",
+    tool: ARTIFACT_RENAME_TOOL,
+    args: { id: PLAN.id, title: "Q4 launch plan, final" },
+    answer: undefined,
+  },
+  renameForbidden: {
+    key: "rename-forbidden",
+    tool: ARTIFACT_RENAME_TOOL,
+    args: { id: PLAN.id, title: "Mine now" },
+    answer: {
+      ok: false,
+      refused: true,
+      reason:
+        "The person you work for can open this artifact but not change it, so nothing was changed. Tell them, and offer to make a copy of your own with artifact_create.",
+    },
+  },
+  renameNotFound: {
+    key: "rename-not-found",
+    tool: ARTIFACT_RENAME_TOOL,
+    args: { id: "missing", title: "Q1 plan" },
+    answer: {
+      ok: false,
+      reason:
+        "There's no artifact missing that the person you work for can open. Nothing was changed. Use artifact_list to find the one they mean.",
+    },
+  },
+  pageWarnings: {
+    key: "page-warnings",
+    tool: ARTIFACT_REWRITE_TOOL,
+    args: {
+      id: CALCULATOR.id,
+      if_version: 6,
+      content: { entry: "src/App.tsx", files: { "src/App.tsx": "..." } },
+      note: "Added the annual toggle",
+    },
+    answer: {
+      ok: true,
+      artifact: CALCULATOR,
+      note: "Added the annual toggle",
+      warnings: [
+        {
+          file: "src/App.tsx",
+          line: 14,
+          column: 5,
+          message:
+            'src/App.tsx:14:5: Duplicate key "monthly" in object literal',
+        },
+        {
+          file: "src/lib/price.ts",
+          line: 3,
+          column: 10,
+          message:
+            'src/lib/price.ts:3:10: The "typeof" operator will never evaluate to "undefinde"; did you mean "undefined"?',
+        },
+        {
+          file: "src/App.tsx",
+          line: 40,
+          column: 1,
+          message:
+            'src/App.tsx:40:1: Comparison using the "===" operator here is always false',
+        },
+        {
+          message: "The page names a package it never imports: date-fns",
+        },
+      ],
+    },
   },
   restore: {
     key: "restore",
@@ -397,9 +482,34 @@ export function turn(
   ];
 }
 
+/**
+ * A version's content, as the artifacts API answers it, of the artifact's own kind: a deck's slides,
+ * a document's Markdown. (A deck given Markdown has no slides to draw, and its glimpse falls back to
+ * the content's JSON.)
+ */
+export function versionContent(id: string): Record<string, unknown> {
+  if (id === DECK.id)
+    return {
+      slides: [
+        {
+          layout: "title",
+          blocks: [
+            {
+              type: "title",
+              text: "Board update, November",
+              subtitle: "Revenue, hiring and the Q4 launches",
+            },
+          ],
+        },
+      ],
+    };
+  return { markdown: "# Q4 launch plan\n\nShip onboarding v2." };
+}
+
 /** What the artifacts API answers for the record and a version, for a card that reads them. */
 export function artifactRecord(id: string) {
-  const known = [PLAN, DECK].find((artifact) => artifact.id === id) ?? PLAN;
+  const known =
+    [PLAN, DECK, CALCULATOR].find((artifact) => artifact.id === id) ?? PLAN;
   return {
     id: known.id,
     title: known.title,
