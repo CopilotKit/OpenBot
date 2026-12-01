@@ -10649,7 +10649,7 @@ paths:
         - Notification settings
       operationId: getNotificationSettings
       summary: Read where a person's updates go
-      description: 'Return which ways of reaching the person each kind of update may use, for every one of their Bots at once: progress, decisions, questions, and what their Bots'' check-ins found. A kind the person never chose for goes every way they can be reached. Only the person themselves may read them.'
+      description: 'Return which ways of reaching the person each kind of update may use, for every one of their Bots at once: progress, decisions, questions, and what their Bots'' check-ins found. For an admin, also where they hear that someone asked for access to an app, and the ways this deployment can tell them. A kind the person never chose for goes every way they can be reached. Only the person themselves may read them.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -10711,6 +10711,11 @@ paths:
                     question:
                       - push
                       - slack
+              appAccessRequestsByEmail:
+                value:
+                  routing:
+                    appAccessRequest:
+                      - email
       responses:
         '200':
           description: The person's notification settings, as saved.
@@ -34416,6 +34421,26 @@ components:
           uniqueItems: true
           items:
             $ref: '#/components/schemas/NotificationTransport'
+    AppAccessRequestChannel:
+      type: string
+      enum:
+        - push
+        - email
+        - slack
+        - teams
+        - sms
+      description: 'A way OpenBot tells an admin that someone asked for access to an app: push notifications to their phones and browsers (and OpenBot''s own notice while it is open), email, Slack, Microsoft Teams, or text messages.'
+    AppAccessRequestRoute:
+      description: 'Where an admin hears that someone asked for access to an app, or that a request moved to a different step. all: every way they can be reached, now and any set up later, until they choose. A list: only those ways; an empty list keeps requests in OpenBot (Admin, Apps, Requests). Only admins are told; anyone else''s choice is kept and unused.'
+      oneOf:
+        - type: string
+          enum:
+            - all
+        - type: array
+          maxItems: 5
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/AppAccessRequestChannel'
     UpdateRouting:
       type: object
       description: Where each kind of update may go.
@@ -34424,6 +34449,7 @@ components:
         - decision
         - question
         - attention
+        - appAccessRequest
       properties:
         progress:
           $ref: '#/components/schemas/UpdateRoute'
@@ -34433,14 +34459,43 @@ components:
           $ref: '#/components/schemas/UpdateRoute'
         attention:
           $ref: '#/components/schemas/UpdateRoute'
+        appAccessRequest:
+          $ref: '#/components/schemas/AppAccessRequestRoute'
+    AppAccessRequestChannelAnswer:
+      type: string
+      x-extensible-enum:
+        - push
+        - email
+        - slack
+        - teams
+        - sms
+      description: AppAccessRequestChannel, as an answer reads it. A client that meets a value it doesn't know shows its title and keeps it.
+    AppAccessRequestChannelOption:
+      type: object
+      required:
+        - id
+        - title
+      properties:
+        id:
+          $ref: '#/components/schemas/AppAccessRequestChannelAnswer'
+        title:
+          type: string
+          description: Its name, as a person reads it.
     NotificationSettings:
       type: object
-      description: 'Where a person''s updates go, for every one of their Bots at once. progress: replies and results from work they weren''t watching. decision: approvals a Bot needs before it acts. question: what a Bot asked and waits on. attention: what their Bots'' check-ins found, at most once an hour, every Bot in one message.'
+      description: 'Where a person''s updates go, for every one of their Bots at once. progress: replies and results from work they weren''t watching. decision: approvals a Bot needs before it acts. question: what a Bot asked and waits on. attention: what their Bots'' check-ins found, at most once an hour, every Bot in one message. appAccessRequest, for an admin: someone in the organization asked for access to an app.'
       required:
         - routing
+        - appAccessRequestChannels
       properties:
         routing:
           $ref: '#/components/schemas/UpdateRouting'
+        appAccessRequestChannels:
+          type: array
+          maxItems: 5
+          description: 'The ways this deployment can tell an admin about a request for access to an app, each only once it is set up where OpenBot runs: push, email (a mail server), and Slack, Microsoft Teams and text messages as for every update. Slack, Teams and text messages reach an admin who has connected one. In the order push, email, Slack, Microsoft Teams, text messages.'
+          items:
+            $ref: '#/components/schemas/AppAccessRequestChannelOption'
     UpdateNotificationSettingsRequest:
       type: object
       additionalProperties: false
@@ -34461,6 +34516,8 @@ components:
               $ref: '#/components/schemas/UpdateRoute'
             attention:
               $ref: '#/components/schemas/UpdateRoute'
+            appAccessRequest:
+              $ref: '#/components/schemas/AppAccessRequestRoute'
     BotNotifyLevel:
       type: string
       enum:
@@ -54449,7 +54506,7 @@ components:
             createdAt: '2026-11-13T17:22:51.000Z'
         nextCursor: null
     NotificationSettingsExample:
-      summary: Questions by push and Slack, everything else every way.
+      summary: Questions by push and Slack, app requests by email, everything else every way.
       value:
         routing:
           progress: all
@@ -54458,6 +54515,15 @@ components:
             - push
             - slack
           attention: all
+          appAccessRequest:
+            - email
+        appAccessRequestChannels:
+          - id: push
+            title: Push
+          - id: email
+            title: Email
+          - id: slack
+            title: Slack
     BotNotificationSettingsExample:
       summary: Only what needs the person.
       value:

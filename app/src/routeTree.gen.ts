@@ -143,6 +143,8 @@ import { Route as AuthedSettingsPersonalSkillsSlugRouteImport } from './routes/_
 import { Route as AuthedSettingsPersonalSkillsNewRouteImport } from './routes/_authed/settings/_personal/skills_.new'
 import { Route as AuthedSettingsPersonalVaultNewRouteImport } from './routes/_authed/settings/_personal/vault_.new'
 import { Route as AuthedSettingsProvidersProviderChangeRouteImport } from './routes/_authed/settings/providers_.$provider_.change'
+import { Route as AuthedAppBotsAgentIdSetupFieldRouteImport } from './routes/_authed/_app/bots.$agentId.setup_.$field'
+import { Route as AuthedAppBotsAgentIdSetupKeyRouteImport } from './routes/_authed/_app/bots.$agentId.setup_.key'
 import { Route as AuthedAppConnectionsKeyBotsAgentIdRouteImport } from './routes/_authed/_app/connections.$key_.bots.$agentId'
 import { Route as AuthedAppConnectionsKeyToolsToolRouteImport } from './routes/_authed/_app/connections.$key_.tools.$tool'
 import { Route as AuthedAdminPluginsKeyBotsAgentIdRouteImport } from './routes/_authed/admin/plugins/$key_.bots.$agentId'
@@ -873,6 +875,18 @@ const AuthedSettingsProvidersProviderChangeRoute =
     path: '/providers/$provider/change',
     getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
+const AuthedAppBotsAgentIdSetupFieldRoute =
+  AuthedAppBotsAgentIdSetupFieldRouteImport.update({
+    id: '/bots/$agentId/setup_/$field',
+    path: '/bots/$agentId/setup/$field',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppBotsAgentIdSetupKeyRoute =
+  AuthedAppBotsAgentIdSetupKeyRouteImport.update({
+    id: '/bots/$agentId/setup_/key',
+    path: '/bots/$agentId/setup/key',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
 const AuthedAppConnectionsKeyBotsAgentIdRoute =
   AuthedAppConnectionsKeyBotsAgentIdRouteImport.update({
     id: '/connections/$key_/bots/$agentId',
@@ -1030,6 +1044,8 @@ export interface FileRoutesByFullPath {
   '/settings/vault/new': typeof AuthedSettingsPersonalVaultNewRoute
   '/settings/providers/$provider/change': typeof AuthedSettingsProvidersProviderChangeRoute
   '/bots/$agentId/': typeof AuthedAppBotsAgentIdIndexRoute
+  '/bots/$agentId/setup/$field': typeof AuthedAppBotsAgentIdSetupFieldRoute
+  '/bots/$agentId/setup/key': typeof AuthedAppBotsAgentIdSetupKeyRoute
   '/connections/$key/bots/$agentId': typeof AuthedAppConnectionsKeyBotsAgentIdRoute
   '/connections/$key/tools/$tool': typeof AuthedAppConnectionsKeyToolsToolRoute
   '/admin/plugins/$key/bots/$agentId': typeof AuthedAdminPluginsKeyBotsAgentIdRoute
@@ -1165,6 +1181,8 @@ export interface FileRoutesByTo {
   '/settings/vault/new': typeof AuthedSettingsPersonalVaultNewRoute
   '/settings/providers/$provider/change': typeof AuthedSettingsProvidersProviderChangeRoute
   '/bots/$agentId': typeof AuthedAppBotsAgentIdIndexRoute
+  '/bots/$agentId/setup/$field': typeof AuthedAppBotsAgentIdSetupFieldRoute
+  '/bots/$agentId/setup/key': typeof AuthedAppBotsAgentIdSetupKeyRoute
   '/connections/$key/bots/$agentId': typeof AuthedAppConnectionsKeyBotsAgentIdRoute
   '/connections/$key/tools/$tool': typeof AuthedAppConnectionsKeyToolsToolRoute
   '/admin/plugins/$key/bots/$agentId': typeof AuthedAdminPluginsKeyBotsAgentIdRoute
@@ -1306,6 +1324,8 @@ export interface FileRoutesById {
   '/_authed/settings/_personal/vault_/new': typeof AuthedSettingsPersonalVaultNewRoute
   '/_authed/settings/providers_/$provider_/change': typeof AuthedSettingsProvidersProviderChangeRoute
   '/_authed/_app/bots/$agentId/': typeof AuthedAppBotsAgentIdIndexRoute
+  '/_authed/_app/bots/$agentId/setup_/$field': typeof AuthedAppBotsAgentIdSetupFieldRoute
+  '/_authed/_app/bots/$agentId/setup_/key': typeof AuthedAppBotsAgentIdSetupKeyRoute
   '/_authed/_app/connections/$key_/bots/$agentId': typeof AuthedAppConnectionsKeyBotsAgentIdRoute
   '/_authed/_app/connections/$key_/tools/$tool': typeof AuthedAppConnectionsKeyToolsToolRoute
   '/_authed/admin/plugins/$key_/bots/$agentId': typeof AuthedAdminPluginsKeyBotsAgentIdRoute
@@ -1445,6 +1465,8 @@ export interface FileRouteTypes {
     | '/settings/vault/new'
     | '/settings/providers/$provider/change'
     | '/bots/$agentId/'
+    | '/bots/$agentId/setup/$field'
+    | '/bots/$agentId/setup/key'
     | '/connections/$key/bots/$agentId'
     | '/connections/$key/tools/$tool'
     | '/admin/plugins/$key/bots/$agentId'
@@ -1580,6 +1602,8 @@ export interface FileRouteTypes {
     | '/settings/vault/new'
     | '/settings/providers/$provider/change'
     | '/bots/$agentId'
+    | '/bots/$agentId/setup/$field'
+    | '/bots/$agentId/setup/key'
     | '/connections/$key/bots/$agentId'
     | '/connections/$key/tools/$tool'
     | '/admin/plugins/$key/bots/$agentId'
@@ -1720,6 +1744,8 @@ export interface FileRouteTypes {
     | '/_authed/settings/_personal/vault_/new'
     | '/_authed/settings/providers_/$provider_/change'
     | '/_authed/_app/bots/$agentId/'
+    | '/_authed/_app/bots/$agentId/setup_/$field'
+    | '/_authed/_app/bots/$agentId/setup_/key'
     | '/_authed/_app/connections/$key_/bots/$agentId'
     | '/_authed/_app/connections/$key_/tools/$tool'
     | '/_authed/admin/plugins/$key_/bots/$agentId'
@@ -2674,6 +2700,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsProvidersProviderChangeRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/_app/bots/$agentId/setup_/$field': {
+      id: '/_authed/_app/bots/$agentId/setup_/$field'
+      path: '/bots/$agentId/setup/$field'
+      fullPath: '/bots/$agentId/setup/$field'
+      preLoaderRoute: typeof AuthedAppBotsAgentIdSetupFieldRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/bots/$agentId/setup_/key': {
+      id: '/_authed/_app/bots/$agentId/setup_/key'
+      path: '/bots/$agentId/setup/key'
+      fullPath: '/bots/$agentId/setup/key'
+      preLoaderRoute: typeof AuthedAppBotsAgentIdSetupKeyRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
     '/_authed/_app/connections/$key_/bots/$agentId': {
       id: '/_authed/_app/connections/$key_/bots/$agentId'
       path: '/connections/$key/bots/$agentId'
@@ -2939,6 +2979,8 @@ interface AuthedAppRouteChildren {
   AuthedAppRoutinesGoalsGoalIdRoute: typeof AuthedAppRoutinesGoalsGoalIdRoute
   AuthedAppRoutinesSchedulesRoutineIdRoute: typeof AuthedAppRoutinesSchedulesRoutineIdRoute
   AuthedAppBotsAgentIdIndexRoute: typeof AuthedAppBotsAgentIdIndexRoute
+  AuthedAppBotsAgentIdSetupFieldRoute: typeof AuthedAppBotsAgentIdSetupFieldRoute
+  AuthedAppBotsAgentIdSetupKeyRoute: typeof AuthedAppBotsAgentIdSetupKeyRoute
   AuthedAppConnectionsKeyBotsAgentIdRoute: typeof AuthedAppConnectionsKeyBotsAgentIdRoute
   AuthedAppConnectionsKeyToolsToolRoute: typeof AuthedAppConnectionsKeyToolsToolRoute
 }
@@ -3003,6 +3045,8 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppRoutinesSchedulesRoutineIdRoute:
     AuthedAppRoutinesSchedulesRoutineIdRoute,
   AuthedAppBotsAgentIdIndexRoute: AuthedAppBotsAgentIdIndexRoute,
+  AuthedAppBotsAgentIdSetupFieldRoute: AuthedAppBotsAgentIdSetupFieldRoute,
+  AuthedAppBotsAgentIdSetupKeyRoute: AuthedAppBotsAgentIdSetupKeyRoute,
   AuthedAppConnectionsKeyBotsAgentIdRoute:
     AuthedAppConnectionsKeyBotsAgentIdRoute,
   AuthedAppConnectionsKeyToolsToolRoute: AuthedAppConnectionsKeyToolsToolRoute,

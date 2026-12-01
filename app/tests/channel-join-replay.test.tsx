@@ -20,6 +20,7 @@ import {
   channelKeys,
 } from "@/lib/channels/queries";
 import { applyChannelEvent } from "@/lib/channels/use-channel-events";
+import { forgetAgents } from "@/lib/copilot/kept-agents";
 import { forgetNativeShellForTests } from "@/lib/native-shell/shell";
 import { queryClient } from "@/query-client";
 import { Route as ChannelRoute } from "@/routes/_authed/_app/channel/$channelId";
@@ -531,6 +532,13 @@ test("a reply is shown once and whole after leaving its conversation and coming 
   // The person goes elsewhere in the app while the Bot is still answering, and comes back.
   await act(() => router.navigate({ to: "/" }));
   await view.findByText("Home page");
+  /*
+   * With its agent let go meanwhile (as one is when too many conversations have been opened since,
+   * or when it is running a turn), so it joins its thread again with an agent of its own: the join
+   * this guards. One whose agent is kept and still joined takes that join back instead, live
+   * (conversation-return-running.test.tsx).
+   */
+  forgetAgents();
   let release: () => void = () => {};
   joinHeld = new Promise((resolve) => {
     release = resolve;

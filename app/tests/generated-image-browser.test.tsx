@@ -193,6 +193,14 @@ function cardClasses(): string[] {
   return [...new Set(source.match(/[A-Za-z0-9_:./[\]()%-]+/g) ?? [])];
 }
 
+/**
+ * What the browser's console said failed to draw on each page. FOUND BY THE END-TO-END TEST: while a
+ * call's arguments streamed, every draw of the card being made threw "is not iterable" and the
+ * transcript logged "[gallery] a component failed to render generate_image". Every page here must
+ * end with nothing in it.
+ */
+const cardFailures = new WeakMap<Page, string[]>();
+
 async function open(
   engine: string,
   theme: Theme,
@@ -213,6 +221,19 @@ async function open(
     reducedMotion: options.motion ?? "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
+  // Every card that failed to draw, as the transcript reports it in the browser's console.
+  const failed: string[] = [];
+  cardFailures.set(page, failed);
+  page.on("console", (message) => {
+    if (
+      message.type() === "error" &&
+      /failed to render|not iterable/.test(message.text())
+    )
+      failed.push(message.text());
+  });
+  page.on("pageerror", (error) => {
+    if (/not iterable/.test(String(error))) failed.push(String(error));
+  });
   // How the card being made looks the moment it is put on the page, before anything moves.
   await page.addInitScript(() => {
     const observer = new MutationObserver(() => {
@@ -421,6 +442,7 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
             expect(fullBox?.width ?? 0).toBeGreaterThan(logo.width * 0.9);
             await page.keyboard.press("Escape");
             await dialog.waitFor({ state: "detached" });
+            expect(cardFailures.get(page)).toEqual([]);
           } finally {
             await page.close();
           }
@@ -479,8 +501,51 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
             "A tall poster for the offsite's evening",
           );
           expect(await card.getAttribute("aria-busy")).toBe("true");
+          expect(cardFailures.get(page)).toEqual([]);
         } finally {
           await page.close();
         }
       }, 60_000);
+
+  for (const engine of engines)
+    test(`a picture being made draws from arguments still arriving, square until its shape is whole, in ${engine}`, async () => {
+      const page = await open(engine, "light", 390, { only: "streaming" });
+      try {
+        const shape = () =>
+          page
+            .locator(`${MAKING} [style*="aspect-ratio"]`)
+            .evaluate((element) => (element as HTMLElement).style.aspectRatio);
+        // Nothing yet, half the prompt, the prompt and "po", then "portr": square all the while.
+        expect(await shape()).toBe("1 / 1");
+        for (let piece = 1; piece <= 3; piece += 1) {
+          await page.evaluate(() =>
+            (window as { nextPiece?: () => void }).nextPiece?.(),
+          );
+          await still(page);
+          expect(await shape()).toBe("1 / 1");
+          expect(await page.locator(MAKING).count()).toBe(1);
+        }
+        // The whole word: the card takes the portrait's shape.
+        await page.evaluate(() =>
+          (window as { nextPiece?: () => void }).nextPiece?.(),
+        );
+        await page.waitForFunction(
+          (selector) =>
+            (
+              document.querySelector(
+                `${selector} [style*="aspect-ratio"]`,
+              ) as HTMLElement | null
+            )?.style.aspectRatio === "2 / 3",
+          MAKING,
+          { timeout: 5_000 },
+        );
+        expect(await page.locator(MAKING).textContent()).toContain(
+          "A tall poster for the offsite's evening",
+        );
+        expect(await page.getByText(/Couldn't show/).count()).toBe(0);
+        expect(cardFailures.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
 });
