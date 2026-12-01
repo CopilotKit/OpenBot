@@ -159,9 +159,9 @@ function stagedMimeType(attachment: Attachment): string {
 
 const MAX_HEIGHT_PX = 220;
 /**
- * Two 24px lines: the compact composer's message box opens two lines tall and grows from there.
+ * Two 22.5px lines: the compact composer's message box opens two lines tall and grows from there.
  */
-const COMPACT_MIN_HEIGHT_PX = 48;
+const COMPACT_MIN_HEIGHT_PX = 45;
 /**
  * One 24px line: a one-line box opens at this height. Given to PromptArea itself, whose own
  * minimum (80px) is an inline style no class can beat.

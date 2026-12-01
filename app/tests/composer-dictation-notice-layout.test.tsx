@@ -279,10 +279,10 @@ describe.skipIf(!asked)("composer text at zoom", () => {
           };
         });
         expect(wrapped.overflowX).toBe("hidden");
-        expect(wrapped.font).toBe("16px");
-        expect(wrapped.line).toBe("24px");
+        expect(wrapped.font).toBe("15px");
+        expect(wrapped.line).toBe("22.5px");
         expect(wrapped.overflowWidth).toBeLessThanOrEqual(1);
-        expect(wrapped.height).toBeGreaterThan(48);
+        expect(wrapped.height).toBeGreaterThan(45);
 
         await editor.fill("A line in a long draft.\n".repeat(40));
         expect(
