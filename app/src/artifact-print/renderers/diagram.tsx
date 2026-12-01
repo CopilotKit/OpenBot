@@ -1,5 +1,6 @@
 import type { DiagramContent } from "@openbot/shared/artifacts/kinds";
 import { useContext, useRef, useState } from "react";
+import { failureSaid } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
 import { renderMermaid, svgDiagram } from "../diagram";
 import { PrintFailure, useHeldWork } from "../readiness";
@@ -22,7 +23,7 @@ export function DiagramSvg({
   const palette = useContext(PaletteContext);
   const box = useRef<HTMLDivElement>(null);
   const [svg, setSvg] = useState<string | null>(null);
-  const [broken, setBroken] = useState<string | null>(null);
+  const [broken, setBroken] = useState<PrintFailure | null>(null);
   useHeldWork(async (alive) => {
     try {
       const drawn =
@@ -38,13 +39,13 @@ export function DiagramSvg({
       if (whenBroken === "fail" || !(error instanceof PrintFailure)) {
         throw error;
       }
-      if (alive()) setBroken(error.message);
+      if (alive()) setBroken(error);
     }
   }, [diagram.format, diagram.source, whenBroken, palette.join()].join("\n"));
   if (broken) {
     return (
       <p className="rounded-lg bg-muted px-4 py-6 text-center text-sm text-muted-foreground">
-        {broken}
+        {failureSaid(broken)}
       </p>
     );
   }
