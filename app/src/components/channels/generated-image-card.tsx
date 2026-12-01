@@ -2,6 +2,8 @@ import type {
   GenerateImageResult,
   ImageAspect,
 } from "@openbot/shared/generate-image";
+import { useReducedMotion } from "motion/react";
+import { type CSSProperties, useCallback, useEffect, useState } from "react";
 import {
   IconAlertTriangle,
   IconDownload,
@@ -9,9 +11,7 @@ import {
   IconPhotoAi,
   IconPhotoOff,
   IconSparkles,
-} from "@tabler/icons-react";
-import { useReducedMotion } from "motion/react";
-import { type CSSProperties, useCallback, useEffect, useState } from "react";
+} from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { attachmentAddress } from "@/lib/channels/attachments";
 import { fileSize } from "@/lib/computers/sent-file";

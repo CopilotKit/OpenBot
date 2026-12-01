@@ -30,7 +30,7 @@ import {
   IconTerminal2,
   IconTool,
   IconWorld,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import {
   type ReactNode,
   useCallback,
