@@ -73,9 +73,13 @@ function directory(prefix: string) {
   cleanup.push(() => rmSync(path, { recursive: true, force: true }));
   return path;
 }
+/** The two tokens docker-compose.yml has no fallback for, as `scripts/start.sh` mints them into
+ * `.env`. */
+const MINTED_TOKENS = `COMPUTER_TOKEN=${"c".repeat(64)}\nSUPERVISOR_TOKEN=${"5".repeat(64)}\n`;
 /** A checkout on its accepted commit, with the candidate one commit ahead, both carrying this
- * repository's real docker-compose.yml. */
-function installation(dotenv: string, compose = composeFile) {
+ * repository's real docker-compose.yml, and the tokens an installation has (unless `tokens` is
+ * false). */
+function installation(dotenv: string, compose = composeFile, tokens = true) {
   const root = directory("openbot-real-update-");
   const git = (...args: string[]) =>
     execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
@@ -96,7 +100,10 @@ function installation(dotenv: string, compose = composeFile) {
   const candidate = parseReleaseManifest(structuredClone(targetFixture));
   candidate.source.commit = target;
   writeFileSync(join(root, ".openbot-release.json"), JSON.stringify(current));
-  writeFileSync(join(root, ".env"), dotenv);
+  writeFileSync(
+    join(root, ".env"),
+    tokens ? `${dotenv.replace(/\n?$/, "\n")}${MINTED_TOKENS}` : dotenv,
+  );
   const identity = {
     version: candidate.version,
     commit: candidate.source.commit,
@@ -267,6 +274,30 @@ describe.skipIf(!docker)(
           readFileSync(join(f.root, ".openbot-update-journal.json"), "utf8"),
         ).phase,
       ).toBe("failed");
+    });
+
+    /** This Compose file has no fallback for the computer and supervisor tokens, and the updater
+     * writes no keys, so an installation that never set them, or set the ones earlier releases
+     * published, is told so before anything stops: Compose, asked for real, gives the server
+     * neither. */
+    test("an installation without its own computer and supervisor tokens is refused before stopping anything", async () => {
+      for (const dotenv of [
+        "COMPOSE_PROFILES=openbot\n",
+        "COMPOSE_PROFILES=openbot\nCOMPUTER_TOKEN=openbot-dev-computer-token\nSUPERVISOR_TOKEN=openbot-dev-supervisor-token\n",
+      ]) {
+        const f = installation(dotenv, composeFile, false);
+        const calls: string[] = [];
+        await expect(
+          applyLocalUpdate(
+            options(f, "image", imageRunner(f, calls, reference)),
+          ),
+        ).rejects.toThrow(
+          "Set COMPUTER_TOKEN and SUPERVISOR_TOKEN in .env to a long random value of its own",
+        );
+        expect(calls.some((call) => call.includes(" stop "))).toBe(false);
+        expect(calls.some((call) => call.includes(" pull "))).toBe(false);
+        expect(f.git("rev-parse", "HEAD")).toBe(f.old);
+      }
     });
   },
 );
