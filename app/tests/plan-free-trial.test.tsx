@@ -30,10 +30,10 @@ import { CardNeededDialog } from "@/components/plan/card-needed-dialog";
 import { GoalPage } from "@/components/responsibilities/goal-page";
 import { RoutinePage } from "@/components/routines/routine-page";
 import type { OrganizationPlan } from "@/lib/api/generated/model";
+import { authKeys } from "@/lib/auth/queries";
 import { stoppedReason } from "@/lib/copilot/stopped-turn";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { organizationKeys } from "@/lib/organizations/queries";
-import { authKeys } from "@/lib/auth/queries";
 import {
   forgetCardNeededRefusal,
   forgetTrialUsedUpAnnounced,
@@ -69,6 +69,13 @@ let refuseRuns = false;
 /** While set, the plan read waits for it: a server slow to answer. */
 let planHeld: Promise<void> | null = null;
 const writes: string[] = [];
+/** The organization's members, as the members list answers them. */
+let members: {
+  id: string;
+  name: string | null;
+  email: string;
+  role: string;
+}[] = [];
 
 /** Ana, signed in, as the app has read her before any screen draws. */
 function signedIn() {
@@ -102,6 +109,7 @@ beforeEach(() => {
   writes.length = 0;
   refuseRuns = false;
   planHeld = null;
+  members = [];
   setCurrentOrganization(ORG);
   signedIn();
   global.fetch = Object.assign(
@@ -132,9 +140,9 @@ beforeEach(() => {
         if (planHeld) await planHeld;
         return Response.json(plan);
       }
-      // Every list a screen here reads, empty.
+      // Every list a screen here reads, empty but the members.
       return Response.json({
-        members: [],
+        members,
         invitations: [],
         runs: [],
         triggers: [],
@@ -344,11 +352,26 @@ test("once the trial is used up, the dialog says so once, and then opens in plac
   const said = dialog()?.textContent ?? "";
   expect(said).toContain("You've used your free trial");
   expect(said).toContain("Your free trial was 500 Bot runs");
-  expect(said).toContain("$5 a month for each member of this organization");
+  expect(said).toContain("Your Bots, conversations and memory are all kept.");
+  expect(said).toContain("$5 per member per month");
   expect(said).not.toContain(EMPLOYEE_LINE);
   expect(view.queryByAltText(SENTRY_ALT)).toBeNull();
+  // Said once: no full bar, and no sentence repeating the button.
+  expect(dialog()?.querySelector('[role="progressbar"]')).toBeNull();
+  expect(said).not.toContain("100% used");
+  expect(said).not.toContain("keep your Bots running");
   const pay = view.getByRole("link", { name: "Add a card" });
   expect(pay.getAttribute("href")).toBe(ADD_CARD);
+  // Not now closes it, as the × does.
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: "Not now" }));
+  });
+  await settled();
+  expect(dialog()).toBeNull();
+  await act(async () => {
+    fireEvent.click(view.getByLabelText("Send message"));
+  });
+  await settled();
   await dismiss();
 
   const tries: [string, () => HTMLElement][] = [
@@ -392,15 +415,42 @@ test("once the trial is used up, the dialog says so once, and then opens in plac
   expect(view.container.textContent).toContain("Summarize this week's signups");
 });
 
-test("a member is told to ask an admin, with no button", async () => {
+test("a member is told to ask an admin, by name, with no button", async () => {
+  plan = usedUp(false);
+  members = [
+    { id: "ana", name: "Ana Lopez", email: "ana@example.com", role: "member" },
+    {
+      id: "priya",
+      name: "Priya Raman",
+      email: "priya@example.com",
+      role: "admin",
+    },
+    {
+      id: "ines",
+      name: "Ines Duarte",
+      email: "ines@example.com",
+      role: "owner",
+    },
+  ];
+  const view = open(null);
+  await opened();
+  await waitFor(() =>
+    expect(dialog()?.textContent).toContain(
+      "Ask an admin to add a card: Ines Duarte (ines@example.com) or Priya Raman (priya@example.com).",
+    ),
+  );
+  expect(dialog()?.textContent).toContain("$5 per member per month");
+  expect(dialog()?.textContent).not.toContain(EMPLOYEE_LINE);
+  expect(view.queryByAltText(SENTRY_ALT)).toBeNull();
+  expect(view.queryAllByRole("link")).toHaveLength(0);
+  expect(view.queryByRole("button", { name: "Not now" })).toBeNull();
+});
+
+test("with no admin to name, a member is still told to ask one", async () => {
   plan = usedUp(false);
   const view = open(null);
   await opened();
-  expect(dialog()?.textContent).toContain(
-    "Ask an admin of this organization to add a card.",
-  );
-  expect(dialog()?.textContent).not.toContain(EMPLOYEE_LINE);
-  expect(view.queryByAltText(SENTRY_ALT)).toBeNull();
+  expect(dialog()?.textContent).toContain("Ask an admin to add a card.");
   expect(view.queryAllByRole("link")).toHaveLength(0);
 });
 
@@ -517,7 +567,7 @@ test("opened by a refusal before the plan is read again, an admin is told to add
   });
   await opened();
   const said = dialog()?.textContent ?? "";
-  expect(said).toContain("Add a card to keep your Bots running.");
+  expect(said).toContain("You've used your free trial");
   expect(said).not.toContain("Ask an admin");
   expect(
     view.getByRole("link", { name: "Add a card" }).getAttribute("href"),
@@ -748,5 +798,123 @@ test("the Plan row tells a CopilotKit employee past the cap their runs are free"
   expect(bar.textContent).toContain("100% used");
   await view.findByText(EMPLOYEE_LINE);
   expect(view.queryByRole("link", { name: "Add a card" })).toBeNull();
+  expect(dialog()).toBeNull();
+});
+
+/** Runs still left on the free trial, `percent` of it used, as an admin or a member reads it. */
+const runningLow = (
+  percent: number,
+  addCardUrl: string | null,
+): OrganizationPlan => ({
+  required: true,
+  status: "free",
+  freeRunsUsedPercent: percent,
+  trialEndsAt: null,
+  renewsAt: null,
+  addCardUrl,
+});
+
+/** The quiet line under the message box. */
+const trialNote = () => document.querySelector('[data-slot="trial-note"]');
+
+/** The person's role in this organization, as the app read it. */
+function signedInAs(role: string) {
+  queryClient.setQueryData(authKeys.currentUser(), {
+    id: "ana",
+    email: "ana@example.com",
+    name: "Ana Lopez",
+    role,
+  });
+}
+
+function composer() {
+  return open(
+    <Composer
+      compact
+      initialValue="Summarize this week's signups"
+      onSubmit={() => {}}
+    />,
+  );
+}
+
+test("from 80% of the free trial used, a note under the message box says so, with the card for an admin", async () => {
+  plan = runningLow(82, ADD_CARD);
+  composer();
+  await waitFor(() => expect(trialNote()).not.toBeNull());
+  expect(trialNote()?.textContent).toBe(
+    "82% of your free trial used · Add a card",
+  );
+  expect(trialNote()?.querySelector("a")?.getAttribute("href")).toBe(ADD_CARD);
+  // A warning, not a stop.
+  expect(dialog()).toBeNull();
+});
+
+test("a member's note says to ask an admin", async () => {
+  plan = runningLow(90, null);
+  signedInAs("member");
+  composer();
+  await waitFor(() => expect(trialNote()).not.toBeNull());
+  expect(trialNote()?.textContent).toBe(
+    "90% of your free trial used · Ask an admin to add a card",
+  );
+  expect(trialNote()?.querySelector("a")).toBeNull();
+});
+
+test("an admin the server sent no way to add a card yet is told what happens at 100%", async () => {
+  plan = runningLow(85, null);
+  composer();
+  await waitFor(() => expect(trialNote()).not.toBeNull());
+  expect(trialNote()?.textContent).toBe(
+    "85% of your free trial used · At 100%, Bots pause until a card is added",
+  );
+});
+
+test("no note under 80%, past the trial, or for a CopilotKit employee", async () => {
+  for (const [what, next] of [
+    ["79% used", runningLow(79, ADD_CARD)],
+    ["used up", usedUp(true)],
+    ["employee", { ...runningLow(95, null), copilotKitEmployee: true }],
+  ] as const) {
+    plan = next;
+    queryClient.removeQueries({ queryKey: planKeys.all });
+    rememberTrialUsedUpAnnounced("ana", ORG);
+    composer();
+    await settled();
+    expect(trialNote(), what).toBeNull();
+    cleanup();
+  }
+});
+
+test("the Plan row says what happens at 100%, and from 80% offers the card beside the bar", async () => {
+  queryClient.setQueryData(organizationKeys.mine(), {
+    organizations: [
+      {
+        id: ORG,
+        slug: "ana",
+        name: "Ana's organization",
+        role: "owner",
+        active: true,
+        personal: true,
+      },
+    ],
+    canCreate: true,
+    currentId: ORG,
+  });
+  plan = runningLow(42, null);
+  const early = open(<OrganizationSettingsPage />);
+  await early.findByRole("progressbar");
+  await early.findByText(
+    "When it's used up, Bots pause until a card is added.",
+  );
+  expect(early.queryByRole("link", { name: "Add a card" })).toBeNull();
+  cleanup();
+
+  queryClient.removeQueries({ queryKey: planKeys.all });
+  plan = runningLow(86, ADD_CARD);
+  const late = open(<OrganizationSettingsPage />);
+  const bar = await late.findByRole("progressbar");
+  expect(bar.getAttribute("aria-valuenow")).toBe("86");
+  const pay = await late.findByRole("link", { name: "Add a card" });
+  expect(pay.getAttribute("href")).toBe(ADD_CARD);
   expect(dialog()).toBeNull();
 });

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import sentry from "@/assets/sentry.webp";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogBody,
@@ -17,6 +17,9 @@ import {
   ProgressValue,
 } from "@/components/ui/progress";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { withAdmins } from "@/lib/organizations/admin-names";
+import { useCurrentOrganizationId } from "@/lib/organizations/current";
+import { useOrganizationAdmins } from "@/lib/organizations/queries";
 import {
   cardNeededShown,
   hideCardNeeded,
@@ -29,26 +32,31 @@ import {
 import {
   employeeTrialUsedUp,
   needsCard,
+  type PlanStatus,
   planKeys,
   planQueryOptions,
   trialUsedUp,
 } from "@/lib/plan/queries";
 import {
   cardAction,
+  employeeStoppedWords,
+  PRICE_AMOUNT,
+  PRICE_COVERS,
+  PRICE_PER,
   SENTRY_ALT,
   SENTRY_LINE,
   stoppedWords,
   trialUsed,
 } from "@/lib/plan/words";
-import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
 /**
  * Bots can't run until a card is added: the free trial is used up, or the last payment failed.
- * Says so plainly, with the size of the trial the server sent and what OpenBot costs from here, and
- * gives an admin the one way on (`addCardUrl`, the server's verdict on who may add a card). A member
- * is told who to ask.
+ * Title, one line with the size of the trial the server sent and that nothing is lost, the price,
+ * and the one way on for an admin (`addCardUrl`, the server's verdict on who may add a card), with
+ * Not now beside it. A member is told to ask an admin, by name where the members list has them
+ * (`useOrganizationAdmins`).
  *
  * One for the whole app, mounted once in the signed-in layout so every skin, and OpenBot Desktop's
  * window, which shows the same app, has it. It opens by itself once for a person in an
@@ -116,51 +124,100 @@ export function CardNeededDialog() {
       ? plan.addCardUrl
       : refusalAddCardUrl();
   const words = stoppedWords(plan, addCardUrl);
+  // A member is told who to ask by name: the organization's owners and admins, read only for them.
+  const admins = useOrganizationAdmins(open && !employee && words.ask !== null);
+  // Focus starts on the way on, as it did before Not now stood in front of it.
+  const pay = useRef<HTMLAnchorElement>(null);
   return (
     <Dialog
       onOpenChange={(next) => (next ? showCardNeeded() : hideCardNeeded())}
       open={open}
     >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{words.title}</DialogTitle>
-          <DialogDescription>{words.said}</DialogDescription>
-        </DialogHeader>
-        <DialogBody className="mt-1">
-          {usedUp ? (
-            // The same bar as the Plan row in Settings, full.
-            <Progress className="gap-2" value={100}>
-              <ProgressLabel>Free trial</ProgressLabel>
-              <ProgressValue>{() => trialUsed(100)}</ProgressValue>
-            </Progress>
+      {employee ? (
+        <EmployeeContent plan={plan} />
+      ) : (
+        <DialogContent initialFocus={addCardUrl ? pay : undefined}>
+          <DialogHeader>
+            <DialogTitle>{words.title}</DialogTitle>
+            <DialogDescription>{words.said}</DialogDescription>
+          </DialogHeader>
+          {words.price || words.ask ? (
+            <DialogBody className="mt-1">
+              {words.price ? (
+                <div className="flex flex-col gap-1">
+                  <p className="text-foreground">
+                    <span className="font-heading font-semibold text-3xl tabular-nums">
+                      {PRICE_AMOUNT}
+                    </span>{" "}
+                    <span className="text-muted-foreground text-sm">
+                      {PRICE_PER}
+                    </span>
+                  </p>
+                  <p className="text-muted-foreground text-sm text-pretty">
+                    {PRICE_COVERS}
+                  </p>
+                </div>
+              ) : null}
+              {words.ask ? (
+                <p className="text-foreground text-sm text-pretty">
+                  {withAdmins(words.ask, admins)}
+                </p>
+              ) : null}
+            </DialogBody>
           ) : null}
-          <p className="text-foreground text-sm text-pretty">{words.next}</p>
-          {employee ? (
-            <>
-              {/* Drawn only here, and lazily, so nobody else ever downloads it. */}
-              <img
-                alt={SENTRY_ALT}
-                className="h-auto w-full shrink-0 rounded-lg object-cover"
-                decoding="async"
-                height={600}
-                loading="lazy"
-                src={sentry}
-                width={800}
-              />
-              <p className="text-foreground text-sm text-pretty">
-                {SENTRY_LINE}
-              </p>
-            </>
+          {/* A member has no step to take here: the × closes it. */}
+          {addCardUrl ? (
+            <DialogFooter className="mt-1">
+              <Button onClick={hideCardNeeded} size="sm" variant="outline">
+                Not now
+              </Button>
+              <a
+                className={cn(buttonVariants({ size: "sm" }))}
+                href={addCardUrl}
+                ref={pay}
+              >
+                {plan ? cardAction(plan) : "Add a card"}
+              </a>
+            </DialogFooter>
           ) : null}
-        </DialogBody>
-        {addCardUrl ? (
-          <DialogFooter className="mt-1">
-            <a className={cn(buttonVariants({ size: "sm" }))} href={addCardUrl}>
-              {plan ? cardAction(plan) : "Add a card"}
-            </a>
-          </DialogFooter>
-        ) : null}
-      </DialogContent>
+        </DialogContent>
+      )}
     </Dialog>
+  );
+}
+
+/**
+ * A CopilotKit employee's dialog once their free trial is used up, as it was asked for: the same
+ * news and the full bar, a thank-you in place of the way to pay, and a photo of Sentry, loaded only
+ * here. Only a way to close.
+ */
+function EmployeeContent({ plan }: { plan: PlanStatus | undefined }) {
+  const words = employeeStoppedWords(plan);
+  return (
+    <DialogContent>
+      <DialogHeader>
+        <DialogTitle>{words.title}</DialogTitle>
+        <DialogDescription>{words.said}</DialogDescription>
+      </DialogHeader>
+      <DialogBody className="mt-1">
+        {/* The same bar as the Plan row in Settings, full. */}
+        <Progress className="gap-2" value={100}>
+          <ProgressLabel>Free trial</ProgressLabel>
+          <ProgressValue>{() => trialUsed(100)}</ProgressValue>
+        </Progress>
+        <p className="text-foreground text-sm text-pretty">{words.next}</p>
+        {/* Drawn only here, and lazily, so nobody else ever downloads it. */}
+        <img
+          alt={SENTRY_ALT}
+          className="h-auto w-full shrink-0 rounded-lg object-cover"
+          decoding="async"
+          height={600}
+          loading="lazy"
+          src={sentry}
+          width={800}
+        />
+        <p className="text-foreground text-sm text-pretty">{SENTRY_LINE}</p>
+      </DialogBody>
+    </DialogContent>
   );
 }
