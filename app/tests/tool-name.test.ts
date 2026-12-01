@@ -260,6 +260,13 @@ describe("this deployment's own tools", () => {
     });
   });
 
+  test("generate_image says it is making an image, then that it made one", () => {
+    expect(readToolName("generate_image", true)).toEqual({
+      label: "Making an image",
+    });
+    expect(readToolName("generate_image")).toEqual({ label: "Made an image" });
+  });
+
   test("any other bare name reads in words, never as its identifier", () => {
     expect(readToolName("run_command", true)).toEqual({ label: "Run command" });
   });

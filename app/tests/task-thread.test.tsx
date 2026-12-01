@@ -1103,3 +1103,81 @@ test("a task handed to an agent names it on its card and in its thread, and a ta
   await plain.findByText(/Sent from/);
   expect(plain.container.querySelector("[data-slot=task-agent]")).toBeNull();
 });
+
+/*
+ * Found on OpenBot Cloud, 30 Nov: a conversation moved in from another OpenBot carried the cards of
+ * tasks that stayed behind, so every read of them was refused as not found. Each card asked again on
+ * every mount and on every work event, and said Working for ever.
+ */
+test("a task this OpenBot has no such task for is asked about once, and its cards draw nothing", async () => {
+  // As the app is set up: a failed read is tried once more.
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: 1 } },
+  });
+  const asked = () =>
+    requests.filter((request) => request.endsWith("/tasks/task-moved")).length;
+  const conversation = (
+    <>
+      <TaskCard
+        channelId="channel_moved"
+        taskId="task-moved"
+        title="Compare venues"
+      />
+      <TaskReport kind="needs" taskId="task-moved">
+        <p>Which venue should I book?</p>
+      </TaskReport>
+    </>
+  );
+  const view = draw(conversation, client);
+  await view.findByText("Which venue should I book?");
+  await waitFor(() => expect(asked()).toBe(1));
+  // Past the retry's wait: no card that says Working for ever, and no Needs you frame.
+  await new Promise((resolve) => setTimeout(resolve, 1_500));
+  expect(asked()).toBe(1);
+  expect(view.container.querySelector("[data-slot=task-card]")).toBeNull();
+  expect(view.queryByText("Working")).toBeNull();
+  expect(view.queryByText("Needs you")).toBeNull();
+  expect(view.queryByRole("button", { name: /thread/ })).toBeNull();
+
+  // Drawn again, as scrolling the conversation does, it is not asked about again.
+  cleanup();
+  const again = draw(conversation, client);
+  await again.findByText("Which venue should I book?");
+  // Nor on a work event in its conversation.
+  act(() =>
+    refreshTaskCards(client, {
+      channelId: "channel_moved",
+      lastMessage: null,
+      lastMessageAt: null,
+      lastMessageAgentId: null,
+      work: [],
+      workAt: "2026-11-30T19:13:17.000000Z",
+    }),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 1_500));
+  expect(asked()).toBe(1);
+  expect(again.container.querySelector("[data-slot=task-card]")).toBeNull();
+}, 15_000);
+
+test("a task's card stays when its read fails for a reason other than not found", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  server.use(
+    http.get(
+      "*/api/v2/organizations/:organizationId/tasks/task-broken",
+      () => new HttpResponse(null, { status: 500 }),
+      { once: true },
+    ),
+  );
+  const view = draw(
+    <TaskCard channelId="channel_x" taskId="task-broken" title="Draft plan" />,
+    client,
+  );
+  // Not taken for a task that isn't here: the card stays.
+  await waitFor(() =>
+    expect(
+      view.container.querySelector("[data-slot=task-card]"),
+    ).not.toBeNull(),
+  );
+});

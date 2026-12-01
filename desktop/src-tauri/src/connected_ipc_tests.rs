@@ -249,6 +249,43 @@ mod connected_ipc {
         }
     }
 
+    /// The first screen hands Connect the screen it was pressed on and how long it has waited
+    /// (`useConnectToOpenBot` sends `screen` and `waitedMs`), and a connection that works is
+    /// counted `completed` from them. Under any other name they would be dropped and nothing
+    /// counted, so these are the names read: a screen that is not one of the two, or a time that
+    /// is not a number, is refused before anything is tried.
+    #[test]
+    fn connect_reads_the_screen_and_the_wait_by_the_names_the_window_sends() {
+        let shell = Connected::new();
+        let connect = |args| shell.ask_with(SETUP, "connect_to_openbot", args);
+        // Taken: the blank address is what is refused, as the sentence the window shows.
+        for screen in ["cloud", "connect_openbot"] {
+            let answered = connect(serde_json::json!({
+                "address": "",
+                "screen": screen,
+                "waitedMs": 400
+            }));
+            assert!(
+                answered
+                    .as_ref()
+                    .is_err_and(|problem| problem.get("said").is_some()),
+                "{screen}: {answered:?}"
+            );
+        }
+        // The window's own names are read: anything but a closed screen and a number in them is
+        // refused as it arrives.
+        for args in [
+            serde_json::json!({ "address": "", "screen": "account_menu", "waitedMs": 400 }),
+            serde_json::json!({ "address": "", "screen": "cloud", "waitedMs": "400 ms" }),
+        ] {
+            let answered = connect(args.clone());
+            assert!(
+                answered.as_ref().is_err_and(serde_json::Value::is_string),
+                "{args}: {answered:?}"
+            );
+        }
+    }
+
     /// OpenBot's page, served through the relay, may ask where it runs, sign out, change the
     /// connection and name the organisation. A page on another loopback port may not.
     #[test]
@@ -972,13 +1009,13 @@ mod connected_ipc {
             let built = &menus[menus.find(entries).unwrap()..];
             let branches = built.find("if connected {").unwrap();
             let entry = built
-                .find("fill_menu_entry(")
+                .find("resume_menu_entry(")
                 .unwrap_or_else(|| panic!("{entries} lacks Allow 1Password Fills Again"));
             assert!(entry < branches, "{entries}: read before the branches split");
-            // Offered only while paused: the gate's own answer, as it is, is the argument.
+            // Offered only while paused and turned on: `resume_menu_entry` asks the gate and the switch.
             assert!(
                 built[entry..]
-                    .starts_with("fill_menu_entry(desktop_onepassword::gate(app).is_paused())"),
+                    .starts_with("resume_menu_entry(app)"),
                 "{entries}: offered only while paused: {}",
                 &built[entry..entry + 80]
             );
@@ -1016,6 +1053,10 @@ mod connected_ipc {
         assert_eq!(
             statements,
             [
+                "// Nothing of 1Password is offered while fills are turned off, so a stale menu lifts nothing.",
+                "if !desktop_onepassword::enabled(app) {",
+                "return;",
+                "}",
                 "desktop_onepassword::gate(app).resume();",
                 "desktop_onepassword::menu_refresh(app).now();"
             ],
