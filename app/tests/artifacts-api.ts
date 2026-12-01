@@ -463,6 +463,18 @@ export function createArtifactsServer(options: {
       if (change.title !== undefined) artifact.title = change.title;
       return spec(UpdateArtifactResponse, { artifact: record(artifact) });
     }
+    if (rest === "" && method === "DELETE") {
+      keyed(headers);
+      // Only its owner may, as the real server rules (the record's canDelete).
+      if (artifact.owner.id !== options.me.id)
+        return problem(
+          403,
+          "ARTIFACT_FORBIDDEN",
+          "Only its owner can delete this artifact.",
+        );
+      store.delete(artifact.id);
+      return { status: 204 };
+    }
     if (rest === "/content" && method === "GET")
       return spec(
         GetArtifactContentResponse,

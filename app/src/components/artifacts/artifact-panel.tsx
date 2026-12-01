@@ -63,6 +63,17 @@ export function ArtifactPanelViewer({
             }),
           } as never)
         }
+        // Deleted: the panel closes, and the page beside it stays.
+        onDeleted={() =>
+          navigate({
+            to: ".",
+            search: (previous: Record<string, unknown>) => ({
+              ...previous,
+              artifact: undefined,
+              artifactVersion: undefined,
+            }),
+          } as never)
+        }
         onVersionChange={onVersionChange}
         place="panel"
         version={version}

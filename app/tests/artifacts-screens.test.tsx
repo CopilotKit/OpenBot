@@ -11,9 +11,11 @@ import { compile } from "tailwindcss";
 import {
   ARTIFACTS_HOST,
   DASHBOARD_ID,
+  DECK_ID,
   PAGE_ID,
   PLAN_ID,
   SHARED_ID,
+  SHEET_ID,
 } from "./artifacts-api";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
@@ -705,6 +707,112 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
       } finally {
         await page.close();
       }
+    }
+  }, 60_000);
+
+  /*
+   * FOUND IN THE SECOND END-TO-END RUN. Full screen and wide, the comments sit in a column beside
+   * the artifact. A deck (each slide drawn at its own size, then scaled) or a wide sheet made the
+   * artifact's side of that row as wide as what it held, so the slide ran past the window and the
+   * comments column was pushed off screen.
+   */
+  test("full screen and wide, a deck or a sheet leaves the comments on screen beside it", async () => {
+    for (const id of [DECK_ID, SHEET_ID]) {
+      const { page } = await open({
+        entry: "app",
+        path: `/artifacts/${id}`,
+        theme: "light",
+        window: WIDE,
+        ready: (one) =>
+          one
+            .getByRole("complementary", {
+              name: "Comments beside the artifact",
+            })
+            .waitFor(),
+      });
+      try {
+        // The deck's slide is measured and scaled after it is drawn: let it settle.
+        await still(page);
+        const placed = await page.evaluate(() => {
+          const aside = document
+            .querySelector('[aria-label="Comments beside the artifact"]')
+            ?.getBoundingClientRect();
+          const viewer = document
+            .querySelector("[data-slot=artifact-viewer]")
+            ?.getBoundingClientRect();
+          return {
+            asideLeft: aside?.left ?? Number.NaN,
+            asideRight: aside?.right ?? Number.NaN,
+            viewerRight: viewer?.right ?? Number.NaN,
+            width: innerWidth,
+          };
+        });
+        expect(placed.asideRight).toBeLessThanOrEqual(placed.width + 0.5);
+        expect(placed.asideLeft).toBeLessThan(placed.width - 300);
+        expect(placed.viewerRight).toBeLessThanOrEqual(placed.width + 0.5);
+        expect(await measured(page)).toEqual(HOLDS);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
+
+  /*
+   * FOUND IN THE SECOND END-TO-END RUN. An owner had no way to delete an artifact in the app: the
+   * record said canDelete and the API deleted, but no screen offered it.
+   */
+  test("the owner deletes an artifact from the viewer's menu, after saying so; somebody else's offers no Delete", async () => {
+    const { page } = await open({
+      entry: "app",
+      path: `/artifacts?artifact=${PLAN_ID}`,
+      theme: "light",
+      window: WIDE,
+      ready: (one) =>
+        one.getByRole("button", { name: "More actions" }).waitFor(),
+    });
+    try {
+      const tiles = page.locator("[data-slot=artifact-tile]");
+      await page.waitForFunction(
+        () =>
+          document.querySelectorAll("[data-slot=artifact-tile]").length === 6,
+      );
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Delete" }).click();
+      const dialog = page.getByRole("dialog", {
+        name: /^Delete .Q3 launch plan.\?$/,
+      });
+      await dialog.waitFor();
+      await restyle(page);
+      expect(await measured(page)).toEqual(HOLDS);
+      await shoot(page, "artifact-delete-confirm-light-1440");
+      await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+      // The panel closes, the list stays, without it.
+      await page.waitForFunction(
+        () => new URL(location.href).searchParams.get("artifact") === null,
+      );
+      await page.getByText("Deleted “Q3 launch plan”").waitFor();
+      await page.waitForFunction(
+        () =>
+          document.querySelectorAll("[data-slot=artifact-tile]").length === 5,
+      );
+      expect(await tiles.count()).toBe(5);
+      const deletes = (await asks(page)).filter(
+        (one) => one.method === "DELETE",
+      );
+      expect(deletes.map((one) => one.path)).toEqual([
+        `/api/v2/organizations/default/artifacts/${PLAN_ID}`,
+      ]);
+      expect(deletes[0]?.key).toBeTruthy();
+      // Somebody else's artifact: no Delete in its menu.
+      await page.goto(`${ORIGIN}/artifacts?artifact=${SHARED_ID}`);
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Pin" }).waitFor();
+      expect(await page.getByRole("menuitem", { name: "Delete" }).count()).toBe(
+        0,
+      );
+      expect(await unanswered(page)).toEqual([]);
+    } finally {
+      await page.close();
     }
   }, 60_000);
 
