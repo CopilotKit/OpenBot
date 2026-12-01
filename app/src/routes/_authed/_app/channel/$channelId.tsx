@@ -258,6 +258,7 @@ function RouteComponent() {
                   : { opacity: 1, transform: "translateY(0px)" }
               }
               className="min-w-0 text-sm tracking-tight truncate"
+              title={named?.name}
               initial={
                 !headingEnters
                   ? false

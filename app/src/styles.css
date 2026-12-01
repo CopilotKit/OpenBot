@@ -159,6 +159,11 @@
   place-items: center;
 }
 
+/* Figures in a reply's table line up down their column. */
+[data-reply-prose] [data-streamdown="table"] {
+  font-variant-numeric: tabular-nums;
+}
+
 [data-reply-prose] [data-streamdown="table"] :is(th, td):first-child {
   padding-inline-start: 0;
 }

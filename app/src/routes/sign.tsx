@@ -262,7 +262,7 @@ function SignScreen() {
           <AgentOrb size="56px" />
         </motion.div>
         <motion.h1
-          className="text-2xl font-medium tracking-tight text-center mt-8"
+          className="text-2xl font-medium tracking-tight text-center text-balance mt-8"
           transition={{ duration: ENTRANCE_SECONDS, ease: EASE_OUT }}
           variants={{ hidden, shown }}
         >

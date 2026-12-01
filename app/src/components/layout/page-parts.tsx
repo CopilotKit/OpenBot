@@ -143,7 +143,7 @@ export function PageHeader({
 }) {
   const heading = (
     <h1
-      className="min-w-0 font-semibold text-2xl tracking-tight [overflow-wrap:anywhere]"
+      className="min-w-0 text-balance font-semibold text-2xl tracking-tight [overflow-wrap:anywhere]"
       data-slot="page-title"
     >
       {title}
@@ -218,7 +218,7 @@ export function PageSection({
           )}
         >
           <h2
-            className="font-medium text-foreground text-sm"
+            className="text-balance font-medium text-foreground text-sm"
             data-slot="page-section-title"
           >
             {title}
