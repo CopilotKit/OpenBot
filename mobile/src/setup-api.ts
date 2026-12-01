@@ -6,16 +6,22 @@ import { ME, ORGANIZATION_ID } from "./api";
 import type {
   AiConnection,
   AiConnectionInput,
+  AiSignIn,
+  AiSignInInput,
+  AiSignInStatus,
   PersonalAiConnection,
   ServiceTerms,
 } from "./api/generated/model";
 import {
   connectAiConnection,
   connectPersonalAiConnection,
+  finishPersonalAiSignIn,
   getAiConnection,
   getPersonalAiConnection,
+  getPersonalAiSignIn,
   replaceAiConnection,
   replacePersonalAiConnection,
+  startPersonalAiSignIn,
 } from "./api/generated/models/models";
 import {
   acceptServiceTerms,
@@ -113,4 +119,22 @@ export async function connectAi(
       await replacePersonalAiConnection(ORGANIZATION_ID, ME, input);
     else await replaceAiConnection(ORGANIZATION_ID, input);
   }
+}
+
+/** Start signing in to an AI provider: the server runs it, the phone opens its page (src/ai-sign-in.ts). */
+export function startAiSignIn(input: AiSignInInput): Promise<AiSignIn> {
+  return startPersonalAiSignIn(ORGANIZATION_ID, ME, input);
+}
+
+/** Where a sign-in stands. */
+export function readAiSignIn(id: string): Promise<AiSignInStatus> {
+  return getPersonalAiSignIn(ORGANIZATION_ID, ME, id);
+}
+
+/** Send the code the provider's page showed the person (Claude). */
+export function finishAiSignIn(
+  id: string,
+  code: string,
+): Promise<AiSignInStatus> {
+  return finishPersonalAiSignIn(ORGANIZATION_ID, ME, id, { code });
 }

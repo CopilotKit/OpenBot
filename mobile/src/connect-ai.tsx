@@ -3,9 +3,10 @@
  * (app/src/components/settings/ai-connection-chooser.tsx). Used by finishing setting up (src/setup-gate.tsx) and by
  * app/setup/ai.tsx, where a conversation whose run had no AI sends the person.
  *
- * A provider's sign-in (a ChatGPT or Claude plan, a Google or xAI account) finishes in OpenBot on a computer: the
- * API has no way for it to come back to the phone. The screen says so, and reads the person's AI again every few
- * seconds and on Check again, so one connected on the computer shows here.
+ * A ChatGPT or Claude plan, or an xAI account, signs in here where the server offers it (`signIns`): the provider's
+ * page opens in the browser and the server keeps the sign-in (./ai-sign-in-panel.tsx). An API key is the other way
+ * in. Where the server offers no sign-in, the screen says to connect a plan on a computer, and reads the person's AI
+ * again every few seconds and on Check again, so one connected there shows here.
  */
 import { Button } from "heroui-native/button";
 import { Description } from "heroui-native/description";
@@ -15,6 +16,8 @@ import { TextField } from "heroui-native/text-field";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Linking, View } from "react-native";
 import { useCSSVariable } from "uniwind";
+import { canSignIn } from "./ai-sign-in";
+import { AiSignInPanel } from "./ai-sign-in-panel";
 import { ProviderLogo } from "./brand-logo";
 import { cn, Icon, Notice, Row, Rows, Section, Text } from "./components";
 import { IconCheck } from "./icons";
@@ -64,6 +67,8 @@ export function ConnectAi({
   const { data, error, pending, refresh } = useLoad(readAiState);
   const [chosen, setChosen] = useState<PhoneProvider | null>(null);
   const [form, setForm] = useState<KeyForm>(EMPTY);
+  // The person chose a key over the provider's sign-in.
+  const [byKey, setByKey] = useState(false);
   const action = useAction();
   const muted = useCSSVariable("--color-muted") as string | undefined;
   const connected = data ? aiConnected(data) : false;
@@ -128,8 +133,15 @@ export function ConnectAi({
   const input = chosen ? connectionInput(chosen, form) : null;
   const busy = action.busy !== "";
 
+  const signIns = mode === "personal" ? data.personal?.signIns : undefined;
+  const signingIn =
+    chosen !== null && !byKey && canSignIn(chosen.id, signIns)
+      ? chosen.id
+      : null;
+
   function choose(next: PhoneProvider | null) {
     action.setError("");
+    setByKey(false);
     setChosen(next);
     setForm({ ...EMPTY, model: next?.preset?.model ?? "" });
   }
@@ -147,7 +159,9 @@ export function ConnectAi({
       {framed && mode === "personal" ? null : (
         <Text>
           {mode === "personal"
-            ? "Bots need an AI model to work. Connect one with an API key. It's personal to you and never shared with your organization."
+            ? signIns?.length
+              ? "Bots need an AI model to work. Sign in with your plan or use an API key. It's personal to you and never shared with your organization."
+              : "Bots need an AI model to work. Connect one with an API key. It's personal to you and never shared with your organization."
             : "Bots need an AI model to work. Connect one with an API key for everyone in your organization."}
         </Text>
       )}
@@ -176,7 +190,26 @@ export function ConnectAi({
           </Rows>
         )
       ) : null}
-      {chosen ? (
+      {chosen && signingIn ? (
+        <View className="gap-5">
+          <View className="flex-row items-center gap-3">
+            <ProviderLogo id={chosen.id} size={26} />
+            <Text variant="heading">{chosen.name}</Text>
+          </View>
+          <AiSignInPanel
+            provider={signingIn}
+            model={chosen.preset?.model}
+            onConnected={async () => {
+              choose(null);
+              await refresh();
+            }}
+            onUseKey={() => setByKey(true)}
+          />
+          <Button variant="ghost" onPress={() => choose(null)}>
+            Back
+          </Button>
+        </View>
+      ) : chosen ? (
         <KeyFields
           provider={chosen}
           form={form}
@@ -225,7 +258,7 @@ export function ConnectAi({
         </Section>
       )}
       <Notice message={action.error} />
-      {chosen ? (
+      {signingIn ? null : chosen ? (
         <View className="gap-3">
           <Button isDisabled={!input || busy} onPress={() => void connect()}>
             {busy ? "Connecting…" : "Connect"}
@@ -238,7 +271,7 @@ export function ConnectAi({
             Back
           </Button>
         </View>
-      ) : connected ? null : (
+      ) : connected || signIns?.length ? null : (
         <View className="gap-3">
           <Text
             variant="caption"
