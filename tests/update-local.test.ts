@@ -17,6 +17,7 @@ import {
   type LocalUpdateOptions,
   planLocalUpdate,
   runCommand,
+  unsetComputerTokens,
 } from "../scripts/update-local";
 import targetFixture from "../shared/fixtures/releases/candidate.json";
 import currentFixture from "../shared/fixtures/releases/installed.json";
@@ -38,7 +39,14 @@ const EARLIER_COMPOSE = "services:\n  postgres:\n    image: postgres:17\n";
 const SERVER_DOES_THE_WORK_COMPOSE = `x-openbot-scheduled-work: server\n${EARLIER_COMPOSE}`;
 function fixture(
   topology: "host" | "image" = "image",
-  compose: { installed?: string; candidate?: string } = {},
+  compose: {
+    installed?: string;
+    candidate?: string;
+    /** More of what the server is given, as Compose would resolve it. */
+    serverEnvironment?: Record<string, string>;
+    /** More services in the project, as Compose would resolve them. */
+    services?: Record<string, unknown>;
+  } = {},
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "openbot-update-")));
   roots.push(root);
@@ -103,8 +111,10 @@ function fixture(
               current.artifacts.images.server?.reference,
             environment: {
               DATABASE_URL: "postgres://openbot:openbot@postgres:5432/openbot",
+              ...compose.serverEnvironment,
             },
           },
+          ...compose.services,
           worker: {
             image:
               options.env?.SERVER_IMAGE ??
@@ -544,4 +554,119 @@ test("host apply onto such a release leaves the migrations to the server that st
   expect(result.phase).toBe("accepted");
   expect(f.calls.some((c) => c.includes("scripts/start.sh"))).toBe(true);
   expect(f.calls.some((c) => c.includes("--exit-code-from"))).toBe(false);
+});
+
+/** A release's Compose file with no fallback for either token, as Compose resolves it from `.env`. */
+const MINTED = {
+  COMPUTER_TOKEN: "6f1d0c5e9a7b4c2d8e3f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d",
+  SUPERVISOR_TOKEN:
+    "0d1c2b3a4f5e6d7c8b9a0f1e2d3c4b5a6f7e8d9c0b1a2f3e4d5c6b7a8f9e0d1c",
+  COMPUTER_SUPERVISOR_URL: "http://supervisor:4300",
+};
+const COMPANION_SERVICES = {
+  "agent-computer": {
+    image: "ghcr.io/copilotkit/openbot:candidate",
+    environment: { COMPUTER_TOKEN: MINTED.COMPUTER_TOKEN },
+  },
+  supervisor: {
+    image: "ghcr.io/copilotkit/openbot-supervisor:candidate",
+    environment: {
+      COMPUTER_TOKEN: MINTED.COMPUTER_TOKEN,
+      SUPERVISOR_TOKEN: MINTED.SUPERVISOR_TOKEN,
+    },
+  },
+};
+
+test("a server given no computer token, or a published one, is named; a minted one is not", () => {
+  const server = (environment: Record<string, string>) => ({
+    services: { server: { environment } },
+  });
+  expect(unsetComputerTokens(server(MINTED))).toEqual([]);
+  // What this release's file gives a server whose .env never set them: empty.
+  expect(
+    unsetComputerTokens(
+      server({ ...MINTED, COMPUTER_TOKEN: "", SUPERVISOR_TOKEN: "" }),
+    ),
+  ).toEqual(["COMPUTER_TOKEN", "SUPERVISOR_TOKEN"]);
+  // What an earlier release's file fell back to.
+  expect(
+    unsetComputerTokens(
+      server({
+        ...MINTED,
+        COMPUTER_TOKEN: "openbot-dev-computer-token",
+        SUPERVISOR_TOKEN: "openbot-dev-supervisor-token",
+      }),
+    ),
+  ).toEqual(["COMPUTER_TOKEN", "SUPERVISOR_TOKEN"]);
+  // A server with no supervisor needs no supervisor token.
+  expect(
+    unsetComputerTokens(
+      server({ ...MINTED, COMPUTER_SUPERVISOR_URL: "", SUPERVISOR_TOKEN: "" }),
+    ),
+  ).toEqual([]);
+});
+
+test("an image update whose server would run on a published computer token is refused before anything stops", async () => {
+  const f = serverDoesTheWork("image", { installedToo: true });
+  const published = fixture("image", {
+    installed: SERVER_DOES_THE_WORK_COMPOSE,
+    serverEnvironment: {
+      ...MINTED,
+      COMPUTER_TOKEN: "openbot-dev-computer-token",
+    },
+  });
+  const plan = await planLocalUpdate(published.options);
+  expect(plan.allowed).toBe(false);
+  expect(plan.reasons.join(" ")).toContain("Set COMPUTER_TOKEN in .env");
+  await expect(applyLocalUpdate(published.options)).rejects.toThrow(
+    "Nothing was stopped",
+  );
+  expect(published.calls.some((c) => c.includes(" stop "))).toBe(false);
+  expect(published.git("rev-parse", "HEAD")).toBe(published.old);
+  // And one with minted tokens goes ahead.
+  expect((await applyLocalUpdate(f.options)).phase).toBe("accepted");
+});
+
+test("an image update pulls and makes again the computer and the supervisor it runs, with the server", async () => {
+  const f = fixture("image", {
+    installed: SERVER_DOES_THE_WORK_COMPOSE,
+    serverEnvironment: MINTED,
+    services: COMPANION_SERVICES,
+  });
+  const result = await applyLocalUpdate(f.options);
+  expect(result.phase).toBe("accepted");
+  const compose = f.calls.filter((c) => c.startsWith("docker compose "));
+  const pull = compose.findIndex((c) => c.includes(" pull "));
+  const stop = compose.findIndex((c) => c.includes(" stop "));
+  expect(compose[pull]).toMatch(/ pull server agent-computer supervisor$/);
+  // Pulled before anything stops, so a release whose images cannot be had stops nothing.
+  expect(pull).toBeLessThan(stop);
+  expect(compose.filter((c) => c.includes(" up "))).toEqual([
+    expect.stringMatching(
+      / up -d --no-build --no-deps server agent-computer supervisor$/,
+    ),
+  ]);
+  // Only the server is stopped first: the others keep running until Compose replaces them.
+  expect(compose[stop]).toMatch(/ stop --timeout 30 server$/);
+});
+
+test("an image update leaves alone a computer or supervisor the installation does not run", async () => {
+  const f = fixture("image", {
+    installed: SERVER_DOES_THE_WORK_COMPOSE,
+    serverEnvironment: MINTED,
+    services: COMPANION_SERVICES,
+  });
+  const run: CommandRunner = async (command, options) => {
+    if (command.includes("ps") && command.includes("supervisor")) {
+      f.calls.push(command.join(" "));
+      return "";
+    }
+    return f.run(command, options);
+  };
+  const result = await applyLocalUpdate({ ...f.options, run });
+  expect(result.phase).toBe("accepted");
+  const compose = f.calls.filter((c) => c.startsWith("docker compose "));
+  expect(compose.filter((c) => c.includes(" up "))).toEqual([
+    expect.stringMatching(/ up -d --no-build --no-deps server agent-computer$/),
+  ]);
 });

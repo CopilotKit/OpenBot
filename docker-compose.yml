@@ -140,7 +140,33 @@ services:
     # The server, and nothing else in the image: the executable and its command, from the directory
     # the server reads its migrations from. Naming the entrypoint drops the image's own, and with it
     # everything else the image would have started.
-    entrypoint: ["/app/bin/openbot", "server"]
+    #
+    # IN A SHELL THAT WAITS AFTER A REFUSAL. A server that refuses to start exits 78 (EX_CONFIG) and
+    # will refuse again until its settings change, and `restart: unless-stopped` below would start it
+    # again at once, for ever: every second under Podman, about once a minute under Docker. So after
+    # a 78 this says why it stopped and waits five minutes before exiting 78 itself, and the engine
+    # tries again then. The server's own sentence is the line before, and in `.openbot/refusal`
+    # (OPENBOT_REFUSAL_FILE). Any other exit is passed straight on, so a crash restarts at once as
+    # before. A stop is handed to the server, so it still shuts down cleanly.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        /app/bin/openbot server &
+        server=$$!
+        trap 'kill -TERM "$$server" 2>/dev/null' TERM INT
+        while :; do
+          wait "$$server"
+          code=$$?
+          kill -0 "$$server" 2>/dev/null || break
+        done
+        if [ "$$code" = 78 ]; then
+          echo "The server refused to start (exit 78), for the reason above. It tries again in 5 minutes; after changing the setting, run: docker compose up -d server" >&2
+          trap 'exit 78' TERM INT
+          sleep 300 &
+          wait $$!
+        fi
+        exit "$$code"
     working_dir: /app/server
     # The deployment's settings, `.env`. Optional, because `docker compose config` and a first start
     # both come before anything wrote it. `scripts/start.sh` names a file of its own instead, `.env`
@@ -231,13 +257,21 @@ services:
       # The deployment's secrets, from the environment Compose runs in and then from `.env`, which
       # Compose reads for these `${...}` and the host server reads for itself. OpenBot Desktop keeps
       # them out of that file and hands them to Compose in its environment, so they reach this
-      # container only by being named here. The defaults are the ones every other service in this
-      # file and `scripts/start.sh` agree on.
+      # container only by being named here.
+      #
+      # NO DEFAULT FOR EITHER TOKEN. They used to fall back to fixed strings printed in this file,
+      # and each per-Bot computer's token is derived from COMPUTER_TOKEN and whose computer it is
+      # (shared/computer-token.ts), so anybody holding this repository could work out every
+      # computer's token. OpenBot Desktop and `scripts/start.sh` mint both once per installation;
+      # the computer and the supervisor refuse to start without them.
+      #
+      # Empty rather than `:?`, which would make every Compose command fail without them, `ps`,
+      # `logs` and `stop` among them, and OpenBot Desktop runs those with no secrets in hand.
       AGENT_TOOL_TOKEN: ${AGENT_TOOL_TOKEN:-}
-      COMPUTER_TOKEN: ${COMPUTER_TOKEN:-openbot-dev-computer-token}
+      COMPUTER_TOKEN: ${COMPUTER_TOKEN:-}
       KEY_ENCRYPTION_KEY: ${KEY_ENCRYPTION_KEY:-}
       MANAGED_AGENT_TOKEN: ${MANAGED_AGENT_TOKEN:-}
-      SUPERVISOR_TOKEN: ${SUPERVISOR_TOKEN:-openbot-dev-supervisor-token}
+      SUPERVISOR_TOKEN: ${SUPERVISOR_TOKEN:-}
       INTELLIGENCE_API_KEY: ${INTELLIGENCE_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
@@ -355,19 +389,22 @@ services:
         condition: service_healthy
       object-storage-init:
         condition: service_completed_successfully
-    # A server that refuses to start exits 78 (EX_CONFIG). Docker restarts it like any other exit,
-    # but OpenBot Desktop stops waiting for it at once and shows the sentence it printed.
+    # A server that refuses to start exits 78 (EX_CONFIG), and the entrypoint above waits five
+    # minutes before passing that on, so this restarts it every five minutes rather than at once.
+    # OpenBot Desktop reads the sentence from `.openbot/refusal` and shows it without waiting.
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "bun -e \"const r = await fetch('http://127.0.0.1:3001/health'); process.exit(r.ok ? 0 : 1)\""]
       interval: 10s
       timeout: 5s
       retries: 5
-    # Both: `data` for the database, `default` for the Bots, the computers and the supervisor. This is
-    # the one service the note on `networks:` at the end of this file says may sit on both.
+    # All three: `data` for the database, `default` for the Bots and the computers, `control` for the
+    # supervisor. This is the one service the note on `networks:` at the end of this file says may
+    # sit on more than one.
     networks:
       - data
       - default
+      - control
 
   # DEFINED FOR THIS ONE RELEASE, AND STARTED BY NOTHING IN IT. An OpenBot Desktop app from the
   # release before reads a Compose file as current only when it defines `worker`, and starts the
@@ -465,14 +502,10 @@ services:
       - path: ./egress.env
         required: false
     environment:
-      # The secret every caller must present. The container refuses to start without it.
-      #
-      # The default matches the one scripts/start.sh applies when .env leaves this blank, which
-      # .env.example does. Without it the two paths disagree: the script exports a value and brings
-      # the stack up working, while a plain `docker compose up -d` -- which this project's own
-      # shutdown notes tell you to use -- hands the container an empty string instead. Reaches only
-      # a loopback-bound port; a deployment sets a real value in .env.
-      COMPUTER_TOKEN: ${COMPUTER_TOKEN:-openbot-dev-computer-token}
+      # The secret every caller must present. The container refuses to start without it, and there
+      # is no default: see the server's above. `scripts/start.sh` writes one to `.env` on its first
+      # run, so a plain `docker compose up -d` afterwards hands the container the same one.
+      COMPUTER_TOKEN: ${COMPUTER_TOKEN:-}
       # Where the computer listens. Said here because the image's own PORT is the server's.
       PORT: "4100"
       # Headed by default: full Chromium on the container's own X server, behind the same streamed
@@ -517,8 +550,9 @@ services:
       - agent-profiles:/profiles
     # Gives Chromium time to flush its profile after SIGTERM before Docker sends SIGKILL.
     stop_grace_period: 30s
+    # `r.ok`, as the supervisor's below: a computer that answers 500 is not a healthy one.
     healthcheck:
-      test: ["CMD-SHELL", "bun -e \"await fetch('http://localhost:4100/health')\""]
+      test: ["CMD-SHELL", "bun -e \"const r = await fetch('http://127.0.0.1:4100/health'); process.exit(r.ok ? 0 : 1)\""]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -538,15 +572,14 @@ services:
         required: false
     environment:
       PORT: "4300"
-      # Shared with the API server. The Bot-level verb set is the boundary; this token keeps other
-      # services on the network from calling those verbs.
-      # Defaulted for the same reason as agent-computer's above: so `docker compose up -d` by hand
-      # configures the same stack scripts/start.sh does, rather than a silently unauthenticated one.
-      SUPERVISOR_TOKEN: ${SUPERVISOR_TOKEN:-openbot-dev-supervisor-token}
+      # Shared with the API server. The Bot-level verb set is the boundary; this token keeps anything
+      # else that reaches the port from calling those verbs. No default, as for the server above:
+      # the supervisor refuses to start without one rather than run with a published one.
+      SUPERVISOR_TOKEN: ${SUPERVISOR_TOKEN:-}
       # Never handed to a computer as it is. Each computer this creates is given a token of its own,
       # derived from this and whose computer it is, and the server derives the same one to call it
       # (shared/computer-token.ts), so a Bot that reads its own computer's token opens no other.
-      COMPUTER_TOKEN: ${COMPUTER_TOKEN:-openbot-dev-computer-token}
+      COMPUTER_TOKEN: ${COMPUTER_TOKEN:-}
       # Forwarded into every per-Bot computer the supervisor creates. Headed, as above.
       COMPUTER_BROWSER_MODE: ${COMPUTER_BROWSER_MODE:-headed}
       # The same image the shared computer above runs. The supervisor starts each computer it makes
@@ -593,11 +626,21 @@ services:
     security_opt:
       # The engine socket carries an SELinux label this container is not allowed to read.
       - label=disable
+    # `r.ok`, so a supervisor that answers 500 is unhealthy rather than healthy for having answered.
+    # The cadence is the base one; `docker-compose.healthchecks.yml` checks once a minute after
+    # start on an engine that can (see that file).
     healthcheck:
-      test: ["CMD-SHELL", "bun -e \"await fetch('http://localhost:4300/health')\""]
+      test: ["CMD-SHELL", "bun -e \"const r = await fetch('http://127.0.0.1:4300/health'); process.exit(r.ok ? 0 : 1)\""]
       interval: 10s
       timeout: 5s
       retries: 5
+    # ON `control` ONLY, beside the one service that calls it. This process holds the Docker socket,
+    # and every computer is on `default`, the shared one and every per-Bot one the supervisor makes
+    # there (COMPUTER_NETWORK), each running whatever a Bot's shell asks. On `default` a Bot could
+    # open `supervisor:4300` and try the token; here it has no route to it. The published port above
+    # is for a server on the host, on loopback.
+    networks:
+      - control
 
   # The harness somebody picked during setup, whichever one it is.
   #
@@ -856,8 +899,11 @@ services:
 networks:
   # The database and the services that reach it by name. Nothing a Bot can reach is on it.
   #
-  # `server` is on both this and `default`, which is the one place the two are meant to meet.
+  # `server` is on this, `default` and `control`, the one place the three are meant to meet.
   data:
+  # The supervisor and the server that calls it, and nothing else: the supervisor holds the Docker
+  # socket, and no computer may reach it.
+  control:
   # Everything else, which is where `default` already put it. Named here only so that adding a
   # service without a `networks:` key keeps landing beside the Bots rather than beside the database.
   default:
