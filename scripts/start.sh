@@ -296,17 +296,40 @@ require_free_or_ours() {
   exit 1
 }
 
+# Why the server refused to start, or nothing while it has not. It writes its sentence to
+# .openbot/refusal as it exits 78; on Linux that folder is this user's and the server's container
+# runs as another, so it may not be able to. Then the shell it runs in (docker-compose.yml) says it
+# refused, in the log, on the line after the server's own sentence.
+REFUSED_LINE="The server refused to start (exit 78)"
+REFUSAL_FILE="$ROOT/.openbot/refusal"
+server_refusal() {
+  if [ -s "${REFUSAL_FILE:-}" ]; then
+    cat "$REFUSAL_FILE"
+    return
+  fi
+  # The last line only: a server started again after a refusal has written more since.
+  local last
+  last="$(docker compose logs --no-log-prefix --tail 2 server 2>/dev/null || true)"
+  case "${last##*$'\n'}" in
+    *"$REFUSED_LINE"*) printf '%s\n' "${last%%$'\n'*}" ;;
+  esac
+}
+
 # As wait_for, but satisfied only by OpenBot answering, not by anything answering.
 wait_for_openbot() {
   local port="$1" name="$2" tries="${3:-40}"
   for _ in $(seq 1 "$tries"); do
     identifies_as_openbot "$port" "$name" && { green "  $name ready"; return 0; }
-    # A server that refuses to start says why in this file and will not answer, so waiting out the
-    # tries would only hide the reason behind "never answered".
-    if [ "$name" = server ] && [ -s "${REFUSAL_FILE:-}" ]; then
-      red "  The server refused to start: $(cat "$REFUSAL_FILE")"
-      red "  Change that setting, then run this script again. Log: docker compose logs server"
-      exit 1
+    # A server that refuses to start will not answer, so waiting out the tries would only hide the
+    # reason behind "never answered".
+    if [ "$name" = server ]; then
+      local refused
+      refused="$(server_refusal)"
+      if [ -n "$refused" ]; then
+        red "  The server refused to start: $refused"
+        red "  Change that setting, then run this script again. Log: docker compose logs server"
+        exit 1
+      fi
     fi
     sleep 1
   done
@@ -620,8 +643,7 @@ fi
 # A server that refused to start last time writes why to .openbot/refusal and waits before trying
 # again (docker-compose.yml). Started again now, with whatever was changed since, and the old
 # sentence taken away so that only this start's refusal is read below.
-REFUSAL_FILE="$ROOT/.openbot/refusal"
-if [ -s "$REFUSAL_FILE" ]; then
+if [ -s "$REFUSAL_FILE" ] || [ -n "$(server_refusal)" ]; then
   info "  the server refused to start last time, so it is made again with the settings as they are now"
   RECREATE=(--force-recreate)
 fi

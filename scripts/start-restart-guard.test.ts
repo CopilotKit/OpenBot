@@ -193,6 +193,7 @@ for port in ${unavailableHealthPorts.join(" ")}; do
   if [[ "$args" == *"http://localhost:$port/health"* || "$args" == *"http://127.0.0.1:$port/health"* ]]; then exit 7; fi
 done
 if [[ "$args" == *"/api/copilotkit/info"* ]] && [ -n "\${TEST_SERVER_REFUSES:-}" ] && [ -f .openbot/refusal ]; then exit 7; fi
+if [[ "$args" == *"/api/copilotkit/info"* ]] && [ -f "$DOCKER_LOG.server-up" ]; then exit 7; fi
 if [[ "$args" == *"/api/copilotkit/info"* ]]; then
   printf '{"licenseStatus":"valid","mode":"test","agents":{"analyst":{}}}'
   exit 0
@@ -230,6 +231,10 @@ if [[ "$args" == *"compose up -d --build"* ]]; then printf 'supervisor=%s comput
 if [[ "$args" == *"compose up -d --build"* ]]; then printf '%s' "\${COMPOSE_FILE-unset}" > "$DOCKER_LOG.compose-file"; fi
 # A server that refuses to start writes why, as the real one does through its mount.
 if [[ "$args" == *"up -d --no-deps"*"server"* ]] && [ -n "\${TEST_SERVER_REFUSES:-}" ]; then printf 'No licence.\\n' > .openbot/refusal; fi
+# Or one that cannot write that file, as on Linux where the folder is another user's: the shell it
+# runs in says so in the log, after the server's own sentence.
+if [[ "$args" == *"up -d --no-deps"*"server"* ]] && [ -n "\${TEST_SERVER_REFUSES_IN_LOG:-}" ]; then touch "$DOCKER_LOG.server-up"; fi
+if [[ "$args" == *"compose logs --no-log-prefix --tail 2 server"* ]] && [ -f "$DOCKER_LOG.server-up" ]; then printf 'No licence, said in the log.\\nThe server refused to start (exit 78), for the reason above.\\n'; fi
 # The settings the server's container would be created with, kept for the test to read.
 if [[ "$args" == *"up -d --no-deps"*"server"* ]]; then cp "$OPENBOT_SERVER_ENV_FILE" "$SERVER_ENVIRONMENT"; fi
 # What docker-compose.yml would read for the server's way to the Intelligence gateway, kept too.
@@ -837,6 +842,17 @@ describe("start.sh and a server that refuses to start", () => {
     });
     expect(result.exitCode).toBe(1);
     expect(result.stdout).toContain("The server refused to start: No licence.");
+    expect(result.stdout).not.toContain("never answered as OpenBot");
+  });
+
+  test("reads it from the log where the server could not write the file", async () => {
+    const result = await runStart({
+      processEnvironment: { TEST_SERVER_REFUSES_IN_LOG: "1" },
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain(
+      "The server refused to start: No licence, said in the log.",
+    );
     expect(result.stdout).not.toContain("never answered as OpenBot");
   });
 
