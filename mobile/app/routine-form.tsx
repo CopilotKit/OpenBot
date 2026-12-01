@@ -143,9 +143,9 @@ export default function RoutineForm() {
   }
 
   return (
-    <Screen fade={false}>
+    <Screen>
       <SheetTitle title={editing ? "Edit routine" : "New routine"} />
-      <ScrollScreen className="gap-5" fade={false}>
+      <ScrollScreen className="gap-5">
         <Notice message={error || bots.error || routines.error} />
         {editing ? null : (
           <View className="gap-2">

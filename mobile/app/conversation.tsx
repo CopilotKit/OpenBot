@@ -1,4 +1,5 @@
 import * as Crypto from "expo-crypto";
+import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import * as Notifications from "expo-notifications";
 import {
   Redirect,
@@ -9,6 +10,7 @@ import {
 } from "expo-router";
 import { Button } from "heroui-native/button";
 import {
+  type ReactNode,
   type RefObject,
   useCallback,
   useEffect,
@@ -16,7 +18,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { AppState, FlatList, Pressable, View } from "react-native";
+import { AppState, FlatList, Platform, Pressable, View } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, {
   FadeOut,
@@ -97,6 +99,11 @@ import {
 } from "../src/live-run";
 import { conversationOf, showConversation } from "../src/on-screen";
 import { measure, useOrbFlight, type ViewHandle } from "../src/orb-flight";
+import {
+  HidingHeader,
+  useHeaderHeight,
+  useHidingHeader,
+} from "../src/hiding-header";
 import { connectAiRouteFor } from "../src/setup";
 import { useLoad } from "../src/use-load";
 import { watchConversationLive } from "../src/watch-conversation";
@@ -174,6 +181,9 @@ export default function ConversationScreen() {
   // The orb an empty conversation opens with, and its place in the header: the first message flies it up.
   const introOrb = useRef<ViewHandle>(null);
   const headerOrb = useRef<ViewHandle>(null);
+  // The header slides away while the person scrolls down through the conversation, and back as they scroll up.
+  const header = useHidingHeader();
+  const headerHeight = useHeaderHeight();
   const fly = useOrbFlight();
   // What goes with the next message: files, held by the server as they are picked, and the model it runs on.
   const chatFiles = useChatFiles(channelId ?? "");
@@ -606,6 +616,7 @@ export default function ConversationScreen() {
       } else setRevealed(true);
     }
     setSending(pendingText);
+    header.show();
     // What they send shows at once, wherever they had scrolled to: the newest end is offset 0.
     list.current?.scrollToOffset({ offset: 0, animated: true });
     setError("");
@@ -645,33 +656,11 @@ export default function ConversationScreen() {
 
   return (
     <Screen>
+      {/* The app draws this screen's header, so it can step aside while the person reads (src/hiding-header.tsx). */}
       <Stack.Screen
         options={{
-          // Who the conversation is with, as iMessage heads one: their orbs, and their names under them.
           title: conversation?.name ?? current?.name ?? "",
-          headerTitleAlign: "center",
-          headerTitle: () =>
-            botsHere.length ? (
-              <ConversationHeading
-                onPress={() =>
-                  isGroup
-                    ? router.push({
-                        pathname: "/conversation-info",
-                        params: { channelId },
-                      })
-                    : router.push({
-                        pathname: "/bot",
-                        params: { botId: agentId },
-                      })
-                }
-                bots={botsHere}
-                current={agentId}
-                working={working}
-                conversationName={conversation?.name}
-                revealed={revealed}
-                orbRef={headerOrb}
-              />
-            ) : null,
+          headerShown: false,
         }}
       />
       {/*
@@ -690,6 +679,9 @@ export default function ConversationScreen() {
               keyExtractor={(item) => item.key}
               keyboardDismissMode="interactive"
               keyboardShouldPersistTaps="handled"
+              {...header.scroll}
+              // Drawn at the top of an inverted list: room for the header over the oldest message.
+              ListFooterComponent={<View style={{ height: headerHeight }} />}
               // Drawn bottom up, so a long conversation opens at its newest message; a short one is pushed to the top
               // rather than hanging at the bottom over an empty page.
               contentContainerClassName="grow justify-end gap-5 px-4 py-5"
@@ -769,6 +761,7 @@ export default function ConversationScreen() {
               pointerEvents="none"
               exiting={FadeOut.duration(180)}
               className="absolute inset-0 items-center justify-center gap-4 px-10"
+              style={{ paddingTop: headerHeight }}
             >
               <View className="flex-row">
                 <View
@@ -856,7 +849,55 @@ export default function ConversationScreen() {
           </View>
         </KeyboardBar>
       </Animated.View>
+      <HidingHeader shown={header.shown}>
+        {botsHere.length ? (
+          <ConversationHeading
+            onPress={() =>
+              isGroup
+                ? router.push({
+                    pathname: "/conversation-info",
+                    params: { channelId },
+                  })
+                : router.push({
+                    pathname: "/bot",
+                    params: { botId: agentId },
+                  })
+            }
+            bots={botsHere}
+            current={agentId}
+            working={working}
+            conversationName={conversation?.name}
+            revealed={revealed}
+            orbRef={headerOrb}
+          />
+        ) : null}
+      </HidingHeader>
     </Screen>
+  );
+}
+
+/** A pill behind the header's names: iOS 26's glass, and the scheme's fill elsewhere. */
+function NamePill({ children }: { children: ReactNode }) {
+  if (Platform.OS === "ios" && isLiquidGlassAvailable())
+    return (
+      <GlassView
+        glassEffectStyle="regular"
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 2,
+          paddingHorizontal: 8,
+          paddingVertical: 3,
+          borderRadius: 999,
+        }}
+      >
+        {children}
+      </GlassView>
+    );
+  return (
+    <View className="flex-row items-center gap-0.5 rounded-full bg-fill px-2 py-[3px]">
+      {children}
+    </View>
   );
 }
 
@@ -1104,7 +1145,7 @@ function ConversationHeading({
       onPress={onPress}
       // Sized to sit inside the bar's own height on iOS, clear of the Dynamic Island: a small orb, a line of
       // name, and a nudge down to the bar's middle.
-      className="items-center pt-1 active:opacity-60"
+      className="items-center active:opacity-60"
     >
       <Animated.View style={orbs} className="flex-row">
         {bots.slice(0, 4).map((bot, index) => (
@@ -1123,14 +1164,17 @@ function ConversationHeading({
           </View>
         ))}
       </Animated.View>
-      <Animated.View style={label} className="flex-row items-center gap-0.5">
-        <Text
-          numberOfLines={1}
-          className="max-w-52 font-medium text-[11px] leading-[14px]"
-        >
-          {names}
-        </Text>
-        <Icon icon={IconChevronRight} size={10} color="accent-muted" />
+      {/* The names on a small pill of the phone's glass, so they read over the page scrolling under them. */}
+      <Animated.View style={label} className="-mt-1">
+        <NamePill>
+          <Text
+            numberOfLines={1}
+            className="max-w-52 font-medium text-[11px] leading-[14px]"
+          >
+            {names}
+          </Text>
+          <Icon icon={IconChevronRight} size={10} color="accent-muted" />
+        </NamePill>
       </Animated.View>
     </Pressable>
   );

@@ -199,10 +199,10 @@ export default function DeleteAccount() {
 
   const said = error || standing.error;
   return (
-    <Screen fade={false}>
+    <Screen>
       <Stack.Screen options={{ title: TITLE }} />
       <SheetTitle title={TITLE} />
-      <ScrollScreen className="gap-0 px-0 pt-3" fade={false}>
+      <ScrollScreen className="gap-0 px-0 pt-3">
         {said ? (
           <View className="px-4 pb-5">
             <Notice
