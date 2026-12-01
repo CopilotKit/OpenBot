@@ -28748,6 +28748,8 @@ components:
 
         Consent. The person is asked once for each app in each organization they sign it in to, and not again for scopes they already allowed it there.
 
+        OpenBot's own apps ask for two scopes: `openbot` and `offline_access`. `openbot` is every other scope here, decided as each request is made, so a sign-in also gets scopes added after it was made, and the address the person's browser is sent to stays short. A server that does not list `openbot` in its metadata's `scopes_supported` is asked for every scope it lists instead. A server that lists `openbot` allows a token of OpenBot's own apps every scope, whatever scopes it was granted, so a sign-in made before `openbot` also gets the scopes added after it. A token of any other app is allowed exactly the scopes it was granted.
+
         An install for one person on one computer has no sign-in, so it has no OAuth: there is nobody to authorize an app as.
       flows:
         authorizationCode:
@@ -28755,6 +28757,7 @@ components:
           tokenUrl: /api/auth/oauth2/token
           refreshUrl: /api/auth/oauth2/token
           scopes:
+            openbot: Everything the signed-in person can do through OpenBot's own apps, every other scope here, including ones added later, decided as each request is made. Only OpenBot's own apps (`openbot-desktop-oauth`, `openbot-mobile`, `openbot-cli`) may use it; for any other app it allows nothing.
             conversations:read: Read the signed-in person's conversations, and watch a Bot's runs in them.
             conversations:write: Start, rename, pin and delete the signed-in person's conversations, and send messages and files in them.
             tasks:read: Read the signed-in person's tasks.

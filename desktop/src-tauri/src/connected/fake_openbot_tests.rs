@@ -75,9 +75,33 @@ pub enum Shape {
     /// Signs in as `Current` does, and its metadata names an `end_session_endpoint` on another
     /// host.
     EndSessionElsewhere,
+    /// Signs in as `Current` does, and lists every scope but `openbot`, as a release from before
+    /// OpenBot's own apps asked for that one scope does.
+    BeforeOpenbotScope,
 }
 
-const SCOPES: [&str; 4] = ["openid", "profile", "offline_access", "openbot"];
+/// Every scope the API names (`appOAuth` in `api/openapi/common.yaml`), read from the spec so the
+/// fake lists as many as the real one: more than ninety, too many to fit in a sign-in address.
+fn api_scopes() -> Vec<&'static str> {
+    const COMMON: &str = include_str!("../../../../api/openapi/common.yaml");
+    COMMON
+        .lines()
+        .skip_while(|line| line.trim() != "scopes:")
+        .skip(1)
+        .take_while(|line| line.starts_with("            "))
+        .filter_map(|line| line.trim().split_once(": ").map(|(name, _)| name))
+        .collect()
+}
+
+/// What the metadata's `scopes_supported` lists at an OpenBot of this shape.
+pub fn listed_scopes(shape: &Shape) -> Vec<String> {
+    let mut scopes = vec!["openid", "profile", "offline_access"];
+    scopes.extend(api_scopes().into_iter().filter(|scope| *scope != "openbot"));
+    if *shape != Shape::BeforeOpenbotScope {
+        scopes.push("openbot");
+    }
+    scopes.into_iter().map(str::to_owned).collect()
+}
 
 /// Where `Shape::EndSession` says a browser ends its session.
 const END_SESSION_PATH: &str = "/api/auth/end-session";
@@ -552,7 +576,7 @@ async fn answer(
                 "authorization_endpoint": format!("{home}/api/auth/oauth2/authorize"),
                 "token_endpoint": format!("{home}/api/auth/oauth2/token"),
                 "revocation_endpoint": format!("{home}/api/auth/oauth2/revoke"),
-                "scopes_supported": SCOPES,
+                "scopes_supported": listed_scopes(&shape),
                 "response_types_supported": ["code"],
                 "grant_types_supported": ["authorization_code", "refresh_token"],
                 "code_challenge_methods_supported": ["S256"],
@@ -591,7 +615,11 @@ async fn answer(
                     "code, S256 and state are required",
                 ));
             }
-            if !get("scope").split(' ').all(|scope| SCOPES.contains(&scope)) {
+            let listed = listed_scopes(&shape);
+            if !get("scope")
+                .split(' ')
+                .all(|scope| listed.iter().any(|known| known == scope))
+            {
                 return Ok(oauth_error("invalid_scope", "unknown scope"));
             }
             // The person, signed in to OpenBot in their browser, answering the consent screen.
@@ -885,7 +913,6 @@ fn token_answer(
             "refresh_token": refresh,
             "token_type": "Bearer",
             "expires_in": 3600,
-            "scope": SCOPES.join(" "),
         }),
     )
 }
@@ -1234,6 +1261,7 @@ enum Person {
 
 #[derive(Default)]
 struct Visit {
+    opened: String,
     asked: HashMap<String, String>,
     tab: String,
     forged: String,
@@ -1278,6 +1306,7 @@ impl Browser {
                 let asked: HashMap<String, String> = address.query_pairs().into_owned().collect();
                 let listener = reqwest::Url::parse(&asked["redirect_uri"]).unwrap();
                 let listener = format!("127.0.0.1:{}", listener.port().unwrap());
+                visit.lock().unwrap().opened = address.to_string();
                 visit.lock().unwrap().asked = asked;
                 let get = |target: &str| {
                     raw_request(
@@ -1315,6 +1344,12 @@ impl Browser {
         if let Some(visit) = self.done.lock().unwrap().take() {
             visit.join().unwrap();
         }
+    }
+
+    /// The authorization address the app opened, whole.
+    pub fn opened(&self) -> String {
+        self.finish();
+        self.visit.lock().unwrap().opened.clone()
     }
 
     /// The authorization request's parameters.
