@@ -492,10 +492,12 @@ fn write_layout_named(
     name: &str,
     into: impl Write,
 ) -> Result<(), String> {
-    let tag = if name.contains('@') {
-        name.to_string()
-    } else {
-        name.rsplit(':').next().unwrap_or("latest").to_string()
+    let tag = match name.split_once('@') {
+        // `ref.name` is a tag, not an image name. The full digest reference stays in
+        // `io.containerd.image.name`; a loader that validates `ref.name` as a tag must
+        // still accept the layout.
+        Some((_, digest)) => digest.replace(':', "-"),
+        None => name.rsplit(':').next().unwrap_or("latest").to_string(),
     };
     let index = serde_json::json!({
         "schemaVersion": 2,

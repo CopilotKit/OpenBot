@@ -343,7 +343,7 @@ fn a_layout_can_keep_the_digest_name_the_cli_uses() {
     );
     assert_eq!(
         laid["manifests"][0]["annotations"]["org.opencontainers.image.ref.name"],
-        name
+        "sha256-53cf744fe2fabf140cee240d2db70d13a4f2d98f1a13c98f58f457f423096917"
     );
 }
 
