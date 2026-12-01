@@ -599,11 +599,15 @@ function Picker({
             ? "w-44 grid-cols-1"
             : rail
               ? twoColumns
-                ? "w-[33rem] grid-cols-[3rem_minmax(0,1fr)_11rem]"
+                ? "w-[33rem] grid-cols-[3rem_minmax(0,1fr)_11rem] max-sm:grid-cols-[3rem_minmax(0,1fr)]"
                 : "w-[21rem] grid-cols-[3rem_minmax(0,1fr)]"
               : twoColumns
-                ? "w-[30rem] grid-cols-[minmax(0,1fr)_11rem]"
+                ? "w-[30rem] grid-cols-[minmax(0,1fr)_11rem] max-sm:grid-cols-1"
                 : "w-72 grid-cols-1",
+          // On a phone the efforts go under the models, so the names keep the popup's width.
+          !effortsOnly &&
+            twoColumns &&
+            "max-sm:grid-rows-[auto_minmax(0,1fr)_auto]",
         )}
         // After a pick, the message box, where the person goes next; otherwise back to the trigger.
         finalFocus={() => {
@@ -765,6 +769,7 @@ function Picker({
                     : cn(
                         rail ? "col-start-3" : "col-start-2",
                         "row-span-2 row-start-1 border-l",
+                        "max-sm:col-span-full max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-3 max-sm:border-t max-sm:border-l-0",
                       ),
                 )}
                 items={group.items}
