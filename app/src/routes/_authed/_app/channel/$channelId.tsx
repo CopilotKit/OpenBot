@@ -233,11 +233,11 @@ function RouteComponent() {
     >
       <div className="flex flex-col">
         <div
-          className="min-h-12 border-b border-border sticky top-0 flex flex-row flex-wrap items-center justify-between px-3 py-2 gap-2"
+          className="min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between px-3 py-2 gap-2"
           data-slot="conversation-header"
         >
           {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <SidebarToggle />
             <motion.div
               animate={{ opacity: 1 }}
@@ -275,7 +275,7 @@ function RouteComponent() {
               {named?.name ?? (channel.error ? "Conversation" : null)}
             </motion.span>
           </div>
-          <div className="flex flex-row gap-1.5">
+          <div className="flex shrink-0 flex-row gap-1.5">
             {task ? (
               <Button
                 aria-label="Task details"
