@@ -1,10 +1,6 @@
 import { compareKeys, sortKey } from "@openbot/shared/artifacts/format";
 import type { CellValue, Column } from "@openbot/shared/artifacts/kinds";
-import {
-  IconArrowDown,
-  IconArrowsSort,
-  IconArrowUp,
-} from "@tabler/icons-react";
+import { IconArrowDown, IconArrowsSort, IconArrowUp } from "@/components/icons";
 import { useState } from "react";
 import { GalleryFrame } from "@/components/gallery/frame";
 import {

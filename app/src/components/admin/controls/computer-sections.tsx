@@ -7,7 +7,7 @@ import {
   IconPlus,
   IconUsersGroup,
   IconWorld,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useEdition } from "@/components/edition/for-a-team";

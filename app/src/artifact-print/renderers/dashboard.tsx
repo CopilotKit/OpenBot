@@ -1,5 +1,5 @@
 import type { DashboardContent, Widget } from "@openbot/shared/artifacts/kinds";
-import { IconFilter } from "@tabler/icons-react";
+import { IconFilter } from "@/components/icons";
 import { Badge, GalleryFrame } from "@/components/gallery/frame";
 import { Card } from "@/components/ui/card";
 import { DASHBOARD_WIDTH } from "../contract";

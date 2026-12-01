@@ -1,4 +1,4 @@
-import { IconLock, IconSparkles } from "@tabler/icons-react";
+import { IconLock, IconSparkles } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import {

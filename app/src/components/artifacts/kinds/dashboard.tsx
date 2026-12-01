@@ -13,7 +13,7 @@ import type {
   DashboardFilter,
   Widget,
 } from "@openbot/shared/artifacts/kinds";
-import { IconFilterOff, IconSearch } from "@tabler/icons-react";
+import { IconFilterOff, IconSearch } from "@/components/icons";
 import { useState } from "react";
 import { GalleryFrame } from "@/components/gallery/frame";
 import { GalleryMarkdown } from "@/components/gallery/markdown";

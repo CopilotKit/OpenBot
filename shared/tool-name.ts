@@ -14,6 +14,7 @@ import {
 } from "./artifacts/tools";
 import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
+import { GENERATE_IMAGE_TOOL } from "./generate-image";
 import {
   DELEGATE_TOOL,
   FOLLOW_UP_TOOL,
@@ -960,6 +961,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Sent a file",
     attempted: "Send a file",
     subject: "path",
+  },
+  [GENERATE_IMAGE_TOOL]: {
+    running: "Making an image",
+    done: "Made an image",
+    attempted: "Make an image",
+    failed: "Didn't make an image",
   },
   computer_run_command: {
     running: "Running a command",

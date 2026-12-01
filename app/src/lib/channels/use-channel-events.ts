@@ -407,7 +407,9 @@ function readAgainWhenLanded(queryClient: QueryClient, query: Query): void {
 function readTasksOfConversation(queryClient: QueryClient, channelId: string) {
   const cache = queryClient.getQueryCache();
   for (const query of cache.findAll({ queryKey: taskKeys.ones })) {
-    const card = query.state.data as BotTask | undefined;
+    const card = query.state.data as BotTask | null | undefined;
+    // A task this OpenBot has no such task for (`taskQueryOptions`) is never asked about again.
+    if (card === null) continue;
     // A task with no conversation that asked for it (a check-in's) is read on any change, as before.
     if (
       card?.originChannelId &&

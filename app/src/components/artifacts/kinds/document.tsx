@@ -5,7 +5,7 @@ import {
   type DocumentDirective,
   splitDocument,
 } from "@openbot/shared/artifacts/kinds";
-import { IconAlertTriangle } from "@tabler/icons-react";
+import { IconAlertTriangle } from "@/components/icons";
 import type { ReactNode } from "react";
 import { MetricsCard, NoticeCard } from "@/components/gallery/cards";
 import { QuoteCard } from "@/components/gallery/quote";

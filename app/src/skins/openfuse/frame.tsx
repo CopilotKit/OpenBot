@@ -7,7 +7,7 @@ import {
   IconSquareCheck,
   IconTable,
   IconTriangleSquareCircle,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useParams, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
@@ -21,6 +21,7 @@ import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
+import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
@@ -147,6 +148,7 @@ export function OpenFuseFrame({ children }: { children: ReactNode }) {
       >
         <ConnectionBanner />
         <MovedAppsBanner />
+        <MovedBotKeysBanner />
         <UpdateBanner />
         <SelfHostBanner />
         {/* Beside the header, the column's own margin moves the window too (`data-desktop-drag`). */}

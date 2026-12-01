@@ -1,4 +1,4 @@
-import { IconPhoto } from "@tabler/icons-react";
+import { IconPhoto } from "@/components/icons";
 import { createContext, useContext } from "react";
 import { cn } from "@/lib/utils";
 import type { PrintAssets } from "../contract";

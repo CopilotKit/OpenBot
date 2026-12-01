@@ -12,7 +12,7 @@ import {
   IconInfoCircle,
   IconQuote,
   IconShieldX,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { Badge, type Tone } from "@/components/gallery/frame";
 import { cn } from "@/lib/utils";
 import { formatChange, formatValue } from "../format";

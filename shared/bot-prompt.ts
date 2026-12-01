@@ -354,9 +354,10 @@ const ARTIFACT_LINES = [
   "has moved on, read it again and make your change on the current version.",
   "",
   "Artifacts look like OpenBot by default: the typed kinds use its colours, type and components for you,",
-  "and a page is built with shadcn components on Tailwind, the Figtree font and Tabler icons. When the",
-  "person asks for another look, a brand, a library or a framework, use theirs instead: a theme on a",
-  "typed kind, or a page built with what they named.",
+  "and a page is built with shadcn components on Tailwind, the Figtree font and OpenBot's own icons",
+  "(IconCheck, IconPlus and the rest, imported from @openbot/ui like the components). When the person",
+  "asks for another look, a brand, a library or a framework, use theirs instead: a theme on a typed",
+  "kind, or a page built with what they named.",
 ];
 
 /** A real file only when the person asks for one, with or without a computer to build it on. */

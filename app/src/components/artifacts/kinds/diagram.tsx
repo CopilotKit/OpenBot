@@ -1,5 +1,5 @@
 import type { DiagramContent } from "@openbot/shared/artifacts/kinds";
-import { IconAlertTriangle } from "@tabler/icons-react";
+import { IconAlertTriangle } from "@/components/icons";
 import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { sanitizeMermaidSvg, sanitizeSvg } from "./sanitize";

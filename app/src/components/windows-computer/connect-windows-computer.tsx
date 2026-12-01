@@ -1,6 +1,6 @@
-import { IconDeviceDesktop, IconPlugConnected } from "@tabler/icons-react";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
+import { IconDeviceDesktop, IconPlugConnected } from "@/components/icons";
 import { PageEmpty } from "@/components/layout/page-shell";
 import { copyText } from "@/components/settings/linked-accounts";
 import { Button } from "@/components/ui/button";

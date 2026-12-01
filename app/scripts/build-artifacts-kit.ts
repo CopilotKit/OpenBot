@@ -20,16 +20,18 @@ import { build, type Plugin } from "esbuild";
  * A Bot's page (an artifact of kind `page`) is compiled on the server into one self-contained HTML
  * file that runs in a sandboxed frame with no network. By default it draws with OpenBot's own design
  * system, so the compiler needs that design system as files it can bundle from, with no
- * node_modules of the app's: the primitives in app/src/components/ui as an ESM package, React, the
- * Tabler icons, the tokens, the Tailwind input stylesheet that maps them, Tailwind's own stylesheets,
- * and the bridge's in-page runtime. This writes that kit, by default to app/dist-artifacts-kit/:
+ * node_modules of the app's: the primitives in app/src/components/ui as an ESM package with the app's
+ * own icons beside them (app/src/components/icons, the design system's one icon set), React, the
+ * tokens, the Tailwind input stylesheet that maps them, Tailwind's own stylesheets, and the bridge's
+ * in-page runtime. A page draws the same icon the app does, by the same name (`IconCheck` from
+ * `@openbot/ui`), and never names the set the glyphs come from. This writes that kit, by default to app/dist-artifacts-kit/:
  *
  *   kit.json                      { kit: 1, provided: { <package>: <exact version> } }
  *   theme.css                     Tailwind input: tokens, the app's @theme mapping and base rules, Figtree
  *   tokens.css                    the generated tokens (app/src/lib/artifacts/tokens.css)
  *   tailwindcss/                  index.css, theme.css, preflight.css, utilities.css
  *   runtime.js                    the bridge's in-page runtime, a minified IIFE
- *   node_modules/                 react, react-dom, scheduler, @tabler/icons-react, @openbot/ui
+ *   node_modules/                 react, react-dom, scheduler, @openbot/ui (its icons included)
  *
  * `--out <dir>` writes it elsewhere. `--allow-missing-runtime` builds a kit without runtime.js when
  * the bridge's runtime source is not there yet; without it, a missing runtime fails the build.
@@ -62,7 +64,6 @@ const EXTERNAL = [
   "react/jsx-dev-runtime",
   "react-dom",
   "react-dom/client",
-  "@tabler/icons-react",
 ];
 
 /** The packages a primitive may import for it to go into @openbot/ui. */
@@ -73,11 +74,16 @@ const ALLOWED_PACKAGES = [
   "class-variance-authority",
   "clsx",
   "tailwind-merge",
-  "@tabler/icons-react",
+  // The glyphs the app's icons module draws, bundled into @openbot/ui: only the ones it names.
+  "@hugeicons/react",
+  "@hugeicons/core-free-icons",
 ];
 
+/** The app's icons module, which @openbot/ui carries as its own (`icons.js`). */
+const iconsFile = join(appDir, "src/components/icons/index.tsx");
+
 /** The real packages copied into the kit's node_modules, besides @openbot/ui. */
-const COPIED = ["react", "react-dom", "scheduler", "@tabler/icons-react"];
+const COPIED = ["react", "react-dom", "scheduler"];
 
 const PRODUCTION = { "process.env.NODE_ENV": '"production"' };
 
@@ -158,7 +164,12 @@ function choosePrimitives() {
     const own: string[] = [];
     const outside: string[] = [];
     for (const path of imports) {
-      if (path === "@/lib/utils" || allowedPackage(path)) continue;
+      if (
+        path === "@/lib/utils" ||
+        path === "@/components/icons" ||
+        allowedPackage(path)
+      )
+        continue;
       const sibling = /^@\/components\/ui\/(.+)$/.exec(path)?.[1];
       if (sibling) own.push(sibling);
       else outside.push(path);
@@ -193,7 +204,7 @@ function primitiveFile(name: string) {
 const externalsFromCommonJs: Plugin = {
   name: "externals-from-commonjs",
   setup(pluginBuild) {
-    const filter = /^(react|react-dom|@tabler\/icons-react)(\/.*)?$/;
+    const filter = /^(react|react-dom)(\/.*)?$/;
     pluginBuild.onResolve({ filter }, (resolveArgs) =>
       resolveArgs.kind === "require-call"
         ? { path: resolveArgs.path, namespace: "external-as-esm" }
@@ -289,6 +300,27 @@ const syncExternalStoreAsEsm: Plugin = {
   },
 };
 
+/**
+ * Each of the app's icons is one `defineIcon(...)` call, which makes a component and nothing else.
+ * Marked `@__PURE__` in what @openbot/ui ships, a page's bundler leaves out every icon the page
+ * doesn't draw, so a page that draws one icon carries that one glyph and not the whole set (a
+ * primitive's own icon, Dialog's close, included).
+ */
+const iconsArePure: Plugin = {
+  name: "icons-are-pure",
+  setup(pluginBuild) {
+    pluginBuild.onLoad({ filter: /components\/icons\/index\.tsx$/ }, (args) => {
+      const source = readFileSync(args.path, "utf8");
+      const marked = source.replace(
+        /=(\s*)defineIcon\(/g,
+        "=$1/* @__PURE__ */ defineIcon(",
+      );
+      if (marked === source) fail(`${args.path} defines no icon`);
+      return { contents: marked, loader: "tsx" };
+    });
+  },
+};
+
 /** Every name each primitive exports, failing when two export the same name. */
 async function exportedNames(files: string[]) {
   const result = await build({
@@ -322,7 +354,7 @@ async function buildUi(version: string) {
   if (!included.includes("button") || !included.includes("card"))
     fail("Button and Card must be in @openbot/ui");
   const files = included.map(primitiveFile);
-  const names = await exportedNames([...files, utilsFile]);
+  const names = await exportedNames([...files, utilsFile, iconsFile]);
 
   const dir = join(outDir, "node_modules/@openbot/ui");
   mkdirSync(dir, { recursive: true });
@@ -336,6 +368,7 @@ async function buildUi(version: string) {
   const entryPoints = Object.fromEntries([
     ...included.map((name) => [name, primitiveFile(name)]),
     ["utils", utilsFile],
+    ["icons", iconsFile],
   ]);
   const result = await build({
     entryPoints,
@@ -354,7 +387,7 @@ async function buildUi(version: string) {
     jsxDev: false,
     legalComments: "inline",
     metafile: true,
-    plugins: [syncExternalStoreAsEsm, externalsFromCommonJs],
+    plugins: [syncExternalStoreAsEsm, externalsFromCommonJs, iconsArePure],
     // Paths in the bundle's comments start at the repository, not at whoever built it.
     absWorkingDir: repoRoot,
     logLevel: "warning",
@@ -367,7 +400,7 @@ async function buildUi(version: string) {
     fail(`@openbot/ui lost exports in bundling: ${lost.join(", ")}`);
   writeFileSync(
     join(dir, "index.js"),
-    `${[...included, "utils"].map((name) => `export * from "./${name}.js";`).join("\n")}\n`,
+    `${[...included, "utils", "icons"].map((name) => `export * from "./${name}.js";`).join("\n")}\n`,
   );
 
   writeFileSync(

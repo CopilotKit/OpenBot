@@ -20,7 +20,7 @@ import { scheme, TOKENS } from "../../tokens/src/scheme";
  * The artifacts kit: what a Bot's page is compiled against (app/scripts/build-artifacts-kit.ts).
  *
  * A page runs in a sandboxed frame with no network and none of the app's files, so everything it
- * draws with comes from the kit: OpenBot's primitives as `@openbot/ui`, one React, the Tabler icons,
+ * draws with comes from the kit: OpenBot's primitives as `@openbot/ui` with the app's own icons, one React,
  * the tokens, and the Tailwind stylesheet that maps them. These build a real kit into a temporary
  * directory with the real script, and then use it the way the page compiler does: esbuild bundles a
  * page from the kit's node_modules alone, and Tailwind compiles its classes from the kit's
@@ -132,8 +132,7 @@ async function kitStylesheet(classes: string[]) {
 }
 
 const PAGE = `
-import { IconCheck } from "@tabler/icons-react";
-import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@openbot/ui";
+import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, IconCheck } from "@openbot/ui";
 import { createRoot } from "react-dom/client";
 
 function Page() {
@@ -174,7 +173,6 @@ describe("the artifacts kit", () => {
     expect(kitJson.provided).toEqual(found);
     expect(Object.keys(found).sort()).toEqual([
       "@openbot/ui",
-      "@tabler/icons-react",
       "react",
       "react-dom",
       "scheduler",
@@ -221,10 +219,14 @@ describe("the artifacts kit", () => {
     );
     const js = files.map((file) => readFileSync(join(ui, file), "utf8"));
     const all = js.join("\n");
-    // React, React DOM and the icons are bare imports the page's bundle resolves to the kit's copy.
+    // React and React DOM are bare imports the page's bundle resolves to the kit's copy. The icons
+    // are the app's own, inside it (icons.js), with no icon set for a page to import around them.
     expect(all).toMatch(/^import .* from "react";$/m);
     expect(all).toMatch(/^import .* from "react\/jsx-runtime";$/m);
-    expect(all).toMatch(/^import .* from "@tabler\/icons-react";$/m);
+    expect(all).not.toMatch(/from "@(tabler|hugeicons)\//);
+    expect(read("node_modules/@openbot/ui/index.js")).toContain(
+      'export * from "./icons.js";',
+    );
     // No copy of React or React DOM is inside it, no require an ES module can't make, and no
     // CommonJS wrapper whose call at load would have to be kept by every page that reaches it.
     for (const inside of [
@@ -254,7 +256,7 @@ describe("the artifacts kit", () => {
       metafile: true,
       format: "esm",
       outdir: join(scratch, "exports"),
-      external: ["react", "react-dom", "@tabler/icons-react"],
+      external: ["react", "react-dom"],
       logLevel: "silent",
     });
     const exported = Object.values(result.metafile.outputs)[0]?.exports ?? [];
@@ -286,6 +288,10 @@ describe("the artifacts kit", () => {
       "Tooltip",
       "cn",
       "toast",
+      // The app's icons, by the names its screens use.
+      "IconCheck",
+      "IconPlus",
+      "IconLayoutDashboard",
     ]) {
       expect(exported).toContain(name);
     }
@@ -410,13 +416,13 @@ describe("the artifacts kit", () => {
     expect(inputs.some((input) => input.includes("development"))).toBe(false);
     // React's own `Children` export, defined once in the whole bundle.
     expect(code.split("exports.Children = ").length - 1).toBe(1);
-    // The one icon the page uses, not all of Tabler.
-    const icons = used.filter((input) =>
-      /@tabler\/icons-react\/dist\/esm\/icons\//.test(input),
-    );
-    expect(icons.map((input) => input.split("/").pop())).toEqual([
-      "IconCheck.mjs",
-    ]);
+    // The one icon the page uses, not the app's whole set.
+    expect(
+      used.some((input) => input.includes("node_modules/@openbot/ui/")),
+    ).toBe(true);
+    expect(code).toContain('"check"');
+    for (const other of ['"trash"', '"brand-github"', '"layout-dashboard"'])
+      expect(`${other}: ${code.includes(other)}`).toBe(`${other}: false`);
   });
 
   /*
@@ -430,7 +436,7 @@ describe("the artifacts kit", () => {
    * file instead, which a page's bundler could not shake, cost 353 KB for Button alone.
    */
   test("a page pays only for the primitives it imports", async () => {
-    const external = ["react", "react-dom", "@tabler/icons-react"];
+    const external = ["react", "react-dom"];
     const define = { "process.env.NODE_ENV": '"production"' };
     const fromKit = async (imports: string) => {
       const dir = join(scratch, `size-${crypto.randomUUID()}`);

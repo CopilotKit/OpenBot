@@ -10,7 +10,7 @@ import {
   IconMinimize,
   IconNotes,
   IconPresentation,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import {
   type KeyboardEvent,
   type ReactNode,

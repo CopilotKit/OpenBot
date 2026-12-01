@@ -19,8 +19,8 @@ import {
   IconUsersGroup,
   IconWorld,
   IconX,
-  type TablerIcon,
-} from "@tabler/icons-react";
+  type Icon,
+} from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useState } from "react";
@@ -395,7 +395,7 @@ export function ArtifactVersionsCard({
 
 const AUDIENCE: Record<
   string,
-  { icon: TablerIcon; title: string; description: string }
+  { icon: Icon; title: string; description: string }
 > = {
   private: {
     icon: IconLock,
@@ -416,7 +416,7 @@ const AUDIENCE: Record<
 
 const PERSON: Record<
   ArtifactShareEntry["kind"],
-  { icon: TablerIcon; description?: string }
+  { icon: Icon; description?: string }
 > = {
   member: { icon: IconUser },
   team: { icon: IconUsersGroup, description: "Team" },
@@ -553,7 +553,7 @@ export function ArtifactExportCard({
  * The colors mean what they mean everywhere: muted for what is ordinary (the Bot reads it again; the
  * person said no), warning for what did not work, destructive for what was not allowed.
  */
-const NOTICE: Record<ArtifactNoticeTone, { icon: TablerIcon; tone: string }> = {
+const NOTICE: Record<ArtifactNoticeTone, { icon: Icon; tone: string }> = {
   reread: { icon: IconRefresh, tone: "text-muted-foreground" },
   declined: { icon: IconX, tone: "text-muted-foreground" },
   failed: { icon: IconAlertTriangle, tone: "text-warning" },

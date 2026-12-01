@@ -6,7 +6,7 @@ import {
   IconPhotoOff,
   IconQuote,
   IconX,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import type { ReactNode } from "react";
 import { GalleryMarkdown } from "@/components/gallery/markdown";
 import { byPosition } from "@/components/gallery/positions";
