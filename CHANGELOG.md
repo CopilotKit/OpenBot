@@ -104,6 +104,14 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **The web app turns on Trusted Types** (`require-trusted-types-for 'script'`), so the browser
   refuses to put script into the page except through OpenBot's own policies.
 
+**Conversations.**
+
+- **A long conversation opens at its newest message.** Opened again, it could show its history
+  partway up, with the scroll-to-end button showing, when its newest turn arrived a moment after
+  the rest: a read of its history a moment behind, or a turn asked from another device while it was
+  closed. That turn was taken for one just sent and lifted to the top of the view, its answer below
+  the fold. Only a message sent in the open conversation is lifted now.
+
 ## 1.2.4
 
 **Before upgrading.**
