@@ -50,6 +50,7 @@ export function Rows({
  */
 export function Row({
   icon,
+  leading,
   title,
   description,
   trailing,
@@ -60,6 +61,8 @@ export function Row({
   accessibilityLabel,
 }: {
   icon?: TablerIcon;
+  /** What leads the row when it isn't one of the app's glyphs: a provider's own mark. */
+  leading?: ReactNode;
   title: string;
   description?: string;
   /** A line under the description, in the color of what failed: "Last run failed". */
@@ -73,7 +76,9 @@ export function Row({
 }) {
   const content = (
     <View className="min-h-14 flex-row items-center gap-3 px-3 py-2.5">
-      {icon ? (
+      {leading ? (
+        <View className="size-8 items-center justify-center">{leading}</View>
+      ) : icon ? (
         <View className="size-8 items-center justify-center rounded-md border border-border bg-background">
           <Icon
             icon={icon}

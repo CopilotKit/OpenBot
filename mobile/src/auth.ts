@@ -284,6 +284,18 @@ const snapshot = () => state;
  * Sign in to OpenBot in the system browser's sign-in session. Resolves false when the person closed the browser, and
  * throws a {@link SignInError} in the person's words when the sign-in was refused or didn't finish.
  */
+/**
+ * The browser sign-in opens in: on iOS a private one (`preferEphemeralSession`), which keeps no cookies from Safari
+ * and none after it closes. So signing in always asks who is signing in, at CopilotKit's sign-in page, and signing
+ * out of the app is signing out: a browser that remembered the last person handed their sign-in straight back, so
+ * Sign in after Sign out signed the same person in again without asking. Android's browser has no private session
+ * to ask for (expo-web-browser's option is iOS's); there the browser's own sign-in is kept as before.
+ */
+const SIGN_IN_BROWSER = {
+  ...BROWSER_OPTIONS,
+  preferEphemeralSession: true,
+} as const;
+
 export async function signIn(
   options: { fresh?: boolean } = {},
 ): Promise<boolean> {
@@ -306,7 +318,7 @@ export async function signIn(
       ...(options.fresh ? { fresh: true } : {}),
     }),
     REDIRECT_URI,
-    BROWSER_OPTIONS,
+    SIGN_IN_BROWSER,
   );
   if (result.type !== "success") return false;
   const code = readCallback(result.url, {
