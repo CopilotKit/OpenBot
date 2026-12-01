@@ -308,8 +308,11 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
     .filter(({ items }) => items.length > 0);
 
   return (
+    // No entrance and no backdrop fade: the command menu is opened from the keyboard many times a
+    // day, and anything that eases in on a shortcut reads as the app being slow.
     <DialogContent
-      className="top-[12svh] max-h-[76svh] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl"
+      className="top-[12svh] max-h-[76svh] translate-y-0 gap-0 overflow-hidden p-0 transition-none sm:max-w-xl"
+      overlayClassName="transition-none"
       finalFocus={() => !navigated.current}
       showCloseButton={false}
     >
