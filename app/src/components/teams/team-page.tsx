@@ -881,7 +881,7 @@ function DeleteDialog({
  */
 export function TeamDetailPage({
   teamId,
-  shell = "app",
+  shell = "settings",
 }: {
   teamId: string;
   shell?: TeamsShell;
