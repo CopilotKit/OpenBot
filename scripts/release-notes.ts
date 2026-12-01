@@ -111,7 +111,8 @@ export function parseGroups(text: string): {
 /** What a pull request's description says for the release notes. */
 export function parseNote(body: string | null | undefined): Note {
   const section = noteSection(body);
-  if (section === undefined || section.trim() === "") return { kind: "missing" };
+  if (section === undefined || section.trim() === "")
+    return { kind: "missing" };
   const text = section.trim();
   const { groups, problems } = parseGroups(text);
   if (groups.length === 0 && NONE.test(text)) return { kind: "none" };

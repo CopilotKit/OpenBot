@@ -15,8 +15,8 @@
  *   with any test that names one of them, in `tests (changed files)`; `format, lint, types` still
  *   runs, since it formats, lints and type checks the tests. A test file that drives a real browser
  *   runs in one there.
- * - Docs only. Nothing runs but the tests that name a changed document (the release tests that read
- *   CHANGELOG.md, for example).
+ * - Docs only. Nothing runs but the tests that name a changed document. CHANGELOG.md runs nothing at
+ *   all, not even the tests that name it.
  * - A release PR: labelled `release`, from this repository's `release/publish/v*` branch, changing
  *   only the release files, each version file only by its version (scripts/release-ci-gate.ts says
  *   which). Only the checks the release gate itself re-runs on such a commit run: `format, lint,
@@ -25,8 +25,12 @@
  * main's own run of a commit the merge queue merged runs none of CI's checks again: the queue's run
  * tested that very commit, so it skips them and names that run (decideMainPush), keeping only the
  * jobs that write a cache the push changed the key of. A push the queue did not test (an admin's
- * merge, a direct push) runs everything. So does every other event (a merge group, the release's own
- * call of CI, a schedule), and a pull request labelled `full-ci`.
+ * merge, a direct push) runs everything. So does a merge group (decideMergeGroup), unless all it
+ * changes is CHANGELOG.md, every other event (the release's own call of CI, a schedule), and a pull
+ * request labelled `full-ci`.
+ *
+ * CHANGELOG.md is never a reason to run anything (isIgnored): the release writes it, and a change
+ * to it is left out of every decision above.
  *
  * Usage, from the root of a checkout with the history (fetch-depth 0):
  *
@@ -58,6 +62,15 @@ const matcher = (...patterns: string[]) => {
   const globs = patterns.map((pattern) => new Bun.Glob(pattern));
   return (path: string) => globs.some((glob) => glob.match(path));
 };
+
+/**
+ * What CI never reacts to. CHANGELOG.md is written by the release from the notes in pull requests'
+ * descriptions (scripts/release-notes.ts), never by hand, and no check runs because it changed: not
+ * a job, not a test that names it, not in a pull request, a merge group or anywhere else CI decides.
+ * The release's own gate still holds a release PR's changelog to the release tests
+ * (publish-release.yml's `checks needed`).
+ */
+export const isIgnored = (path: string) => path === "CHANGELOG.md";
 
 /** Writing for people: no job compiles, bundles or runs it. A test that names one still runs. */
 export const isDocs = matcher(
@@ -399,7 +412,9 @@ export function decide(
   const since = (sha: string) => {
     let changes = changesSince.get(sha);
     if (!changes) {
-      changes = deps.diff(sha, pr.head);
+      changes = deps
+        .diff(sha, pr.head)
+        .filter((change) => !isIgnored(change.path));
       changesSince.set(sha, changes);
     }
     return changes;
@@ -663,6 +678,43 @@ export function decideMainPush(
   };
 }
 
+/**
+ * Decides a merge group's run. A group's tree is one no run has checked yet, so it runs everything,
+ * unless all it changes on top of the commit it merges onto is what CI never reacts to (a release
+ * PR's changelog, say): then that commit's tree, already through main's checks, is what this one
+ * builds and tests, and nothing runs. `changed` is the group's files, or undefined when they could
+ * not be read, which runs everything.
+ */
+export function decideMergeGroup(
+  workflow: Workflow,
+  changed: string[] | undefined,
+): Decision & { ignoredOnly: boolean } {
+  if (changed && changed.length > 0 && changed.every(isIgnored)) {
+    const run: Record<string, boolean> = { partial: false };
+    for (const rule of rulesOf(workflow)) run[rule.output] = false;
+    return {
+      run,
+      tests: [],
+      browserTests: [],
+      webkitTests: [],
+      desktopBrowserTests: [],
+      reasons: [
+        `A merge group that changes only ${changed.join(", ")}, which CI never reacts to: nothing runs.`,
+      ],
+      ignoredOnly: true,
+    };
+  }
+  return {
+    ...everything(
+      rulesOf(workflow),
+      changed
+        ? "A merge group: everything runs."
+        : "A merge group whose files could not be read: everything runs.",
+    ),
+    ignoredOnly: false,
+  };
+}
+
 function describe(changes: Change[]): string {
   const shown = changes.slice(0, 5).map((change) => change.path);
   return changes.length > 5
@@ -795,6 +847,7 @@ type PullRequestEvent = {
     head: { ref: string; sha: string; repo?: { full_name?: string } | null };
     base: { sha: string };
   };
+  merge_group?: { base_sha: string; head_sha: string };
   /** A push's previous head of the branch. */
   before?: string;
 };
@@ -861,7 +914,7 @@ if (import.meta.main) {
   }
   const repository = process.env.GITHUB_REPOSITORY ?? "";
   const eventName = process.env.GITHUB_EVENT_NAME ?? "";
-  let decision: Decision & { queueRun?: CiRun };
+  let decision: Decision & { queueRun?: CiRun; ignoredOnly?: boolean };
   try {
     const event = (
       process.env.GITHUB_EVENT_PATH
@@ -892,6 +945,15 @@ if (import.meta.main) {
         repository,
         pushedFiles(repository, event.before, sha),
       );
+    } else if (eventName === "merge_group" && event.merge_group) {
+      decision = decideMergeGroup(
+        workflow,
+        pushedFiles(
+          repository,
+          event.merge_group.base_sha,
+          event.merge_group.head_sha,
+        ),
+      );
     } else {
       decision = decide(
         workflow,
@@ -917,6 +979,7 @@ if (import.meta.main) {
     writeOutput(output, String(value));
   }
   writeOutput("queue_run", decision.queueRun?.html_url ?? "");
+  writeOutput("ignored_only", String(decision.ignoredOnly ?? false));
   writeOutput("tests", JSON.stringify(decision.tests));
   writeOutput("browser_tests", JSON.stringify(decision.browserTests));
   writeOutput("webkit_tests", JSON.stringify(decision.webkitTests));

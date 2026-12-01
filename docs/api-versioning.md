@@ -131,9 +131,10 @@ only once nothing uses it.
 - **Counted per app.** Each use is counted by the app that made it, from the `OpenBot-Client`
   header: each OpenBot app and release the header names, `unknown` with no header, `other` for a
   header that names no OpenBot app. The count that decides removal is OpenBot Cloud's.
-- **Announced in the changelog.** One line in the Deprecated list under `## Unreleased`'s "Before
-  upgrading" in [CHANGELOG.md](../CHANGELOG.md), naming it as the server counts it, with its
-  replacement and its sunset.
+- **Announced in the changelog.** One line in the release note of the pull request that deprecates
+  it, under `## Changelog` in its description and "Before upgrading" there, naming it as the server
+  counts it, with its replacement and its sunset. The release writes it into the Deprecated list of
+  its section of [CHANGELOG.md](../CHANGELOG.md).
 - **Removed when both are true:** its sunset has passed, and nothing has used it over the last 12
   months by that count. Otherwise it stays, and its sunset moves later, never earlier. A response
   property is the one exception: it gets no header and no count, and its sunset alone decides.
@@ -318,7 +319,8 @@ The live channels are compared with the base branch only.
 
 | Test | Fails when |
 | --- | --- |
-| `shared/tests/api-deprecations.test.ts` | A deprecation mark is incomplete (a date missing or invalid, a sunset before the deprecation, a path parameter marked on its own), or `CHANGELOG.md` doesn't list a deprecation with its sunset. |
+| `shared/tests/api-deprecations.test.ts` | A deprecation mark is incomplete (a date missing or invalid, a sunset before the deprecation, a path parameter marked on its own). |
+| CI's `release note` (`scripts/release-note-check.ts`) | The pull request's release note doesn't name a deprecation it adds with its sunset. Preparing a release refuses the same for any deprecation its `CHANGELOG.md` would leave out. |
 | `api/openapi-extensible-enums.test.ts` | A parameter or request body reaches an open enum, or an open enum also has `enum`. |
 | `app/tests/tolerant-reader.test.ts`, `mobile/tests/tolerant-reader.test.ts` | A generated client throws on an unknown field or enum value. |
 | `app/tests/unknown-enum-values.test.tsx`, `mobile/tests/unknown-statuses.test.ts` | A screen crashes, says "undefined" or guesses a known value for a status, role or kind it doesn't know. |
@@ -349,7 +351,8 @@ Never by dropping a release from the legs.
       place.
 - [ ] A new response enum that will grow is `x-extensible-enum`; a request enum stays `enum`.
 - [ ] Anything replaced is deprecated with `x-deprecation-date` and an `x-sunset` at least 365 days
-      out, says what to use instead, and is in the changelog's Deprecated list.
+      out, says what to use instead, and is named in the release note under `## Changelog` in the
+      pull request's description.
 - [ ] A line in `accepted-breaking-changes.md` only for a change that takes nothing from a client,
       with the reason; "no release serves it" only when that is true.
 - [ ] `bun run api:generate` run, and the sources, the bundle and the generated clients committed
