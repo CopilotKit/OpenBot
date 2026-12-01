@@ -291,7 +291,10 @@ function Picture({
   const [wide, high] =
     image?.width && image.height
       ? [image.width, image.height]
-      : ASPECT_SIZE[aspect ?? "square"];
+      : // Only a shape the card knows: anything else is square until it is known.
+        Object.hasOwn(ASPECT_SIZE, aspect ?? "")
+        ? ASPECT_SIZE[aspect as ImageAspect]
+        : ASPECT_SIZE.square;
   const ratio = wide / high;
   const aspectRatio = `${wide} / ${high}`;
   const [loaded, setLoaded] = useState(false);
