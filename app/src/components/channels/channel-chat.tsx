@@ -1392,15 +1392,22 @@ export function ChannelChat({
            * asked again: nothing here holds a message back, so a read that is only slow is not a
            * failure. "Unavailable" is now the store refusing, or not answering in all that time.
            */
-          const stored = await readThreadMessages(
-            channel.threadId,
-            runtimeAgentId,
-            {
+          const read = () =>
+            readThreadMessages(channel.threadId, runtimeAgentId, {
               share: historyShare,
               fresh: !opening,
               deadlineMs: HISTORY_READ_CEILING_MS,
-            },
-          );
+            });
+          let stored = await read();
+          /*
+           * REFUSED FOR TOO MANY REQUESTS (429), IT IS ASKED AGAIN, NOT SAID TO BE GONE. Nothing is
+           * lost: the store says to come back a little later. The next read waits the Retry-After it
+           * gave, doubled for each refusal in a row (`sharedRead`), for as long as it is refused, and
+           * what is on screen stays. It used to count as a failed try, and three tries inside one
+           * Retry-After said "Couldn't load earlier messages" about a conversation that had lost
+           * nothing, and never read it again.
+           */
+          while (stored.tooManyRequests && isCurrent()) stored = await read();
           if (!isCurrent()) return;
           // A turn of this tab's began while the read was out: it is read again once that ends.
           if (ownTurnGoing()) return;

@@ -9,6 +9,8 @@ import {
   QueryClient,
   type QueryKey,
   type QueryObserverOptions,
+  type RefetchOptions,
+  type RefetchQueryFilters,
 } from "@tanstack/react-query";
 import {
   beingDeletedRefusal,
@@ -298,6 +300,51 @@ class OpenBotQueryClient extends QueryClient {
           }),
     };
   }
+
+  /**
+   * A refresh is over for whoever waits on it (a save's `onSuccess`, through `invalidateQueries`) once
+   * each read it asked for has answered, failed, or been refused 429. A refused read goes on being
+   * asked again by itself, quietly, as any read refused 429 is (`retry` above).
+   *
+   * A save that worked used to wait on that. Its `onSuccess` returns the refresh, a mutation stays
+   * pending until its `onSuccess` is done, and a read refused 429 is retried after each Retry-After,
+   * doubled, up to a minute: the button said "Saving…" all that time about a save that was done.
+   * TanStack Query already lets go of a read that is paused (offline) the same way.
+   */
+  override refetchQueries<TTaggedQueryKey extends QueryKey = QueryKey>(
+    filters?: RefetchQueryFilters<TTaggedQueryKey>,
+    options?: RefetchOptions,
+  ): Promise<void> {
+    const refetched = super.refetchQueries(filters, options);
+    const cache = this.getQueryCache();
+    const reads = cache
+      .findAll(filters)
+      .filter((query) => !query.isDisabled() && !query.isStatic());
+    return Promise.race([
+      refetched,
+      Promise.all(
+        reads.map((query) => answeredOrRefusedTooMany(cache, query)),
+      ).then(() => undefined),
+    ]);
+  }
+}
+
+/** Settles once `query` is no longer being fetched, or its fetch has been refused 429. */
+function answeredOrRefusedTooMany(
+  cache: QueryCache,
+  query: Query,
+): Promise<void> {
+  const done = () =>
+    query.state.fetchStatus !== "fetching" ||
+    tooManyRequests(query.state.fetchFailureReason);
+  if (done()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const unsubscribe = cache.subscribe((event) => {
+      if (event.query !== query || !done()) return;
+      unsubscribe();
+      resolve();
+    });
+  });
 }
 
 /**
