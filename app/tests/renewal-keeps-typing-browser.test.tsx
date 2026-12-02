@@ -71,6 +71,8 @@ class HostedOpenBot {
   removed: { key: string | null }[] = [];
   /** What each read of the members was searched for, as the page asked. */
   searched: string[] = [];
+  /** Who is waiting to hear of a members read searched for some text (`searchedFor`). */
+  private listeners: ((search: string) => void)[] = [];
   members = [
     member("dana", "Dana Whitfield", "owner", 1),
     member("sam", "Sam Ortiz", "member", 2),
@@ -93,6 +95,22 @@ class HostedOpenBot {
 
   stop() {
     this.server?.stop(true);
+  }
+
+  /**
+   * Settles once the page has read the members searched for `text`, at or after the `from`th read:
+   * the server hears it, so nothing waits on the clock.
+   */
+  searchedFor(text: string, from: number): Promise<void> {
+    if (this.searched.slice(from).includes(text)) return Promise.resolve();
+    return new Promise((resolve) => {
+      const heard = (search: string) => {
+        if (search !== text) return;
+        this.listeners = this.listeners.filter((one) => one !== heard);
+        resolve();
+      };
+      this.listeners.push(heard);
+    });
   }
 
   private answer(request: Request): Response {
@@ -160,7 +178,9 @@ class HostedOpenBot {
         }),
       );
     if (path === `${ORGANIZATION}/members` && request.method === "GET") {
-      this.searched.push(url.searchParams.get("search") ?? "");
+      const search = url.searchParams.get("search") ?? "";
+      this.searched.push(search);
+      for (const heard of [...this.listeners]) heard(search);
       return Response.json({ members: this.members, nextCursor: null });
     }
     if (path === `${ORGANIZATION}/invitations` && request.method === "GET")
@@ -307,12 +327,7 @@ describe.skipIf(!asked)("Typing survives a hosted sign-in renewal", () => {
         );
         expect(await search(page).inputValue()).toBe(SEARCH);
         // The page's own state heard it: it searches the members for it again, as it did before.
-        const until = Date.now() + 10_000;
-        while (
-          !openbot.searched.slice(readsBefore).includes(SEARCH) &&
-          Date.now() < until
-        )
-          await page.waitForTimeout(100);
+        await openbot.searchedFor(SEARCH, readsBefore);
         expect(openbot.searched.slice(readsBefore)).toContain(SEARCH);
         // Kept only for the trip: nothing is left in the tab's storage.
         expect(
