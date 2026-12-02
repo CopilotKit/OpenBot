@@ -2451,6 +2451,12 @@ test("asked from Settings to choose where OpenBot runs, the first screen opens o
   const commands = asked().map((call) => call.command);
   expect(commands.indexOf("use_this_computer")).toBe(2);
   expect(commands).toContain("already_configured");
+  // The window then says the first screen of the setup this computer starts, as the shell's own
+  // IPC test of `use_this_computer` takes it to.
+  expect(setupEvents()).toEqual([
+    { event: { kind: "step_viewed", step: "connect_openbot" } },
+    { event: { kind: "step_viewed", step: "welcome" } },
+  ]);
 });
 
 /*

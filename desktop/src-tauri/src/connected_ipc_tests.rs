@@ -1,7 +1,8 @@
 // Included by main.rs: the app connected to an OpenBot that runs elsewhere, through the shell's own
 // registered commands, its window rules and its Stop and Quit. The sign-in and the relay themselves
-// are tested in the library (`connected`), against a full OpenBot stand-in; here only a `/health`
-// stand-in is used.
+// are tested in the library (`connected`), against a full OpenBot stand-in; here small stand-ins
+// answer only what the shell asks: `/health`, the token endpoint and, for a sign-in through the
+// browser, the window stand-in (`window_ipc_tests.rs`).
 mod connected_ipc {
     use super::*;
     use openbot_desktop_lib::connected::{choice, credentials};
@@ -326,15 +327,67 @@ mod connected_ipc {
         );
     }
 
+    /// Connect pressed on the first screen's address, through `connect_to_openbot` from the setup
+    /// window, as the window asks it: when `named`, after its own `started` and with the screen and
+    /// its wait (`ConnectToOpenBot.tsx`, which always names the screen today); otherwise with the
+    /// address alone, the defensive case. What it adds to usage data: `started` and the shell's
+    /// `completed`, from the press, when named; nothing otherwise.
+    fn connect_from_the_first_screen(
+        shell: &Connected,
+        address: &str,
+        named: bool,
+    ) -> Vec<openbot_desktop_lib::telemetry::EventData> {
+        use openbot_desktop_lib::telemetry::{ConnectOutcome, ConnectScreen, EventData};
+        let mut asked = serde_json::json!({ "address": address });
+        if named {
+            window_says(
+                shell,
+                &serde_json::json!({
+                    "kind": "openbot_connect", "screen": "connect_openbot", "outcome": "started"
+                }),
+            );
+            asked["screen"] = "connect_openbot".into();
+            asked["waitedMs"] = 400.into();
+        }
+        shell
+            .ask_with(SETUP, "connect_to_openbot", asked)
+            .expect("connected");
+        if !named {
+            return Vec::new();
+        }
+        // From the press: the window's 400 ms, then the sign-in's own time.
+        let took = queued(shell).last().and_then(|event| match event {
+            EventData::OpenbotConnect {
+                outcome: ConnectOutcome::Completed,
+                duration_ms,
+                ..
+            } => *duration_ms,
+            _ => None,
+        });
+        assert!(took.is_some_and(|ms| ms >= 400), "{:?}", queued(shell));
+        vec![
+            EventData::OpenbotConnect {
+                screen: ConnectScreen::ConnectOpenbot,
+                outcome: ConnectOutcome::Started,
+                duration_ms: None,
+            },
+            EventData::OpenbotConnect {
+                screen: ConnectScreen::ConnectOpenbot,
+                outcome: ConnectOutcome::Completed,
+                duration_ms: took,
+            },
+        ]
+    }
+
     /// Once setup ended with a connection (the choice on record is connected), every launch and
-    /// every first screen shown again is counted and starts no setup session: a launch that opens
-    /// that OpenBot, a Sign in again, a Change from Settings, a sign-in that ends while OpenBot
-    /// shows. Neither a quit nor a crash then says `setup_abandoned`, at once or at the next launch,
-    /// also after a Sign in again that only started or failed. With no connection on record the
-    /// same launch and screens are a first setup, which a quit or a crash abandons at the last
-    /// step. Choosing This computer on the screen shown again (`use_this_computer`) starts a setup
-    /// on this computer at its first screen, before the window shows anything, which a quit or a
-    /// crash abandons; the window's own first view then is not counted twice.
+    /// every first screen shown again is counted and starts no setup session: here a launch that
+    /// opens that OpenBot, and a Sign in again or a Change from Settings (the same view). Neither a
+    /// quit nor a crash then says `setup_abandoned`, at once or at the next launch, also after a
+    /// Sign in again that started and failed. With no connection on record the same launch and
+    /// screens are a first setup, which a quit or a crash abandons at the last step. Choosing
+    /// OpenBot (Self-Contained) on the screen shown again (`use_this_computer`) starts a setup on
+    /// this computer at its first screen, before the window shows anything, which a quit or a crash
+    /// abandons; the window's own first view then is not counted twice.
     ///
     /// Each launch goes through `open_then_launch`, as `initialize` does, the window's events are
     /// its own JSON (`App.tsx`, `useConnectToOpenBot`; pinned in `App.test.tsx`), and what is kept
@@ -556,13 +609,13 @@ mod connected_ipc {
     }
 
     /// A first launch's Connect through the relay, from the first screen: the connection it keeps
-    /// ends the setup session the launch opened, whether or not the window named its screen (only
-    /// then is it counted `completed`), so neither the quit nor the next launch says
-    /// `setup_abandoned`. The window's events are its own JSON (`ConnectToOpenBot.tsx`: `started`
-    /// only with a screen, and the screen and the wait sent with Connect).
+    /// ends the setup session the launch opened, whether or not the window named its screen (it
+    /// always does today, and only then is it counted `completed`; without it, keeping the
+    /// connection alone ends the session), so neither the quit nor the next launch says
+    /// `setup_abandoned`.
     #[test]
     fn a_first_launchs_connect_through_the_relay_ends_setup_so_its_quit_is_not_abandoned() {
-        use openbot_desktop_lib::telemetry::{ConnectOutcome, ConnectScreen, EventData, Step};
+        use openbot_desktop_lib::telemetry::{EventData, Step};
         for named in [true, false] {
             let data = temp_root("openbot-relay-connect-telemetry");
             let address = window_stand_in(WindowStand::new(false));
@@ -572,20 +625,7 @@ mod connected_ipc {
                 &shell,
                 &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
             );
-            let mut asked = serde_json::json!({ "address": address });
-            if named {
-                window_says(
-                    &shell,
-                    &serde_json::json!({
-                        "kind": "openbot_connect", "screen": "connect_openbot", "outcome": "started"
-                    }),
-                );
-                asked["screen"] = "connect_openbot".into();
-                asked["waitedMs"] = 400.into();
-            }
-            shell
-                .ask_with(SETUP, "connect_to_openbot", asked)
-                .expect("connected");
+            let connected = connect_from_the_first_screen(&shell, &address, named);
             assert!(desktop_connected::relay_origin(shell.handle()).is_some());
             assert_eq!(
                 choice::read(&shell.config).connected_to(),
@@ -600,28 +640,7 @@ mod connected_ipc {
                     step: Step::ConnectOpenbot,
                 },
             ];
-            if named {
-                shown.push(EventData::OpenbotConnect {
-                    screen: ConnectScreen::ConnectOpenbot,
-                    outcome: ConnectOutcome::Started,
-                    duration_ms: None,
-                });
-                // From the press: the window's 400 ms, then the sign-in's own time.
-                let took = queued(&shell).last().and_then(|event| match event {
-                    EventData::OpenbotConnect {
-                        outcome: ConnectOutcome::Completed,
-                        duration_ms,
-                        ..
-                    } => *duration_ms,
-                    _ => None,
-                });
-                assert!(took.is_some_and(|ms| ms >= 400), "{:?}", queued(&shell));
-                shown.push(EventData::OpenbotConnect {
-                    screen: ConnectScreen::ConnectOpenbot,
-                    outcome: ConnectOutcome::Completed,
-                    duration_ms: took,
-                });
-            }
+            shown.extend(connected);
             desktop_telemetry::shutdown(shell.handle());
             assert_eq!(queued(&shell), shown, "named {named}: on quit");
             let next = relaunched(&shell, &data);
@@ -636,40 +655,73 @@ mod connected_ipc {
         }
     }
 
-    /// The first screen shown again by the desktop itself, then said by the window: a sign-in that
-    /// ends while OpenBot shows (`session_ended`, which puts setup back) when `ended`, otherwise a
-    /// saved OpenBot that cannot be reached (`show_connected`, asked by the window, failing).
-    /// Neither touches the choice on record, so the screen is counted and starts no setup session:
+    /// What put the first screen up again, the choice on record still connected.
+    #[derive(Clone, Copy, Debug)]
+    enum ShownAgainBy {
+        /// A sign-in that ended while OpenBot showed (`session_ended`, which puts setup back).
+        EndedSignIn,
+        /// A saved OpenBot that cannot be reached (`show_connected`, asked by the window, failing).
+        Unreachable,
+        /// Sign out, from a menu or the setup window (`sign_out_of_openbot`): the sign-in is
+        /// forgotten and the address kept.
+        SignOut,
+    }
+
+    /// The first screen shown again by the desktop itself (`by`), then said by the window. None of
+    /// these changes the choice on record, so the screen is counted and starts no setup session:
     /// no `setup_abandoned` on quit, or at the next launch.
-    fn shown_again_by_the_desktop_is_not_abandoned(ended: bool) {
+    fn shown_again_by_the_desktop_is_not_abandoned(by: ShownAgainBy) {
         use openbot_desktop_lib::telemetry::{EventData, Step};
         // An address where nothing answers: a loopback port just closed.
         let unreachable = {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             format!("http://{}", listener.local_addr().unwrap())
         };
+        let address = match by {
+            ShownAgainBy::EndedSignIn => ADDRESS.to_owned(),
+            ShownAgainBy::Unreachable | ShownAgainBy::SignOut => unreachable,
+        };
         let data = temp_root("openbot-shown-again-by-the-desktop");
         let shell = Connected::new();
-        shell.choose(
-            choice::Mode::Connected,
-            if ended { ADDRESS } else { &unreachable },
-            None,
-        );
+        shell.choose(choice::Mode::Connected, &address, None);
         desktop_telemetry::initialize_for_test(shell.handle(), data.to_path_buf());
-        if ended {
-            desktop_connected::session_ended(shell.handle(), "openbot.example.com");
-        } else {
-            let refused = shell.ask(SETUP, "show_connected").unwrap_err();
-            assert_eq!(refused["kind"], "unreachable", "{refused}");
+        match by {
+            ShownAgainBy::EndedSignIn => {
+                desktop_connected::session_ended(shell.handle(), "openbot.example.com");
+            }
+            ShownAgainBy::Unreachable => {
+                let refused = shell.ask(SETUP, "show_connected").unwrap_err();
+                assert_eq!(refused["kind"], "unreachable", "{refused}");
+            }
+            ShownAgainBy::SignOut => {
+                // Nothing answers there, so no browser is sent to end a session at it.
+                let opened = Arc::new(Mutex::new(Vec::<String>::new()));
+                let noting = opened.clone();
+                let _browser = desktop_connected::use_browser_for_test(move |to: &str| {
+                    noting.lock().unwrap().push(to.to_owned());
+                    Ok(())
+                });
+                shell
+                    .store
+                    .set(&address, &format!("obr_saved{}", "s".repeat(32)))
+                    .unwrap();
+                assert_eq!(
+                    shell.ask(SETUP, "sign_out_of_openbot"),
+                    Ok(serde_json::Value::Null)
+                );
+                assert_eq!(shell.store.get(&address).unwrap(), None, "signed out");
+                assert_eq!(shell.window.url().unwrap().as_str(), SETUP);
+                assert_eq!(*opened.lock().unwrap(), Vec::<String>::new());
+            }
         }
         window_says(
             &shell,
             &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
         );
         assert_eq!(
-            choice::read(&shell.config).mode,
-            choice::Mode::Connected,
-            "the choice kept"
+            choice::read(&shell.config).connected_to(),
+            Some(address.as_str()),
+            "{by:?}: the choice kept"
         );
         let shown = vec![
             EventData::StepViewed {
@@ -696,14 +748,21 @@ mod connected_ipc {
     /// not abandoned on quit or at the next launch.
     #[test]
     fn a_first_screen_shown_again_by_an_ended_sign_in_is_not_abandoned() {
-        shown_again_by_the_desktop_is_not_abandoned(true);
+        shown_again_by_the_desktop_is_not_abandoned(ShownAgainBy::EndedSignIn);
     }
 
     /// A saved OpenBot that cannot be reached keeps the connection: the screen that says so is not
     /// abandoned on quit or at the next launch.
     #[test]
     fn a_first_screen_shown_again_by_an_unreachable_openbot_is_not_abandoned() {
-        shown_again_by_the_desktop_is_not_abandoned(false);
+        shown_again_by_the_desktop_is_not_abandoned(ShownAgainBy::Unreachable);
+    }
+
+    /// Sign out keeps the address, so the choice stays connected: Sign in again, shown then, is not
+    /// abandoned on quit or at the next launch.
+    #[test]
+    fn a_first_screen_shown_again_by_a_sign_out_is_not_abandoned() {
+        shown_again_by_the_desktop_is_not_abandoned(ShownAgainBy::SignOut);
     }
 
     /// A setup failure is said at the last screen shown, a screen shown once setup ended with a

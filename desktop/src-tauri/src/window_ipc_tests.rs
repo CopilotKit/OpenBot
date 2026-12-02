@@ -744,66 +744,69 @@ fn an_older_openbot_and_a_sign_in_from_before_go_on_through_the_relay() {
 Setup ends with a connection through the window's own sign-in too (`connect_window_now` keeps the
 choice), and a first screen the window's sign-in puts back (the page could not trade its code:
 Sign in again, the choice still connected) starts no setup session: no `setup_abandoned` on quit,
-or at the next launch.
+or at the next launch. Connect is asked as the window asks it, with the screen named (then counted
+`started` and `completed` before the trade) and, the defensive case, without
+(`connect_from_the_first_screen`).
 */
 #[test]
 fn a_window_sign_in_ends_setup_and_its_sign_in_again_is_not_abandoned() {
     use openbot_desktop_lib::telemetry::{EventData, Step};
-    let data = temp_root("openbot-window-sign-in-not-abandoned");
-    let address = window_stand_in(WindowStand::new(true));
-    let shell = window_shell();
-    let (_browser, _opened) = approving_browser();
-    desktop_telemetry::initialize_for_test(shell.handle(), data.to_path_buf());
-    window_says(
-        &shell,
-        &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
-    );
-    shell
-        .ask_with(SETUP, "connect_to_openbot", serde_json::json!({ "address": address }))
-        .expect("connected");
-    assert_eq!(
-        choice::read(&shell.config).window_origin(),
-        Some(address.as_str())
-    );
-    shell
-        .ask_with(
-            &format!("{address}/desktop/signed-in"),
-            "plugin:openbot-desktop|window_sign_in_failed",
-            serde_json::json!({ "reason": "invalid_code" }),
-        )
-        .expect("put back");
-    assert_eq!(shell.window.url().unwrap().as_str(), SETUP);
-    assert_eq!(
-        choice::read(&shell.config).connected_to(),
-        Some(address.as_str()),
-        "the choice kept"
-    );
-    window_says(
-        &shell,
-        &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
-    );
-    let shown = vec![
-        EventData::StepViewed {
+    for named in [true, false] {
+        let data = temp_root("openbot-window-sign-in-not-abandoned");
+        let address = window_stand_in(WindowStand::new(true));
+        let shell = window_shell();
+        let (_browser, _opened) = approving_browser();
+        desktop_telemetry::initialize_for_test(shell.handle(), data.to_path_buf());
+        window_says(
+            &shell,
+            &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
+        );
+        let connected = connect_from_the_first_screen(&shell, &address, named);
+        assert_eq!(
+            choice::read(&shell.config).window_origin(),
+            Some(address.as_str())
+        );
+        shell
+            .ask_with(
+                &format!("{address}/desktop/signed-in"),
+                "plugin:openbot-desktop|window_sign_in_failed",
+                serde_json::json!({ "reason": "invalid_code" }),
+            )
+            .expect("put back");
+        assert_eq!(shell.window.url().unwrap().as_str(), SETUP);
+        assert_eq!(
+            choice::read(&shell.config).connected_to(),
+            Some(address.as_str()),
+            "named {named}: the choice kept"
+        );
+        window_says(
+            &shell,
+            &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
+        );
+        let mut shown = vec![
+            EventData::StepViewed {
+                step: Step::Welcome,
+            },
+            EventData::StepViewed {
+                step: Step::ConnectOpenbot,
+            },
+        ];
+        shown.extend(connected);
+        shown.push(EventData::StepViewed {
+            step: Step::ConnectOpenbot,
+        });
+        desktop_telemetry::shutdown(shell.handle());
+        assert_eq!(queued(&shell), shown, "named {named}: on quit");
+        let next = relaunched(&shell, &data);
+        let mut expected = shown;
+        expected.push(EventData::StepViewed {
             step: Step::Welcome,
-        },
-        EventData::StepViewed {
-            step: Step::ConnectOpenbot,
-        },
-        EventData::StepViewed {
-            step: Step::ConnectOpenbot,
-        },
-    ];
-    desktop_telemetry::shutdown(shell.handle());
-    assert_eq!(queued(&shell), shown, "on quit");
-    let next = relaunched(&shell, &data);
-    let mut expected = shown;
-    expected.push(EventData::StepViewed {
-        step: Step::Welcome,
-    });
-    assert_eq!(queued(&next), expected, "next launch");
-    drop(next);
-    drop(shell);
-    let _ = std::fs::remove_dir_all(&data);
+        });
+        assert_eq!(queued(&next), expected, "named {named}: next launch");
+        drop(next);
+        drop(shell);
+        let _ = std::fs::remove_dir_all(&data);
+    }
 }
 
 /**
