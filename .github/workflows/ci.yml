@@ -452,12 +452,53 @@ jobs:
       # test script's pretest does).
       - run: bun run generate:app-config
       - run: |
+          # One file per line, sorted: pull requests that each add a file then merge cleanly.
+          files=(
+            app/tests/a2ui-frame.test.tsx
+            app/tests/account-version-layout.test.tsx
+            app/tests/admin-people-remove-layout.test.tsx
+            app/tests/admin-providers-connection.test.tsx
+            app/tests/ai-connection-dialog.test.tsx
+            app/tests/audit-computer-limit-layout.test.tsx
+            app/tests/bot-orb-one-color.test.tsx
+            app/tests/bot-screen-record-layout.test.tsx
+            app/tests/checkbox-contrast.test.tsx
+            app/tests/compact-avatar-layout.test.tsx
+            app/tests/composer-dictation-notice-layout.test.tsx
+            app/tests/composer-keeps-draft-browser.test.tsx
+            app/tests/connect-your-ai.test.tsx
+            app/tests/consent-handoff.test.tsx
+            app/tests/conversation-intro-halo.test.tsx
+            app/tests/conversation-refusal-layout.test.tsx
+            app/tests/desktop-window-theme.test.tsx
+            app/tests/generated-image-browser.test.tsx
+            app/tests/large-picture-tile.test.tsx
+            app/tests/maths-rendering.test.tsx
+            app/tests/model-picker-phone-layout.test.tsx
+            app/tests/needs-you-board-layout.test.tsx
+            app/tests/onboarding-orb-room.test.tsx
+            app/tests/onboarding-window-buttons.test.tsx
+            app/tests/opendots-rail-badge.test.tsx
+            app/tests/organization-menu-names.test.tsx
+            app/tests/skins-window-buttons.test.tsx
+            app/tests/task-report-chip.test.tsx
+            app/tests/team-grants-screens-layout.test.tsx
+            app/tests/team-models-screens-layout.test.tsx
+            app/tests/teams-screens-layout.test.tsx
+            app/tests/theme-follows-system.test.tsx
+            app/tests/tool-line-reduced-motion.test.tsx
+            app/tests/transcript-rail-clearance.test.tsx
+            app/tests/transcript-room.test.tsx
+            app/tests/update-banner-layout.test.tsx
+            extension/tests/idle-worker.browser.test.ts
+            extension/tests/recording-mark.browser.test.ts
+          )
           docker run --rm --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --parallel app/tests/tool-line-reduced-motion.test.tsx app/tests/onboarding-window-buttons.test.tsx app/tests/onboarding-orb-room.test.tsx app/tests/transcript-rail-clearance.test.tsx app/tests/a2ui-frame.test.tsx app/tests/update-banner-layout.test.tsx app/tests/composer-dictation-notice-layout.test.tsx app/tests/conversation-intro-halo.test.tsx app/tests/transcript-room.test.tsx app/tests/skins-window-buttons.test.tsx app/tests/opendots-rail-badge.test.tsx app/tests/account-version-layout.test.tsx app/tests/organization-menu-names.test.tsx app/tests/bot-orb-one-color.test.tsx app/tests/compact-avatar-layout.test.tsx app/tests/theme-follows-system.test.tsx app/tests/desktop-window-theme.test.tsx app/tests/bot-screen-record-layout.test.tsx app/tests/teams-screens-layout.test.tsx app/tests/team-grants-screens-layout.test.tsx app/tests/team-models-screens-layout.test.tsx app/tests/conversation-refusal-layout.test.tsx app/tests/model-picker-phone-layout.test.tsx app/tests/needs-you-board-layout.test.tsx app/tests/checkbox-contrast.test.tsx app/tests/maths-rendering.test.tsx app/tests/task-report-chip.test.tsx app/tests/consent-handoff.test.tsx app/tests/large-picture-tile.test.tsx app/tests/audit-computer-limit-layout.test.tsx app/tests/ai-connection-dialog.test.tsx app/tests/connect-your-ai.test.tsx app/tests/admin-providers-connection.test.tsx app/tests/admin-people-remove-layout.test.tsx app/tests/composer-keeps-draft-browser.test.tsx app/tests/generated-image-browser.test.tsx extension/tests/idle-worker.browser.test.ts extension/tests/recording-mark.browser.test.ts
+            bun test --parallel "${files[@]}"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -576,12 +617,80 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run generate:app-config
       - run: |
+          # One file per line, sorted: pull requests that each add a file then merge cleanly.
+          files=(
+            app/tests/add-custom-mcp-card-layout.test.tsx
+            app/tests/admin-notion-one-press-layout.test.tsx
+            app/tests/app-frame-skeleton-still.test.tsx
+            app/tests/approval-answered-layout.test.tsx
+            app/tests/approval-left-carry-on-browser.test.tsx
+            app/tests/artifact-sign-in-refusal-browser.test.tsx
+            app/tests/bot-long-instructions-layout.test.tsx
+            app/tests/bot-screen-sharp.test.tsx
+            app/tests/bots-panel-start-conversation.test.tsx
+            app/tests/browse-apps-pages.test.tsx
+            app/tests/chunk-recovery.test.tsx
+            app/tests/composer-dictation-language.test.tsx
+            app/tests/composer-keeps-draft-browser.test.tsx
+            app/tests/composer-touch-return.test.tsx
+            app/tests/computer-panel-phone-layout.test.tsx
+            app/tests/computer-starting-browser.test.tsx
+            app/tests/conversation-kept-browser.test.tsx
+            app/tests/conversation-reopen-end.test.tsx
+            app/tests/conversation-reply-toolbar-layout.test.tsx
+            app/tests/conversation-switch.test.tsx
+            app/tests/delete-account-layout.test.tsx
+            app/tests/desktop-window-sign-in.test.tsx
+            app/tests/finished-run-no-stopped-notice-browser.test.tsx
+            app/tests/first-message-thinking.test.tsx
+            app/tests/group-conversation-gutter.test.tsx
+            app/tests/hand-back-row-layout.test.tsx
+            app/tests/home-holds-still.test.tsx
+            app/tests/home-no-answer.test.tsx
+            app/tests/member-rows-long-names.test.tsx
+            app/tests/move-to-cloud-settings.test.tsx
+            app/tests/moved-apps-reconnect.test.tsx
+            app/tests/moved-elsewhere.test.tsx
+            app/tests/new-conversation-picked-model.test.tsx
+            app/tests/one-press-connect-layout.test.tsx
+            app/tests/organization-held-actions.test.tsx
+            app/tests/organization-held-recovery.test.tsx
+            app/tests/organization-held-reload.test.tsx
+            app/tests/organization-members-remove.test.tsx
+            app/tests/organization-moving.test.tsx
+            app/tests/organization-removed.test.tsx
+            app/tests/organization-unavailable-admin-pages.test.tsx
+            app/tests/organization-unavailable-chat.test.tsx
+            app/tests/organization-unavailable-pages.test.tsx
+            app/tests/people-lists.test.tsx
+            app/tests/rejoin-fresh-token-browser.test.tsx
+            app/tests/renderer-crash.test.ts
+            app/tests/roster-working.test.tsx
+            app/tests/section-strip-routines.test.tsx
+            app/tests/service-terms.test.tsx
+            app/tests/settings-tool-cards-admin-layout.test.tsx
+            app/tests/settings-tool-cards-core.test.tsx
+            app/tests/settings-tool-cards-personal.test.tsx
+            app/tests/sidebar-zoom-drag.test.tsx
+            app/tests/sign-in-reconnect-layout.test.tsx
+            app/tests/sign-in-returns-there.test.tsx
+            app/tests/sign-in-with-apple-layout.test.tsx
+            app/tests/stay-signed-in-browser.test.tsx
+            app/tests/step-rows-layout.test.tsx
+            app/tests/stopped-command-layout.test.tsx
+            app/tests/stopped-turn-dismiss-browser.test.tsx
+            app/tests/table-export-browser.test.tsx
+            app/tests/team-connections-directory-layout.test.tsx
+            app/tests/too-many-follow-ups.test.tsx
+            app/tests/web-push-browser.test.tsx
+            app/tests/what-if-handle-browser.test.tsx
+          )
           docker run --rm --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=chromium,webkit \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --parallel="$TEST_WORKERS" --timeout="$TEST_TIMEOUT_MS" app/tests/chunk-recovery.test.tsx app/tests/composer-dictation-language.test.tsx app/tests/sidebar-zoom-drag.test.tsx app/tests/service-terms.test.tsx app/tests/move-to-cloud-settings.test.tsx app/tests/moved-elsewhere.test.tsx app/tests/home-no-answer.test.tsx app/tests/section-strip-routines.test.tsx app/tests/organization-members-remove.test.tsx app/tests/settings-tool-cards-admin-layout.test.tsx app/tests/settings-tool-cards-personal.test.tsx app/tests/add-custom-mcp-card-layout.test.tsx app/tests/settings-tool-cards-core.test.tsx app/tests/one-press-connect-layout.test.tsx app/tests/sign-in-reconnect-layout.test.tsx app/tests/admin-notion-one-press-layout.test.tsx app/tests/team-connections-directory-layout.test.tsx app/tests/conversation-switch.test.tsx app/tests/conversation-kept-browser.test.tsx app/tests/member-rows-long-names.test.tsx app/tests/people-lists.test.tsx app/tests/organization-moving.test.tsx app/tests/organization-removed.test.tsx app/tests/organization-held-reload.test.tsx app/tests/organization-unavailable-pages.test.tsx app/tests/organization-held-actions.test.tsx app/tests/organization-unavailable-admin-pages.test.tsx app/tests/organization-held-recovery.test.tsx app/tests/bot-screen-sharp.test.tsx app/tests/bots-panel-start-conversation.test.tsx app/tests/table-export-browser.test.tsx app/tests/organization-unavailable-chat.test.tsx app/tests/too-many-follow-ups.test.tsx app/tests/moved-apps-reconnect.test.tsx app/tests/composer-keeps-draft-browser.test.tsx app/tests/conversation-reply-toolbar-layout.test.tsx app/tests/roster-working.test.tsx app/tests/delete-account-layout.test.tsx app/tests/composer-touch-return.test.tsx app/tests/bot-long-instructions-layout.test.tsx app/tests/web-push-browser.test.tsx app/tests/computer-panel-phone-layout.test.tsx app/tests/computer-starting-browser.test.tsx app/tests/browse-apps-pages.test.tsx app/tests/hand-back-row-layout.test.tsx app/tests/first-message-thinking.test.tsx app/tests/group-conversation-gutter.test.tsx app/tests/new-conversation-picked-model.test.tsx app/tests/renderer-crash.test.ts app/tests/home-holds-still.test.tsx app/tests/app-frame-skeleton-still.test.tsx app/tests/step-rows-layout.test.tsx app/tests/sign-in-returns-there.test.tsx app/tests/sign-in-with-apple-layout.test.tsx app/tests/stopped-command-layout.test.tsx app/tests/conversation-reopen-end.test.tsx app/tests/artifact-sign-in-refusal-browser.test.tsx app/tests/stopped-turn-dismiss-browser.test.tsx app/tests/rejoin-fresh-token-browser.test.tsx app/tests/finished-run-no-stopped-notice-browser.test.tsx app/tests/what-if-handle-browser.test.tsx
+            bun test --parallel="$TEST_WORKERS" --timeout="$TEST_TIMEOUT_MS" "${files[@]}"
       # Connect your AI's sign-in code, copied with one press and read back from WebKit's clipboard.
       # Only that test: the rest of the file runs in Chromium in the job above.
       - run: |
