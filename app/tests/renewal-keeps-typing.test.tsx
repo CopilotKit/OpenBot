@@ -237,3 +237,43 @@ test("typing kept for one page is never put into another", async () => {
   expect(textIn(elsewhere.getByLabelText("Search members"))).toBe("");
   expect(kept.has(KEPT_TYPING)).toBe(false);
 });
+
+/*
+ * OpenBot Desktop's window on the OpenBot's own address renews in the person's browser and stays
+ * where it is, so there is nothing to carry: nothing is kept. When the desktop app can't open the
+ * browser, the window leaves for the hosted sign-in itself after all, and what was typed goes with it.
+ */
+test("in Desktop's window nothing is kept while the page stays, and typing goes with it when the window itself leaves", async () => {
+  for (const opened of [true, false]) {
+    kept = new Map();
+    sentTo = [];
+    renewalDeps.inWindow = () => true;
+    let asked: () => void = () => undefined;
+    const browserAsked = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
+    renewalDeps.openInBrowser = async () => {
+      asked();
+      return opened;
+    };
+    const page = screen();
+    const user = userEvent.setup({ document, delay: null });
+    await user.type(page.getByLabelText("Search members"), SEARCH);
+    await act(async () => {
+      await user.click(page.getByRole("button", { name: "Invite" }));
+    });
+    await browserAsked;
+    await act(settleReactWork);
+    if (opened) {
+      expect(sentTo).toEqual([]);
+      expect(kept.has(KEPT_TYPING)).toBe(false);
+    } else {
+      expect(sentTo).toHaveLength(1);
+      expect(JSON.parse(kept.get(KEPT_TYPING) ?? "null")?.fields).toEqual([
+        { key: "input|label:Search members|0", value: SEARCH },
+      ]);
+    }
+    cleanup();
+    await settleReactWork();
+  }
+});
