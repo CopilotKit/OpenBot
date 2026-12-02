@@ -75,6 +75,7 @@ jobs:
       api: ${{ steps.decide.outputs.api }}
       mobile: ${{ steps.decide.outputs.mobile }}
       app_browser: ${{ steps.decide.outputs.app_browser }}
+      app_browser_webkit: ${{ steps.decide.outputs.app_browser_webkit }}
       startup: ${{ steps.decide.outputs.startup }}
       langgraph_ts: ${{ steps.decide.outputs.langgraph_ts }}
       python_harness: ${{ steps.decide.outputs.python_harness }}
@@ -544,7 +545,9 @@ jobs:
   app-browser-webkit:
     name: app (real browser, WebKit)
     needs: changes
-    if: needs.changes.outputs.app_browser == 'true'
+    # On a pull request, only when the app, what it imports or its tests change (scripts/ci-changes.ts,
+    # app_browser_webkit). A merge group and main run it every time.
+    if: needs.changes.outputs.app_browser_webkit == 'true'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
     # Usually about 8 minutes on the larger runners, and 35 on a fork's runner.
     timeout-minutes: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 60 || 30 }}
