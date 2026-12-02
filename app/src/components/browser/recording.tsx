@@ -505,10 +505,7 @@ export function RecordingBar({
         className={buttonVariants({ size: "sm" })}
         disabled={recording.starting}
       >
-        <IconPlayerRecordFilled
-          className="text-red-500"
-          data-icon="inline-start"
-        />
+        <IconPlayerRecordFilled data-icon="inline-start" />
         {recording.starting ? "Starting…" : "Record"}
       </PopoverTrigger>
       <PopoverContent

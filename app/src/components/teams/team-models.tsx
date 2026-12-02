@@ -279,9 +279,7 @@ function TeamModelsDialog({
                           />
                         )}
                       </ItemMedia>
-                      <ItemContent
-                        className={model.withdrawn ? "opacity-60" : undefined}
-                      >
+                      <ItemContent>
                         <ItemTitle>{model.label}</ItemTitle>
                         {/* By its name, as the Allowed models dialog lists it: the id is nobody's to read. */}
                         {model.withdrawn ? (

@@ -235,8 +235,8 @@ export function ToolLine({
         <span
           className={
             saysWhy
-              ? "min-w-0 break-words opacity-70"
-              : "min-w-0 shrink-[100] truncate opacity-70"
+              ? "min-w-0 break-words text-muted-foreground"
+              : "min-w-0 shrink-[100] truncate text-muted-foreground"
           }
         >
           {detail}

@@ -39,7 +39,6 @@ for (const file of sourceFiles()) {
  * lacks is a change to theme.css first.
  */
 const NOT_YET_ON_THE_SCHEME = new Set([
-  "components/browser/recording.tsx",
   "components/component-preview.tsx",
   "components/computer/computer-view.tsx",
   "components/onboarding/demos/team-demo.tsx",
