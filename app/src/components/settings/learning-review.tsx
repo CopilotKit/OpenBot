@@ -6,7 +6,7 @@ import {
   IconMessageCircle,
   IconVideo,
 } from "@/components/icons";
-import { PageIntro, PageRows } from "@/components/layout/page-shell";
+import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { ProposalDialog } from "@/components/learning/proposal-dialog";
 import {
   Item,
@@ -347,9 +347,7 @@ export function LearningReview({
         </PageRows>
       )}
       {waiting.length > 0 && (
-        <section className="mt-6">
-          <h3 className="font-medium text-base">Proposed skills</h3>
-          <PageIntro>{description}</PageIntro>
+        <PageSection title="Proposed skills" description={description}>
           <PageRows>
             {waiting.map(({ container, proposal }, index) => (
               <Fragment key={`${container}:${proposal.id}`}>
@@ -379,7 +377,7 @@ export function LearningReview({
               </Fragment>
             ))}
           </PageRows>
-        </section>
+        </PageSection>
       )}
       {autoApproveOn !== null && (
         <PageRows>

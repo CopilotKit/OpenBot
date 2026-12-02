@@ -87,10 +87,7 @@ export function AppsToolbar({
   children?: ReactNode;
 }) {
   return (
-    <div
-      ref={ref}
-      className="sticky top-0 z-10 border-b bg-background py-2 [nav+&]:mt-0!"
-    >
+    <div ref={ref} className="sticky top-0 z-10 border-b bg-background py-2">
       <div className="flex items-center gap-2">
         <InputGroup className="min-w-0 flex-1">
           <InputGroupAddon>

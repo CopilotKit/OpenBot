@@ -153,13 +153,13 @@ export function SkillOverview({ skill }: { skill: Skill }) {
     <div className="@container">
       <Card className="flex flex-col overflow-hidden @2xl:flex-row-reverse">
         <section className="min-w-0 border-b bg-muted p-4 @2xl:w-56 @2xl:shrink-0 @2xl:border-b-0 @2xl:border-l">
-          <CardTitle className="text-lg font-semibold">
+          <CardTitle>
             <h2>Tools it needs</h2>
           </CardTitle>
           <SkillToolList refs={skill.tools} />
         </section>
         <section className="min-w-0 flex-1 p-4">
-          <CardTitle className="text-lg font-semibold">
+          <CardTitle>
             <h2>Instructions</h2>
           </CardTitle>
           <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed">

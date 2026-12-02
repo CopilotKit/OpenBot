@@ -652,7 +652,7 @@ test("review instructions appear when a proposal needs a decision", async () => 
     await view.findByText("Approve a skill to publish it to your Bots."),
   ).toBeTruthy();
   expect(
-    view.getByRole("heading", { level: 3, name: "Proposed skills" }),
+    view.getByRole("heading", { level: 2, name: "Proposed skills" }),
   ).toBeTruthy();
   expect(view.getByText("Refund order")).toBeTruthy();
 });

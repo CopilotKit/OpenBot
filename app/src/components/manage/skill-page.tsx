@@ -1,18 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, linkOptions, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import {
-  IconBolt,
-  IconFileOff,
-  IconPencil,
-  IconTrash,
-} from "@/components/icons";
+import { IconBolt, IconFileOff, IconPencil } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { DeleteRow } from "@/components/routines/delete-row";
 import { SkillAgents } from "@/components/skills/skill-agents";
 import { SkillFields } from "@/components/skills/skill-fields";
 import { SkillOverview, skillByline } from "@/components/skills/skill-overview";
@@ -216,7 +212,6 @@ export function SkillPage({
         ) : undefined
       }
       backButton={back}
-      className="[&_[data-slot=page-section-title]]:text-lg [&_[data-slot=page-section-title]]:font-semibold"
       description={
         <>
           {skill.summary && (
@@ -239,7 +234,7 @@ export function SkillPage({
 
       {/* Their own skill on their own Bots: what a person may grant in the team edition. */}
       {!manages && yours ? (
-        <PageSection className="mt-6" title="Bots">
+        <PageSection title="Bots">
           <SkillAgents grantedTo={skill.grantedTo} slug={skill.slug} />
         </PageSection>
       ) : null}
@@ -247,7 +242,6 @@ export function SkillPage({
       {manages ? (
         <>
           <PageSection
-            className="mt-6"
             description={
               <>
                 Bots with their switch on offer {skill.title} when someone types{" "}
@@ -320,25 +314,23 @@ export function SkillPage({
             )}
           </PageSection>
 
-          <div className="mt-6 border-t pt-4">
-            {paths.edition === "team" && (
-              <PageRows className="mt-0 mb-4">
+          <PageSection title="Manage">
+            <PageRows>
+              {paths.edition === "team" && (
                 <SkillTeamGrantsRow
                   separator="after"
                   skillId={skill.slug}
                   title={skill.title}
                 />
-              </PageRows>
-            )}
-            <Button
-              aria-haspopup="dialog"
-              onClick={() => setRemoving(true)}
-              variant="destructive"
-            >
-              <IconTrash />
-              Delete skill
-            </Button>
-          </div>
+              )}
+              <DeleteRow
+                title="Delete skill"
+                label="Delete skill"
+                description="People can’t run this skill anymore, and no Bot offers it."
+                onClick={() => setRemoving(true)}
+              />
+            </PageRows>
+          </PageSection>
 
           <Dialog onOpenChange={setRemoving} open={removing}>
             <DialogContent>

@@ -193,12 +193,13 @@ test("in the personal edition, New skill opens the form whose skill has a switch
   );
 });
 
-test("Teach a Bot is reachable even when recording is unavailable", async () => {
+test("when recording is unavailable, existing recordings can still be analyzed", async () => {
   const view = draw("team");
   await view.findByRole("heading", { name: "Skills" });
+  expect(view.queryByRole("link", { name: /Record a task/ })).toBeNull();
   expect(
-    view.getByRole("link", { name: /Record a task/ }).getAttribute("href"),
-  ).toBe("/browser");
+    view.getByRole("button", { name: /^Learn from saved recordings/ }),
+  ).toBeTruthy();
 });
 
 test("the skills you wrote and New skill stay when Learning can't be read", async () => {
@@ -270,7 +271,7 @@ test("Capabilities and Learning open Skills and Memory", () => {
 });
 
 test("both lists come before the setting about who else's Bots use them", async () => {
-  const view = draw("team");
+  const view = draw("team", { browser: true });
   await view.findByRole("heading", { name: "Workspace skills" });
   const headings = view
     .getAllByRole("heading", { level: 2 })

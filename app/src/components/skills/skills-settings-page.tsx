@@ -40,6 +40,7 @@ import { grantRoster } from "@/lib/agents/grant-roster";
 import { grantSummary } from "@/lib/agents/grant-summary";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { browserStateQueryOptions } from "@/lib/browser/queries";
 import {
   type Failure,
   failureSaid,
@@ -74,6 +75,7 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
   const personal = paths.edition === "personal";
   const skillList = useQuery(skillListQueryOptions());
   const me = useQuery(currentUserQueryOptions());
+  const browser = useQuery(browserStateQueryOptions());
   const { data: agents } = useQuery(agentListQueryOptions());
   const { data: hiddenAgents } = useQuery(agentListQueryOptions(true));
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
@@ -257,7 +259,7 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
             New skill
           </PageAddButton>
         }
-        className="@container [&_[data-slot=page-section-title]]:text-lg [&_[data-slot=page-section-title]]:font-semibold"
+        className="@container"
         description="Write a skill, teach a Bot by showing it, or review what OpenBot proposes."
         learnMore="Skills are how your Bots do a task your way."
         title="Skills"
@@ -280,24 +282,26 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
           afterSkills={
             <>
               <PageSection title="Learning">
-                <PageRows>
-                  <Item render={<Link to="/browser" />} size="sm">
-                    <ItemMedia variant="icon">
-                      <IconChalkboardTeacher />
-                    </ItemMedia>
-                    <ItemContent>
-                      <ItemTitle>Record a task</ItemTitle>
-                      <ItemDescription>
-                        Show a Bot a task once in your browser. When Learning is
-                        on, OpenBot automatically checks your recording for
-                        skills.
-                      </ItemDescription>
-                    </ItemContent>
-                    <ItemActions>
-                      <IconChevronRight className="size-4 text-muted-foreground" />
-                    </ItemActions>
-                  </Item>
-                </PageRows>
+                {browser.data?.available && (
+                  <PageRows>
+                    <Item render={<Link to="/browser" />} size="sm">
+                      <ItemMedia variant="icon">
+                        <IconChalkboardTeacher />
+                      </ItemMedia>
+                      <ItemContent>
+                        <ItemTitle>Record a task</ItemTitle>
+                        <ItemDescription>
+                          Show a Bot a task once in your browser. When Learning
+                          is on, OpenBot automatically checks your recording for
+                          skills.
+                        </ItemDescription>
+                      </ItemContent>
+                      <ItemActions>
+                        <IconChevronRight className="size-4 text-muted-foreground" />
+                      </ItemActions>
+                    </Item>
+                  </PageRows>
+                )}
                 <LearningReview heldAbove={heldAbove} />
               </PageSection>
               {workspace}
