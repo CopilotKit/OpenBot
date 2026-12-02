@@ -637,7 +637,8 @@ wait_for_openbot "$APP_PORT" app
 
 # Where people sign in, the app's own address. For one person, the address that lets a browser in:
 # it leaves the browser the install's cookie and goes on to the app, and every page after it carries
-# that cookie.
+# that cookie. The token itself, not a one-use code as OpenBot Desktop opens it with: the person opens
+# this address in each of their browsers, whenever they get to it, and it is already in their `.env`.
 READY_LINE="Ready. http://localhost:$APP_PORT"
 if [ "$SINGLE_USER" = "true" ]; then
   READY_LINE="$READY_LINE/api/install/enter?token=$(url_encoded "$OPENBOT_INSTALL_TOKEN")&to=/"
