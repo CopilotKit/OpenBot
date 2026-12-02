@@ -306,11 +306,11 @@ test("links in a Markdown component open the way a reply's do", async () => {
   const rel = (link: HTMLAnchorElement | undefined) =>
     (link?.getAttribute("rel") ?? "").split(/\s+/).sort();
   expect(rel(reference)).toEqual(["noopener", "noreferrer"]);
-  // A document in a connected system is the reply's chip, with its type after its name.
+  // A document in a connected system is the reply's document link, its type said after its name.
   const spec = links.find((link) =>
     link.getAttribute("href")?.startsWith("https://docs.google.com/"),
   );
-  expect(spec?.textContent).toBe("specDoc");
+  expect(spec?.textContent).toBe("spec, Doc");
   expect(rel(spec)).toEqual(["noopener", "noreferrer"]);
   // A script URL a model wrote never becomes a link that runs it.
   for (const link of links)
