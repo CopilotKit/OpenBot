@@ -48,6 +48,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -109,6 +111,8 @@ paths:
           $ref: '#/components/responses/OrganizationComputerNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -169,6 +173,8 @@ paths:
           $ref: '#/components/responses/OrganizationComputerNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -229,6 +235,8 @@ paths:
           $ref: '#/components/responses/OrganizationComputerNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -274,6 +282,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ComputerBotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -324,6 +334,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -387,6 +399,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ComputerBotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -454,6 +468,8 @@ paths:
           $ref: '#/components/responses/WorkspaceSnapshotNotFound'
         '409':
           $ref: '#/components/responses/ComputerRestoreConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -513,6 +529,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ComputerBotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -598,7 +616,7 @@ paths:
         '409':
           $ref: '#/components/responses/ComputerNotReadyForPicture'
         '429':
-          $ref: './conversations.yaml#/components/responses/TooManyRequests'
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -645,6 +663,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ComputerBotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -694,6 +714,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerActionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -744,6 +766,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerControlConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -803,6 +827,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerControlConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -862,6 +888,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerControlConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -920,6 +948,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerControlConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -978,6 +1008,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerControlConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1040,6 +1072,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerActionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1099,6 +1133,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerActionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1163,6 +1199,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerActionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1231,6 +1269,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerAnswerNotKept'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1292,6 +1332,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerActionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1353,6 +1395,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerActionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1419,6 +1463,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerActionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1480,6 +1526,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerActionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1541,6 +1589,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerActionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1606,6 +1656,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerAnswerNotKept'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1671,6 +1723,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerAnswerNotKept'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1735,6 +1789,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerAnswerNotKept'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1796,6 +1852,8 @@ paths:
           $ref: '#/components/responses/ComputerBotNotFound'
         '409':
           $ref: '#/components/responses/ComputerActionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':

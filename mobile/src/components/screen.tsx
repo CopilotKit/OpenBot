@@ -1,17 +1,27 @@
-import { useFocusEffect } from "expo-router";
-import { HeaderHeightContext } from "expo-router/react-navigation";
 import {
-  type ComponentRef,
+  createContext,
   type ReactNode,
-  useCallback,
   useContext,
-  useRef,
+  useEffect,
   useState,
 } from "react";
-import { RefreshControl, type RefreshControlProps, View } from "react-native";
+import {
+  FlatList,
+  type FlatListProps,
+  RefreshControl,
+  type RefreshControlProps,
+  ScrollView,
+  type ScrollViewProps,
+  View,
+} from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
-import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
+import {
+  SafeAreaProvider,
+  useSafeAreaFrame,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { useCSSVariable, withUniwind } from "uniwind";
+import { sideRoom } from "../wide";
 import { cn } from "./cn";
 
 /** A scroll view that keeps the field being typed in above the keyboard, styled by class names. */
@@ -20,85 +30,88 @@ const AwareScrollView = withUniwind(KeyboardAwareScrollView);
 /** How far above the keyboard the field being typed in sits. */
 const ABOVE_KEYBOARD = 24;
 
-/** How far above the header's edge what scrolls under it fades into the page. */
-const FADE = 36;
+/**
+ * What the phone's bars leave of a screen: how tall the part is that none covers (under the header, over the
+ * tab bar and the home indicator), and how far the header reaches into the screen from its top. Also how wide
+ * the screen is, and how far bars reach in from its sides: on iPhone Duo open, the tab bar's rail on one side
+ * and the status bar on the other.
+ */
+type Seen = {
+  height: number;
+  top: number;
+  width: number;
+  left: number;
+  right: number;
+};
 
 /**
- * The top edge of a screen's content: what scrolls up toward the header fades into the page's ground
- * over a few points, rather than being cut off at a hard line by the bar.
+ * What a `Screen` tells the list inside it (`ScreenList`): the room it has ({@link Seen}), so a list as tall as
+ * that at least can put what it says while it is empty in the middle of what the person sees (`EmptyState`) and
+ * is never made taller than the screen by it, and keeps clear of the bars at its sides.
  */
-export function TopFade() {
-  const background = useCSSVariable("--color-background") as string | undefined;
-  // The header's bottom edge, from the top of the window (it counts the status bar). Some screens' content runs
-  // under the header and some starts below it, so where this screen starts is measured, and the fade sits at the
-  // header's edge either way: never inside the content, never hidden behind the bar.
-  const headerBottom = useContext(HeaderHeightContext) ?? 0;
-  const [screenTop, setScreenTop] = useState<number | null>(null);
-  const probe = useRef<ComponentRef<typeof View>>(null);
-  // Measured again once the screen has settled and each time it comes back into view: its first layout can come
-  // before the stack has put it below the header, and a later move doesn't lay this view out again.
-  const measure = useCallback(() => {
-    probe.current?.measureInWindow((_, y) => setScreenTop(Math.round(y)));
-  }, []);
-  useFocusEffect(
-    useCallback(() => {
-      const timers = [0, 250, 600, 1200].map((ms) => setTimeout(measure, ms));
-      return () => {
-        for (const timer of timers) clearTimeout(timer);
-      };
-    }, [measure]),
+const ScreenRoom = createContext<Seen | undefined>(undefined);
+
+/**
+ * The padding of a scroll view as wide as its screen ({@link Seen}) on a big screen (iPhone Duo open): clear of
+ * the bars at its sides, with what it holds in a column `READING` wide in the middle of what is left, rather
+ * than across the whole display. Nothing on a phone held upright, which has neither. On the scroll view itself,
+ * so a page's own margins (its `px-*`) stay inside the column, and it scrolls from anywhere across the display.
+ */
+function readingPadding(seen: Seen | undefined) {
+  if (!seen) return undefined;
+  const side = sideRoom(seen.width - seen.left - seen.right);
+  if (!seen.left && !seen.right && !side) return undefined;
+  return { paddingLeft: seen.left + side, paddingRight: seen.right + side };
+}
+
+/** Says what the bars leave once the phone knows it, and again each time a bar grows or goes. */
+function SeenReader({ onChange }: { onChange: (seen: Seen) => void }) {
+  const frame = useSafeAreaFrame();
+  const insets = useSafeAreaInsets();
+  const height = Math.max(0, frame.height - insets.top - insets.bottom);
+  const { top, left, right } = insets;
+  const { width } = frame;
+  useEffect(
+    () => onChange({ height, top, width, left, right }),
+    [height, top, width, left, right, onChange],
   );
-  if (!background) return null;
-  const top = screenTop === null ? null : Math.max(0, headerBottom - screenTop);
+  return null;
+}
+
+/**
+ * Measures {@link Seen} for the screen it lies over. The phone knows how far its bars reach into a view, and a
+ * safe area provider of the screen's own reads that for this screen: the app's one provider, at the root, knows
+ * only the status bar and the home indicator. It draws nothing and takes no touch, and nothing is drawn inside
+ * it, so what the screen's own parts read as the safe area stays the app's.
+ */
+function SeenProbe({ onChange }: { onChange: (seen: Seen) => void }) {
   return (
-    <>
-      <View
-        ref={probe}
-        collapsable={false}
-        pointerEvents="none"
-        className="absolute top-0 left-0 h-px w-px"
-        onLayout={measure}
-      />
-      {top === null ? null : (
-        <View
-          pointerEvents="none"
-          className="absolute right-0 left-0"
-          style={{ top, height: FADE }}
-        >
-          <Svg width="100%" height={FADE}>
-            <Defs>
-              <LinearGradient id="top-fade" x1="0" y1="0" x2="0" y2="1">
-                {/* Eased, not straight: nearly solid at the bar, then a long soft tail, so no edge reads as a line. */}
-                <Stop offset="0" stopColor={background} stopOpacity="1" />
-                <Stop offset="0.25" stopColor={background} stopOpacity="0.92" />
-                <Stop offset="0.5" stopColor={background} stopOpacity="0.62" />
-                <Stop offset="0.75" stopColor={background} stopOpacity="0.25" />
-                <Stop offset="1" stopColor={background} stopOpacity="0" />
-              </LinearGradient>
-            </Defs>
-            <Rect width="100%" height={FADE} fill="url(#top-fade)" />
-          </Svg>
-        </View>
-      )}
-    </>
+    <View pointerEvents="none" className="absolute inset-0">
+      <SafeAreaProvider>
+        <SeenReader onChange={onChange} />
+      </SafeAreaProvider>
+    </View>
   );
 }
 
-/** A screen's ground: the scheme's `background`, under the native header the route draws. */
+/**
+ * A screen's ground: the scheme's `background`, under the native header the route draws. Nothing is drawn where
+ * the content meets the header: it scrolls under the bar's own edge, as the phone's own apps do.
+ */
 export function Screen({
   children,
   className,
-  fade = true,
 }: {
   children: ReactNode;
   className?: string;
-  /** False in a sheet, which has no header for its content to fade under. */
-  fade?: boolean;
 }) {
+  const [seen, setSeen] = useState<Seen>();
+  // A new `seen` only when one of its sizes changes (SeenReader), so the list under it reads it again only then.
+  const room = seen;
   return (
     <View className={cn("flex-1 bg-background", className)}>
-      {children}
-      {fade ? <TopFade /> : null}
+      <ScreenRoom.Provider value={room}>{children}</ScreenRoom.Provider>
+      <SeenProbe onChange={setSeen} />
     </View>
   );
 }
@@ -115,21 +128,22 @@ export function ScrollScreen({
   refreshing,
   onRefresh,
   className,
-  fade = true,
 }: {
   children: ReactNode;
   refreshing?: boolean;
   onRefresh?: () => void;
   className?: string;
-  /** False in a sheet, which has no header for its content to fade under. */
-  fade?: boolean;
 }) {
+  const [seen, setSeen] = useState<Seen>();
   // Inside a View: as the screen's own first child, the scroll view leaves an iOS 26 large title blank.
   return (
     <View className="flex-1 bg-background">
       <AwareScrollView
         className="flex-1"
+        style={readingPadding(seen)}
         contentContainerClassName={cn("gap-6 px-4 pt-6 pb-12", className)}
+        // As tall as what the person sees, so a page with nothing on it yet says so in the middle (`EmptyState`).
+        contentContainerStyle={{ minHeight: seen?.height }}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
@@ -142,9 +156,47 @@ export function ScrollScreen({
       >
         {children}
       </AwareScrollView>
-      {fade ? <TopFade /> : null}
+      <SeenProbe onChange={setSeen} />
     </View>
   );
+}
+
+/**
+ * A `Screen`'s long list: a `FlatList` as tall as what the person sees at least ({@link ScreenRoom}), so what
+ * it says while it is empty stands in the middle of the screen. It takes what a `FlatList` takes.
+ */
+export function ScreenList<Item>(props: FlatListProps<Item>) {
+  const room = useContext(ScreenRoom);
+  // A list as wide as its screen keeps clear of the screen's side bars, in a column in the middle on a big screen
+  // (readingPadding). One in a column of its own beside another (the Chats list, iPhone Duo open) takes neither.
+  const [width, setWidth] = useState<number>();
+  const spans =
+    room !== undefined && width !== undefined && width >= room.width - 1;
+  const { onLayout } = props;
+  return (
+    <FlatList
+      {...props}
+      onLayout={(event) => {
+        setWidth(event.nativeEvent.layout.width);
+        onLayout?.(event);
+      }}
+      style={[spans ? readingPadding(room) : undefined, props.style]}
+      contentContainerStyle={[
+        { minHeight: room?.height },
+        props.contentContainerStyle,
+      ]}
+    />
+  );
+}
+
+/**
+ * A `Screen`'s own scroll view across the screen's width, for a page that is not a `ScrollScreen` (a Bot's page):
+ * clear of the side bars, in a column in the middle on a big screen ({@link readingPadding}). It takes what a
+ * `ScrollView` takes.
+ */
+export function ScreenScrollView(props: ScrollViewProps) {
+  const room = useContext(ScreenRoom);
+  return <ScrollView {...props} style={[readingPadding(room), props.style]} />;
 }
 
 /** Pull to refresh, its spinner in the scheme's quieter text color. */

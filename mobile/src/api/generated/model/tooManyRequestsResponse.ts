@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The caller already has one of these running, or asked too often. Try again after the time Retry-After gives.
+ * The caller (the person, their API key or their organization) is asking faster than this OpenBot answers for any one of them, or already has one of these running. Any signed-in operation can answer this. Normal use doesn't reach the limit. Try again after the seconds Retry-After gives.
  */
 export type TooManyRequestsResponse = Problem;

@@ -4,7 +4,7 @@
  * them, and they sign in its members (GitHub style).
  *
  * `hosted` is a hosted OpenBot (`hostedSignIn`), where the other way in is the person's OpenBot by CopilotKit account,
- * not Google, Microsoft or Okta, and nothing about sign-in is set in an environment an admin holds.
+ * not Google, Apple, Microsoft or Okta, and nothing about sign-in is set in an environment an admin holds.
  */
 export function identityProviderWords(
   organizationOnly: boolean,
@@ -18,7 +18,8 @@ export function identityProviderWords(
           "Members with an address at this domain sign in through it. Separate several with commas.",
         ssoOn:
           "This organization’s members can only sign in through one of its identity providers.",
-        ssoOff: "Members can also sign in with Google, Microsoft or Okta.",
+        ssoOff:
+          "Members can also sign in with Google, Apple, Microsoft or Okta.",
       }
     : {
         description:
@@ -27,13 +28,14 @@ export function identityProviderWords(
           "Anybody with an address at this domain signs in here. Separate several with commas.",
         ssoOn:
           "People can only sign in through a registered SAML or OpenID Connect provider.",
-        ssoOff: "People can also sign in with Google, Microsoft or Okta.",
+        ssoOff:
+          "People can also sign in with Google, Apple, Microsoft or Okta.",
       };
   if (!hosted)
     return {
       ...words,
       registeredDescription:
-        "Google, Microsoft and Okta are set in the environment. They don't show here.",
+        "Google, Apple, Microsoft and Okta are set in the environment. They don't show here.",
       signInDescription:
         "Addresses in INITIAL_ADMIN_EMAILS can always use social sign-in as an emergency way in. Each of those sign-ins shows in Activity.",
       scimOff:

@@ -22,6 +22,7 @@ export const Message = memo(function Message({
   from: "person" | "bot";
   text: string;
   pending?: boolean;
+  /** A Bot's reply it is still writing: drawn as far as it has come, each new part as it arrives. */
   streaming?: boolean;
 }) {
   if (from === "person") {

@@ -22,6 +22,7 @@ import type {
   RecordNudgeEventHeaders,
   RecordProductEventHeaders,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -92,6 +93,7 @@ export const getRecordProductEventMutationOptions = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -141,6 +143,7 @@ export type RecordProductEventMutationError =
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
   | PayloadTooLargeResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RecordProductEventMutationVariables = {
@@ -160,6 +163,7 @@ export const useRecordProductEvent = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -242,6 +246,7 @@ export const getRecordAppErrorMutationOptions = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -291,6 +296,7 @@ export type RecordAppErrorMutationError =
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
   | PayloadTooLargeResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RecordAppErrorMutationVariables = {
@@ -310,6 +316,7 @@ export const useRecordAppError = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -390,6 +397,7 @@ export const getRecordNudgeEventMutationOptions = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -439,6 +447,7 @@ export type RecordNudgeEventMutationError =
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
   | PayloadTooLargeResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RecordNudgeEventMutationVariables = {
@@ -458,6 +467,7 @@ export const useRecordNudgeEvent = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

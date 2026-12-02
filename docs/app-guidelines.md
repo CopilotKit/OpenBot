@@ -185,8 +185,8 @@ app's token of the same name. `mobile/global.css` takes the scheme under HeroUI 
 light and for dark, written by `bun run tokens:generate` with the mapping below (an entry
 `--surface=card` in its marker comment).
 
-No other file in `mobile/` has a color value in it, but one: `src/orb-palette.ts`, a Bot's orb
-colors. Those are a Bot's identity, the same on the phone as on
+No other file in `mobile/` has a color value in it, but two: `src/orb-palette.ts`, a Bot's orb
+colors, and `src/brand-logo.tsx`, an AI provider's own mark in its own colors. Those are a Bot's identity, the same on the phone as on
 the web app, and `mobile/tests/orb-palette.test.ts` holds them to `app/src/lib/orb-palette.ts`.
 
 | HeroUI Native token | Takes the scheme's |
@@ -229,24 +229,103 @@ Native's, and builds its own only when neither fits. The development build shows
   security floor, the session and the version check have answered, and then the orb glides into
   Welcome, or swells and fades into a signed-in screen. Nothing else draws a loading screen of its
   own while the app opens.
-- **The tabs** are the signed-in app's five, in the platform's tab bar, as icons with no words:
-  Chats, Bots (OpenBot's orb as a flat glyph), your Account in the middle, Needs you (its badge
-  counts what waits), and More (Routines, the approval inbox with a count of what waits there, Memory,
-  Skills and Connections). Each tab is a stack of its own with the native header, its title at the
-  start of the bar. A conversation, a Bot and everything else opened from a tab open in the app's
-  stack over the tabs, so the tab bar steps aside and the message box has the bottom to itself;
-  what opens from More stays in More.
+- **The tabs** are the signed-in app's four, in the platform's tab bar, as icons with no words:
+  Chats, Bots (OpenBot's orb as a flat glyph), Notifications, and your Account. Notifications'
+  badge counts what waits on the person there. Each tab is a stack of its own with the native
+  header, its title at the start of the bar. A conversation, a Bot and everything else opened from
+  a tab open in the app's stack over the tabs, so the tab bar steps aside and the message box has
+  the bottom to itself.
+- **Account is the settings list.** Under who is signed in, two groups of rows (`SettingRow`), as
+  the web app's settings group them: "You" (General, Notifications, Organization) and "Every Bot"
+  (AI providers, Approvals, Routines, Memory, Skills, Connections). Each row opens its screen in
+  the app's stack. Sign out and Delete account are the last rows, in red. What only a computer has
+  (the computer, the setup checklist, troubleshooting logs) and an admin's consoles stay on the web
+  app.
+- **Notifications is one place**, a tab: everything that waits on the person, by kind: approvals
+  and questions from their Bots, what the Bots' check-ins found, and the tasks that wait. While
+  this phone isn't told, its switch is the first row; once it is, the switch goes. Which kinds go
+  where is Account, Notifications. The address `needs-you`, which a ping's notification opens,
+  goes there.
+- **A tab's own list runs to the screen's edges, with no card** (`ListRow`): Chats, Bots,
+  Notifications, and Organizations, where an organization is a row with its letter and the one
+  worked in has the tick. A
+  card of rows with hairlines and icon tiles (`Rows`) is for a page of settings opened from one.
+  What a row is about shows in its shape: a person is a circle, a Bot its orb, an organization a
+  rounded square with its letter.
+- **A row's own action is a swipe** (`SwipeRow`): the row slides left and one button, its glyph
+  alone, is in the room it leaves, as in the phone's own lists. A swipe alone never does it, and what deletes still asks
+  first. An organization swipes for Delete (its owner) or Leave (anybody else).
+- **An empty list says so in the middle of the screen** (`EmptyState`): a glyph, its name, a line or
+  two, and one button when the way on is right there. No box around it. A page (`ScrollScreen`) and a
+  tab's list (`ScreenList`) are as tall as what the bars leave, so it centers in what the person
+  sees and the empty page doesn't scroll.
+- **Nothing is drawn where a page meets the header**: no shadow, no line, no fade. What scrolls up
+  goes under the bar's own edge, as in the phone's own apps. A chat is the one exception (below).
 - **Chats** is the word for conversations, everywhere a person reads it.
 - **A chat** is headed as iMessage heads one: the orbs of the Bots in it and their names, and
   tapping it opens the Bot's page, or a group's Bots. It reads from the top down, and opens at its
   newest message once it is longer than the screen. Only an empty chat shows the Bot in the middle
-  of the page; the first message flies its orb up into the header. Two or more Bots make a group:
+  of the page; the first message flies its orb up into the header. The chat scrolls on under its
+  header, blurred most behind the status bar and fading out a little below the bar (iOS; a tint
+  alone on Android), with the names on a small glass pill. The header steps aside while the person
+  reads: it slides up as they scroll down, and comes back as soon as they scroll up, reach the top,
+  or send (`mobile/src/hiding-header.tsx`). Two or more Bots make a group:
   every Bot reads what is sent, and each reply carries its Bot's orb and name.
+- **A Bot's work shows as it happens, as in the web app.** From the moment a message is sent there
+  is one row under it that says what the Bot is doing and only changes its words: "Thinking…",
+  then each step in the web app's own words while it runs ("Search the web…"), then what the steps
+  did once they are over, in one phrase counted by kind as the web app's folded line says it
+  ("Searched the web and read 2 pages"). Opened, each step is a line after its kind's icon, on a thin
+  branch from that row, and never what the tool answered (`mobile/src/run-steps.ts`). The reply is written under it as it comes, as markdown,
+  with what is half written closed or held back so no symbols show. Nothing is added to the page and
+  taken away again, and a reply never steps back to a shorter reading of itself: a run that ended
+  stays drawn from what the socket carried until the messages read back hold it in full
+  (`mobile/src/live-run.ts`). The step words are a written copy of `shared/tool-name.ts`
+  (`bun run mobile:shared`); never edit `mobile/src/shared-copy/`.
 - **Each platform's own chrome.** The chrome around a screen is each platform's, not one look on
   both: a tab's title sits at the start of the bar with its buttons at the end, search among them
   (iOS 26's search button, Android's toolbar search icon). Android's sheets draw their handle and title in the sheet (`SheetTitle`), where iOS's sheet
   has its own. What is inside a screen, drawn from the scheme, is the same on both. Check a change
   on both before it lands.
+
+### iPhone Duo
+
+iPhone Duo folds. Closed, its outer display is a phone. Open, its inner display is about 950
+points across and 670 high. The app fills both, as Apple's own apps do: it is built with Xcode 27.1
+or newer, which is what lets an iPhone app fill the inner display rather than sit in the middle of
+it at a phone's size.
+
+- **Clear of the side bars.** On iPhone Duo, iOS puts the tab bar in a rail at the side of the
+  display, in the column the status bar runs down. Nothing the app draws goes under them: every
+  screen keeps clear of the display's side safe areas (`ScrollScreen`, `ScreenList` and
+  `ScreenScrollView` in `mobile/src/components/screen.tsx`, and a conversation's own). There is no
+  status bar at the top, so a bar the app draws keeps some room there (`useTopRoom`).
+- **Closed, the phone's layout.** The outer display is a phone, so every screen is the phone's own.
+- **Open, nothing is a stretched phone.** A window 700 points across or more is a big screen
+  (`mobile/src/wide.ts`). Read the window's width at each render and never keep it: folding and
+  unfolding change it while the app runs.
+  - **Chats is two panes, as on the desktop app.** The list is a column, headed by its own title,
+    New chat and search, with the conversation open beside it: the one picked, marked as the web
+    app's sidebar marks its row, or else the newest. Each pane heads itself, so the tab's own bar
+    steps aside: this, and a conversation's header, are the only bars the app draws. New chat
+    opens its conversation in the pane.
+  - **Every other page is a column.** Its rows and text keep a column 640 points wide in the middle
+    of what the side bars leave, and its title heads that column: a tab's title starts where its
+    rows do, and a page's is centered over it. A conversation opened over the tabs keeps its
+    messages and its message box in the same column.
+  - **Sign-in and onboarding are a phone's width,** in the middle.
+  - **A sheet is iOS's own,** a page sheet in the middle of the display with its title centered.
+- **Folding keeps the person where they were.** Closing the phone on a conversation picked beside
+  the list keeps it open on the outer display. Opening the phone on it again puts it back beside
+  the list.
+- **Android foldables and tablets get the same layout** at the same width (700 dp): Chats in two
+  panes, every other page a column, and folding that keeps the open conversation. A page's title
+  is Material's center-aligned top app bar, over the column. The tab bar stays Material's
+  navigation bar at the bottom, since the native tabs offer Android no navigation rail; New
+  chat's bottom sheet runs the display's width, with its rows in the column.
+- **Check it on iPhone Duo.** The iPhone Duo simulator folds from Device Hub's controls (Closed,
+  Partially Open, Open). Look at a change open, closed and half open, in light and in dark, and say
+  in the pull request which you looked at.
 
 ## The web app and OpenBot Desktop
 
@@ -266,11 +345,12 @@ tokens. A screen draws with them and adds no look of its own. Sizes stay: this l
 things are drawn, not how big they are.
 
 1. **Colors.** Only the scheme's tokens, as above.
-2. **Type.** Inter and the type scale in `theme.css`. Controls, rows and navigation are `text-sm`;
-   labels, times and counts are `text-xs`. No text size written by hand (`text-[13px]`).
-3. **Corners.** All from `--radius`. Controls are `rounded-md`, cards and the page's panel
-   `rounded-lg`, menus, dialogs and the message box `rounded-xl`, round things `rounded-full`.
-   `rounded-none` squares a part off. No other step and no corner of its own (`rounded-[20px]`).
+2. **Type.** Figtree and the type scale in `theme.css`. Controls, rows and navigation are
+   `text-sm`; labels, times and counts are `text-xs`. No text size written by hand (`text-[13px]`).
+3. **Corners.** All from `--radius`, 10px, the design's radius base. Controls are `rounded-md`
+   (8px), cards and the page's panel `rounded-lg` (10px), menus, dialogs and the message box
+   `rounded-xl` (14px), round things `rounded-full`. `rounded-none` squares a part off. No other
+   step and no corner of its own (`rounded-[20px]`).
 4. **Surfaces.** The frame (`sidebar`), the panel the page sits in (`background`), cards on it
    (`card`). A card has a hairline border in light and in dark. Every line (`border`, a field's
    `input`, the sidebar's `sidebar-border`) is the text color at 20% in light and 16% in dark,
@@ -291,8 +371,9 @@ things are drawn, not how big they are.
    glyph in `muted-foreground` on a 32px tile with a hairline ring.
 8. **The message box** is a flat card at rest. While someone types in it, it glows in `ring`. It
    is the only control that glows.
-9. **Icons.** Tabler, at their usual sizes. The default line is 1.75, set once in `theme.css`. An
-   icon that needs another line says why in a comment.
+9. **Icons.** Hugeicons' free set, at their usual sizes, imported from `components/icons` and never
+   from the set itself. The line is the set's own 1.5, which every glyph carries. An icon that
+   needs another line says why in a comment.
 10. **Widths** come from `PageShell`. A screen sets no `max-w-*` of its own without a comment.
 11. **Cards.** A card is `PageRows`, `PageCard` or `Card` (`components/ui/card.tsx`). No screen
     draws a bordered `bg-card` box by hand.

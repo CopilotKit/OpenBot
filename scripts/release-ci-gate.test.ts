@@ -282,8 +282,9 @@ test("without a passing run of main's CI on the parent, the full checks run", ()
   }
 });
 
-// Only a push to this repository's main at exactly the parent counts. A pull request's run tests a
-// merge of the PR, not the commit, and skips the image builds unless it was labelled.
+// Only a push to this repository's main (or main's merge queue, below) at exactly the parent counts.
+// A pull request's run tests a merge of the PR, not the commit, and skips the image builds unless it
+// was labelled.
 test("a run that is not main's CI at the parent does not count", () => {
   const parent = "p".repeat(40);
   for (const other of [
@@ -366,4 +367,76 @@ test("the decision is made against the first parent, main as the release PR merg
   const { decision } = gate(repo, [[ciRun({ head_sha: later })]]);
   expect(decision.parent).toBe(later);
   expect(decision.fullChecks).toBe(false);
+});
+
+/** CI's run in main's merge queue on the commit it merged: what a queue merge leaves at the parent. */
+function queueRun(overrides: Partial<CiRun> & { head_sha: string }): CiRun {
+  return ciRun({
+    id: 2,
+    html_url: "https://github.com/CopilotKit/OpenBot/actions/runs/2",
+    event: "merge_group",
+    head_branch:
+      "gh-readonly-queue/main/pr-2581-bff854d1ab9cc25580bd3efa3308a7f954069c5c",
+    ...overrides,
+  });
+}
+
+// main's own run of a commit the merge queue merged skips the checks the queue already ran on that
+// same commit, so the queue's run is what says the parent passed.
+test("a release onto a commit only the merge queue tested skips the full checks", () => {
+  const { repo, parent } = mainAt();
+  release(repo);
+  const { decision } = gate(repo, [[queueRun({ head_sha: parent })]]);
+  expect(decision.fullChecks).toBe(false);
+  expect(decision.run?.event).toBe("merge_group");
+  expect(decision.reason).toContain(
+    "https://github.com/CopilotKit/OpenBot/actions/runs/2",
+  );
+});
+
+test("a merge-queue run on the parent that did not pass, or none at all, means the full checks", () => {
+  const cases: [string, Partial<CiRun>[]][] = [
+    ["never ran", []],
+    ["did not pass (failure)", [{ conclusion: "failure" }]],
+    ["did not pass (cancelled)", [{ conclusion: "cancelled" }]],
+  ];
+  for (const [why, runs] of cases) {
+    const { repo, parent } = mainAt();
+    release(repo);
+    const { decision } = gate(repo, [
+      runs.map((partial) => queueRun({ ...partial, head_sha: parent })),
+    ]);
+    expect(decision.fullChecks).toBe(true);
+    expect(decision.reason).toContain(why);
+  }
+});
+
+test("a merge-queue run counts only for main's queue, at the parent, in this repository", () => {
+  const parent = "p".repeat(40);
+  for (const other of [
+    { head_branch: "gh-readonly-queue/release/1.2/pr-7-abc" },
+    { head_branch: "main" },
+    { head_sha: "q".repeat(40) },
+    { path: ".github/workflows/desktop.yml" },
+    { head_repository: { full_name: "someone/OpenBot" } },
+  ]) {
+    expect(
+      ciOnParent([queueRun({ head_sha: parent, ...other })], parent, REPOSITORY)
+        .state,
+    ).toBe("none");
+  }
+  expect(
+    ciOnParent([queueRun({ head_sha: parent })], parent, REPOSITORY).state,
+  ).toBe("passed");
+  // A push run still counts, beside a failed queue run or on its own.
+  expect(
+    ciOnParent(
+      [
+        queueRun({ head_sha: parent, conclusion: "failure" }),
+        ciRun({ head_sha: parent }),
+      ],
+      parent,
+      REPOSITORY,
+    ).state,
+  ).toBe("passed");
 });

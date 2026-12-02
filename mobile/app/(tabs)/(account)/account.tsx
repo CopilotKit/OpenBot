@@ -1,166 +1,162 @@
-import { router } from "expo-router";
-import { useEffect, useState } from "react";
+import { type Href, router } from "expo-router";
+import { useState } from "react";
 import { View } from "react-native";
-import { chooseOrganization } from "../../../src/api";
+import { getAccountDeletion } from "../../../src/api/generated/people/people";
 import { authClient, serverUrl } from "../../../src/auth";
 import {
-  Icon,
+  ListHeading,
   Notice,
   PersonAvatar,
-  Row,
-  Rows,
   ScrollScreen,
-  Section,
+  SettingRow,
   Text,
 } from "../../../src/components";
 import {
   IconBell,
+  IconBook,
+  IconBrain,
   IconBuilding,
-  IconCheck,
+  IconChecks,
+  IconClock,
   IconLogout,
+  IconPlug,
+  IconSettings,
+  IconSparkles,
+  IconTrash,
+  type TablerIcon,
 } from "../../../src/icons";
-import {
-  pushTurnedOn,
-  registerPush,
-  unregisterPush,
-} from "../../../src/notifications";
+import { unregisterPush } from "../../../src/notifications";
 import { queries } from "../../../src/queries";
+import { useFocusRefresh } from "../../../src/use-focus-refresh";
 import { useLoad } from "../../../src/use-load";
 
+/** A part of Account's list: its glyph, its name, and the screen it opens over the tabs. */
+type Part = { icon: TablerIcon; title: string; href: Href };
+
+/** What is the person's own, as the web app's settings group it under "You". Organization follows, from the list. */
+const YOU: Part[] = [
+  { icon: IconSettings, title: "General", href: "/general" },
+  { icon: IconBell, title: "Notifications", href: "/notification-settings" },
+];
+
+/** What every one of the person's Bots works with, as the web app's settings group it under "Every Bot". */
+const EVERY_BOT: Part[] = [
+  { icon: IconSparkles, title: "AI providers", href: "/setup/ai" },
+  { icon: IconChecks, title: "Approvals", href: "/rules" },
+  { icon: IconClock, title: "Routines", href: "/routines" },
+  { icon: IconBrain, title: "Memory", href: "/memory" },
+  { icon: IconBook, title: "Skills", href: "/skills" },
+  { icon: IconPlug, title: "Connections", href: "/connections" },
+];
+
 /**
- * Your account, a tab of its own: who is signed in, the organization they work in
- * (and the others they can switch to), notifications on this phone, and signing out. It opens as a
- * Bot's page does: the person, centered, then a card of rows for each part.
+ * Your account, a tab of its own, and everything a person sets: the web app's settings, as the phone's own
+ * Settings draws a list. Who is signed in heads it. Under them, in two groups, what is theirs (General,
+ * Notifications, the organization they work in) and what every one of their Bots works with (AI providers,
+ * Approvals, Routines, Memory, Skills, Connections), each a row that opens its screen. Sign out and Delete account
+ * are the last rows, in red, and which OpenBot this is under them.
+ *
+ * What only a computer has (the computer itself, the setup checklist, troubleshooting logs) and an admin's
+ * consoles stay on the web app.
  */
 export default function Account() {
   const { data: session } = authClient.useSession();
-  const [busy, setBusy] = useState("");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [pushRegistered, setPushRegistered] = useState(false);
-  // Said as it is on this phone, not as it was before the app last started.
-  useEffect(() => {
-    void pushTurnedOn()
-      .then(setPushRegistered)
-      .catch(() => {});
-  }, []);
+  // The organization worked in, said on its row.
   const organizations = useLoad(queries.organizations(), Boolean(session));
-  async function act(name: string, work: () => Promise<unknown>) {
-    setBusy(name);
+  // Deleting the account is offered where this OpenBot has it: one that answers where the deletion stands.
+  const deletion = useLoad(
+    { queryKey: ["accountDeletion"], queryFn: () => getAccountDeletion() },
+    Boolean(session),
+  );
+  // Read again each time the tab comes back: the organization may have changed on the screen over it.
+  useFocusRefresh(organizations.refresh);
+  async function signOut() {
+    setBusy(true);
     setError("");
     try {
-      await work();
+      await unregisterPush();
+      await authClient.signOut();
     } catch (failure) {
       setError(
         failure instanceof Error
           ? failure.message
-          : "Couldn't do that. Try again.",
+          : "Couldn't sign out. Try again.",
       );
     } finally {
-      setBusy("");
+      setBusy(false);
     }
   }
   const person = session?.user.name || session?.user.email || "";
   const listed = organizations.data?.organizations ?? [];
+  const current = listed.find(
+    (organization) => organization.id === organizations.data?.currentId,
+  );
+  const row = (part: Part) => (
+    <SettingRow
+      key={part.title}
+      icon={part.icon}
+      title={part.title}
+      onPress={() => router.push(part.href)}
+    />
+  );
   // The OpenBot this phone is signed in to, as its address reads without the scheme.
   const server = serverUrl.replace(/^https?:\/\//, "").replace(/\/$/, "");
   return (
-    <ScrollScreen>
-      <View className="items-center gap-3">
-        <PersonAvatar name={person} size={64} />
-        <View className="items-center gap-1">
-          <Text variant="heading" className="text-center">
+    <ScrollScreen className="gap-0 px-0 pt-5">
+      <View className="flex-row items-center gap-4 px-4 pb-2">
+        <PersonAvatar name={person} size={60} />
+        <View className="flex-1 gap-0.5">
+          <Text variant="heading" numberOfLines={1} className="text-xl">
             {person}
           </Text>
           {session?.user.name && session.user.email ? (
-            <Text tone="muted" className="text-center text-sm">
+            <Text tone="muted" numberOfLines={1}>
               {session.user.email}
             </Text>
           ) : null}
         </View>
       </View>
-      <Notice message={error || organizations.error} />
-      {listed.length > 0 ? (
-        <Section title={listed.length > 1 ? "Organizations" : "Organization"}>
-          <Rows>
-            {listed.map((organization) => {
-              const current = organization.id === organizations.data?.currentId;
-              return (
-                <Row
-                  key={organization.id}
-                  icon={IconBuilding}
-                  title={organization.name ?? organization.id}
-                  description={current ? "You're working here" : undefined}
-                  trailing={
-                    current ? <Icon icon={IconCheck} size={18} /> : undefined
-                  }
-                  chevron={false}
-                  onPress={
-                    current || busy
-                      ? undefined
-                      : () =>
-                          void act(organization.id, async () => {
-                            await chooseOrganization(organization.id);
-                            await organizations.refresh();
-                            router.dismissAll();
-                            router.replace("/");
-                          })
-                  }
-                />
-              );
-            })}
-          </Rows>
-        </Section>
+      {error ? (
+        <View className="px-4 pt-4">
+          <Notice message={error} />
+        </View>
       ) : null}
-      <Section title="This phone">
-        <Rows>
-          <Row
-            icon={IconBell}
-            title="Notifications"
-            description={
-              pushRegistered
-                ? "On. Bots can tell you when they finish or need you."
-                : "Get told when a Bot finishes or needs you."
-            }
-            trailing={
-              pushRegistered ? (
-                <Icon icon={IconCheck} size={18} />
-              ) : (
-                <Text variant="caption" className="font-medium">
-                  Turn on
-                </Text>
-              )
-            }
-            chevron={false}
-            onPress={
-              pushRegistered || busy
-                ? undefined
-                : () =>
-                    void act("push", async () => {
-                      await registerPush();
-                      setPushRegistered(true);
-                    })
-            }
-          />
-        </Rows>
-      </Section>
-      <Rows>
-        <Row
+      <ListHeading>You</ListHeading>
+      {YOU.map(row)}
+      {listed.length > 0 ? (
+        <SettingRow
+          icon={IconBuilding}
+          title={listed.length > 1 ? "Organizations" : "Organization"}
+          value={current?.name ?? undefined}
+          onPress={() => router.push("/organizations")}
+        />
+      ) : null}
+      <ListHeading>Every Bot</ListHeading>
+      {EVERY_BOT.map(row)}
+      <View className="pt-7">
+        <SettingRow
           icon={IconLogout}
-          title="Sign out"
-          description={`Signed in to ${server}`}
+          title={busy ? "Signing out…" : "Sign out"}
           tone="danger"
           chevron={false}
-          onPress={
-            busy
-              ? undefined
-              : () =>
-                  void act("sign-out", async () => {
-                    await unregisterPush();
-                    await authClient.signOut();
-                  })
-          }
+          disabled={busy}
+          onPress={() => void signOut()}
         />
-      </Rows>
+        {deletion.data ? (
+          <SettingRow
+            icon={IconTrash}
+            title="Delete account"
+            tone="danger"
+            disabled={busy}
+            onPress={() => router.push("/delete-account")}
+          />
+        ) : null}
+      </View>
+      <Text variant="caption" tone="muted" className="pt-6 text-center">
+        {`Signed in to ${server}`}
+      </Text>
     </ScrollScreen>
   );
 }

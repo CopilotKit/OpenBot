@@ -17,6 +17,7 @@ export function ConversationRow({
   when,
   unread,
   working,
+  selected,
   onPress,
 }: {
   name: string;
@@ -25,6 +26,8 @@ export function ConversationRow({
   when?: string;
   unread?: boolean;
   working?: boolean;
+  /** The one open beside the list (iPhone Duo open), marked as the web app's sidebar marks its row. */
+  selected?: boolean;
   onPress: () => void;
 }) {
   const lead = bots[0];
@@ -32,8 +35,12 @@ export function ConversationRow({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${name}${unread ? ", new messages" : ""}`}
+      accessibilityState={{ selected: Boolean(selected) }}
       onPress={onPress}
-      className="flex-row gap-3 px-4 py-3 active:bg-fill"
+      className={cn(
+        "flex-row gap-3 px-4 py-3",
+        selected ? "mx-2 rounded-xl bg-sidebar-accent px-2" : "active:bg-fill",
+      )}
     >
       {bots.length > 1 ? (
         // A group: its first two Bots, overlapping, in the space one orb takes.

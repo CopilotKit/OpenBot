@@ -51,8 +51,17 @@ type State = "running" | "done";
 
 /** The folded line of the search and the two pages read beside it. */
 const FOLDED = "Searched the web and read 2 pages";
+const COMPLETED = "Worked through 3 steps";
 /** The page read on its own. */
 const SINGLE = "Read web pages";
+
+function singleLine(page: Page) {
+  return page
+    .locator("[data-transcript-column] span:not(li span)", {
+      hasText: new RegExp(`^${SINGLE}$`),
+    })
+    .first();
+}
 
 async function bundle(): Promise<string> {
   const built = await Bun.build({
@@ -146,12 +155,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/steps.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, path.split("/").pop() ?? "");
+    const font = join(figtree, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) return route.fulfill({ status: 404 });
@@ -161,13 +170,12 @@ async function open(
     });
   });
   await page.goto(`${ORIGIN}/?state=${state}`);
-  // The single line itself, not the row of the same name the folded line opens to.
-  await page
-    .locator("[data-transcript-column] span:not(li span)", {
-      hasText: new RegExp(`^${SINGLE}$`),
-    })
-    .first()
-    .waitFor();
+  if (state === "running") {
+    // The single line itself, beside the Bot's narration.
+    await singleLine(page).waitFor();
+  } else {
+    await page.getByText(COMPLETED, { exact: true }).waitFor();
+  }
   await page
     .getByText("press release", { exact: false })
     .first()
@@ -283,7 +291,7 @@ describe.skipIf(!asked)("a Bot's step lines among its words", () => {
       for (const window of WINDOWS) {
         const where = `in ${engine}, ${theme}, ${window.width}px`;
 
-        test(`a step still running sits as far under the Bot's words as once done, ${where}`, async () => {
+        test(`the current step sits below the Bot's words and folds when the answer is ready, ${where}`, async () => {
           const running = await open(engine, theme, window, "running");
           const done = await open(engine, theme, window, "done");
           try {
@@ -301,11 +309,20 @@ describe.skipIf(!asked)("a Bot's step lines among its words", () => {
                 });
             }
             const whileRunning = await gapAboveSingle(running);
-            const once = await gapAboveSingle(done);
-            console.info(
-              `${engine} ${theme} ${window.width}px: ${whileRunning}px above the step running, ${once}px once done`,
-            );
-            expect(Math.abs(whileRunning - once)).toBeLessThanOrEqual(1);
+            expect(whileRunning).toBeGreaterThan(0);
+            expect(whileRunning).toBeLessThanOrEqual(40);
+            const summary = done
+              .locator('[data-slot="worked-for"] summary')
+              .filter({
+                hasText: COMPLETED,
+              });
+            expect(await summary.count()).toBe(1);
+            expect(await singleLine(done).isVisible()).toBe(false);
+            expect(
+              await done.locator('[data-message-id="on-the-way"]').isVisible(),
+            ).toBe(true);
+            await summary.click();
+            expect(await singleLine(done).isVisible()).toBe(true);
           } finally {
             await running.close();
             await done.close();
@@ -316,29 +333,32 @@ describe.skipIf(!asked)("a Bot's step lines among its words", () => {
           const running = await open(engine, theme, window, "running");
           const done = await open(engine, theme, window, "done");
           try {
-            // Drawn the same, and lined up with its words the same, running or done.
-            for (const page of [running, done]) {
-              const folded = await line(page, FOLDED);
-              const single = await line(page, SINGLE);
-              expect(single.icon).not.toBeNull();
-              expect({
-                icon: single.icon,
-                tile: single.tile,
-                iconOffCentre: single.iconOffCentre,
-                wordsFromIcon: single.wordsFromIcon,
-              }).toEqual({
-                icon: folded.icon,
-                tile: folded.tile,
-                iconOffCentre: folded.iconOffCentre,
-                wordsFromIcon: folded.wordsFromIcon,
-              });
-            }
-            // Done, both lines open, so their icons start at the same place, after the chevron.
-            const folded = await line(done, FOLDED);
-            const single = await line(done, SINGLE);
-            expect(
-              Math.abs((single.iconLeft ?? -99) - (folded.iconLeft ?? 99)),
-            ).toBeLessThanOrEqual(1);
+            // The single line and earlier folded group use the same icon treatment while working.
+            const { icon, tile, iconOffCentre, wordsFromIcon } = await line(
+              running,
+              FOLDED,
+            );
+            const single = await line(running, SINGLE);
+            expect(single.icon).not.toBeNull();
+            expect(single).toMatchObject({
+              icon,
+              tile,
+              iconOffCentre,
+              wordsFromIcon,
+            });
+            // Its completed disclosure preserves the treatment when the work is reopened.
+            await done
+              .locator('[data-slot="worked-for"] summary')
+              .filter({
+                hasText: COMPLETED,
+              })
+              .click();
+            expect(await line(done, SINGLE)).toMatchObject({
+              icon: single.icon,
+              tile: single.tile,
+              iconOffCentre: single.iconOffCentre,
+              wordsFromIcon: single.wordsFromIcon,
+            });
           } finally {
             await running.close();
             await done.close();

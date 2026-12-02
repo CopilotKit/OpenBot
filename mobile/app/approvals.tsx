@@ -2,7 +2,7 @@ import { Redirect, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
 import { TextArea } from "heroui-native/text-area";
 import { TextField } from "heroui-native/text-field";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { View } from "react-native";
 import { ME, ORGANIZATION_ID } from "../src/api";
 import {
@@ -19,23 +19,47 @@ import {
   type PhoneDecision,
 } from "../src/approval-words";
 import { authClient } from "../src/auth";
+import { hideItem, ItemRow, startItem, TaskRow } from "../src/check-ins";
 import {
   BotOrb,
   cn,
   EmptyState,
+  ListRow,
   Notice,
+  RowGlyph,
   ScrollScreen,
   Text,
+  Toggle,
 } from "../src/components";
-import { IconChecks } from "../src/icons";
+import { IconBell } from "../src/icons";
+import { pushTurnedOn, registerPush } from "../src/notifications";
 import { queries } from "../src/queries";
+import { useAction } from "../src/use-action";
 import { useLoad } from "../src/use-load";
 import { usePull } from "../src/use-pull";
 
+/** The name over one kind of what waits, on the line the rows' words start on. */
+function Kind({ children }: { children: string }) {
+  return (
+    <Text
+      variant="caption"
+      tone="muted"
+      accessibilityRole="header"
+      className="px-4 pt-6 pb-1 font-medium"
+    >
+      {children}
+    </Text>
+  );
+}
+
 /**
- * The approval inbox: what the person's Bots want to do and asked first about, each with only the
- * answers the server takes, and the questions they asked. Each is a row like a chat's, under its
- * Bot's orb, with hairlines between them. A notification opens it at one of them, which is ringed.
+ * Notifications: everything that waits on the person, and the switch that has this phone told. The switch is the
+ * first row while this phone isn't told, and goes once it is: it is there to be turned on, and a phone turns its
+ * notifications off in its own settings. Under it, by kind: what the person's Bots want to do and asked first about, each with only
+ * the answers the server takes, and the questions they asked; what the Bots' check-ins found that the person
+ * hasn't started or hidden; and the tasks started from those that wait on the person. Each is a row like a
+ * chat's, under its Bot's orb. A notification opens it, at the approval or question it is about, which is
+ * ringed. It was two places, the approval inbox and the Needs you tab.
  */
 export default function ApprovalsScreen() {
   const { requestId } = useLocalSearchParams<{ requestId?: string }>();
@@ -43,8 +67,37 @@ export default function ApprovalsScreen() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  // Undefined until this phone has said, so the switch doesn't show for a moment on a phone that is told.
+  const [pushOn, setPushOn] = useState<boolean>();
+  const [turningOn, setTurningOn] = useState(false);
+  // Said as it is on this phone, not as it was before the app last started.
+  useEffect(() => {
+    void pushTurnedOn()
+      .then(setPushOn)
+      .catch(() => {});
+  }, []);
+  /** The switch moves at once; the row goes once the phone and OpenBot have it, and the switch goes back if not. */
+  function turnOnNotifications() {
+    setTurningOn(true);
+    setError("");
+    void registerPush()
+      .then(() => setPushOn(true))
+      .catch((failure) =>
+        setError(
+          failure instanceof Error
+            ? failure.message
+            : "Couldn't turn on notifications. Try again.",
+        ),
+      )
+      .finally(() => setTurningOn(false));
+  }
+  // The same reads as the tab's badge (../src/waiting-count.ts), so the two always agree: read again when the
+  // socket says what waits on the person changed, and on a pull.
   const inbox = useLoad(queries.approvalInbox(), Boolean(session));
-  const pull = usePull(inbox.refresh);
+  const action = useAction();
+  const items = useLoad(queries.checkIns(), Boolean(session));
+  const tasks = useLoad(queries.waitingTasks(), Boolean(session));
+  const pull = usePull(inbox.refresh, items.refresh, tasks.refresh);
   // Each Bot by its name: the list carries only its id.
   const bots = useLoad(queries.bots(), Boolean(session));
   const botName = (id: string) => bots.data?.find((bot) => bot.id === id)?.name;
@@ -89,8 +142,18 @@ export default function ApprovalsScreen() {
     (request) => request.status === "pending",
   );
   const questions = inbox.data?.questions ?? [];
-  const empty = inbox.data && !pending?.length && !questions.length;
-  const problem = error || inbox.error || undefined;
+  const found = items.data ?? [];
+  const waiting = tasks.data ?? [];
+  const asked = (pending?.length ?? 0) + questions.length;
+  const read = Boolean(inbox.data && items.data && tasks.data);
+  const empty = read && !asked && !found.length && !waiting.length;
+  const problem =
+    error ||
+    action.error ||
+    inbox.error ||
+    items.error ||
+    tasks.error ||
+    undefined;
   return (
     // Rows run the width of the screen, as the Chats and Bots lists do.
     <ScrollScreen
@@ -103,6 +166,23 @@ export default function ApprovalsScreen() {
           <Notice message={problem} />
         </View>
       ) : null}
+      {pushOn === false ? (
+        <ListRow
+          leading={<RowGlyph icon={IconBell} />}
+          title="Allow notifications"
+          description="Get told when a Bot finishes or needs you."
+          trailing={
+            <Toggle
+              value={turningOn}
+              onValueChange={(on) => {
+                if (on && !turningOn) turnOnNotifications();
+              }}
+              label="Allow notifications"
+            />
+          }
+        />
+      ) : null}
+      {asked ? <Kind>Approvals and questions</Kind> : null}
       {pending?.map((request, index) => {
         // In the web card's words: what the Bot wants to do, why it asks, and what would change.
         const change = approvalChange(request.action.target);
@@ -218,11 +298,51 @@ export default function ApprovalsScreen() {
           </View>
         </Item>
       ))}
+      {found.length > 0 ? (
+        <>
+          <Kind>From check-ins</Kind>
+          {found.map((item) => (
+            <ItemRow
+              key={item.id}
+              item={item}
+              botName={botName(item.botId) ?? "A Bot"}
+              seed={botSeed(item.botId)}
+              busy={action.busy}
+              onStart={() => {
+                void action.run(`start:${item.id}`, async () => {
+                  await startItem(item);
+                  void items.refresh();
+                  void tasks.refresh();
+                });
+              }}
+              onHide={() => {
+                void action.run(`hide:${item.id}`, async () => {
+                  await hideItem(item);
+                  await items.refresh();
+                });
+              }}
+            />
+          ))}
+        </>
+      ) : null}
+      {waiting.length > 0 ? (
+        <>
+          <Kind>Tasks</Kind>
+          {waiting.map((task) => (
+            <TaskRow
+              key={task.id}
+              task={task}
+              botName={botName(task.botId) ?? "A Bot"}
+              seed={botSeed(task.botId)}
+            />
+          ))}
+        </>
+      ) : null}
       {empty ? (
         <EmptyState
-          icon={IconChecks}
-          title="Nothing to approve"
-          description="When a Bot asks before it acts, or asks you a question, it shows up here."
+          icon={IconBell}
+          title="Nothing needs you"
+          description="When a Bot asks you something or finds something for you, it shows up here."
         />
       ) : null}
     </ScrollScreen>

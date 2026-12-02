@@ -23,6 +23,7 @@ import {
   ORGANIZATION_HEADER,
   type OrganizationChoices,
 } from "../organization";
+import { reportOrganizationChosen } from "../organization-chosen";
 import { reportOrganizationGone } from "../organization-gone";
 import { clientHeaders } from "../release";
 import { renewOnce, reportRenewalNeedsClick, reportRenewed } from "../renewal";
@@ -250,7 +251,25 @@ export async function organizationChoices(): Promise<OrganizationChoices> {
 export async function chooseOrganization(
   id: string,
 ): Promise<OrganizationChoices> {
-  return organizations.choose(id, (await authClient.getAccessToken()) ?? "");
+  const chosen = await organizations.choose(
+    id,
+    (await authClient.getAccessToken()) ?? "",
+  );
+  // What every screen holds is the other organization's: each reads again, now (../organization-chosen.ts).
+  reportOrganizationChosen();
+  return chosen;
+}
+
+/**
+ * The person deleted one of their organizations from this phone, or left it: read which ones they have now. When it
+ * was the one they worked in, they work in another of theirs from here on, and every screen is told, as for a pick.
+ */
+export async function rereadOrganizations(): Promise<OrganizationChoices> {
+  const token = (await authClient.getAccessToken()) ?? "";
+  const before = await organizations.current(token).catch(() => undefined);
+  const now = await organizations.reread(token);
+  if (now.currentId !== before) reportOrganizationChosen();
+  return now;
 }
 
 /** The person asking, as the API addresses them in its `people/{personId}` operations. */

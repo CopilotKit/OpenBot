@@ -381,6 +381,25 @@ export const revokeBotCallbackToken = async (
   );
 };
 
+export const getRemoveBotKeyUrl = (organizationId: string, botId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/remove-key`;
+};
+
+/**
+ * Stop sending a key to the address a Bot runs at, and retire the key so it can't be read or used again. Its runs then reach the address with no key. Setting or replacing a key is updateBot's auth. Only whoever may manage the Bot may remove it. Removing a key that is not there changes nothing.
+ * @summary Remove a Bot's key
+ */
+export const removeBotKey = async (
+  organizationId: string,
+  botId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotResponse> => {
+  return apiRequest<BotResponse>(getRemoveBotKeyUrl(organizationId, botId), {
+    ...options,
+    method: "POST",
+  });
+};
+
 export const getReportBotDeclineUrl = (
   organizationId: string,
   botId: string,

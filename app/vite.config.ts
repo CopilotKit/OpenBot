@@ -119,6 +119,35 @@ export function thisMachineOnly(
   };
 }
 
+/**
+ * An idle connection is closed by the client, never by this server.
+ *
+ * Node's http.Agent with keepAlive (Playwright's request context, most Node clients) keeps an idle
+ * connection until the server closes it: without a timeout of its own it ignores the server's
+ * `Keep-Alive: timeout=` hint. Vite's server, under bun, closed a connection 6 s after its last
+ * answer (keepAliveTimeout 5 s and bun's 1 s buffer), so a request sent on it about 6 s after the
+ * one before raced the close and died with `socket hang up` or `read ECONNRESET`, never reaching the
+ * server. Whatever timeout the server picks, a client that waits that long meets the same race; only
+ * none is safe, and a browser closes its own idle connections. 0 is "never", under Node and under bun.
+ * tests/dev-server-keep-alive.test.ts holds it on a real connection.
+ */
+export function clientClosesIdleConnections(): Plugin {
+  const keepOpen = (httpServer: object | null) => {
+    if (httpServer && "keepAliveTimeout" in httpServer) {
+      httpServer.keepAliveTimeout = 0;
+    }
+  };
+  return {
+    name: "openbot-client-closes-idle-connections",
+    configureServer(server) {
+      keepOpen(server.httpServer);
+    },
+    configurePreviewServer(server) {
+      keepOpen(server.httpServer);
+    },
+  };
+}
+
 const serving = {
   // Both loopbacks, which is what `::` gets you: Node opens a dual-stack socket, so 127.0.0.1 and
   // ::1 both answer. Left to itself Vite binds whichever one this runtime resolves `localhost`
@@ -223,6 +252,7 @@ export const routeBuildRollupOutputOptions = {
 export default defineConfig({
   plugins: [
     thisMachineOnly(loadEnv("", path.resolve(__dirname, ".."), "")),
+    clientClosesIdleConnections(),
     announceServerPort(apiPort.port),
     tanstackRouter({
       autoCodeSplitting: true,

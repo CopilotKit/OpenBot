@@ -103,12 +103,12 @@ export default function SkillFormScreen() {
   }
 
   return (
-    <Screen fade={false}>
+    <Screen>
       <Stack.Screen
         options={{ title: creating ? "New skill" : "Edit skill" }}
       />
       <SheetTitle title={creating ? "New skill" : "Edit skill"} />
-      <ScrollScreen className="gap-5" fade={false}>
+      <ScrollScreen className="gap-5">
         <Notice message={error || skill.error || taken.error} />
         <TextField isRequired>
           <Label>Name</Label>

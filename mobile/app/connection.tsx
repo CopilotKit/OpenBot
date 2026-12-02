@@ -17,8 +17,6 @@ import {
 import { getApp, getAppSetup } from "../src/api/generated/apps/apps";
 import {
   authorizeConnectionAction,
-  confirmConnection,
-  connectApp,
   disconnectApp,
   disconnectConnectedAccount,
   getConnection,
@@ -45,8 +43,6 @@ import {
 } from "../src/components";
 import {
   type ConnectOutcome,
-  type ConnectSteps,
-  confirmOrRead,
   connectAccount,
   disconnectWarning,
   formValues,
@@ -54,12 +50,14 @@ import {
   missingSentence,
   needsReconnecting,
   onConnectionReturned,
-  phoneConnects,
+  type ReturnTo,
+  returnToFor,
   RETURN_ADDRESS,
   returnSentence,
   startingValues,
 } from "../src/connect-app";
 import { BROWSER_OPTIONS } from "../src/link-company";
+import { confirmed, PHONE_CONNECT } from "../src/phone-connect";
 import { useAction } from "../src/use-action";
 import { webLink } from "../src/web-link";
 
@@ -68,25 +66,6 @@ import { webLink } from "../src/web-link";
  * a connection approves them one at a time (`perAction`, getAppSetup's `authorizesPerAction`), as on the web app:
  * reading them asks the app itself.
  */
-/** Whether the person's account is connected, after the app's sign-in: src/connect-app.ts `confirmOrRead`. */
-function confirmed(appId: string) {
-  return confirmOrRead(appId, {
-    confirm: (id) => confirmConnection(ORGANIZATION_ID, ME, id),
-    read: async (id) => {
-      try {
-        await getConnection(ORGANIZATION_ID, ME, id);
-        return true;
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 404) return false;
-        throw error;
-      }
-    },
-    // An app whose sign-in OpenBot keeps itself: "That app doesn't connect this way."
-    nothingToConfirm: (error) =>
-      error instanceof ApiError && error.status === 400,
-  });
-}
-
 async function readConnection(appId: string, perAction: Promise<boolean>) {
   let connection: Awaited<ReturnType<typeof getConnection>> | null;
   try {
@@ -157,9 +136,9 @@ type KeyForm = {
  * connects another account, the accounts when there are several and which one Bots use, the app's actions where they
  * are approved one at a time, and Disconnect, which says first what else it ends.
  *
- * Connecting goes through the system browser's sign-in session, or a key form here (../src/connect-app.ts), and only
- * where this OpenBot lets the phone connect (`mobileConnections`). Elsewhere the screen says to connect on the
- * computer, and the rest still works.
+ * Connecting goes through the system browser's sign-in session, or a key form here (../src/connect-app.ts). The
+ * sign-in ends back in the app where this OpenBot offers it (`mobileConnections`), and otherwise on the web app's
+ * Connections page, closed with Done (`returnToFor`); the app is asked afterwards either way.
  */
 export default function ConnectionScreen() {
   const params = useLocalSearchParams<{
@@ -182,7 +161,7 @@ export default function ConnectionScreen() {
   const [readError, setReadError] = useState<string>();
   const [pending, setPending] = useState(false);
   const [about, setAbout] = useState<{
-    phone: boolean;
+    returnTo: ReturnTo;
     app?: { title: string; connect: string; ownSignIn: boolean };
   }>();
   const refresh = useCallback(async () => {
@@ -202,7 +181,7 @@ export default function ConnectionScreen() {
       ]);
       setRead(connection);
       setAbout({
-        phone: phoneConnects(deployment),
+        returnTo: returnToFor(deployment),
         ...(app
           ? {
               app: {
@@ -232,14 +211,9 @@ export default function ConnectionScreen() {
 
   const title = params.title || about?.app?.title || appId;
   const keyApp = (params.connect || about?.app?.connect) === "key";
-  const phone = about?.phone ?? false;
+  const returnTo = about?.returnTo ?? "connections";
 
-  const steps: ConnectSteps = {
-    start: (id, body) => connectApp(ORGANIZATION_ID, ME, id, body),
-    open: (url, returnTo) =>
-      WebBrowser.openAuthSessionAsync(url, returnTo, BROWSER_OPTIONS),
-    confirm: confirmed,
-  };
+  const steps = PHONE_CONNECT;
 
   /** What one press came to: a form to fill in, a sentence, or a connection to read again. */
   async function settle(outcome: ConnectOutcome, anotherAccount: boolean) {
@@ -258,7 +232,7 @@ export default function ConnectionScreen() {
       connecting.current = true;
       try {
         await settle(
-          await connectAccount(appId, { anotherAccount }, steps),
+          await connectAccount(appId, { anotherAccount, returnTo }, steps),
           anotherAccount,
         );
       } finally {
@@ -278,7 +252,11 @@ export default function ConnectionScreen() {
       settle(
         await connectAccount(
           appId,
-          { anotherAccount: form.anotherAccount, values: filled.values },
+          {
+            anotherAccount: form.anotherAccount,
+            values: filled.values,
+            returnTo,
+          },
           steps,
         ),
         form.anotherAccount,
@@ -419,7 +397,7 @@ export default function ConnectionScreen() {
         ORGANIZATION_ID,
         ME,
         appId,
-        { action: name, returnTo: "mobile" },
+        { action: name, returnTo },
       );
       connecting.current = true;
       try {
@@ -450,38 +428,27 @@ export default function ConnectionScreen() {
               description={sentence()}
             />
           </Rows>
-          {phone ? (
-            <View className="gap-2">
-              {!connection || reconnect ? (
-                <Button isDisabled={busy} onPress={() => connect()}>
-                  {connection ? "Reconnect" : "Connect"}
-                </Button>
-              ) : null}
-              {connection?.check?.checkable && !connection.revoked ? (
-                <Button variant="secondary" isDisabled={busy} onPress={recheck}>
-                  {action.busy === "recheck" ? "Checking…" : "Check again"}
-                </Button>
-              ) : null}
-              {connection?.canAddAccount && !reconnect ? (
-                <Button
-                  variant="secondary"
-                  isDisabled={busy}
-                  onPress={() => connect(true)}
-                >
-                  Connect another account
-                </Button>
-              ) : null}
-            </View>
-          ) : !connection || reconnect ? (
-            <Notice
-              tone="info"
-              message={`${connection ? "Reconnect" : "Connect"} ${title} in OpenBot on your computer. It works here once it's connected.`}
-            />
-          ) : connection.check?.checkable && !connection.revoked ? (
-            <Button variant="secondary" isDisabled={busy} onPress={recheck}>
-              {action.busy === "recheck" ? "Checking…" : "Check again"}
-            </Button>
-          ) : null}
+          <View className="gap-2">
+            {!connection || reconnect ? (
+              <Button isDisabled={busy} onPress={() => connect()}>
+                {connection ? "Reconnect" : "Connect"}
+              </Button>
+            ) : null}
+            {connection?.check?.checkable && !connection.revoked ? (
+              <Button variant="secondary" isDisabled={busy} onPress={recheck}>
+                {action.busy === "recheck" ? "Checking…" : "Check again"}
+              </Button>
+            ) : null}
+            {connection?.canAddAccount && !reconnect ? (
+              <Button
+                variant="secondary"
+                isDisabled={busy}
+                onPress={() => connect(true)}
+              >
+                Connect another account
+              </Button>
+            ) : null}
+          </View>
           {form ? (
             <Section title="Connect your account">
               <View className="gap-4">
@@ -551,7 +518,7 @@ export default function ConnectionScreen() {
                     title={each.action}
                     description={actionLine(each)}
                     trailing={
-                      each.state === "needs-consent" && phone ? (
+                      each.state === "needs-consent" ? (
                         <Button
                           size="sm"
                           variant="secondary"

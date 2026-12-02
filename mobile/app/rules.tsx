@@ -1,5 +1,5 @@
 import MenuView from "@expo/ui/community/menu";
-import { Redirect, useLocalSearchParams } from "expo-router";
+import { Redirect, Stack, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
 import { Input } from "heroui-native/input";
 import { TextField } from "heroui-native/text-field";
@@ -51,8 +51,9 @@ const describe = (rule: ApprovalRule) =>
     .join(" · ");
 
 /**
- * Custom rules: what a Bot may do without asking, and the ask-first switches. The header says
- * "Custom rules"; the page opens on the switches, then the team's rules, yours, and adding one.
+ * Custom rules: what a Bot may do without asking, and the ask-first switches. Opened from a Bot, the header says
+ * "Custom rules"; opened from Account, for every Bot, it says "Approvals", as the web app's settings do. The page
+ * opens on the switches, then the team's rules, yours, and adding one.
  * Each of your rules is a row that opens the platform's menu: what a Bot does with it, and Remove.
  */
 export default function RulesScreen() {
@@ -110,6 +111,9 @@ export default function RulesScreen() {
 
   return (
     <ScrollScreen refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
+      <Stack.Screen
+        options={{ title: botId === "*" ? "Approvals" : "Custom rules" }}
+      />
       <Notice message={action.error || settings.error || undefined} />
       {data?.preferences ? (
         <Rows iconless>

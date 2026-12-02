@@ -1,6 +1,6 @@
 import { NativeTabs } from "expo-router/native-tabs";
 import { useCSSVariable } from "uniwind";
-import { useNeedsYouCount } from "../../src/needs-you-count";
+import { useWaitingCount } from "../../src/waiting-count";
 
 /**
  * The Bots tab is OpenBot's orb as a flat glyph, at SF Symbols' line weight: an outline with the orb's
@@ -12,13 +12,16 @@ const ORB_FILLED = require("../../assets/tab-orb-filled.png");
 /**
  * The signed-in app's tabs, in the platform's own tab bar: UIKit's on iOS (iOS 26's glass, with SF
  * Symbols), Material 3's navigation bar on Android (with Material Symbols), as icons with no words
- * under them: Chats, Bots (OpenBot's orb), your account in the middle, Needs you and More. Each tab is a stack of
- * its own with the native header. A conversation, a Bot and the rest of what is pushed from a tab
- * open in the app's stack over the tabs, so the tab bar steps aside for them.
+ * under them: Chats, Bots (OpenBot's orb), Notifications and your account. Each tab is a stack of its own with
+ * the native header. A conversation, a Bot and the rest of what is pushed from a tab open in the app's stack
+ * over the tabs, so the tab bar steps aside for them.
+ *
+ * Notifications' badge counts what waits on the person there (app/approvals.tsx). Everything else a person
+ * sets (routines, memory, skills, connections, approvals, AI providers, organizations) is listed on Account.
  */
 export default function TabsLayout() {
-  // Needs you's own reads, so the badge always says what the list shows.
-  const waiting = useNeedsYouCount(true);
+  // Notifications' own reads, so the badge always says what the list shows.
+  const waiting = useWaitingCount(true);
   const [foreground, muted, background, highlight, danger] = useCSSVariable([
     "--color-foreground",
     "--color-muted",
@@ -54,6 +57,28 @@ export default function TabsLayout() {
         />
         <NativeTabs.Trigger.Label hidden>Bots</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
+      <NativeTabs.Trigger
+        name="(notifications)"
+        // Icons only, so a screen reader is told what the tab is, and how many wait behind it.
+        accessibilityLabel={
+          waiting > 0
+            ? `Notifications, ${waiting} waiting for you`
+            : "Notifications"
+        }
+      >
+        <NativeTabs.Trigger.Icon
+          sf={{ default: "bell", selected: "bell.fill" }}
+          md="notifications"
+        />
+        <NativeTabs.Trigger.Label hidden>
+          Notifications
+        </NativeTabs.Trigger.Label>
+        {waiting > 0 ? (
+          <NativeTabs.Trigger.Badge>
+            {waiting > 99 ? "99+" : String(waiting)}
+          </NativeTabs.Trigger.Badge>
+        ) : null}
+      </NativeTabs.Trigger>
       <NativeTabs.Trigger name="(account)" accessibilityLabel="Account">
         <NativeTabs.Trigger.Icon
           sf={{
@@ -63,28 +88,6 @@ export default function TabsLayout() {
           md="account_circle"
         />
         <NativeTabs.Trigger.Label hidden>Account</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger
-        name="(needs-you)"
-        // Icons only, so a screen reader is told what each tab is, and how many wait here.
-        accessibilityLabel={
-          waiting > 0 ? `Needs you, ${waiting} waiting` : "Needs you"
-        }
-      >
-        <NativeTabs.Trigger.Icon
-          sf={{ default: "bell", selected: "bell.fill" }}
-          md="notifications"
-        />
-        <NativeTabs.Trigger.Label hidden>Needs you</NativeTabs.Trigger.Label>
-        {waiting > 0 ? (
-          <NativeTabs.Trigger.Badge>
-            {waiting > 99 ? "99+" : String(waiting)}
-          </NativeTabs.Trigger.Badge>
-        ) : null}
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="(more)" accessibilityLabel="More">
-        <NativeTabs.Trigger.Icon sf="ellipsis.circle" md="more_horiz" />
-        <NativeTabs.Trigger.Label hidden>More</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
     </NativeTabs>
   );

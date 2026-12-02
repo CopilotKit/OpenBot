@@ -111,7 +111,7 @@ export default function Routines() {
         <EmptyState
           icon={IconClock}
           title="No routines yet"
-          description="Ask a Bot in a chat to do something on a schedule, and it shows up here."
+          description="Ask a Bot in a chat to do something on a schedule."
         />
       ) : null}
     </ScrollScreen>

@@ -47,6 +47,7 @@ export {
   organizationChoices,
   organizationsHeld,
   readDeployment,
+  rereadOrganizations,
   setSignedInPerson,
 } from "./request";
 

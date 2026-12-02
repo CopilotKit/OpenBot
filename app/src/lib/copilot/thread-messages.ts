@@ -1,10 +1,12 @@
 import type { Message } from "@ag-ui/core";
 import { MessageSchema } from "@ag-ui/core/schemas";
-import { tryClient } from "@/lib/client";
+import { retryAfterOf, tryClient } from "@/lib/client";
+import { TOO_MANY_REQUESTS } from "@/lib/load-failure";
 import {
   currentOrganizationId,
   organizationHeaders,
 } from "@/lib/organizations/current";
+import { busyWaitMs } from "@/query-client";
 
 /**
  * The messages a thread already holds, for restoring a conversation somebody comes back to.
@@ -58,6 +60,13 @@ export type StoredThread = {
    * Asking again at once would only have the store build the same history again.
    */
   noAnswer?: true;
+  /**
+   * Set when the store refused the read because this person asked too much of OpenBot at once (429),
+   * with the `Retry-After` it gave. Nothing is lost: the history is there to read a little later.
+   * A shared read waits that long, doubled for each refusal in a row, before it asks again
+   * ({@link sharedRead}), and a conversation asks again rather than saying its history is gone.
+   */
+  tooManyRequests?: { retryAfterMs: number | undefined };
 };
 
 const UNAVAILABLE_THREAD: StoredThread = {
@@ -123,6 +132,19 @@ type ReadThreadMessagesOptions = {
   fresh?: boolean;
   /** Shorter only in tests: how long a shared read runs before it is given up. */
   ceilingMs?: number;
+  /**
+   * The history this screen already has, to ask only for what is newer (`historyAnchor`): what a
+   * conversation opened again showed the last time (`kept-transcripts.ts`). Without it, the whole
+   * history is read.
+   */
+  known?: readonly Message[] | null;
+  /**
+   * How many of the stored messages behind `known` could not be read. Above zero, the whole history
+   * is read, as without `known`: a read after the anchor counts only the unreadable messages after
+   * it, and which turn the others were in is not known, so adding the two could count one twice.
+   * Conversations with an unreadable message are few, so reading them whole costs little.
+   */
+  knownUnreadable?: number;
 };
 
 /** One request for a thread's stored messages. Never rejects: a failure is unavailable history. */
@@ -130,23 +152,35 @@ async function fetchThread(
   threadId: string,
   agentId: string,
   signal: AbortSignal,
+  anchor: HistoryAnchor | null = null,
 ): Promise<StoredThread> {
   try {
     const response = await tryClient(
-      `/api/copilotkit/threads/${encodeURIComponent(threadId)}/messages?agentId=${encodeURIComponent(agentId)}`,
+      `/api/copilotkit/threads/${encodeURIComponent(threadId)}/messages?agentId=${encodeURIComponent(agentId)}${anchor ? `&after=${encodeURIComponent(anchor.messageId)}` : ""}`,
       {
         signal,
         // Read in the organization this tab works in, as its runs are (copilot/provider.tsx).
         headers: organizationHeaders(currentOrganizationId()),
       },
     );
+    if (response.status === TOO_MANY_REQUESTS)
+      return {
+        ...UNAVAILABLE_THREAD,
+        tooManyRequests: { retryAfterMs: retryAfterOf(response) },
+      };
     if (!response.ok) return UNAVAILABLE_THREAD;
     const body: unknown = await response.json();
     const stored =
       typeof body === "object" && body !== null && "messages" in body
         ? body.messages
         : null;
-    return Array.isArray(stored) ? readableTurns(stored) : UNAVAILABLE_THREAD;
+    if (!Array.isArray(stored)) return UNAVAILABLE_THREAD;
+    const read = readableTurns(stored);
+    // Only what follows the anchor: what was kept up to it goes in front, so every caller still has
+    // the whole history, shared or not.
+    return anchor && readAfter(body as object, anchor.messageId)
+      ? { ...read, messages: [...anchor.before, ...read.messages] }
+      : read;
   } catch {
     return UNAVAILABLE_THREAD;
   }
@@ -161,22 +195,100 @@ function sharedRead(
   share: ReadShare,
   threadId: string,
   agentId: string,
-  options: { ceilingMs: number; fresh: boolean },
+  options: { ceilingMs: number; fresh: boolean; anchor: HistoryAnchor | null },
 ): Promise<StoredThread> {
   const key = JSON.stringify([currentOrganizationId(), threadId, agentId]);
   const onItsWay = share.get(key);
   if (onItsWay && !options.fresh) return onItsWay;
-  const controller = new AbortController();
-  const ceiling = setTimeout(() => controller.abort(), options.ceilingMs);
-  const read = fetchThread(threadId, agentId, controller.signal)
-    .then((stored) => (controller.signal.aborted ? NO_ANSWER_THREAD : stored))
-    .finally(() => {
+  const read = (async () => {
+    // Refused for too many requests: the store is not asked again before the wait it set is over.
+    const wait = (refusedTooMany.get(share)?.get(key)?.until ?? 0) - Date.now();
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    const controller = new AbortController();
+    const ceiling = setTimeout(() => controller.abort(), options.ceilingMs);
+    try {
+      // Whichever caller started it, a read answers with the whole history, so any caller may join it.
+      const stored = await fetchThread(
+        threadId,
+        agentId,
+        controller.signal,
+        options.anchor,
+      );
+      if (controller.signal.aborted) return NO_ANSWER_THREAD;
+      noteRefusal(share, key, stored);
+      return stored;
+    } finally {
       clearTimeout(ceiling);
-      // What it found is not kept: the next read asks again, for what is stored by then.
-      if (share.get(key) === read) share.delete(key);
-    });
+    }
+  })().finally(() => {
+    // What it found is not kept: the next read asks again, for what is stored by then.
+    if (share.get(key) === read) share.delete(key);
+  });
   share.set(key, read);
   return read;
+}
+
+/** The message a read asks after, and the history kept up to and including it. */
+type HistoryAnchor = { messageId: string; before: Message[] };
+
+/**
+ * Where a read of a conversation the screen already has can start: the message before its newest
+ * turn, and everything up to and including it, which is kept. Null when the newest turn is the first.
+ *
+ * NOT THE LAST MESSAGE. The newest turn may still have been written when it was kept, and a run's
+ * snapshot can give its messages new ids, so it is read again whole. The turns before it are done.
+ */
+export function historyAnchor(known: readonly Message[]): HistoryAnchor | null {
+  const newestTurn = known.findLastIndex((message) => message.role === "user");
+  if (newestTurn < 1) return null;
+  const anchor = known[newestTurn - 1];
+  if (!anchor) return null;
+  return { messageId: anchor.id, before: known.slice(0, newestTurn) };
+}
+
+/**
+ * Whether the server read only what follows `messageId`. It says so as `after: { messageId, found }`
+ * (Intelligence's `GET /api/threads/:id/messages?after=`). Anything else, including a server that
+ * does not know `after` and says nothing, is the whole history.
+ */
+function readAfter(body: object, messageId: string): boolean {
+  const after = "after" in body ? body.after : undefined;
+  return (
+    typeof after === "object" &&
+    after !== null &&
+    "found" in after &&
+    after.found === true &&
+    "messageId" in after &&
+    after.messageId === messageId
+  );
+}
+
+/** Each share's reads refused 429 in a row, by thread: how many, and when the store may be asked again. */
+const refusedTooMany = new WeakMap<
+  ReadShare,
+  Map<string, { times: number; until: number }>
+>();
+
+/**
+ * A 429 counted: the next shared read of the thread waits the Retry-After it gave (a second at the
+ * soonest), doubled for each refusal in a row, a minute at the most, as a refused query is waited
+ * (`busyWaitMs`). Any other answer ends the run.
+ */
+function noteRefusal(share: ReadShare, key: string, stored: StoredThread) {
+  let refusals = refusedTooMany.get(share);
+  if (!stored.tooManyRequests) {
+    refusals?.delete(key);
+    return;
+  }
+  if (!refusals) {
+    refusals = new Map();
+    refusedTooMany.set(share, refusals);
+  }
+  const times = (refusals.get(key)?.times ?? 0) + 1;
+  refusals.set(key, {
+    times,
+    until: Date.now() + busyWaitMs(stored.tooManyRequests.retryAfterMs, times),
+  });
 }
 
 /**
@@ -368,12 +480,18 @@ export async function readThreadMessages(
   let timeout: ReturnType<typeof setTimeout> | undefined;
   const deadlineMs = options.deadlineMs ?? THREAD_MESSAGES_DEADLINE_MS;
   const ceilingMs = options.ceilingMs ?? HISTORY_READ_CEILING_MS;
+  // Only what is newer than the history this screen already has, when it has any (`historyAnchor`).
+  const anchor =
+    options.known && !(options.knownUnreadable ?? 0)
+      ? historyAnchor(options.known)
+      : null;
   const read = options.share
     ? sharedRead(options.share, threadId, agentId, {
         ceilingMs,
         fresh: options.fresh === true,
+        anchor,
       })
-    : fetchThread(threadId, agentId, controller.signal);
+    : fetchThread(threadId, agentId, controller.signal, anchor);
   // A caller that waits as long as the read may run waits for the read, which ends by the ceiling.
   if (options.share && deadlineMs >= ceilingMs) return read;
 

@@ -289,8 +289,24 @@ const snapshot = () => state;
  * Sign in to OpenBot in the system browser's sign-in session. Resolves false when the person closed the browser, and
  * throws a {@link SignInError} in the person's words when the sign-in was refused or didn't finish.
  */
-export async function signIn(): Promise<boolean> {
+/**
+ * The browser sign-in opens in: on iOS a private one (`preferEphemeralSession`), which keeps no cookies from Safari
+ * and none after it closes. So signing in always asks who is signing in, at CopilotKit's sign-in page, and signing
+ * out of the app is signing out: a browser that remembered the last person handed their sign-in straight back, so
+ * Sign in after Sign out signed the same person in again without asking. Android's browser has no private session
+ * to ask for (expo-web-browser's option is iOS's); there the browser's own sign-in is kept as before.
+ */
+const SIGN_IN_BROWSER = {
+  ...BROWSER_OPTIONS,
+  preferEphemeralSession: true,
+} as const;
+
+export async function signIn(
+  options: { fresh?: boolean } = {},
+): Promise<boolean> {
   const found = await loadMetadata();
+  // Signing in again replaces the sign-in this phone holds: the old one is ended at OpenBot once the new one is kept.
+  const replaced = options.fresh ? await storedRefreshToken() : null;
   const verifier = base64Url(Crypto.getRandomBytes(32));
   const nonce = base64Url(Crypto.getRandomBytes(16));
   const challenge = base64ToBase64Url(
@@ -301,9 +317,13 @@ export async function signIn(): Promise<boolean> {
     ),
   );
   const result = await WebBrowser.openAuthSessionAsync(
-    authorizationUrl(found, { state: nonce, challenge }),
+    authorizationUrl(found, {
+      state: nonce,
+      challenge,
+      ...(options.fresh ? { fresh: true } : {}),
+    }),
     REDIRECT_URI,
-    BROWSER_OPTIONS,
+    SIGN_IN_BROWSER,
   );
   if (result.type !== "success") return false;
   const code = readCallback(result.url, {
@@ -318,6 +338,8 @@ export async function signIn(): Promise<boolean> {
   // Without a refresh token the person would be asked again within the hour.
   if (!answer.grant.refreshToken) throw new SignInError(SERVER_TOO_OLD);
   await keep(answer.grant);
+  if (replaced && replaced !== answer.grant.refreshToken)
+    void revoke(found.revocationEndpoint, [[replaced, "refresh_token"]]);
   publish({ ...state, isPending: true });
   await readSession({ fresh: true });
   if (!state.data) throw state.error ?? new SignInError(NOT_FINISHED);
@@ -335,6 +357,14 @@ async function signOut(): Promise<void> {
   const revocation = await loadMetadata()
     .then((found) => found.revocationEndpoint)
     .catch(() => undefined);
+  await revoke(revocation, tokens);
+}
+
+/** End tokens at OpenBot, where it can be reached. A token it can't be told about ends by itself. */
+async function revoke(
+  revocation: string | undefined,
+  tokens: [string, string][],
+): Promise<void> {
   if (!revocation) return;
   await Promise.all(
     tokens.map(([value, hint]) =>
@@ -364,6 +394,14 @@ export const authClient = {
   getAccessToken,
   refreshAfterRefusal,
   signOut,
+  /**
+   * Forget this phone's sign-in without telling OpenBot, which has already ended it: what follows a request to
+   * delete the account, which signs the person out everywhere.
+   */
+  async signedOutByOpenBot(): Promise<void> {
+    await forget();
+    publish({ data: null, isPending: false, error: null });
+  },
 };
 
 /**

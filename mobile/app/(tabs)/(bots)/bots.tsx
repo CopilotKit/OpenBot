@@ -1,5 +1,5 @@
 import { router, Stack } from "expo-router";
-import { FlatList, View } from "react-native";
+import { View } from "react-native";
 import { authClient } from "../../../src/auth";
 import {
   BotTile,
@@ -7,6 +7,7 @@ import {
   Notice,
   Refresh,
   Screen,
+  ScreenList,
 } from "../../../src/components";
 import { tabRoot } from "../../../src/header";
 import { IconPlus, IconRobot } from "../../../src/icons";
@@ -32,7 +33,7 @@ export default function Bots() {
           },
         ])}
       />
-      <FlatList
+      <ScreenList
         className="flex-1"
         data={listed}
         keyExtractor={(bot) => bot.id}

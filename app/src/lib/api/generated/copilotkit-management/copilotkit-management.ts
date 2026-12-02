@@ -27,6 +27,7 @@ import type {
   ManagementUnavailableResponse,
   ServerErrorResponse,
   StartManagementEnrollmentHeaders,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -88,6 +89,7 @@ export const getGetManagementEnrollmentQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | ManagementUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -133,6 +135,7 @@ export type GetManagementEnrollmentQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | ManagementUnavailableResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -142,6 +145,7 @@ export function useGetManagementEnrollment<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | ManagementUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -174,6 +178,7 @@ export function useGetManagementEnrollment<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | ManagementUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -206,6 +211,7 @@ export function useGetManagementEnrollment<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | ManagementUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -234,6 +240,7 @@ export function useGetManagementEnrollment<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | ManagementUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -319,6 +326,7 @@ export const getStartManagementEnrollmentMutationOptions = <
     | AdminOnlyResponse
     | ManagementUnavailableResponse
     | ManagementConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ManagementServiceFailedResponse
     | UnexpectedErrorResponse,
@@ -368,6 +376,7 @@ export type StartManagementEnrollmentMutationError =
   | AdminOnlyResponse
   | ManagementUnavailableResponse
   | ManagementConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ManagementServiceFailedResponse
   | UnexpectedErrorResponse;
@@ -386,6 +395,7 @@ export const useStartManagementEnrollment = <
     | AdminOnlyResponse
     | ManagementUnavailableResponse
     | ManagementConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ManagementServiceFailedResponse
     | UnexpectedErrorResponse,
@@ -463,6 +473,7 @@ export const getCancelManagementEnrollmentMutationOptions = <
     | AdminOnlyResponse
     | ManagementUnavailableResponse
     | ManagementConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ManagementServiceFailedResponse
     | UnexpectedErrorResponse,
@@ -512,6 +523,7 @@ export type CancelManagementEnrollmentMutationError =
   | AdminOnlyResponse
   | ManagementUnavailableResponse
   | ManagementConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ManagementServiceFailedResponse
   | UnexpectedErrorResponse;
@@ -530,6 +542,7 @@ export const useCancelManagementEnrollment = <
     | AdminOnlyResponse
     | ManagementUnavailableResponse
     | ManagementConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ManagementServiceFailedResponse
     | UnexpectedErrorResponse,

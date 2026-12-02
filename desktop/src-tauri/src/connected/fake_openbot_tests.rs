@@ -14,6 +14,8 @@ loopback port that answers the addresses the app uses as the real one does.
 - revocation (RFC 7009);
 - `/api/copilotkit/info` and a few `/api/v2` addresses that honour a Bearer access token and nothing else, one
   of them a stream and one a WebSocket;
+- the person's own sign-in requests (read one, submit one), to a Bearer access token or, on
+  organization `default`, the install token `INSTALL_TOKEN`;
 - on request, a proxy's idle close of a kept-open connection at the moment it is used.
 
 And a stand-in for the person's browser (`Browser`), which follows the authorization address the
@@ -119,10 +121,20 @@ struct State {
     /// For each revocation request, whether it ended a token that still worked.
     revoke_ended: Vec<bool>,
     token_delay: Duration,
+    /// A status (and OAuth error code, if any) the token endpoint answers instead of deciding the
+    /// grant: see `token_endpoint_answers`. A 429 carries `Retry-After`.
+    token_forced: Option<(u16, Option<String>)>,
     /// A proxy in front that closes a kept-open connection: see `close_kept_open_connections`.
     close_kept_open: bool,
     /// Requests that arrived on a kept-open connection and were closed on, unanswered.
     closed_unanswered: usize,
+    /// Every sign-in submit body it accepted, in order.
+    submitted: Vec<serde_json::Value>,
+    /// The status of every gateway page it answered (`sign_in_ids::taken_then`), in order, as
+    /// put on the response.
+    gateway_answered: Vec<u16>,
+    /// Paths answered 429 for now, with the `Retry-After` each says: see `rate_limit`.
+    rate_limited: HashMap<String, u64>,
 }
 
 pub struct FakeOpenBot {
@@ -343,8 +355,45 @@ impl FakeOpenBot {
         self.state.lock().unwrap().closed_unanswered
     }
 
+    /// Every sign-in submit body it accepted, in order, as it arrived.
+    /// The status of every gateway page it answered (`sign_in_ids::taken_then`), in order: what
+    /// the response carried, so a test can tell the gateway's status from some other answer.
+    pub fn gateway_answered(&self) -> Vec<u16> {
+        self.state.lock().unwrap().gateway_answered.clone()
+    }
+
+    pub fn submitted(&self) -> Vec<serde_json::Value> {
+        self.state.lock().unwrap().submitted.clone()
+    }
+
+    /// From now on `path` is answered as the real OpenBot answers a person, an API key or an
+    /// organization over its limit: 429, `application/problem+json` with `code: RATE_LIMITED`, and
+    /// `Retry-After: <seconds>`. Until `lift_rate_limit`.
+    pub fn rate_limit(&self, path: &str, seconds: u64) {
+        self.state
+            .lock()
+            .unwrap()
+            .rate_limited
+            .insert(path.to_owned(), seconds);
+    }
+
+    pub fn lift_rate_limit(&self, path: &str) {
+        self.state.lock().unwrap().rate_limited.remove(path);
+    }
+
+    /// From now on the token endpoint answers only `delay` after a request arrives. The grant is
+    /// decided, and a refresh token rotated, on arrival: a client that stops waiting has still
+    /// used its refresh token up.
     pub fn slow_token_endpoint(&self, delay: Duration) {
         self.state.lock().unwrap().token_delay = delay;
+    }
+
+    /// From now on the token endpoint answers `status` to every request, with the OAuth `error`
+    /// code in a JSON body when there is one, and decides no grant: no token is used up. A 429
+    /// carries `Retry-After`. `None` brings it back to deciding grants.
+    pub fn token_endpoint_answers(&self, answer: Option<(u16, Option<&str>)>) {
+        self.state.lock().unwrap().token_forced =
+            answer.map(|(status, error)| (status, error.map(str::to_owned)));
     }
 
     /// The `end_session_endpoint` that `Shape::EndSession` publishes.
@@ -408,11 +457,32 @@ async fn answer(
             )
         })
         .collect();
-    state.lock().unwrap().seen.push(Seen {
-        method: method.clone(),
-        path: path.clone(),
-        headers: headers.clone(),
-    });
+    let limited = {
+        let mut state = state.lock().unwrap();
+        state.seen.push(Seen {
+            method: method.clone(),
+            path: path.clone(),
+            headers: headers.clone(),
+        });
+        state.rate_limited.get(&path).copied()
+    };
+    if let Some(seconds) = limited {
+        return Ok(Response::builder()
+            .status(StatusCode::TOO_MANY_REQUESTS)
+            .header("content-type", "application/problem+json")
+            .header("retry-after", seconds.to_string())
+            .body(full(
+                serde_json::json!({
+                    "type": "https://open.bot/errors/rate-limited",
+                    "title": "Too Many Requests",
+                    "status": 429,
+                    "code": "RATE_LIMITED",
+                    "detail": "Too many call attempts. Try again in a moment.",
+                })
+                .to_string(),
+            ))
+            .unwrap());
+    }
 
     match &shape {
         Shape::WebPage => {
@@ -555,67 +625,21 @@ async fn answer(
             });
             let body = request.into_body().collect().await.unwrap().to_bytes();
             let sent = form(&body);
-            let delay = {
+            let (answer, delay) = {
                 let mut state = state.lock().unwrap();
                 state.token_requests.push(sent.clone());
-                state.token_delay
+                let answer = match state.token_forced.clone() {
+                    Some((status, error)) => forced_answer(status, error.as_deref()),
+                    None => token_answer(&mut state, encoded, &sent),
+                };
+                (answer, state.token_delay)
             };
+            // Only the answer waits: the grant is decided, and a refresh token rotated, as the
+            // request arrives. A client that leaves meanwhile still finds its old refresh token
+            // dead, as at the real one, which commits the grant whether or not anyone is left to
+            // read it.
             tokio::time::sleep(delay).await;
-            if !encoded {
-                return Ok(oauth_error("invalid_request", "the body must be a form"));
-            }
-            let get = |name: &str| sent.get(name).map(String::as_str).unwrap_or("");
-            if get("client_id") != CLIENT_ID {
-                return Ok(oauth_error(
-                    "invalid_client",
-                    "client_id is required in the body",
-                ));
-            }
-            let mut state = state.lock().unwrap();
-            let granted = match get("grant_type") {
-                "authorization_code" => {
-                    // Burned whatever comes next: a code is good for one try.
-                    let code = state.codes.remove(get("code"));
-                    code.is_some_and(|code| {
-                        code.redirect == get("redirect_uri")
-                            && code.challenge == pkce_challenge(get("code_verifier"))
-                    })
-                }
-                "refresh_token" => match state.refresh.get(get("refresh_token")).copied() {
-                    Some(true) => {
-                        state.refresh.insert(get("refresh_token").to_owned(), false);
-                        true
-                    }
-                    // Used a second time: the whole family ends.
-                    Some(false) => {
-                        state.access.clear();
-                        for current in state.refresh.values_mut() {
-                            *current = false;
-                        }
-                        false
-                    }
-                    None => false,
-                },
-                _ => return Ok(oauth_error("unsupported_grant_type", "unknown grant")),
-            };
-            if !granted {
-                return Ok(oauth_error("invalid_grant", "the grant is not valid"));
-            }
-            let access = format!("oba_{}", random());
-            let refresh = format!("obr_{}", random());
-            state.access.insert(access.clone());
-            state.issued_with.insert(access.clone(), refresh.clone());
-            state.refresh.insert(refresh.clone(), true);
-            json(
-                StatusCode::OK,
-                serde_json::json!({
-                    "access_token": access,
-                    "refresh_token": refresh,
-                    "token_type": "Bearer",
-                    "expires_in": 3600,
-                    "scope": SCOPES.join(" "),
-                }),
-            )
+            answer
         }
         /*
          * RFC 7009, as the real one (Better Auth's OAuth provider) answers it on the points the app
@@ -774,6 +798,21 @@ async fn answer(
                 .body(full(""))
                 .unwrap()
         }
+        (_, sign_in) if sign_in.contains(SIGN_IN_REQUESTS) => {
+            let admitted = authorized.is_some() || {
+                let install = headers
+                    .iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case(crate::install_token::HEADER))
+                    .map(|(_, value)| value.as_str());
+                sign_in.starts_with("/api/v2/organizations/default/")
+                    && install == Some(INSTALL_TOKEN)
+            };
+            if !admitted {
+                return Ok(refused());
+            }
+            let body = request.into_body().collect().await.unwrap().to_bytes();
+            sign_in_request(&method, sign_in, &headers, &body, &state)
+        }
         // Something else behind the same host name, refusing for reasons of its own.
         ("GET", "/client/needs-its-own-token") => refused(),
         ("GET", "/assets/app.js") => Response::builder()
@@ -789,6 +828,380 @@ async fn answer(
             serde_json::json!({ "error": "not_found" }),
         ),
     })
+}
+
+/// The token endpoint's answer to `sent`: a code or a refresh token used up, and a refresh token
+/// used a second time ending its whole family, as the real one does.
+fn token_answer(
+    state: &mut State,
+    encoded: bool,
+    sent: &HashMap<String, String>,
+) -> Response<Body> {
+    if !encoded {
+        return oauth_error("invalid_request", "the body must be a form");
+    }
+    let get = |name: &str| sent.get(name).map(String::as_str).unwrap_or("");
+    if get("client_id") != CLIENT_ID {
+        return oauth_error("invalid_client", "client_id is required in the body");
+    }
+    let granted = match get("grant_type") {
+        "authorization_code" => {
+            // Burned whatever comes next: a code is good for one try.
+            let code = state.codes.remove(get("code"));
+            code.is_some_and(|code| {
+                code.redirect == get("redirect_uri")
+                    && code.challenge == pkce_challenge(get("code_verifier"))
+            })
+        }
+        "refresh_token" => match state.refresh.get(get("refresh_token")).copied() {
+            Some(true) => {
+                state.refresh.insert(get("refresh_token").to_owned(), false);
+                true
+            }
+            // Used a second time: the whole family ends.
+            Some(false) => {
+                state.access.clear();
+                for current in state.refresh.values_mut() {
+                    *current = false;
+                }
+                false
+            }
+            None => false,
+        },
+        _ => return oauth_error("unsupported_grant_type", "unknown grant"),
+    };
+    if !granted {
+        return oauth_error("invalid_grant", "the grant is not valid");
+    }
+    let access = format!("oba_{}", random());
+    let refresh = format!("obr_{}", random());
+    state.access.insert(access.clone());
+    state.issued_with.insert(access.clone(), refresh.clone());
+    state.refresh.insert(refresh.clone(), true);
+    json(
+        StatusCode::OK,
+        serde_json::json!({
+            "access_token": access,
+            "refresh_token": refresh,
+            "token_type": "Bearer",
+            "expires_in": 3600,
+            "scope": SCOPES.join(" "),
+        }),
+    )
+}
+
+/// What the token endpoint answers when `token_endpoint_answers` has set it: the status, and a JSON
+/// `error` body when there is a code, else a bare page as a proxy would answer.
+fn forced_answer(status: u16, error: Option<&str>) -> Response<Body> {
+    let status = StatusCode::from_u16(status).unwrap();
+    let mut answer = match error {
+        Some(error) => json(status, serde_json::json!({ "error": error })),
+        None => Response::builder()
+            .status(status)
+            .header("content-type", "text/html")
+            .body(full("<html><body>no</body></html>"))
+            .unwrap(),
+    };
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        answer
+            .headers_mut()
+            .insert("retry-after", "30".parse().unwrap());
+    }
+    answer
+}
+
+/// Where the person's own sign-in requests are, inside an organization.
+const SIGN_IN_REQUESTS: &str = "/people/me/sign-in-requests/";
+
+/// The install token the stand-in admits on organization `default`, as a Self-Contained OpenBot
+/// admits its own install.
+pub const INSTALL_TOKEN: &str = "this-computers-install-token";
+
+/// An organization the stand-in does not have: every sign-in request in it answers 404
+/// `ORGANIZATION_NOT_FOUND`, as the real API answers an organization that does not exist.
+pub const MISSING_ORGANIZATION: &str = "no-such-organization";
+
+/// Sign-in request ids the stand-in answers in a particular way. Any other id is a pending request
+/// at `https://github.com` that a submit signs in.
+pub mod sign_in_ids {
+    /// Gone, or never there: 404 `SIGN_IN_REQUEST_NOT_FOUND`.
+    pub const ENDED: &str = "ended";
+    /// A submit the site did not take: 409 with `STILL_A_FORM_DETAIL`.
+    pub const STILL_A_FORM: &str = "still-a-form";
+    /// 409 with a problem that has no `detail`. Outside the API's `Problem` schema, which requires
+    /// one: a server that leaves it out anyway.
+    pub const NO_DETAIL: &str = "no-detail";
+    /// Someone else's request: 403 with a problem.
+    pub const NOT_YOURS: &str = "not-yours";
+    /// 500 with a body that is not JSON.
+    pub const BROKEN: &str = "broken";
+    /// 409 with `NOISY_DETAIL`: control and format characters, and far more than a sentence.
+    pub const NOISY: &str = "noisy";
+    /// Taken (a submit is recorded), then answered 200 with a body that is not JSON.
+    pub const UNREADABLE: &str = "unreadable";
+    /// The start of `taken_then`'s ids.
+    pub const TAKEN_THEN: &str = "taken-then-";
+
+    /// An id a gateway in front answers with `status` and an HTML page, as a proxy does when the
+    /// server behind it failed or timed out. A submit is taken (recorded) first, so the server may
+    /// have acted on it; a read is only answered.
+    ///
+    /// `status` must be one an HTTP answer can carry (100 to 999): it panics here, in the test,
+    /// rather than in the stand-in's server task, where it would only drop the connection.
+    pub fn taken_then(status: u16) -> String {
+        hyper::StatusCode::from_u16(status)
+            .unwrap_or_else(|_| panic!("{status} is not a status an answer can carry"));
+        format!("{TAKEN_THEN}{status}")
+    }
+}
+
+/// A gateway's own page for `status`, not a problem: what a proxy answers when the server behind
+/// it failed (`sign_in_ids::taken_then`).
+/// Its status is recorded (`FakeOpenBot::gateway_answered`) as the response carries it.
+fn gateway(status: u16, state: &Mutex<State>) -> Response<Body> {
+    let page = Response::builder()
+        .status(status)
+        .header("content-type", "text/html")
+        .body(full(format!("<html><body><h1>{status}</h1></body></html>")))
+        .unwrap();
+    state
+        .lock()
+        .unwrap()
+        .gateway_answered
+        .push(page.status().as_u16());
+    page
+}
+
+/// The `detail` of the 409 a submit for `sign_in_ids::STILL_A_FORM` answers.
+pub const STILL_A_FORM_DETAIL: &str =
+    "The site still shows a password field. Check the login in 1Password, then try again.";
+
+/// The `detail` the request `sign_in_ids::NOISY` answers: a line break, a bidi override, a zero
+/// width space, and 400 more characters.
+pub fn noisy_detail() -> String {
+    format!(
+        "Line one\nline two\u{202e}reversed\u{200b}{}",
+        "x".repeat(400)
+    )
+}
+
+/// A problem in the API's `Problem` shape (`api/openapi/common.yaml`), as `application/problem+json`.
+fn problem(status: StatusCode, code: &str, detail: Option<&str>) -> Response<Body> {
+    let category = match status.as_u16() {
+        400 => "validation",
+        403 => "permission",
+        404 => "not_found",
+        409 => "conflict",
+        _ => "internal",
+    };
+    let mut problem = serde_json::json!({
+        "type": format!("https://open.bot/errors/{}", code.to_lowercase().replace('_', "-")),
+        "title": status.canonical_reason(),
+        "status": status.as_u16(),
+        "code": code,
+        "category": category,
+        "retryable": false,
+        "requestId": "req_fake",
+        "traceId": "trace_fake",
+    });
+    if let Some(detail) = detail {
+        problem["detail"] = serde_json::Value::from(detail);
+    }
+    Response::builder()
+        .status(status)
+        .header("content-type", "application/problem+json")
+        .body(full(problem.to_string()))
+        .unwrap()
+}
+
+/// A path segment as the real route reads its parameter: percent-decoded. None when the decoded
+/// bytes are not UTF-8 or an escape is broken.
+fn decoded(segment: &str) -> Option<String> {
+    let bytes = segment.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(at + 1..at + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            at += 3;
+        } else {
+            out.push(bytes[at]);
+            at += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// Whether a submit body passes the consumer's own check (`SubmitSignInBody` in the generated zod,
+/// with the OpenAPI's `additionalProperties: false`): lengths counted in UTF-16 units, as zod does.
+fn submit_body_is_valid(body: &serde_json::Value) -> bool {
+    let utf16 = |text: &str| text.encode_utf16().count();
+    let Some(fields) = body.as_object() else {
+        return false;
+    };
+    fields
+        .keys()
+        .all(|key| ["username", "password", "save"].contains(&key.as_str()))
+        && fields
+            .get("password")
+            .and_then(|password| password.as_str())
+            .is_some_and(|password| (1..=4096).contains(&utf16(password)))
+        && fields.get("username").is_none_or(|username| {
+            username
+                .as_str()
+                .is_some_and(|username| utf16(username) <= 512)
+        })
+        && fields.get("save").is_none_or(serde_json::Value::is_boolean)
+}
+
+/// `GET .../people/me/sign-in-requests/{id}` and `POST .../{id}/submit`
+/// (`api/openapi/passwords-and-recorder.yaml`), for a request already admitted. A submit must carry
+/// an `Idempotency-Key` of 1 to 128 characters and a body the consumer's own check takes.
+fn sign_in_request(
+    method: &str,
+    path: &str,
+    headers: &[(String, String)],
+    body: &[u8],
+    state: &Mutex<State>,
+) -> Response<Body> {
+    let Some((before, rest)) = path.split_once(SIGN_IN_REQUESTS) else {
+        return problem(StatusCode::NOT_FOUND, "NOT_FOUND", None);
+    };
+    if before.ends_with(&format!("/organizations/{MISSING_ORGANIZATION}")) {
+        return problem(
+            StatusCode::NOT_FOUND,
+            "ORGANIZATION_NOT_FOUND",
+            Some("Couldn't find that organization."),
+        );
+    }
+    let (segment, submit) = match rest.strip_suffix("/submit") {
+        Some(segment) => (segment, true),
+        None => (rest, false),
+    };
+    match (method, submit) {
+        ("GET", false) | ("POST", true) => {}
+        _ => return problem(StatusCode::NOT_FOUND, "NOT_FOUND", None),
+    }
+    let not_found = || {
+        problem(
+            StatusCode::NOT_FOUND,
+            "SIGN_IN_REQUEST_NOT_FOUND",
+            Some("There is no such sign-in request."),
+        )
+    };
+    if segment.is_empty() || segment.contains('/') {
+        return not_found();
+    }
+    let Some(id) = decoded(segment) else {
+        return not_found();
+    };
+    match id.as_str() {
+        sign_in_ids::ENDED => return not_found(),
+        sign_in_ids::NOT_YOURS => {
+            return problem(
+                StatusCode::FORBIDDEN,
+                "PERMISSION_DENIED",
+                Some("Only the person who was asked can answer this sign-in request."),
+            )
+        }
+        sign_in_ids::BROKEN => {
+            return Response::builder()
+                .status(StatusCode::INTERNAL_SERVER_ERROR)
+                .header("content-type", "text/plain")
+                .body(full("upstream fell over"))
+                .unwrap()
+        }
+        sign_in_ids::NO_DETAIL => return problem(StatusCode::CONFLICT, "CONFLICT", None),
+        sign_in_ids::NOISY => {
+            return problem(StatusCode::CONFLICT, "CONFLICT", Some(&noisy_detail()))
+        }
+        _ => {}
+    }
+    let gateway_status = id
+        .strip_prefix(sign_in_ids::TAKEN_THEN)
+        .and_then(|status| status.parse::<u16>().ok());
+    let (status, outcome) = if submit {
+        let keyed = headers.iter().any(|(name, value)| {
+            name.eq_ignore_ascii_case("idempotency-key") && (1..=128).contains(&value.len())
+        });
+        if !keyed {
+            return problem(
+                StatusCode::BAD_REQUEST,
+                "BAD_REQUEST",
+                Some("Idempotency-Key is required."),
+            );
+        }
+        let valid = serde_json::from_slice::<serde_json::Value>(body)
+            .ok()
+            .filter(submit_body_is_valid);
+        let Some(body) = valid else {
+            return problem(
+                StatusCode::BAD_REQUEST,
+                "BAD_REQUEST",
+                Some("The sign-in wasn't in the expected shape."),
+            );
+        };
+        state.lock().unwrap().submitted.push(body);
+        if let Some(status) = gateway_status {
+            return gateway(status, state);
+        }
+        match id.as_str() {
+            sign_in_ids::STILL_A_FORM => {
+                return problem(StatusCode::CONFLICT, "CONFLICT", Some(STILL_A_FORM_DETAIL))
+            }
+            sign_in_ids::UNREADABLE => {
+                return Response::builder()
+                    .status(StatusCode::OK)
+                    .header("content-type", "application/json")
+                    .body(full("{\"signInRequest\": "))
+                    .unwrap()
+            }
+            _ => {}
+        }
+        ("signed_in", None::<&str>)
+    } else {
+        if let Some(status) = gateway_status {
+            return gateway(status, state);
+        }
+        if id == sign_in_ids::UNREADABLE {
+            return Response::builder()
+                .status(StatusCode::OK)
+                .header("content-type", "application/json")
+                .body(full("{\"signInRequest\": "))
+                .unwrap();
+        }
+        ("pending", None)
+    };
+    json(
+        StatusCode::OK,
+        serde_json::json!({
+            "signInRequest": {
+                "id": id,
+                "botId": "bot-1",
+                "origin": "https://github.com",
+                "reason": "To check your issues",
+                "status": status,
+                "method": if submit { Some("typed") } else { None },
+                "outcome": outcome,
+                "threadId": null,
+                "toolCallId": null,
+                "controlRequestId": null,
+                "createdAt": "2026-11-24T19:45:00.000Z",
+                "expiresAt": "2026-11-24T20:00:00.000Z",
+                "resolvedAt": if submit { Some("2026-11-24T19:46:00.000Z") } else { None },
+                "fillingUntil": null,
+                "savedLogins": [],
+                "passwordManager": true,
+            }
+        }),
+    )
+}
+
+/// An address nothing can listen at: port 0, which no server can be bound to, so a connection
+/// there is refused at once. For a request that never gets through, without racing for a port.
+pub fn nowhere() -> String {
+    "http://127.0.0.1:0".to_owned()
 }
 
 fn no_redirects() -> reqwest::blocking::Client {

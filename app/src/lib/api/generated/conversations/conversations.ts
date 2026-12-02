@@ -171,6 +171,7 @@ export const getCreateConversationJoinTokenMutationOptions = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | ConversationNotJoinableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LiveChannelsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -225,6 +226,7 @@ export type CreateConversationJoinTokenMutationError =
   | ForbiddenResponse
   | ConversationNotFoundResponse
   | ConversationNotJoinableResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LiveChannelsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -244,6 +246,7 @@ export const useCreateConversationJoinToken = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | ConversationNotJoinableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LiveChannelsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -324,6 +327,7 @@ export const getListConversationsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -371,6 +375,7 @@ export type ListConversationsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -381,6 +386,7 @@ export function useListConversations<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -415,6 +421,7 @@ export function useListConversations<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -449,6 +456,7 @@ export function useListConversations<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -479,6 +487,7 @@ export function useListConversations<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -572,6 +581,7 @@ export const getCreateConversationMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -620,6 +630,7 @@ export type CreateConversationMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateConversationMutationVariables = {
@@ -638,6 +649,7 @@ export const useCreateConversation = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -723,6 +735,7 @@ export const getRouteConversationMessageMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | NoBotToAnswerResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -776,6 +789,7 @@ export type RouteConversationMessageMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | NoBotToAnswerResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RouteConversationMessageMutationVariables = {
@@ -794,6 +808,7 @@ export const useRouteConversationMessage = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | NoBotToAnswerResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -860,6 +875,7 @@ export const getGetConversationQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -914,6 +930,7 @@ export type GetConversationQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ConversationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -924,6 +941,7 @@ export function useGetConversation<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -958,6 +976,7 @@ export function useGetConversation<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -992,6 +1011,7 @@ export function useGetConversation<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1022,6 +1042,7 @@ export function useGetConversation<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1119,6 +1140,7 @@ export const getUpdateConversationMutationOptions = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1173,6 +1195,7 @@ export type UpdateConversationMutationError =
   | ForbiddenResponse
   | ConversationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateConversationMutationVariables = {
@@ -1192,6 +1215,7 @@ export const useUpdateConversation = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1289,6 +1313,7 @@ export const getDeleteConversationMutationOptions = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | ConversationConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1343,6 +1368,7 @@ export type DeleteConversationMutationError =
   | ForbiddenResponse
   | ConversationNotFoundResponse
   | ConversationConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteConversationMutationVariables = {
@@ -1362,6 +1388,7 @@ export const useDeleteConversation = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | ConversationConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1445,6 +1472,7 @@ export const getMarkConversationReadMutationOptions = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1498,6 +1526,7 @@ export type MarkConversationReadMutationError =
   | ForbiddenResponse
   | ConversationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type MarkConversationReadMutationVariables = {
@@ -1516,6 +1545,7 @@ export const useMarkConversationRead = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1605,6 +1635,7 @@ export const getRecordConversationActivityMutationOptions = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1659,6 +1690,7 @@ export type RecordConversationActivityMutationError =
   | ForbiddenResponse
   | ConversationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RecordConversationActivityMutationVariables = {
@@ -1678,6 +1710,7 @@ export const useRecordConversationActivity = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1767,6 +1800,7 @@ export const getSignalConversationBusyMutationOptions = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1821,6 +1855,7 @@ export type SignalConversationBusyMutationError =
   | ForbiddenResponse
   | ConversationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type SignalConversationBusyMutationVariables = {
@@ -1840,6 +1875,7 @@ export const useSignalConversationBusy = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1922,6 +1958,7 @@ export const getListConversationMembersQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1977,6 +2014,7 @@ export type ListConversationMembersQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ConversationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1987,6 +2025,7 @@ export function useListConversationMembers<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2022,6 +2061,7 @@ export function useListConversationMembers<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2057,6 +2097,7 @@ export function useListConversationMembers<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2088,6 +2129,7 @@ export function useListConversationMembers<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2187,6 +2229,7 @@ export const getAddConversationMemberMutationOptions = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2241,6 +2284,7 @@ export type AddConversationMemberMutationError =
   | ForbiddenResponse
   | ConversationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type AddConversationMemberMutationVariables = {
@@ -2260,6 +2304,7 @@ export const useAddConversationMember = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2345,6 +2390,7 @@ export const getRemoveConversationMemberMutationOptions = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2399,6 +2445,7 @@ export type RemoveConversationMemberMutationError =
   | ForbiddenResponse
   | ConversationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RemoveConversationMemberMutationVariables = {
@@ -2418,6 +2465,7 @@ export const useRemoveConversationMember = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2500,6 +2548,7 @@ export const getListConversationMessagesQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2556,6 +2605,7 @@ export type ListConversationMessagesQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ConversationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
@@ -2567,6 +2617,7 @@ export function useListConversationMessages<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2603,6 +2654,7 @@ export function useListConversationMessages<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2639,6 +2691,7 @@ export function useListConversationMessages<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2671,6 +2724,7 @@ export function useListConversationMessages<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2772,6 +2826,7 @@ export const getSendConversationMessageMutationOptions = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2828,6 +2883,7 @@ export type SendConversationMessageMutationError =
   | ForbiddenResponse
   | ConversationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type SendConversationMessageMutationVariables = {
@@ -2848,6 +2904,7 @@ export const useSendConversationMessage = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2930,6 +2987,7 @@ export const getListRefusedTurnsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2985,6 +3043,7 @@ export type ListRefusedTurnsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ConversationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2995,6 +3054,7 @@ export function useListRefusedTurns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3030,6 +3090,7 @@ export function useListRefusedTurns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3065,6 +3126,7 @@ export function useListRefusedTurns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3096,6 +3158,7 @@ export function useListRefusedTurns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3199,6 +3262,7 @@ export const getUploadConversationAttachmentMutationOptions = <
     | AttachmentConflictResponse
     | PayloadTooLargeResponse
     | UnsupportedFileResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3256,6 +3320,7 @@ export type UploadConversationAttachmentMutationError =
   | AttachmentConflictResponse
   | PayloadTooLargeResponse
   | UnsupportedFileResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
@@ -3278,6 +3343,7 @@ export const useUploadConversationAttachment = <
     | AttachmentConflictResponse
     | PayloadTooLargeResponse
     | UnsupportedFileResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3346,6 +3412,7 @@ export const getGetAttachmentQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | AttachmentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3395,6 +3462,7 @@ export type GetAttachmentQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | AttachmentNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
@@ -3407,6 +3475,7 @@ export function useGetAttachment<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | AttachmentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3439,6 +3508,7 @@ export function useGetAttachment<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | AttachmentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3471,6 +3541,7 @@ export function useGetAttachment<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | AttachmentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3499,6 +3570,7 @@ export function useGetAttachment<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | AttachmentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3587,6 +3659,7 @@ export const getDeleteAttachmentMutationOptions = <
     | ForbiddenResponse
     | AttachmentNotFoundResponse
     | AttachmentConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3641,6 +3714,7 @@ export type DeleteAttachmentMutationError =
   | ForbiddenResponse
   | AttachmentNotFoundResponse
   | AttachmentConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
@@ -3660,6 +3734,7 @@ export const useDeleteAttachment = <
     | ForbiddenResponse
     | AttachmentNotFoundResponse
     | AttachmentConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3737,6 +3812,7 @@ export const getCreateConversationThreadMutationOptions = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3785,6 +3861,7 @@ export type CreateConversationThreadMutationError =
   | ForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateConversationThreadMutationVariables = {
@@ -3802,6 +3879,7 @@ export const useCreateConversationThread = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3868,6 +3946,7 @@ export const getGetConversationThreadQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3923,6 +4002,7 @@ export type GetConversationThreadQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
@@ -3934,6 +4014,7 @@ export function useGetConversationThread<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3969,6 +4050,7 @@ export function useGetConversationThread<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4004,6 +4086,7 @@ export function useGetConversationThread<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4035,6 +4118,7 @@ export function useGetConversationThread<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4272,6 +4356,7 @@ export const getGetConversationRunQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationRunNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -4329,6 +4414,7 @@ export type GetConversationRunQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ConversationRunNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -4339,6 +4425,7 @@ export function useGetConversationRun<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationRunNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -4374,6 +4461,7 @@ export function useGetConversationRun<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationRunNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -4409,6 +4497,7 @@ export function useGetConversationRun<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationRunNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -4440,6 +4529,7 @@ export function useGetConversationRun<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationRunNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -4534,6 +4624,7 @@ export const getStopConversationRunMutationOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationRunNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -4587,6 +4678,7 @@ export type StopConversationRunMutationError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ConversationRunNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type StopConversationRunMutationVariables = {
@@ -4605,6 +4697,7 @@ export const useStopConversationRun = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationRunNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

@@ -14,6 +14,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { setSignedInPerson } from "../src/api";
 import { authClient } from "../src/auth";
+import { DeletionGate, useDeletionGate } from "../src/deletion-gate";
 import { withSecurityFloor } from "../src/floor-gate";
 import { announceGallery } from "../src/gallery/announce";
 import { NO_HEADER_LEFT, useHeaderOptions } from "../src/header";
@@ -55,7 +56,12 @@ const SHEET_FULL = Platform.OS === "android" ? 0.94 : 1;
 
 const SHEET =
   Platform.OS === "ios"
-    ? ({ presentation: "modal", ...NO_HEADER_LEFT } as const)
+    ? ({
+        presentation: "modal",
+        ...NO_HEADER_LEFT,
+        // iOS's own title, centered over the sheet, never a page's moved in for a big screen (useHeaderOptions).
+        headerTitle: undefined,
+      } as const)
     : ({
         presentation: "formSheet",
         ...NO_HEADER_LEFT,
@@ -110,6 +116,8 @@ function Layout() {
   const signedIn = Boolean(session);
   // Whether a signed-in person has setting up to finish (the terms, onboarding, their AI): src/setup-gate.tsx.
   const setup = useSetupGate(signedIn, session?.user.id);
+  // Whether the person's account is being deleted: then only that page is shown (src/deletion-gate.tsx).
+  const deletion = useDeletionGate(signedIn);
   // Once set up, the cards this app draws are announced, as the web app does on load: src/gallery/announce.ts.
   const setUp = signedIn && setup.facts !== null && setup.step === null;
   useEffect(() => {
@@ -188,7 +196,7 @@ function Layout() {
             />
             <Stack.Screen
               name="approvals"
-              options={{ title: "Approval inbox" }}
+              options={{ title: "Notifications" }}
             />
             <Stack.Screen name="computer" options={{ title: "Computer" }} />
             <Stack.Screen name="routines" options={{ title: "Routines" }} />
@@ -204,8 +212,37 @@ function Layout() {
               }}
             />
             <Stack.Screen
+              name="browse-apps"
+              options={{ title: "Browse apps" }}
+            />
+            <Stack.Screen name="vault" options={{ title: "Vault" }} />
+            <Stack.Screen
+              name="add-server"
+              options={{
+                title: "Add custom MCP",
+                ...SHEET,
+                sheetAllowedDetents: [SHEET_FULL],
+              }}
+            />
+            <Stack.Screen
               name="connections"
               options={{ title: "Connections" }}
+            />
+            <Stack.Screen
+              name="delete-account"
+              options={{
+                title: "Delete account",
+                ...SHEET,
+                sheetAllowedDetents: [SHEET_FULL],
+              }}
+            />
+            <Stack.Screen
+              name="delete-organization"
+              options={{
+                title: "Delete organization",
+                ...SHEET,
+                sheetAllowedDetents: [SHEET_FULL],
+              }}
             />
             <Stack.Screen name="connection" options={{ title: "" }} />
             {/* Only the way back to an app's screen after its sign-in page: never seen, so no header flashes. */}
@@ -215,6 +252,15 @@ function Layout() {
             />
             <Stack.Screen name="routine" options={{ title: "Routine" }} />
             <Stack.Screen name="rules" options={{ title: "Custom rules" }} />
+            <Stack.Screen name="general" options={{ title: "General" }} />
+            <Stack.Screen
+              name="notification-settings"
+              options={{ title: "Notifications" }}
+            />
+            <Stack.Screen
+              name="organizations"
+              options={{ title: "Organizations" }}
+            />
             <Stack.Screen name="plugins" options={{ title: "Apps" }} />
             <Stack.Screen name="bot-setup" options={{ title: "Setup" }} />
             <Stack.Screen name="bot-sharing" options={{ title: "Sharing" }} />
@@ -246,14 +292,27 @@ function Layout() {
           </Stack.Protected>
         </Stack>
       </OrbFlightProvider>
-      {/* Finishing setting up, over the app until it is done; Update OpenBot over that. */}
-      <SetupGate gate={setup} />
+      {/*
+       * Finishing setting up, over the app until it is done; Update OpenBot over that. Not while the account is being
+       * deleted: OpenBot refuses setting up's questions then, and on Android this would cover the Delete account sheet
+       * that the being-deleted page opens. The web app also checks the deletion before the terms.
+       */}
+      {deletion.deleting ? null : <SetupGate gate={setup} />}
+      {/* An account being deleted: only the page that says so, over everything but an update. */}
+      <DeletionGate gate={deletion} />
       <VersionGate verdict={verdict} onRetry={() => void check()} />
     </View>
   );
 }
 
 const SecuredLayout = withSecurityFloor(Layout);
+
+/**
+ * The tabs are always under whatever else is open. A screen a link opens with nothing under it (a notification, an
+ * app's sign-in coming back, any openbotmobile:// address on a cold start) would otherwise be the only screen in the
+ * stack, with no way back: Expo Router puts the tabs under it first, so the header's back goes to them.
+ */
+export const unstable_settings = { anchor: "(tabs)" };
 
 export default function RootLayout() {
   // Inter, the web app's face, at the four weights the type scale uses (global.css names them).

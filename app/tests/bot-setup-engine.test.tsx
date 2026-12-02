@@ -89,7 +89,7 @@ function draw(screen: ReactNode) {
 test("a Bot that runs inside OpenBot has no Connection section, whichever engine runs it", async () => {
   for (const framework of ["LangGraph (TypeScript)", "OpenBot", undefined]) {
     const view = draw(<SetupSections agent={{ ...BOT, framework }} />);
-    expect(await view.findByRole("button", { name: /^Name/ })).toBeTruthy();
+    expect(await view.findByRole("link", { name: /^Name/ })).toBeTruthy();
     expect(view.queryByRole("heading", { name: "Connection" })).toBeNull();
     expect(view.queryByText("Built in")).toBeNull();
     expect(view.queryByText("Runs on")).toBeNull();

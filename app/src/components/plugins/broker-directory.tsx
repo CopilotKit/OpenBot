@@ -1,4 +1,4 @@
-import { IconKey, IconPlug, IconSearch } from "@tabler/icons-react";
+import { IconKey, IconPlug, IconSearch } from "@/components/icons";
 import {
   type UseInfiniteQueryResult,
   useInfiniteQuery,
@@ -15,6 +15,7 @@ import {
 import type { ConnectInNewTab } from "@/components/plugins/connect-in-new-tab";
 import { KeyVersionLine } from "@/components/plugins/key-version";
 import { AppInitial, LOGO_TILE } from "@/components/plugins/plugin-logo";
+import { RefusalSaid } from "@/components/plugins/refusal-said";
 import {
   type DirectoryPressMode,
   useDirectoryPress,
@@ -42,8 +43,10 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
-import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
+import { sentTo } from "@/lib/organizations/admin-names";
+import { useOrganizationAdmins } from "@/lib/organizations/queries";
 import {
   type DirectoryAppState,
   directoryAppState,
@@ -158,6 +161,11 @@ export function BrokerDirectory({
   /** A member's own requests still waiting, so a row they asked for reads "Requested". */
   const mine = useQuery(myAppRequestsQueryOptions(mode === "request"));
   const requested = new Set((mine.data ?? []).map((request) => request.appKey));
+  /*
+   * WHO A REQUEST WENT TO, under Requested: the organization's admins, any of whom can answer it,
+   * as a Bot's card says it (`RequestAction`). Read only while something is asked for.
+   */
+  const sent = sentTo(useOrganizationAdmins(requested.size > 0));
   const press = useDirectoryPress(mode);
   const { tab, signingIn } = press;
   const { waiting } = tab;
@@ -228,7 +236,7 @@ export function BrokerDirectory({
       <PageSection description={description.search} title="Apps">
         {press.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
-            {failureSaid(press.error)}
+            <RefusalSaid error={press.error} />
           </p>
         ) : null}
 
@@ -368,9 +376,19 @@ export function BrokerDirectory({
                          */}
                         {state.kind === "addable" && mode === "request" ? (
                           requested.has(slug) ? (
-                            <span className="text-muted-foreground text-xs">
-                              Requested
-                            </span>
+                            sent ? (
+                              <span
+                                className="flex max-w-56 flex-col items-end text-right text-muted-foreground text-xs"
+                                role="status"
+                              >
+                                <span>Requested</span>
+                                <span>{sent}</span>
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground text-xs">
+                                Requested
+                              </span>
+                            )
                           ) : (
                             <Button
                               aria-label={`Request ${entry.title}`}

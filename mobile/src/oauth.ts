@@ -142,10 +142,18 @@ export function scopesToAsk(listed: readonly string[]): string[] {
     : [...listed];
 }
 
-/** The address the browser opens to sign in. */
+/**
+ * The address the browser opens to sign in. `fresh` asks OpenBot to sign the person in again though the browser
+ * still remembers them (OpenID Connect's `prompt=login`): what deleting the account needs, which takes only a
+ * sign-in from the last ten minutes.
+ */
 export function authorizationUrl(
   metadata: Metadata,
-  { state, challenge }: { state: string; challenge: string },
+  {
+    state,
+    challenge,
+    fresh,
+  }: { state: string; challenge: string; fresh?: boolean },
 ): string {
   const url = new URL(metadata.authorizationEndpoint);
   url.searchParams.set("response_type", "code");
@@ -155,6 +163,7 @@ export function authorizationUrl(
   url.searchParams.set("state", state);
   url.searchParams.set("code_challenge", challenge);
   url.searchParams.set("code_challenge_method", "S256");
+  if (fresh) url.searchParams.set("prompt", "login");
   return url.href;
 }
 

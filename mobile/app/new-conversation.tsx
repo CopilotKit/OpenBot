@@ -1,6 +1,6 @@
 import { Button } from "heroui-native/button";
 import { useState } from "react";
-import { FlatList, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { authClient } from "../src/auth";
 import {
@@ -9,6 +9,7 @@ import {
   Icon,
   Notice,
   Screen,
+  ScreenList,
   SheetTitle,
   Text,
 } from "../src/components";
@@ -54,8 +55,8 @@ export default function NewConversation() {
       now.includes(id) ? now.filter((item) => item !== id) : [...now, id],
     );
   return (
-    <Screen fade={false}>
-      <FlatList
+    <Screen>
+      <ScreenList
         className="flex-1"
         data={listed}
         keyExtractor={(bot) => bot.id}

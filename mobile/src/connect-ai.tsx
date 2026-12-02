@@ -3,9 +3,10 @@
  * (app/src/components/settings/ai-connection-chooser.tsx). Used by finishing setting up (src/setup-gate.tsx) and by
  * app/setup/ai.tsx, where a conversation whose run had no AI sends the person.
  *
- * A provider's sign-in (a ChatGPT or Claude plan, a Google or xAI account) finishes in OpenBot on a computer: the
- * API has no way for it to come back to the phone. The screen says so, and reads the person's AI again every few
- * seconds and on Check again, so one connected on the computer shows here.
+ * A ChatGPT or Claude plan, or an xAI account, signs in here where the server offers it (`signIns`): the provider's
+ * page opens in the browser and the server keeps the sign-in (./ai-sign-in-panel.tsx). An API key is the other way
+ * in. Where the server offers no sign-in, the screen says to connect a plan on a computer, and reads the person's AI
+ * again every few seconds and on Check again, so one connected there shows here.
  */
 import { Button } from "heroui-native/button";
 import { Description } from "heroui-native/description";
@@ -13,10 +14,13 @@ import { Input } from "heroui-native/input";
 import { Label } from "heroui-native/label";
 import { TextField } from "heroui-native/text-field";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Linking, View } from "react-native";
+import { ActivityIndicator, Linking, Pressable, View } from "react-native";
 import { useCSSVariable } from "uniwind";
-import { Notice, Row, Rows, Section, Text } from "./components";
-import { IconCheck } from "./icons";
+import { canSignIn, signInLabel } from "./ai-sign-in";
+import { AiSignInPanel } from "./ai-sign-in-panel";
+import { ProviderLogo } from "./brand-logo";
+import { Icon, Notice, PrimaryButton, Row, Rows, Text } from "./components";
+import { IconCheck, IconChevronLeft } from "./icons";
 import {
   connectionInput,
   type KeyForm,
@@ -43,11 +47,25 @@ function connectedLine(state: AiState): string | null {
   return `${providerName(provider)} is connected.`;
 }
 
+/** The provider Bots use now, for its mark beside that line. */
+function connectedProvider(state: AiState): string | undefined {
+  if (state.personal?.uses === "personal")
+    return state.personal.connection.provider ?? undefined;
+  if (state.personal?.uses === "organization") return undefined;
+  return state.organization?.provider ?? undefined;
+}
+
 export function ConnectAi({
+  framed = false,
   onConnectedChange,
+  onChoosingChange,
 }: {
   /** Told each time the answer comes in: whether Bots have an AI to run on now. */
   onConnectedChange?: (connected: boolean) => void;
+  /** Onboarding says what it is for in its own words above it: the personal sentence here is left out. */
+  framed?: boolean;
+  /** Told when a provider's page opens or closes: the screen's own button waits while one is open. */
+  onChoosingChange?: (choosing: boolean) => void;
 }) {
   const { data, error, pending, refresh } = useLoad({
     queryKey: ["aiConnection"],
@@ -55,6 +73,13 @@ export function ConnectAi({
   });
   const [chosen, setChosen] = useState<PhoneProvider | null>(null);
   const [form, setForm] = useState<KeyForm>(EMPTY);
+  const choosing = useRef(onChoosingChange);
+  choosing.current = onChoosingChange;
+  useEffect(() => {
+    choosing.current?.(chosen !== null);
+  }, [chosen]);
+  // The person chose a key over the provider's sign-in.
+  const [byKey, setByKey] = useState(false);
   const action = useAction();
   const muted = useCSSVariable("--color-muted") as string | undefined;
   const connected = data ? aiConnected(data) : false;
@@ -119,8 +144,15 @@ export function ConnectAi({
   const input = chosen ? connectionInput(chosen, form) : null;
   const busy = action.busy !== "";
 
+  const signIns = mode === "personal" ? data.personal?.signIns : undefined;
+  const signingIn =
+    chosen !== null && !byKey && canSignIn(chosen.id, signIns)
+      ? chosen.id
+      : null;
+
   function choose(next: PhoneProvider | null) {
     action.setError("");
+    setByKey(false);
     setChosen(next);
     setForm({ ...EMPTY, model: next?.preset?.model ?? "" });
   }
@@ -133,74 +165,131 @@ export function ConnectAi({
     await refresh();
   }
 
-  return (
-    <View className="gap-6">
-      <Text>
-        {mode === "personal"
-          ? "Bots need an AI model to work. Connect one with an API key. It's personal to you and never shared with your organization."
-          : "Bots need an AI model to work. Connect one with an API key for everyone in your organization."}
-      </Text>
-      {line ? (
-        <Rows>
-          <Row
-            icon={IconCheck}
-            title={line}
-            description={
-              mode === "personal"
-                ? "Bots use it when they work for you."
-                : "Bots use it for everyone in your organization."
-            }
-          />
-        </Rows>
-      ) : null}
-      {chosen ? (
-        <KeyFields
-          provider={chosen}
-          form={form}
-          busy={busy}
-          onChange={(next) => {
-            action.setError("");
-            setForm(next);
-          }}
-        />
-      ) : (
-        <Section title={connected ? "Connect another AI" : "Choose a provider"}>
-          <Rows iconless>
-            {PHONE_PROVIDERS.map((provider) => (
-              <Row
-                key={provider.id}
-                title={provider.name}
-                description={provider.summary}
-                onPress={() => choose(provider)}
+  // One provider's page: its mark and name, then its sign-in or its key.
+  if (chosen)
+    return (
+      // Centered in the room the screen has: the provider, and the one thing to press.
+      <View className="grow gap-6">
+        <Pressable
+          accessibilityRole="button"
+          onPress={busy ? undefined : () => choose(null)}
+          hitSlop={10}
+          className="flex-row items-center gap-1 self-start active:opacity-60"
+        >
+          <Icon icon={IconChevronLeft} size={18} color="accent-muted" />
+          <Text tone="muted">All providers</Text>
+        </Pressable>
+        <View className="grow justify-center gap-6 pb-10">
+          <View className="items-center gap-3">
+            <ProviderLogo id={chosen.id} size={48} />
+            <Text variant="heading" className="text-center text-xl">
+              {chosen.name}
+            </Text>
+          </View>
+          {signingIn ? (
+            <AiSignInPanel
+              provider={signingIn}
+              model={chosen.preset?.model}
+              onConnected={async () => {
+                choose(null);
+                await refresh();
+              }}
+              onUseKey={() => setByKey(true)}
+            />
+          ) : (
+            <View className="gap-4">
+              <KeyFields
+                provider={chosen}
+                form={form}
+                busy={busy}
+                onChange={(next) => {
+                  action.setError("");
+                  setForm(next);
+                }}
               />
-            ))}
-          </Rows>
-        </Section>
-      )}
-      <Notice message={action.error} />
-      {chosen ? (
-        <View className="gap-3">
-          <Button isDisabled={!input || busy} onPress={() => void connect()}>
-            {busy ? "Connecting…" : "Connect"}
-          </Button>
-          <Button
-            variant="ghost"
-            isDisabled={busy}
-            onPress={() => choose(null)}
-          >
-            Back
-          </Button>
+              <Notice message={action.error} />
+              <PrimaryButton
+                disabled={!input || busy}
+                onPress={() => void connect()}
+              >
+                {busy ? "Connecting…" : "Connect"}
+              </PrimaryButton>
+              {canSignIn(chosen.id, signIns) ? (
+                <TextLink onPress={() => setByKey(false)}>
+                  {`${signInLabel(chosen.id)} instead`}
+                </TextLink>
+              ) : null}
+            </View>
+          )}
         </View>
-      ) : connected ? null : (
-        <View className="gap-3">
-          <Text variant="caption" tone="muted" className="text-sm leading-5">
-            To use a ChatGPT or Claude plan, or sign in with Google or xAI,
-            connect it in OpenBot on your computer. Then tap Check again.
+      </View>
+    );
+
+  // The providers, once each: the one Bots use has a check.
+  const using = connectedProvider(data);
+  return (
+    <View className="gap-5">
+      {framed ? null : (
+        <Text tone="muted" className="text-center">
+          {mode === "personal"
+            ? "Bots need an AI to work."
+            : "Bots need an AI to work. It's set up for everyone in your organization."}
+        </Text>
+      )}
+      {line && !using ? (
+        <Text tone="muted" className="text-center">
+          {line}
+        </Text>
+      ) : null}
+      <Rows>
+        {PHONE_PROVIDERS.map((provider) => (
+          <Row
+            key={provider.id}
+            leading={<ProviderLogo id={provider.id} />}
+            title={provider.name}
+            accessibilityLabel={
+              using === provider.id
+                ? `${provider.name}, connected`
+                : provider.name
+            }
+            trailing={
+              using === provider.id ? (
+                <Icon icon={IconCheck} size={20} color="accent-success" />
+              ) : undefined
+            }
+            onPress={() => choose(provider)}
+          />
+        ))}
+      </Rows>
+      {connected || signIns?.length ? null : (
+        <View className="items-center gap-3">
+          <Text tone="muted" className="text-center text-sm">
+            Using a ChatGPT or Claude plan? Connect it on your computer.
           </Text>
-          {checkAgain}
+          <TextLink onPress={() => void refresh()}>Check again</TextLink>
         </View>
       )}
     </View>
+  );
+}
+
+/** A quiet action in words, centered: the other way in, or Check again. */
+export function TextLink({
+  children,
+  onPress,
+}: {
+  children: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      hitSlop={10}
+      className="min-h-11 items-center justify-center self-center px-2 active:opacity-60"
+    >
+      <Text className="font-medium">{children}</Text>
+    </Pressable>
   );
 }
 
@@ -219,9 +308,8 @@ function KeyFields({
   const keyPage = provider.preset ? webLink(provider.preset.keyUrl) : null;
   return (
     <View className="gap-5">
-      <Text variant="heading">{provider.name}</Text>
       {provider.login === "endpoint" && !provider.preset ? (
-        <TextField isRequired>
+        <TextField>
           <Label>Address</Label>
           <Input
             placeholder="https://api.example.com/v1"
@@ -238,7 +326,7 @@ function KeyFields({
         </TextField>
       ) : null}
       {provider.login === "endpoint" ? (
-        <TextField isRequired>
+        <TextField>
           <Label>Model name</Label>
           <Input
             placeholder={
@@ -252,7 +340,7 @@ function KeyFields({
           />
         </TextField>
       ) : null}
-      <TextField isRequired={provider.login === "api-key" || !!provider.preset}>
+      <TextField>
         <Label>
           {provider.login === "endpoint" && !provider.preset
             ? "API key, if it needs one"

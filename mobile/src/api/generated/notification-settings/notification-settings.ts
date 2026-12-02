@@ -20,7 +20,7 @@ export const getGetNotificationSettingsUrl = (
 };
 
 /**
- * Return which ways of reaching the person each kind of update may use, for every one of their Bots at once: progress, decisions, questions, and what their Bots' check-ins found. A kind the person never chose for goes every way they can be reached. Only the person themselves may read them.
+ * Return which ways of reaching the person each kind of update may use, for every one of their Bots at once: progress, decisions, questions, and what their Bots' check-ins found. For an admin, also where they hear that someone asked for access to an app, and the ways this deployment can tell them. A kind the person never chose for goes every way they can be reached. Only the person themselves may read them.
  * @summary Read where a person's updates go
  */
 export const getNotificationSettings = async (

@@ -54,15 +54,15 @@
       --field-border: oklch(0.108 0.042 264.7 / 20%);
       --success: oklch(0.514 0.1 167.2);
       --success-foreground: oklch(1 0 0);
-      --warning: oklch(0.555 0.163 49);
+      --warning: oklch(0.521 0.143 47.7);
       --warning-foreground: oklch(1 0 0);
-      --danger: oklch(0.504 0.178 22.9);
+      --danger: oklch(0.46 0.173 22.6);
       --danger-foreground: oklch(1 0 0);
       --segment: oklch(1 0 0);
       --segment-foreground: oklch(0.108 0.042 264.7);
       --border: oklch(0.108 0.042 264.7 / 20%);
       --separator: oklch(0.108 0.042 264.7 / 20%);
-      --focus: oklch(0.644 0.167 276.1);
+      --focus: oklch(0.638 0.167 276.1);
       --link: oklch(0.108 0.042 264.7);
       --fill: oklch(0.956 0.009 250.2);
       --sidebar: oklch(0.948 0.01 251.8);
