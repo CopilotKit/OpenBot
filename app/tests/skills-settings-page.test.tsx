@@ -69,6 +69,7 @@ function draw(
     learning = true,
     written = true,
     learned = [refundOrder] as unknown[],
+    skills = undefined as Skill[] | undefined,
   } = {},
 ) {
   global.fetch = (async () =>
@@ -89,10 +90,13 @@ function draw(
     role: "user",
   });
   if (written) {
-    client.setQueryData(skillKeys.list(), [
-      skill("weekly-report", "Weekly report", "me"),
-      skill("onboarding", "Onboarding", null),
-    ]);
+    client.setQueryData(
+      skillKeys.list(),
+      skills ?? [
+        skill("weekly-report", "Weekly report", "me"),
+        skill("onboarding", "Onboarding", null),
+      ],
+    );
   }
   if (learning) {
     client.setQueryData(learningKeys.personal, {
@@ -114,8 +118,13 @@ function draw(
     getParentRoute: () => root,
     component: () => <SkillsSettingsPage creating={false} />,
   });
+  const one = createRoute({
+    path: "/skills/$slug",
+    getParentRoute: () => root,
+    component: () => null,
+  });
   const router = createRouter({
-    routeTree: root.addChildren([page]),
+    routeTree: root.addChildren([page, one]),
     history: createMemoryHistory({ initialEntries: ["/skills"] }),
   });
   return render(
@@ -249,4 +258,37 @@ test("Capabilities and Learning open Skills and Memory", () => {
     to: "/skills",
     search: { edit: "weekly-report" },
   });
+});
+
+test("both lists come before the setting about who else's Bots use them", async () => {
+  const view = draw("team");
+  await view.findByRole("heading", { name: "Workspace skills" });
+  const headings = view
+    .getAllByRole("heading", { level: 2 })
+    .map((heading) => heading.textContent);
+  expect(headings.indexOf("Your skills")).toBeLessThan(
+    headings.indexOf("Workspace skills"),
+  );
+  expect(headings.indexOf("Workspace skills")).toBeLessThan(
+    headings.indexOf("Who else's Bots use your skills"),
+  );
+});
+
+test("a skill you wrote opens its own screen, and a workspace skill too", async () => {
+  const view = draw("team");
+  await view.findByRole("heading", { name: "Workspace skills" });
+  const yours = section(view, "Your skills");
+  const written = within(yours).getByText("Weekly report").closest("a");
+  expect(written?.getAttribute("href")).toBe("/skills/weekly-report");
+  // A chevron, as the learned and workspace rows have.
+  expect(
+    written?.parentElement?.querySelector("[data-slot=item-actions] > svg"),
+  ).toBeTruthy();
+  const workspace = section(view, "Workspace skills");
+  expect(
+    within(workspace)
+      .getByText("Onboarding")
+      .closest("a")
+      ?.getAttribute("href"),
+  ).toBe("/skills/onboarding");
 });

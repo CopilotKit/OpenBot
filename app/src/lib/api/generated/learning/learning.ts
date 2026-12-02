@@ -79,8 +79,10 @@ import type {
   PersonLearningReview,
   PersonNotFoundResponse,
   PublishedSkillPage,
+  ReadRecordingTitlesHeaders,
   RecordingSkillPage,
   RecordingTitles,
+  RecordingTitlesRequest,
   RejectLearningProposalHeaders,
   RejectLearningProposalParams,
   RejectPersonLearningProposalHeaders,
@@ -3493,8 +3495,9 @@ export const getGetRecordingTitlesUrl = (
 };
 
 /**
- * Return the title of each recording named, by the id the backend gives it, so a proposal's evidence can name the recordings it was learned from. A recording that isn't the person's is left out. The person themselves or an administrator may read them.
- * @summary Read the titles of a person's recordings
+ * Deprecated: send the ids in a body with readRecordingTitles (POST /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read) instead, so no list of ids rides in the address. Return the title of each recording named, by the id the backend gives it, so a proposal's evidence can name the recordings it was learned from. A recording that isn't the person's is left out. The person themselves or an administrator may read them.
+ * @deprecated
+ * @summary Read the titles of a person's recordings (deprecated)
  */
 export const getRecordingTitles = async (
   organizationId: string,
@@ -3690,7 +3693,8 @@ export function useGetRecordingTitles<
   queryKey: DataTag<QueryKey, TData, TError>;
 };
 /**
- * @summary Read the titles of a person's recordings
+ * @deprecated
+ * @summary Read the titles of a person's recordings (deprecated)
  */
 
 export function useGetRecordingTitles<
@@ -3736,6 +3740,171 @@ export function useGetRecordingTitles<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getReadRecordingTitlesUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/recording-titles/read`;
+};
+
+/**
+ * Return the title of each recording named, by the id the backend gives it, so a proposal's evidence can name the recordings it was learned from. The ids travel in the body, never the address. A recording that isn't the person's is left out. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the titles again. The person themselves or an administrator may read them.
+ * @summary Read the titles of a person's recordings, named in the body
+ */
+export const readRecordingTitles = async (
+  organizationId: string,
+  personId: string,
+  recordingTitlesRequest: RecordingTitlesRequest,
+  headers: ReadRecordingTitlesHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<RecordingTitles> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<RecordingTitles>(
+    getReadRecordingTitlesUrl(organizationId, personId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(recordingTitlesRequest),
+    },
+  );
+};
+
+export const getReadRecordingTitlesMutationKey = () =>
+  ["readRecordingTitles"] as const;
+
+export const getReadRecordingTitlesMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | PersonForbiddenResponse
+    | PersonNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof readRecordingTitles>>,
+    TError,
+    ReadRecordingTitlesMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof readRecordingTitles>>,
+  TError,
+  ReadRecordingTitlesMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReadRecordingTitlesMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof readRecordingTitles>>,
+    ReadRecordingTitlesMutationVariables
+  > = (props) => {
+    const { organizationId, personId, data, headers } = props ?? {};
+
+    return readRecordingTitles(
+      organizationId,
+      personId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReadRecordingTitlesMutationResult = NonNullable<
+  Awaited<ReturnType<typeof readRecordingTitles>>
+>;
+export type ReadRecordingTitlesMutationBody = RecordingTitlesRequest;
+export type ReadRecordingTitlesMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | PersonForbiddenResponse
+  | PersonNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type ReadRecordingTitlesMutationVariables = {
+  organizationId: string;
+  personId: string;
+  data: RecordingTitlesRequest;
+  headers: ReadRecordingTitlesHeaders;
+};
+
+/**
+ * @summary Read the titles of a person's recordings, named in the body
+ */
+export const useReadRecordingTitles = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | PersonForbiddenResponse
+    | PersonNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof readRecordingTitles>>,
+      TError,
+      ReadRecordingTitlesMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof readRecordingTitles>>,
+  TError,
+  ReadRecordingTitlesMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getReadRecordingTitlesMutationOptions(options),
+    queryClient,
+  );
+};
 export const getGetLearnedSkillUrl = (
   organizationId: string,
   personId: string,

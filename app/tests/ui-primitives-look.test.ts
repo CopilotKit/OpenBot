@@ -112,6 +112,14 @@ describe("the primitives keep the look", () => {
     ).toBe(true);
   });
 
+  test("a sidebar row keeps shadcn's sizes, and a page's menu has its own beside them", () => {
+    const sizes = /size:\s*\{([^}]*)\}/.exec(source("sidebar.tsx"))?.[1] ?? "";
+    expect(sizes).toContain('default: "h-8 text-sm"');
+    expect(sizes).toContain('sm: "h-7 text-xs"');
+    expect(sizes).toContain('lg: "h-12 text-sm');
+    expect(sizes).toContain('page: "h-9 text-sm"');
+  });
+
   test("the page's panel is flat, with the card's corner", () => {
     const inset = classes(source("sidebar.tsx")).filter((name) =>
       name.includes("peer-data-[variant=inset]:"),

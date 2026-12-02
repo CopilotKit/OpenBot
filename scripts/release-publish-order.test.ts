@@ -196,9 +196,25 @@ test("a stable release from main opens the PR that runs main's images again", ()
   expect(condition("main-images")).toBe(
     "!cancelled() && github.ref == 'refs/heads/main' && needs.metadata.outputs.is_release == 'true' && needs.github-release.result == 'success'",
   );
-  const run = job("main-images").steps?.[0]?.run ?? "";
+  const steps = job("main-images").steps ?? [];
+  const run = steps.find((step) => step.run)?.run ?? "";
   expect(run).toContain("FILE=backend-images.env");
   expect(run).toContain("gh pr create");
+});
+
+// 1.2.4's post-release PR went unmerged, so the commit 1.2.5 and 1.2.6 merged onto still said
+// v1.2.4, and copying the line from there put main back on v1.2.4's images twice.
+test("the PR that runs main's images writes `main`, never a line copied from an earlier commit", () => {
+  const steps = job("main-images").steps ?? [];
+  const run = steps.find((step) => step.run)?.run ?? "";
+  expect(run).toContain("bash scripts/release-main-images.sh");
+  expect(run).not.toContain("parents[0]");
+  const checkout = steps.find((step) =>
+    step.uses?.startsWith("actions/checkout@"),
+  );
+  expect(checkout?.with?.["sparse-checkout"]).toBe(
+    "scripts/release-main-images.sh",
+  );
 });
 
 test("the merge-back keeps main's own image tag and CLI", () => {
@@ -223,7 +239,7 @@ test("CI keeps a run for every commit on main, and the release's own checks out 
         "format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref)",
     ),
     "cancel-in-progress": expression(
-      `github.ref != 'refs/heads/main' && !(${fork})`,
+      "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
     ),
   });
 });

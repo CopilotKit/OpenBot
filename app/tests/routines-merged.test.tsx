@@ -20,6 +20,7 @@ import { NewRoutineButton } from "@/components/routines/new-routine-button";
 import {
   RoutineRoutePage,
   scheduleWords,
+  viewerTimeZone,
 } from "@/components/routines/routine-page";
 import { RoutinesList } from "@/components/routines/routines-list";
 import { mergeRoutines } from "@/lib/routines/merged";
@@ -546,7 +547,10 @@ test("a schedule's page pauses it, runs it, shows its runs and deletes it", asyn
   serving({ routines: [routine("r1", "expenses")] });
   const view = draw();
   const details = within(await openSchedule(view));
-  expect(details.getByText("UTC")).toBeTruthy();
+  // The zone is said only where it isn't the reader's own.
+  if (viewerTimeZone() === "UTC")
+    expect(details.queryByText("Time zone")).toBeNull();
+  else expect(details.getByText("UTC")).toBeTruthy();
 
   fireEvent.click(
     details.getByRole("switch", {

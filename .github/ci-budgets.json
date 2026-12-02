@@ -32,6 +32,7 @@
       "build": 3,
       "component list": 1,
       "component dockerfile (*)": 10,
+      "release note": 1,
       "verify": 1
     }
   },

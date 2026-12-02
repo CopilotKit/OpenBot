@@ -1,6 +1,6 @@
 {
   "$schema": "./shared/release-policy.schema.json",
-  "version": "v1.2.6",
+  "version": "v1.2.7",
   "compatibility": {
     "launcherApi": 1,
     "configSchema": 1,
@@ -33,6 +33,7 @@
   },
   "upgrade": {
     "fromVersions": [
+      "v1.2.6",
       "v1.2.5",
       "v1.2.4",
       "v1.2.3",

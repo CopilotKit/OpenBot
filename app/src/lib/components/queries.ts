@@ -1,4 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
+import { everyPage } from "@/lib/api/every-page";
 import {
   announceComponents,
   callComponentFunction as callComponentFunctionApi,
@@ -7,10 +8,14 @@ import {
   listComponentFunctions,
   listComponents,
 } from "@/lib/api/generated/components/components";
-import type { Component } from "@/lib/api/generated/model";
-import { everyPage } from "@/lib/api/every-page";
+import type {
+  Component,
+  ComponentListViewParameter,
+} from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { revalidated } from "@/lib/api/revalidated";
 import { ClientError } from "@/lib/client";
+import { hinted } from "@/lib/live/hinted";
 
 /** The kind the API gives a component an admin wrote in Playground. */
 export const PLAYGROUND_KIND = "playground";
@@ -124,51 +129,79 @@ function componentRecord(component: Component): ComponentRecord {
   };
 }
 
-/** Every component the caller may see, every page read, optionally of one kind. */
-async function everyComponent(kind?: string): Promise<Component[]> {
+/**
+ * Every component the caller may see, every page read, optionally of one kind, with as much of each
+ * as `view` asks for (listComponents): `summary` leaves out every source and draft, `published` every
+ * draft. A server from before `view` sends everything, which reads the same.
+ *
+ * Each page answers with an ETag, and is asked for again with it (`revalidated`): a page read again
+ * unchanged comes back 304, with no body, and the page already held stands.
+ */
+async function everyComponent(
+  options: { kind?: string; view?: ComponentListViewParameter } = {},
+): Promise<Component[]> {
   return everyPage(async (cursor) => {
-    const page = await listComponents(
-      organizationId(),
-      {
-        limit: 100,
-        ...(kind === undefined ? {} : { kind }),
-        ...(cursor === undefined ? {} : { cursor }),
-      },
-      { fallback: "The components could not be loaded." },
+    const organization = organizationId();
+    const params = {
+      limit: 100,
+      ...(options.kind === undefined ? {} : { kind: options.kind }),
+      ...(options.view === undefined ? {} : { view: options.view }),
+      ...(cursor === undefined ? {} : { cursor }),
+    };
+    const page = await revalidated(
+      JSON.stringify(["components", organization, params]),
+      (kept) =>
+        listComponents(organization, params, {
+          fallback: "The components could not be loaded.",
+          ...kept,
+        }),
     );
     return { items: page.components, nextCursor: page.nextCursor };
   });
 }
 
+/**
+ * Every component, as the components screens list them: no source and no draft, which none of them
+ * draws (`summary`). Read again when the server says the components changed.
+ */
 export function componentListQueryOptions() {
   return queryOptions({
     queryKey: componentKeys.list(),
     queryFn: async (): Promise<ComponentRecord[]> =>
-      (await everyComponent()).map(componentRecord),
+      (await everyComponent({ view: "summary" })).map(componentRecord),
+    ...hinted("components"),
   });
 }
 
 /**
  * What one Bot may answer with.
  *
- * Polled so open conversations stop offering revoked components; call-time checks still enforce
- * the grant.
+ * Read again when the server says the components changed (`components`), so an open conversation
+ * stops offering a revoked component, and when the tab is looked at again. It was read every five
+ * seconds. Call-time checks still enforce the grant.
  */
 export function agentComponentsQueryOptions(agentId: string | undefined) {
   return queryOptions({
     queryKey: componentKeys.forAgent(agentId ?? ""),
     enabled: Boolean(agentId),
-    refetchInterval: 5_000,
-    // Refetched when the tab is looked at again, so a grant changed on another screen is not waiting
-    // out an interval before it shows.
+    ...hinted("components"),
+    // Refetched when the tab is looked at again, so a grant changed on another screen shows even from a
+    // server that sends no hint. Answered 304 while nothing changed.
     refetchOnWindowFocus: true,
     queryFn: async (): Promise<GrantedComponent[]> =>
       everyPage(async (cursor) => {
-        const page = await listBotComponents(
-          organizationId(),
-          agentId ?? "",
-          { limit: 100, ...(cursor === undefined ? {} : { cursor }) },
-          { fallback: "This Bot's components could not be loaded." },
+        const organization = organizationId();
+        const params = {
+          limit: 100,
+          ...(cursor === undefined ? {} : { cursor }),
+        };
+        const page = await revalidated(
+          JSON.stringify(["bot-components", organization, agentId, params]),
+          (kept) =>
+            listBotComponents(organization, agentId ?? "", params, {
+              fallback: "This Bot's components could not be loaded.",
+              ...kept,
+            }),
         );
         return { items: page.components, nextCursor: page.nextCursor };
       }),
@@ -227,7 +260,7 @@ export function playgroundListQueryOptions() {
   return queryOptions({
     queryKey: componentKeys.playground(),
     queryFn: async (): Promise<PlaygroundRecord[]> =>
-      (await everyComponent(PLAYGROUND_KIND)).map((component) => {
+      (await everyComponent({ kind: PLAYGROUND_KIND })).map((component) => {
         const draft = component.draft?.source;
         return {
           name: component.name,
@@ -252,18 +285,21 @@ export function playgroundListQueryOptions() {
 }
 
 /**
- * The published source, which is what a conversation renders from.
+ * The published source, which is what a conversation renders from, and no drafts (`published`).
  *
- * Refetched periodically so publishing takes effect in an open conversation without a reload. It is
- * not what enforces anything: whether this Bot may use the component at all is the grant, which the
+ * Read again when the server says the components changed, so publishing takes effect in an open
+ * conversation without a reload. It was read whole, drafts and all, every thirty seconds. It is not
+ * what enforces anything: whether this Bot may use the component at all is the grant, which the
  * server is asked about separately and at call time.
  */
 export function publishedPlaygroundQueryOptions() {
   return queryOptions({
     queryKey: componentKeys.published(),
-    refetchInterval: 30_000,
+    ...hinted("components"),
     queryFn: async (): Promise<PublishedPlayground[]> =>
-      (await everyComponent(PLAYGROUND_KIND)).flatMap((component) =>
+      (
+        await everyComponent({ kind: PLAYGROUND_KIND, view: "published" })
+      ).flatMap((component) =>
         component.source
           ? [
               {

@@ -1,0 +1,301 @@
+import { useMutation } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import type * as React from "react";
+import { useState } from "react";
+import {
+  IconClock,
+  IconEye,
+  IconLoader2,
+  IconPlayerPause,
+  IconTarget,
+} from "@/components/icons";
+import { KIND_LABEL } from "@/components/responsibilities/triggers";
+import { useGoalTriggers } from "@/components/responsibilities/use-goal-reads";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
+import { Switch } from "@/components/ui/switch";
+import { loadFailure } from "@/lib/load-failure";
+import { changeProactiveSettingMutationOptions } from "@/lib/proactive";
+import { responsibilityActionMutationOptions } from "@/lib/responsibilities";
+import {
+  isOff,
+  isRunning,
+  nextRunWords,
+  type RowTone,
+  rowFact,
+  rowName,
+} from "@/lib/routines/by-bot";
+import { describeEvent } from "@/lib/routines/events";
+import {
+  goalStarts,
+  intervalLabel,
+  type MergedRoutine,
+} from "@/lib/routines/merged";
+import { setRoutineEnabledMutationOptions } from "@/lib/routines/mutations";
+import { scheduleWords } from "@/lib/routines/words";
+import { cn } from "@/lib/utils";
+import { queryClient } from "@/query-client";
+
+/**
+ * One routine row, the same wherever a list of routines is drawn (the Routines page, a Bot's own
+ * page): an icon tile, the name as the link that opens it, one line saying where it stands, and its
+ * on/off switch beside the link, never inside it.
+ */
+
+/** "1 routine", "3 routines": how a heading counts a list of routines, goals and check-ins. */
+export function routineCount(count: number): string {
+  return count === 1 ? "1 routine" : `${count} routines`;
+}
+
+/** Whether a row is switched on: a routine or check-in that is on, a goal that is active. */
+export function switchedOn(row: MergedRoutine): boolean {
+  switch (row.kind) {
+    case "routine":
+      return row.routine.enabled;
+    case "goal":
+      return row.goal.status === "active";
+    case "check-in":
+      return row.checkIn.enabled;
+  }
+}
+
+/**
+ * Turning a row on or off, with the write its own page already makes: a routine is paused and
+ * resumed, a goal paused and resumed, a check-in toggled. `failure` says what went wrong and what to
+ * do, in the row's own words, or the server's own sentence, calm, when it is holding off.
+ */
+export function useRoutineSwitch(row: MergedRoutine) {
+  const routine = useMutation(setRoutineEnabledMutationOptions(queryClient));
+  const goal = useMutation(responsibilityActionMutationOptions(queryClient));
+  const checkIn = useMutation(
+    changeProactiveSettingMutationOptions(queryClient),
+  );
+  // Which way the last press went, for the words of its failure.
+  const [wanted, setWanted] = useState(true);
+  const error = routine.error ?? goal.error ?? checkIn.error;
+  const toggle = (on: boolean) => {
+    routine.reset();
+    goal.reset();
+    checkIn.reset();
+    setWanted(on);
+    switch (row.kind) {
+      case "routine":
+        routine.mutate({ id: row.routine.id, enabled: on });
+        return;
+      case "goal":
+        goal.mutate({ id: row.goal.id, action: on ? "resume" : "pause" });
+        return;
+      case "check-in":
+        if (on !== row.checkIn.enabled)
+          checkIn.mutate({
+            setting: row.checkIn,
+            change: { kind: "toggle" },
+          });
+        return;
+    }
+  };
+  return {
+    on: switchedOn(row),
+    pending: routine.isPending || goal.isPending || checkIn.isPending,
+    failure: error
+      ? loadFailure(
+          error,
+          `Couldn't turn it ${wanted ? "on" : "off"}. Try again.`,
+        )
+      : null,
+    toggle,
+  };
+}
+
+/**
+ * A row's on/off switch. A completed goal has none: nothing turns it back on. Pass the hook's result
+ * when the row also says the failure; otherwise the switch keeps its own.
+ */
+export function RoutineSwitch({
+  row,
+  control,
+}: {
+  row: MergedRoutine;
+  control?: ReturnType<typeof useRoutineSwitch>;
+}) {
+  const own = useRoutineSwitch(row);
+  const { on, pending, toggle } = control ?? own;
+  if (row.kind === "goal" && row.goal.status === "completed") return null;
+  return (
+    <Switch
+      aria-label={rowName(row)}
+      checked={on}
+      disabled={pending}
+      onCheckedChange={toggle}
+    />
+  );
+}
+
+function RowIcon({ row }: { row: MergedRoutine }) {
+  if (isRunning(row))
+    return <IconLoader2 className="animate-spin motion-reduce:animate-none" />;
+  if (isOff(row)) return <IconPlayerPause />;
+  switch (row.kind) {
+    case "routine":
+      return <IconClock />;
+    case "goal":
+      return <IconTarget />;
+    case "check-in":
+      return <IconEye />;
+  }
+}
+
+/** The address a row opens: its routine's, goal's or check-in's page. */
+function RowLink({
+  row,
+  className,
+  children,
+}: {
+  row: MergedRoutine;
+  className: string;
+  children: React.ReactNode;
+}) {
+  switch (row.kind) {
+    case "routine":
+      return (
+        <Link
+          className={className}
+          params={{ routineId: row.routine.id }}
+          to="/routines/schedules/$routineId"
+        >
+          {children}
+        </Link>
+      );
+    case "goal":
+      return (
+        <Link
+          className={className}
+          params={{ goalId: row.goal.id }}
+          to="/routines/goals/$goalId"
+        >
+          {children}
+        </Link>
+      );
+    case "check-in":
+      return (
+        <Link
+          className={className}
+          params={{ checkInId: row.checkIn.id }}
+          to="/routines/check-ins/$checkInId"
+        >
+          {children}
+        </Link>
+      );
+  }
+}
+
+/** What a paused row still says after "Paused": when it would run, so turning it on is no guess. */
+function pausedWhen(row: MergedRoutine): string | null {
+  switch (row.kind) {
+    case "routine":
+      return scheduleWords(row.routine);
+    case "check-in":
+      return `Checks ${intervalLabel(row.checkIn.intervalMinutes).toLowerCase()}`;
+    case "goal":
+      return null;
+  }
+}
+
+/**
+ * The line under a row's name, the first of these that applies: running, a warning, paused (with
+ * when it would run), and otherwise when it starts and when it runs next.
+ */
+export function routineLine(
+  row: MergedRoutine,
+  starts: string | null,
+): { text: string; tone: RowTone } {
+  const fact = rowFact(row, starts);
+  if (fact.tone === "muted" && fact.text === "Paused") {
+    const when = pausedWhen(row);
+    return { text: when ? `Paused · ${when}` : "Paused", tone: "muted" };
+  }
+  if (fact.tone !== "normal") return fact;
+  const next = nextRunWords(row);
+  return {
+    text: [fact.text, next].filter(Boolean).join(" · "),
+    tone: "normal",
+  };
+}
+
+const LINE_CLASS: Record<RowTone, string> = {
+  running: "text-foreground",
+  warning: "text-warning",
+  muted: "",
+  normal: "",
+};
+
+function RowBody({
+  row,
+  starts,
+}: {
+  row: MergedRoutine;
+  starts: string | null;
+}) {
+  const control = useRoutineSwitch(row);
+  const name = rowName(row);
+  const line = routineLine(row, starts);
+  return (
+    <Item data-routine-state={control.on ? "on" : "paused"} size="sm">
+      <ItemMedia variant="icon">
+        <RowIcon row={row} />
+      </ItemMedia>
+      <ItemContent className="min-w-0">
+        <ItemTitle className="block w-auto truncate" title={name}>
+          <RowLink
+            className="rounded-md outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+            row={row}
+          >
+            {name}
+          </RowLink>
+        </ItemTitle>
+        <ItemDescription
+          className={cn(
+            control.failure ? "text-destructive" : LINE_CLASS[line.tone],
+          )}
+          role={control.failure ? "alert" : undefined}
+        >
+          {control.failure ?? line.text}
+        </ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <RoutineSwitch control={control} row={row} />
+      </ItemActions>
+    </Item>
+  );
+}
+
+/** A goal's row: its own component, so only an active goal reads its triggers, its starts. */
+function GoalBody({ row }: { row: Extract<MergedRoutine, { kind: "goal" }> }) {
+  const triggers = useGoalTriggers(row.goal.id, {
+    enabled: row.goal.status === "active",
+  });
+  const starts = goalStarts(
+    row.goal,
+    triggers.data
+      ?.filter((trigger) => trigger.enabled)
+      .map((trigger) => `${KIND_LABEL[trigger.kind]} trigger`),
+    row.routines,
+    describeEvent,
+  );
+  return <RowBody row={row} starts={starts} />;
+}
+
+/** One routine, goal or check-in, as every list of routines draws it. */
+export function RoutineRow({ row }: { row: MergedRoutine }) {
+  return row.kind === "goal" ? (
+    <GoalBody row={row} />
+  ) : (
+    <RowBody row={row} starts={null} />
+  );
+}

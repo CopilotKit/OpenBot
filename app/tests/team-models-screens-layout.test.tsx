@@ -744,7 +744,7 @@ describe.skipIf(!asked)("a team's models", () => {
           });
           const page = await open(
             world,
-            "/teams/team_sales",
+            "/settings/teams/team_sales",
             engine,
             theme,
             window,

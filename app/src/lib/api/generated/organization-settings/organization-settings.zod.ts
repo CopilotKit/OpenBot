@@ -195,6 +195,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "The version of what the OpenBot Recorder and this OpenBot exchange.",
       ),
+    dataChanged: zod
+      .array(zod.string())
+      .optional()
+      .describe(
+        "The kinds of change this OpenBot sends as a hint on the conversation events socket (dataChanged in api/asyncapi.yaml), to a socket opened with the capability data-changed. A client may stop polling a list whose kind is named here and read it again on the hint instead; a list whose kind is missing is polled as before, slowly. Absent from a release before it was published: a client then takes none as sent.",
+      ),
   })
   .describe("What this OpenBot offers and how people sign in to it.");
 

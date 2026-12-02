@@ -13,9 +13,6 @@ export {
   isUnread,
   matchingChannels,
   pinnedFirst,
-  SEARCH_DEBOUNCE_MS,
-  SEARCH_HINT,
-  SEARCH_SCOPE,
 } from "./conversations-panel";
 
 /**

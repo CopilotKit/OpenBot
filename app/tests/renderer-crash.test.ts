@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 
 /**
- * A real-browser test the browser's renderer crashed in runs again, up to twice; nothing else does.
+ * A real-browser test the browser's renderer crashed in runs again, up to twice, and so does one where
+ * WebKit failed a navigation inside itself ("WebKit encountered an internal error"); nothing else does.
  *
  * The real-browser files take `test` from renderer-crash.ts, because WebKit on Linux crashes its own
  * renderer under CI's load and failed tests for nothing they check. This runs tests written that way
@@ -59,5 +60,16 @@ describe.skipIf(!asked)("a renderer crash in a real-browser test", () => {
     expect(said).toContain(
       "The browser's renderer crashed during this test, so it runs again (2 of 2).",
     );
+    // WebKit failing a navigation inside itself gets the same goes, said as what it was.
+    expect(result("WebKit fails a reload once")).toBe("pass");
+    expect(goes("WebKit fails a reload once")).toBe(2);
+    expect(result("WebKit fails a reload every time")).toBe("fail");
+    expect(goes("WebKit fails a reload every time")).toBe(3);
+    expect(said).toContain(
+      "WebKit failed a navigation inside itself during this test, so it runs again (1 of 2).",
+    );
+    // Any other failure of a navigation is the test's, at once.
+    expect(result("a reload fails some other way")).toBe("fail");
+    expect(goes("a reload fails some other way")).toBe(1);
   }, 120_000);
 });

@@ -1,34 +1,13 @@
-import {
-  RECORDER_COLLECTS,
-  type RecorderCollectedKind,
-} from "@openbot/shared/recorder-disclosure";
-import {
-  IconDeviceFloppy,
-  IconEyeOff,
-  IconMessageChatbot,
-  IconMicrophone,
-  IconPointer,
-  IconShieldLock,
-} from "@/components/icons";
+import { RECORDER_COLLECTS } from "@openbot/shared/recorder-disclosure";
 import { Fragment } from "react";
 import { PageRows } from "@/components/layout/page-parts";
 import {
   Item,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-
-const ICONS: Record<RecorderCollectedKind, typeof IconPointer> = {
-  steps: IconPointer,
-  saves: IconDeviceFloppy,
-  assistants: IconMessageChatbot,
-  narration: IconMicrophone,
-  masking: IconShieldLock,
-  sites: IconEyeOff,
-};
 
 /**
  * What a recording holds, one read-only row each (@openbot/shared/recorder-disclosure). Drawn by OpenBot's Settings,
@@ -39,14 +18,10 @@ export function RecorderCollectsRows() {
   return (
     <PageRows>
       {RECORDER_COLLECTS.map(({ kind, title, description }, index) => {
-        const Icon = ICONS[kind];
         return (
           <Fragment key={kind}>
             {index > 0 ? <Separator /> : null}
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <Icon />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>{title}</ItemTitle>
                 <ItemDescription className="line-clamp-none">

@@ -1,6 +1,6 @@
-import { IconArrowUpRight, IconUser } from "@/components/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { IconArrowUpRight } from "@/components/icons";
 import { ConnectionFields } from "@/components/plugins/connection-fields";
 import { ConsentHandoffDialog } from "@/components/plugins/consent-handoff";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,6 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -1658,9 +1657,6 @@ function AccountListRow({
     <>
       <Separator />
       <Item size="sm">
-        <ItemMedia variant="icon">
-          <IconUser />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle className="break-all">{label}</ItemTitle>
           <ItemDescription>

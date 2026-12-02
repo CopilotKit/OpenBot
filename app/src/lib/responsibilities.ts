@@ -1,4 +1,5 @@
 import {
+  infiniteQueryOptions,
   mutationOptions,
   type QueryClient,
   queryOptions,
@@ -36,10 +37,12 @@ import type {
   UpdateGoalRequest,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { hinted } from "@/lib/live/hinted";
 import { sharedUseKeys } from "@/lib/plugins/shared-use";
 import {
   everyPage,
-  ROUTINES_REFETCH_MS,
+  RUNS_PAGE,
+  type RunsPage,
   routineKeys,
 } from "@/lib/routines/queries";
 
@@ -78,22 +81,39 @@ export function responsibilitiesQueryOptions() {
         a.updatedAt === b.updatedAt ? 0 : a.updatedAt < b.updatedAt ? 1 : -1,
       );
     },
-    // The routines' interval: the Routines list builds a goal's row from both reads.
-    refetchInterval: ROUTINES_REFETCH_MS,
+    // Read again when the server says a goal or a routine changed, as the routines are: the Routines
+    // list builds a goal's row from both reads.
+    ...hinted(["routines", "activity"]),
   });
 }
+/**
+ * A goal's runs, newest first, a page at a time: the newest page, read again when the server says a
+ * run started or ended, and older ones on Show more. Never read to the end of a history that only
+ * grows (it was, every ten seconds).
+ */
 export function responsibilityRunsQueryOptions(id: string) {
-  return queryOptions({
+  return infiniteQueryOptions({
     queryKey: responsibilityKeys.runs(id),
-    queryFn: ({ signal }): Promise<ResponsibilityRunRecord[]> =>
-      everyPage(async (params) => {
-        const page = await listGoalRuns(organizationId(), id, params, {
+    queryFn: async ({
+      pageParam,
+      signal,
+    }): Promise<RunsPage<ResponsibilityRunRecord>> => {
+      const page = await listGoalRuns(
+        organizationId(),
+        id,
+        { limit: RUNS_PAGE, ...(pageParam ? { cursor: pageParam } : {}) },
+        {
           signal,
           fallback: "Couldn't load this goal's runs. Try again in a moment.",
-        });
-        return { items: page.runs, nextCursor: page.nextCursor };
-      }),
-    refetchInterval: 10_000,
+        },
+      );
+      return { runs: page.runs ?? [], nextCursor: page.nextCursor ?? null };
+    },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    select: (data): ResponsibilityRunRecord[] =>
+      data.pages.flatMap((p) => p.runs),
+    ...hinted(["routines", "activity"]),
   });
 }
 export function githubBindingsQueryOptions() {
@@ -304,8 +324,8 @@ export function responsibilityActionMutationOptions(queryClient: QueryClient) {
       // Completing a goal switches off the routines that serve it, on the server, before this
       // response returns, so only "complete" refreshes them. A run can also complete a goal, but
       // it is accepted (202) and finishes later, so refreshing routines now would see nothing
-      // new: the routines' own poll (`ROUTINES_REFETCH_MS`) reads them once it has. Pause and
-      // resume leave routines as they were.
+      // new: the server's `routines` hint reads them once it has. Pause and resume leave routines
+      // as they were.
       if (action !== "complete") return goals;
       return Promise.all([
         goals,

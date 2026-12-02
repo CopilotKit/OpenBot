@@ -79,6 +79,8 @@ const catalogue: ModelCatalogue = {
 
 const originalFetch = globalThis.fetch;
 let pendingWrite: Promise<void> | undefined;
+/** Holds back the server's answer to a read of a conversation's pick, while it is set. */
+let pendingRead: Promise<void> | undefined;
 let saved: Record<string, ConversationModel> = {};
 let writes: ({ channelId: string } & ConversationModel)[] = [];
 /** What the server offers now: an admin narrowing the allowlist changes it under an open tab. */
@@ -130,7 +132,7 @@ beforeAll(() => {
           );
         await pendingWrite;
         saved[channelId] = { ...saved[channelId], model, effort };
-      }
+      } else await pendingRead;
       // As the server answers a pick: one no longer offered reads as the default, and is kept.
       const pick = saved[channelId] ?? { model: null, effort: null };
       return Response.json(
@@ -148,6 +150,7 @@ afterEach(() => {
   saved = {};
   writes = [];
   pendingWrite = undefined;
+  pendingRead = undefined;
   offered = catalogue;
   mayConnect = false;
   connectionReads = [];
@@ -683,7 +686,8 @@ test("a picked model an admin stops allowing is said in the composer when the ne
     models: catalogue.models.filter((model) => model.id !== "gpt-6-sol"),
   };
   await act(() => beforeSend());
-  expect(view.getByRole("status").textContent).toBe(
+  // Said beside the message, once the server has answered what the conversation runs on now.
+  expect((await view.findByRole("status")).textContent).toBe(
     "GPT-6 Sol isn't allowed any more, so this conversation now uses GPT-5.5. Pick another model to change it.",
   );
   expect(
@@ -698,7 +702,47 @@ test("a picked model an admin stops allowing is said in the composer when the ne
   offered = catalogue;
   await act(() => beforeSend());
   await view.findByRole("combobox", { name: "Model: GPT-6 Sol" });
-  expect(view.queryByRole("status")).toBeNull();
+  await waitFor(() => expect(view.queryByRole("status")).toBeNull());
+});
+
+/*
+ * A MESSAGE GOES AT ONCE. The server reads the conversation's pick when the run starts, so what this
+ * screen asks it about the pick changes only what the screen says. Every send used to wait for that
+ * answer first, and on a slow connection the message sat in the composer for as long as it took.
+ */
+test("a message goes at once on the pick on screen, without waiting for the server's read of it", async () => {
+  saved["conversation-a"] = { model: "gpt-6-sol", effort: null };
+  let beforeSend: () => Promise<void> = async () => {};
+  const view = render(
+    <ConversationWithNotice onReady={(send) => (beforeSend = send)} />,
+    { wrapper },
+  );
+  await view.findByRole("combobox", { name: "Model: GPT-6 Sol" });
+
+  // The server is slow to answer what the conversation runs on, and Sol was withdrawn meanwhile.
+  const read = Promise.withResolvers<void>();
+  pendingRead = read.promise;
+  offered = {
+    ...catalogue,
+    exposure: "allowed",
+    models: catalogue.models.filter((model) => model.id !== "gpt-6-sol"),
+  };
+  let sent = false;
+  await act(async () => {
+    await Promise.race([
+      beforeSend().then(() => {
+        sent = true;
+      }),
+      new Promise((resolve) => setTimeout(resolve, 500)),
+    ]);
+  });
+  expect(sent).toBe(true);
+
+  // Once it answers, the composer says so, as it did when the send waited for it.
+  await act(async () => read.resolve());
+  expect((await view.findByRole("status")).textContent).toBe(
+    "GPT-6 Sol isn't allowed any more, so this conversation now uses GPT-5.5. Pick another model to change it.",
+  );
 });
 
 test("a pick changed to the default somewhere else, with the model still offered, says nothing", async () => {

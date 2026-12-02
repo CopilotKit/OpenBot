@@ -3,6 +3,7 @@ import type { CheckIn } from "../src/lib/api/generated/model/checkIn";
 import type { Goal } from "../src/lib/api/generated/model/goal";
 import {
   isRunning,
+  nextRunWords,
   type RowFact,
   rowFact,
   rowName,
@@ -413,5 +414,50 @@ describe("routinesByBot", () => {
     ];
     const [group] = routinesByBot(rows, [bot("b1", "Bo")], []);
     expect(ids(group.rows)).toEqual(["a", "b", "c", "d", "e"]);
+  });
+});
+
+describe("nextRunWords", () => {
+  const now = new Date("2026-12-01T09:00:00.000Z");
+  const inThreeHours = "2026-12-01T12:00:00.000Z";
+
+  test("an enabled routine says when it runs next", () => {
+    expect(
+      nextRunWords(routineRow("r1", { nextRunAt: inThreeHours }), now),
+    ).toBe("Next run in 3 hours");
+  });
+
+  test("a paused routine, a running one and a due one say nothing", () => {
+    expect(
+      nextRunWords(
+        routineRow("r1", { enabled: false, nextRunAt: inThreeHours }),
+        now,
+      ),
+    ).toBeNull();
+    expect(
+      nextRunWords(
+        routineRow("r1", { lastRun: running, nextRunAt: inThreeHours }),
+        now,
+      ),
+    ).toBeNull();
+    expect(
+      nextRunWords(
+        routineRow("r1", { nextRunAt: "2026-12-01T08:00:00.000Z" }),
+        now,
+      ),
+    ).toBeNull();
+  });
+
+  test("a goal runs next when its first enabled schedule does", () => {
+    const row = goalRow("g1", [
+      routine("r1", { nextRunAt: "2026-12-03T09:00:00.000Z" }),
+      routine("r2", { nextRunAt: inThreeHours }),
+      routine("r3", { enabled: false, nextRunAt: "2026-12-01T10:00:00.000Z" }),
+    ]);
+    expect(nextRunWords(row, now)).toBe("Next run in 3 hours");
+  });
+
+  test("a goal nothing schedules says nothing", () => {
+    expect(nextRunWords(goalRow("g1"), now)).toBeNull();
   });
 });

@@ -432,6 +432,20 @@ export function artifactsGuidance(
  * request that falls into independent parts, each needing a lot of reading of its own, and never a
  * second pair of hands on the work the Bot is already doing.
  *
+ * EVERY PART IN ONE STEP. This used to say a long list could be given out "in batches across several
+ * steps if that is easier", and the tool's own description said it would be "worked through in
+ * batches". Found on OpenBot Cloud: a built-in Bot given a job of 21 independent parts started one to
+ * three subagents a step, never more, though Cloud runs ten at once and allows a hundred in one
+ * answer. A step waits for every subagent it started before the next step begins, so each group cost
+ * 45 to 75 seconds in turn: about seven groups, seven to eight minutes, where all 21 started together
+ * (ten running, the rest queued and starting as places free) take two or three groups' worth. Claude
+ * did the same job in about five minutes. Nothing said the next step waits, so the Bot had no reason
+ * not to split. So it says now to start every independent part in one step, that the ones past the
+ * number running at once queue and start by themselves, and that spreading them over steps only adds
+ * waiting. Anthropic's research system got its speed the same way: subagents started in parallel
+ * rather than one after another cut research time by up to 90%. The "a few at a time" rule for reads
+ * in how to work names subagents as the exception, so the two do not pull against each other.
+ *
  * Conditional on holding the tool, because a subagent reads this prompt too and holds no such tool,
  * and a check-in is offered none.
  */
@@ -444,10 +458,12 @@ const ORCHESTRATION_GUIDANCE_LINES = [
   "a subagent works on it, or start a second subagent for work the first is already doing.",
   "",
   "When you do use them, give each one a self-contained task with everything it needs to know, and",
-  "say what answer you want back. Start the independent parts together by calling",
-  `${SUBAGENT_TOOL} several times in one step. A long list of independent parts is work to finish,`,
-  "not a reason to stop partway: a set number run at once and the rest wait their turn, so give out",
-  "every part, in batches across several steps if that is easier, until each one is done.",
+  "say what answer you want back. Start every independent part in one step: call",
+  `${SUBAGENT_TOOL} once for each part, all in the same reply, however long the list. A set number`,
+  "run at once and the rest queue and start by themselves as places free, so give out the whole list",
+  "together. Your next step waits until every subagent you started has finished, so spreading the",
+  "parts over several steps only makes the person wait for each group in turn. A long list of",
+  "independent parts is work to finish, not a reason to stop partway.",
   "",
   "Keep the planning, the decisions, anything that needs the person's approval, and the final answer",
   "yourself. A subagent that reaches an action needing approval stops and hands it back to you: if it",
@@ -624,7 +640,8 @@ const HOW_TO_WORK_LINES = [
   "apps, then the web, and the person last. Before calling tools, note what you need and what you",
   "already hold, and fetch only what is missing: when you already have an item's ID or link, look it",
   "up directly instead of searching for it again. Run reads that do not depend on each other",
-  "together, a few at a time (about five), and read every result before the next batch. Only batch",
+  "together, a few at a time (about five), and read every result before the next batch. Subagents are",
+  "the exception: start every independent part you give them in the same step. Only batch",
   "tool calls that are independent of each other. Keep anything that depends on another result, and",
   "every change, one after another. Draw a component only from results you have already read: call",
   "it after the tools that fetch them, never in the same step.",

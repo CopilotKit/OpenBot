@@ -6,8 +6,9 @@
  * same reason; restart still works. The same config without `managedUpgrades: false` creates its
  * Flux objects as before.
  *
- * kubectl is scripted here (the commands are recorded and answered as the API server would); the
- * agent-only install on a real cluster is enroll-kind.test.ts and the chart's kind check.
+ * The Kubernetes API is fake-kube-api.ts (every request recorded; without upgrades, Flux's CRDs are
+ * not installed); the agent-only install on a real cluster is enroll-kind.test.ts and the chart's
+ * kind check.
  */
 import {
   afterAll,
@@ -23,17 +24,19 @@ import { releaseManifestDigest } from "../../shared/management-contract";
 import { ManagementAgent, UPGRADES_NOT_SET_UP } from "../src/agent";
 import { ManagementClient } from "../src/client";
 import { AgentConfig, type ReadyAgent } from "../src/config";
-import { CommandFailed, Kube } from "../src/kube";
+import { Kube } from "../src/kube";
 import { internalReleaseUrl } from "../src/status";
+import {
+  FakeKubeApi,
+  type KubeObject,
+  type KubeRequest,
+} from "./fake-kube-api";
 import {
   FakeManagementService,
   makePki,
   type TestPki,
 } from "./fake-management-service";
 
-// A heartbeat still reads the server's identity through a real kubectl when the status Service
-// does not answer, and the first kubectl a cold CI runner starts can take seconds (these tests ran
-// for about 3 to 4 seconds there against bun's 5-second default).
 const HEARTBEAT_TEST_TIMEOUT_MS = 30_000;
 
 const installId = "4e2a7c91-5b3d-4f08-a6e1-2c9d8b7f6a50";
@@ -62,52 +65,46 @@ beforeAll(async () => {
     return realFetch(input, init);
   }) as typeof fetch);
 });
+const apis: FakeKubeApi[] = [];
 afterAll(() => {
   internalStatus.mockRestore();
+  for (const api of apis) api.stop();
   fleet.stop();
   rmSync(pki.directory, { recursive: true, force: true });
 });
 
-/** kubectl as the API server answers it, with the agent's state ConfigMap kept in memory. */
-function scriptedKube() {
-  const commands: string[][] = [];
-  let state: Record<string, string> | null = null;
-  const exec = async (
-    command: readonly string[],
-    options: { input?: string } = {},
-  ) => {
-    commands.push([...command]);
-    const args = command.slice(1);
-    const text = args.join(" ");
-    if (text.includes("apply --server-side")) {
-      const object = JSON.parse(options.input ?? "{}");
-      if (object.kind === "ConfigMap") state = object.data;
-      return "";
-    }
-    if (text.includes("get configmap openbot-agent-state")) {
-      if (!state)
-        throw new CommandFailed(
-          [...command],
-          1,
-          'Error from server (NotFound): configmaps "openbot-agent-state" not found',
-        );
-      return JSON.stringify({ data: state });
-    }
-    if (/ get (deployment|statefulset)s? /.test(` ${text} `)) {
-      const items =
-        text.includes("deployment") && text.includes("--selector")
-          ? [{ metadata: { name: "openbot-server" } }]
-          : [];
-      return JSON.stringify({ items });
-    }
-    if (/ get (pods|deployments|statefulsets) /.test(` ${text} `))
-      return JSON.stringify({ items: [] });
-    if (text.includes("rollout")) return "";
-    if (text.includes("ocirepositor") || text.includes("helmrelease"))
-      throw new CommandFailed([...command], 1, "Error from server (NotFound)");
-    return "{}";
+/**
+ * A cluster with the product's server Deployment, whose controller rolls out every change at once.
+ * `flux`: whether Flux's CRDs are installed (not where upgrades were never set up).
+ */
+async function cluster(flux: boolean) {
+  const api = new FakeKubeApi(pki);
+  apis.push(api);
+  api.flux = flux;
+  await api.start();
+  const labels = {
+    "app.kubernetes.io/instance": "openbot",
+    "app.kubernetes.io/component": "server",
   };
-  return { kube: new Kube(exec), commands };
+  api.put({
+    apiVersion: "apps/v1",
+    kind: "Deployment",
+    metadata: { name: "openbot-server", namespace: "openbot", labels },
+    spec: { replicas: 1, selector: { matchLabels: labels } },
+  });
+  const rollOut = (deployment?: KubeObject) => {
+    if (deployment?.kind !== "Deployment") return;
+    deployment.status = {
+      observedGeneration: deployment.metadata.generation,
+      replicas: 1,
+      updatedReplicas: 1,
+      availableReplicas: 1,
+      readyReplicas: 1,
+    };
+  };
+  rollOut(api.object("Deployment", "openbot", "openbot-server"));
+  api.onWrite = (object) => rollOut(object);
+  return { kube: new Kube(api.kubeConfig()), requests: api.requests };
 }
 
 function agent(managedUpgrades: boolean | undefined): ReadyAgent {
@@ -150,16 +147,15 @@ function agent(managedUpgrades: boolean | undefined): ReadyAgent {
   };
 }
 
-const fluxCommands = (commands: string[][]) =>
-  commands.filter((command) =>
-    /ocirepositor|helmrelease|toolkit\.fluxcd\.io/i.test(command.join(" ")),
-  );
+/** Every request about Flux: its objects, or asking the API server whether it serves them. */
+const fluxRequests = (requests: KubeRequest[]) =>
+  requests.filter((request) => /toolkit\.fluxcd\.io/.test(request.path));
 
 describe("the agent without upgrades set up", () => {
   test(
     "heartbeats, and touches no Flux object even with a desired version waiting",
     async () => {
-      const { kube, commands } = scriptedKube();
+      const { kube, requests } = await cluster(false);
       const ready = agent(false);
       const management = new ManagementAgent(
         ready,
@@ -194,7 +190,7 @@ describe("the agent without upgrades set up", () => {
       expect(last?.upgrade.state).toBe("idle");
       expect(last?.upgrade.journal).toContain("upgrades are not set up");
       expect(last?.upgrade.journal).toContain(UPGRADES_NOT_SET_UP);
-      expect(fluxCommands(commands)).toEqual([]);
+      expect(fluxRequests(requests)).toEqual([]);
     },
     HEARTBEAT_TEST_TIMEOUT_MS,
   );
@@ -202,7 +198,7 @@ describe("the agent without upgrades set up", () => {
   test(
     "refuses pause, resume and rollback, and still restarts",
     async () => {
-      const { kube, commands } = scriptedKube();
+      const { kube, requests } = await cluster(false);
       const ready = agent(false);
       const management = new ManagementAgent(
         ready,
@@ -223,14 +219,19 @@ describe("the agent without upgrades set up", () => {
         );
       }
       expect(results["cmd-restart"]?.ok).toBe(true);
+      // Restarted as `kubectl rollout restart` does it: a new annotation on the pod template.
       expect(
-        commands.some((command) =>
-          command
-            .join(" ")
-            .includes("rollout restart deployment/openbot-server"),
+        requests.some(
+          (request) =>
+            request.verb === "patch" &&
+            request.kind === "Deployment" &&
+            request.name === "openbot-server" &&
+            JSON.stringify(request.body).includes(
+              "kubectl.kubernetes.io/restartedAt",
+            ),
         ),
       ).toBe(true);
-      expect(fluxCommands(commands)).toEqual([]);
+      expect(fluxRequests(requests)).toEqual([]);
     },
     HEARTBEAT_TEST_TIMEOUT_MS,
   );
@@ -238,7 +239,7 @@ describe("the agent without upgrades set up", () => {
   test(
     "with upgrades on (the setting absent), the agent creates its Flux objects as before",
     async () => {
-      const { kube, commands } = scriptedKube();
+      const { kube, requests } = await cluster(true);
       const ready = agent(undefined);
       const management = new ManagementAgent(
         ready,
@@ -247,7 +248,7 @@ describe("the agent without upgrades set up", () => {
         () => {},
       );
       await management.tick();
-      expect(fluxCommands(commands).length).toBeGreaterThan(0);
+      expect(fluxRequests(requests).length).toBeGreaterThan(0);
       expect(fleet.heartbeats.at(-1)?.upgrades).toBe("on");
     },
     HEARTBEAT_TEST_TIMEOUT_MS,

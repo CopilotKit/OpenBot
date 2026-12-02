@@ -1,5 +1,7 @@
 import { appKey } from "@openbot/shared/audit-filters";
+import type * as React from "react";
 import { useState } from "react";
+import githubLogo from "@/assets/brands/github.svg";
 import notionLogo from "@/assets/brands/notion.svg";
 import { IconBrandGoogleDrive, IconPlug } from "@/components/icons";
 import { cn } from "@/lib/utils";
@@ -23,6 +25,17 @@ export function appVendorLogo(id: string): string | undefined {
 }
 
 /**
+ * GitHub's mark for its account tile and page, bundled like Notion's, so it is the same in every
+ * organization and loads nothing from outside. Slack has none bundled yet: its tile keeps its own
+ * icon, which a logo address loaded from the directory left blank in WebKit.
+ */
+export function identityVendorLogo(
+  provider: "github" | "slack",
+): string | undefined {
+  return provider === "github" ? githubLogo : undefined;
+}
+
+/**
  * An app's logo, or its initial where it has none.
  *
  * The initial rather than a generic plug because a list of apps that all show the same plug is a
@@ -32,12 +45,16 @@ export function appVendorLogo(id: string): string | undefined {
 export function PluginLogo({
   logo,
   name,
+  fallback,
 }: {
   logo?: string | null;
   name?: string;
+  /** Drawn instead of the initial when there is no logo or it fails: a vendor's own icon. */
+  fallback?: React.ReactNode;
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   if (!logo || failedUrl === logo) {
+    if (fallback) return fallback;
     return name ? <AppInitial name={name} /> : <IconPlug className="size-4" />;
   }
 
@@ -47,7 +64,9 @@ export function PluginLogo({
       src={logo}
       className={cn("size-6 object-contain", LOGO_TILE)}
       referrerPolicy="no-referrer"
-      loading="lazy"
+      // Eager: in WebKit a lazy logo sometimes never starts loading and fires no error, so the
+      // tile stayed blank and the fallback never ran. A 24px mark gains nothing from waiting.
+      loading="eager"
       onError={() => setFailedUrl(logo)}
     />
   );
