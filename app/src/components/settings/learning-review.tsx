@@ -3,8 +3,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
 import {
   IconChevronRight,
-  IconVideo,
   IconMessageCircle,
+  IconVideo,
 } from "@/components/icons";
 import { PageIntro, PageRows } from "@/components/layout/page-shell";
 import { ProposalDialog } from "@/components/learning/proposal-dialog";

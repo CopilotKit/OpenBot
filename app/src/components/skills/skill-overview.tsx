@@ -72,7 +72,7 @@ function toolGroups(
   const list = (groups: Map<string, string[]>) =>
     [...groups].map(([title, tools]) => ({
       title,
-      tools: tools.filter(Boolean),
+      tools: [...new Set(tools.filter(Boolean))],
     }));
   return { connected: list(connected), missing: list(missing) };
 }
@@ -99,8 +99,8 @@ function ToolGroups({ groups }: { groups: ToolGroup[] }) {
             </div>
             {group.tools.length > 0 && (
               <ul className="mt-2 space-y-1 text-muted-foreground">
-                {group.tools.map((tool, index) => (
-                  <li key={index} className="flex items-baseline gap-2">
+                {group.tools.map((tool) => (
+                  <li key={tool} className="flex items-baseline gap-2">
                     <IconTool
                       aria-hidden="true"
                       className="size-3.5 shrink-0 self-start mt-1"
