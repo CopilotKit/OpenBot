@@ -742,15 +742,18 @@ export function ComputerTools() {
   useFrontendTool({
     name: "computer_request_help",
     description:
-      "Ask the person to take control of your computer and do something you cannot: sign in, enter a " +
-      "password or a one-time code, or clear a CAPTCHA. Say specifically what you need done. They " +
-      "will drive the browser themselves and hand it back, and you carry on in the same session. " +
+      "Ask the person to take control of your computer and do something you cannot: enter a one-time " +
+      "code, use a passkey, or clear a CAPTCHA. For a sign-in page, call computer_request_sign_in " +
+      "instead, if you hold it: its private form offers a saved login, typing one in once, or taking " +
+      "over. Say specifically what you need done. They will drive the browser themselves and hand it " +
+      "back, and you carry on in the same session. " +
       "Use this INSTEAD of giving up, and instead of ever asking them to type a password to you. " +
       "This call is the only thing that reaches them: until you make it they are not looking at the " +
-      "page and have no way to help, so saying you need them to sign in, or asking whether they would " +
-      "like to proceed, hands over nothing and leaves the page where it is. " +
-      "Also call this whenever the person asks to take over the browser, or to type a password or " +
-      "anything else into it themselves: they are asking for the browser, not for computer_request_secret.",
+      "page and have no way to help, so saying you need them to do something, or asking whether they " +
+      "would like to proceed, hands over nothing and leaves the page where it is. " +
+      "Also call this whenever the person asks to take over the browser on a page that is not a " +
+      "sign-in, or to type something into it themselves: they are asking for the browser, not for " +
+      "computer_request_secret.",
     parameters: z.object({
       reason: z
         .string()

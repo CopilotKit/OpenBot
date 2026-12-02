@@ -176,7 +176,46 @@ describe("computerGuidance", () => {
   });
 });
 
-describe("a person who asks to type it themselves gets the browser", () => {
+describe("a sign-in goes to the private form", () => {
+  /*
+   * FOUND ON OPENBOT CLOUD. Told that every sign-in was a take-over (`computer_request_help`), a Bot
+   * asked to open Fireflies in its browser handed the person the wheel and had them type their
+   * password into the page. The private form (`computer_request_sign_in`) offers a saved login,
+   * typing one in once, or taking over, and the prompt never named it.
+   */
+  test.each([
+    ["with a search tool", WITH_SEARCH],
+    ["without one", WITHOUT_SEARCH],
+  ])(
+    "a sign-in page calls computer_request_sign_in, and a take-over is for the rest, %s",
+    (_, guidance) => {
+      const text = flat(guidance);
+      const signIn = text.indexOf(
+        "on a sign-in page, call computer_request_sign_in with the site's address",
+      );
+      expect(signIn).toBeGreaterThan(-1);
+      expect(text).toContain(
+        "they can pick a login they saved, type one in once, or take over your browser",
+      );
+      // A person who says they will sign in themselves still gets the form, which lets them.
+      expect(text).toContain(
+        "call it for every sign-in, also when the person says they will sign in or type their password themselves",
+      );
+      // A take-over is what is left, after the sign-in: never the way to sign in.
+      const takeOver = text.indexOf(
+        "for anything else only a person can do on a page, such as a captcha, a one-time code or a passkey, call computer_request_help",
+      );
+      expect(takeOver).toBeGreaterThan(signIn);
+      expect(text).not.toContain(
+        "a sign-in, a password, a code sent to their phone, a captcha. when you hit one, call computer_request_help",
+      );
+      // The words that used to stand in for asking now name the form.
+      expect(text).toContain(
+        "'once you have signed in, tell me', call computer_request_sign_in",
+      );
+    },
+  );
+
   /*
    * The computer-sign-in journey: "hand me the browser so I can type my password myself". In 2 of
    * 2 fresh live recordings the Bot called computer_request_secret (the masked box) instead, because
@@ -191,14 +230,14 @@ describe("a person who asks to type it themselves gets the browser", () => {
     (_, guidance) => {
       const text = flat(guidance);
       const handOver = text.indexOf(
-        "when the person says they will type it themselves, or asks you to hand them the browser or let them take over, call computer_request_help",
+        "when the person asks you to hand them the browser or let them take over a page that is not a sign-in, or says they will type something into it themselves, call computer_request_help",
       );
       const maskedBox = text.indexOf(
-        "otherwise, when you need a single value, a password, a code, a card number, do not hand over the whole browser. call computer_request_secret",
+        "otherwise, when you need a single value that is not part of a sign-in, such as a card number, do not hand over the whole browser. call computer_request_secret",
       );
       expect(handOver).toBeGreaterThan(-1);
       expect(maskedBox).toBeGreaterThan(handOver);
-      expect(text).toContain("even for a single password");
+      expect(text).toContain("even for a single value");
     },
   );
 });
