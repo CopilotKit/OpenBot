@@ -35,6 +35,7 @@ import {
   visibleLinkedNotice,
 } from "@/components/settings/linked-notice";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
   Item,
   ItemActions,
@@ -789,13 +790,10 @@ function ConnectionsLoading() {
         <Skeleton className="h-5 w-32 rounded-md motion-reduce:animate-none" />
         <div className="mt-4 grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">
           {["a", "b", "c", "d"].map((key) => (
-            <div
-              className="flex min-h-14 items-center gap-3 rounded-lg border border-border bg-card px-3"
-              key={key}
-            >
+            <Card className="flex min-h-14 items-center gap-3 px-3" key={key}>
               <Skeleton className="size-8 rounded-md motion-reduce:animate-none" />
               <Skeleton className="h-3.5 w-28 motion-reduce:animate-none" />
-            </div>
+            </Card>
           ))}
         </div>
       </div>

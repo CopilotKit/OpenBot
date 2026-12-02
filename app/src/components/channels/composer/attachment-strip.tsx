@@ -1,6 +1,6 @@
-import { IconPhoto, IconX } from "@/components/icons";
 import { motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
+import { IconPhoto, IconX } from "@/components/icons";
 
 import { Skeleton } from "@/components/ui/skeleton";
 import { kindLabel } from "@/lib/computers/sent-file";
@@ -288,7 +288,7 @@ function RemoveButton({
   return (
     <button
       aria-label={`Remove ${name}`}
-      className="absolute top-1 right-1 grid size-5 place-items-center rounded-full border border-border bg-background/90 text-muted-foreground shadow-sm outline-none transition-colors after:absolute after:-inset-1.5 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+      className="absolute top-1 right-1 grid size-5 place-items-center rounded-full border border-border bg-background text-muted-foreground shadow-xs outline-none transition-colors after:absolute after:-inset-1.5 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
       onClick={onRemove}
       type="button"
     >

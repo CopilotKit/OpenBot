@@ -191,7 +191,7 @@ export function TeachSteps({ state }: { state: BrowserApiState }) {
         description="Recording starts as your browser opens. When you're done, press Stop at the top of the tab and save."
         onBack={() => setStep(2)}
       >
-        <div className="flex h-40 w-full max-w-md flex-col items-center justify-center gap-3 rounded-xl border border-foreground/20 border-dashed bg-background/50">
+        <div className="flex h-40 w-full max-w-md flex-col items-center justify-center gap-3 rounded-xl border border-border border-dashed bg-background">
           <Button
             disabled={recording.starting}
             onClick={() => void recording.record()}

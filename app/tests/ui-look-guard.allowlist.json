@@ -66,9 +66,6 @@
     "corner": 1,
     "text": 1
   },
-  "components/channels/composer/attachment-strip.tsx": {
-    "shadowStep": 1
-  },
   "components/channels/composer/rejected-files.tsx": {
     "cornerStep": 1
   },
@@ -142,9 +139,6 @@
   },
   "components/needs-you/board-row.tsx": {
     "text": 3
-  },
-  "components/needs-you/board.tsx": {
-    "card": 1
   },
   "components/onboarding/booking-calendar.tsx": {
     "cornerStep": 1,
@@ -240,9 +234,6 @@
   },
   "lib/copilot/generative-ui.ts": {
     "shadowStep": 1
-  },
-  "routes/_authed/_app/connections.index.tsx": {
-    "card": 1
   },
   "routes/_authed/admin/components/$name.tsx": {
     "cornerStep": 1,
