@@ -318,6 +318,7 @@ paths:
   /api/v2/organizations/{organizationId}/bots/{botId}/grants/{grantId}: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1grants~1{grantId}' }
   /api/v2/organizations/{organizationId}/bots/{botId}/apps: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1apps' }
   /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1apps~1{appId}' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/read: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1apps~1{appId}~1read' }
   /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/give: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1apps~1{appId}~1give' }
   /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/take-back: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1apps~1{appId}~1take-back' }
   /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/approve: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1apps~1{appId}~1approve' }
@@ -533,6 +534,7 @@ paths:
   /api/v2/organizations/{organizationId}/recorder/activity: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1recorder~1activity' }
   /api/v2/organizations/{organizationId}/product-events: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1product-events' }
   /api/v2/organizations/{organizationId}/app-errors: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1app-errors' }
+  /api/v2/app-errors: { $ref: './conversations.yaml#/paths/~1api~1v2~1app-errors' }
   /api/v2/organizations/{organizationId}/nudge-events: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1nudge-events' }
   /api/v2/organizations/{organizationId}/settings/learning: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1learning' }
   /api/v2/organizations/{organizationId}/settings/learning/create-container: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1learning~1create-container' }
@@ -548,6 +550,7 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/learning-review: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1learning-review' }
   /api/v2/organizations/{organizationId}/people/{personId}/learning-proposals: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1learning-proposals' }
   /api/v2/organizations/{organizationId}/people/{personId}/recording-titles: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1recording-titles' }
+  /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1recording-titles~1read' }
   /api/v2/organizations/{organizationId}/people/{personId}/learned-skills/{skillName}: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1learned-skills~1{skillName}' }
   /api/v2/organizations/{organizationId}/people/{personId}/learned-skills/{skillName}/share: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1learned-skills~1{skillName}~1share' }
   /api/v2/organizations/{organizationId}/settings/learning/proposals: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1learning~1proposals' }
@@ -709,6 +712,18 @@ components:
         there.
 
 
+        OpenBot's own apps ask for two scopes: `openbot` and `offline_access`.
+        `openbot` is every other scope here, decided as each request is made,
+        so a sign-in also gets scopes added after it was made, and the
+        address the person's browser is sent to stays short. A server that
+        does not list `openbot` in its metadata's `scopes_supported` is asked
+        for every scope it lists instead. A server that lists `openbot` allows
+        a token of OpenBot's own apps every scope, whatever scopes it was
+        granted, so a sign-in made before `openbot` also gets the scopes added
+        after it. A token of any other app is allowed exactly the scopes it
+        was granted.
+
+
         An install for one person on one computer has no sign-in, so it has
         no OAuth: there is nobody to authorize an app as.
       flows:
@@ -717,6 +732,7 @@ components:
           tokenUrl: /api/auth/oauth2/token
           refreshUrl: /api/auth/oauth2/token
           scopes:
+            openbot: Everything the signed-in person can do through OpenBot's own apps, every other scope here, including ones added later, decided as each request is made. Only OpenBot's own apps (`openbot-desktop-oauth`, `openbot-mobile`, `openbot-cli`) may use it; for any other app it allows nothing.
             conversations:read: Read the signed-in person's conversations, and watch a Bot's runs in them.
             conversations:write: Start, rename, pin and delete the signed-in person's conversations, and send messages and files in them.
             tasks:read: Read the signed-in person's tasks.

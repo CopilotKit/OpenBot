@@ -18,7 +18,7 @@ Sign-in, account-check and Start responses do not wait for attribution. The sign
 
 Each `telemetry link` is a CLI command with its own CLI analytics. Once a link confirms an installation and account, later hooks in the same launch skip it; a new sign-in clears that, as does a rotated installation or the next launch. A terminal logout is therefore noticed at the next sign-in or launch rather than the next Start.
 
-The bundled CLI is pinned to `copilotkit@3e64135` (`desktop/intelligence-cli.json`), a `CLI_ENV=production` preview (4.36.0-pre.3e64135) of Intelligence `3e6413518`, the 0.17.0-rc.4 tag, with `telemetry link` and `signed_out` support, the 0.17.0-rc.4 chart and CopilotKit v1.87.0 templates. Release still needs live PostHog checks for sign-in, task use, restart, account switching and the Settings opt-out. Measure cold and warm handshake times on macOS and Windows with that pin; fake-process tests do not establish real account-link latency.
+The bundled CLI is pinned to `copilotkit@c18d337` (`desktop/intelligence-cli.json`), a `CLI_ENV=production` preview (4.36.0-pre.c18d337) of Intelligence `c18d3372f`: the 0.17.0-rc.4 tag (`3e6413518`) plus one change that keeps the signed-in person's email, tokens and home folder name out of `cli.log`, with `telemetry link` and `signed_out` support, the 0.17.0-rc.4 chart and CopilotKit v1.87.0 templates. Release still needs live PostHog checks for sign-in, task use, restart, account switching and the Settings opt-out. Measure cold and warm handshake times on macOS and Windows with that pin; fake-process tests do not establish real account-link latency.
 
 The added state fields are not readable by older desktop releases because their parsers reject unknown fields. After a downgrade, those releases disable native telemetry until a compatible version reads the state again. Do not treat a downgrade as proof that telemetry is still active.
 
@@ -82,7 +82,7 @@ Image timing covers an explicit missing-only Compose pull, excluding startup and
 
 ## Delivery and verification
 
-Events persist before sending and keep their event IDs across retries. The queue holds at most 256 events, dropping the oldest on overflow. Background delivery, bounded quit flushing, and replay on relaunch use the existing CopilotKit ingest contract. A crash before activation records abandonment on the next launch. Telemetry failures do not block setup.
+Events persist before sending and keep their event IDs across retries. The queue holds at most 256 events, dropping the oldest on overflow. An event the sink refuses (a 4xx other than 408 and 429) is dropped and the queue goes on; a 429, 408, 5xx or no answer holds the whole queue for a backoff from 10 seconds to 30 minutes with jitter, or the sink's `Retry-After` when that is longer (at most a day). Background delivery, bounded quit flushing, and replay on relaunch use the existing CopilotKit ingest contract. A crash before activation records abandonment on the next launch. Telemetry failures do not block setup.
 
 The ingest must accept the new `oss.desktop.*` namespace: [oss-path-to-production #290](https://github.com/CopilotKit/oss-path-to-production/pull/290), merged on 2026-09-12. A successful HTTP response alone does not prove downstream acceptance; production ingest acknowledges filtered events too. Production desktop delivery depends on that change being deployed.
 

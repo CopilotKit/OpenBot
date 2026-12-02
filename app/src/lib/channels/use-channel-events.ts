@@ -625,6 +625,35 @@ const FIRST_RETRY_MS = 500;
 const MAX_RETRY_MS = 30_000;
 
 /**
+ * How long to wait before reconnecting, after `attempt` tries in a row (0 for the first): a random
+ * moment between now and a ceiling that doubles with each try, from half a second to thirty
+ * ("full jitter", AWS Builders' Library, "Timeouts, retries and backoff with jitter").
+ *
+ * AT RANDOM, NOT AFTER A FIXED TIME. A deploy closes every person's socket in the same moment, and a
+ * fixed wait brought every one of them back in the same moment too, each reading the server again on
+ * opening: the server came back up to a crowd. Drawn at random, they come back spread over the wait.
+ */
+export function reconnectDelayMs(
+  attempt: number,
+  random: number = Math.random(),
+): number {
+  const ceiling = Math.min(FIRST_RETRY_MS * 2 ** attempt, MAX_RETRY_MS);
+  return Math.round(ceiling * random);
+}
+
+/**
+ * The longest a socket that came back waits, at random, before it reads the lists again: a
+ * reconnect after a deploy, or the server's word that it may have missed something (`resync`), which
+ * every open tab hears at once. Spread over two seconds, those reads don't all land together.
+ */
+export const RECOVERY_READ_SPREAD_MS = 2_000;
+
+/** A random moment within {@link RECOVERY_READ_SPREAD_MS}. */
+export function recoveryReadDelayMs(random: number = Math.random()): number {
+  return Math.round(RECOVERY_READ_SPREAD_MS * random);
+}
+
+/**
  * The socket names the newer messages this app understands in its query, as every request does in
  * its OpenBot-Capabilities header (`lib/client.ts`): a browser can't set a header on a WebSocket.
  */
@@ -640,15 +669,37 @@ export function useChannelEvents() {
   useEffect(() => {
     let socket: WebSocket | undefined;
     let retryTimer: number | undefined;
-    let retryDelay = FIRST_RETRY_MS;
+    let readTimer: number | undefined;
+    /** Reconnects tried in a row since the socket was last open. */
+    let attempts = 0;
+    /** Whether this socket has been open before, so an opening is a reconnect. */
+    let wasOpen = false;
     let stopped = false;
     // Embedded, a socket refused for want of a session renews it once and opens again at once.
     const renewal = embedSocketRenewal();
 
     const retryLater = () => {
       if (stopped) return;
-      retryTimer = window.setTimeout(connect, retryDelay);
-      retryDelay = Math.min(retryDelay * 2, MAX_RETRY_MS);
+      retryTimer = window.setTimeout(connect, reconnectDelayMs(attempts));
+      attempts += 1;
+    };
+
+    /** Read the lists again, as nothing patched while it was not heard can be trusted. */
+    const readAgain = () => {
+      readTimer = undefined;
+      // An artifact open on screen reads its comments and viewers again, as the roster does.
+      resyncArtifacts();
+      void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
+      void queryClient.invalidateQueries({ queryKey: channelKeys.details() });
+      void queryClient.invalidateQueries({ queryKey: channelKeys.byBots() });
+    };
+    /**
+     * The same read, after a random moment (`recoveryReadDelayMs`): what every open tab does at
+     * once, after a deploy or a resync, is spread out rather than sent together. One wait at a time.
+     */
+    const readAgainSoon = () => {
+      if (readTimer !== undefined) return;
+      readTimer = window.setTimeout(readAgain, recoveryReadDelayMs());
     };
 
     const connect = () => {
@@ -659,18 +710,19 @@ export function useChannelEvents() {
       socket.onopen = () => {
         opened = true;
         renewal.opened();
-        retryDelay = FIRST_RETRY_MS;
+        attempts = 0;
         /*
          * A turn's end said while the socket was down was never heard, so what it said before is
          * let go of: the read below is the best word there is. This tab's own turns stay held.
          */
         forgetHeardBusy();
-        // An artifact open on screen reads its comments and viewers again, as the roster does.
-        resyncArtifacts();
-        // Recover events missed while the socket was disconnected.
-        void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
-        void queryClient.invalidateQueries({ queryKey: channelKeys.details() });
-        void queryClient.invalidateQueries({ queryKey: channelKeys.byBots() });
+        /*
+         * Recover events missed while the socket was disconnected. On the first opening at once, as
+         * the page loads; on a reconnect after a random moment, since a deploy brings every tab back.
+         */
+        if (wasOpen) readAgainSoon();
+        else readAgain();
+        wasOpen = true;
       };
 
       socket.onmessage = (message) => {
@@ -689,14 +741,7 @@ export function useChannelEvents() {
         // Refetch rather than patch: there is no delta to apply. Checked before anything reads
         // `channelId`, because this message has none.
         if (isResync(parsed)) {
-          resyncArtifacts();
-          void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
-          void queryClient.invalidateQueries({
-            queryKey: channelKeys.details(),
-          });
-          void queryClient.invalidateQueries({
-            queryKey: channelKeys.byBots(),
-          });
+          readAgainSoon();
           return;
         }
 
@@ -722,11 +767,12 @@ export function useChannelEvents() {
         /*
          * A turn ended, or a Bot said something: a routine's run or a long task may just have
          * finished, which is a win a nudge may follow. The preferences are read again a moment
-         * later, once the server has written the run's outcome (`lib/notices.ts`). Nothing is read
-         * where no nudge could come of it.
+         * later, once the server has written the run's outcome (`lib/notices.ts`), from a tab the
+         * person can see and at most every few minutes (`heard`). Nothing is read where no nudge
+         * could come of it.
          */
         if (activity.busy === false || isBotReply(activity))
-          nudgeMoment(queryClient, { afterMs: 1500 });
+          nudgeMoment(queryClient, { afterMs: 1500, heard: true });
 
         if (activity.work !== undefined) {
           queryClient.setQueryData(
@@ -803,6 +849,7 @@ export function useChannelEvents() {
     return () => {
       stopped = true;
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+      if (readTimer !== undefined) window.clearTimeout(readTimer);
       // Cleared first: the close below must not schedule a reconnect for a screen that is gone.
       if (socket) socket.onclose = null;
       socket?.close();

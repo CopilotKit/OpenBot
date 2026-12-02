@@ -24,7 +24,9 @@ import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   type DesiredState,
+  HeartbeatReply,
   releaseManifestDigest,
+  type SignedDesiredState,
 } from "../../shared/management-contract";
 import { ManagementAgent, olderRelease } from "../src/agent";
 import { ManagementClient } from "../src/client";
@@ -452,6 +454,130 @@ describe("the desired state the agent acts on", () => {
     TIMEOUT_MS,
   );
 });
+
+describe("the release manifest crosses once, not with every heartbeat", () => {
+  test(
+    "once the agent holds the manifest, replies leave its text out, and the agent still applies the release",
+    async () => {
+      const cluster = scriptedCluster();
+      const { management } = managed(cluster);
+      const wanted = await release("v1.2.0", { image: "1", chart: "a" });
+      fleet.desired = wanted;
+      // Paused at first, so the first reply's release waits and the second one's is applied.
+      fleet.paused = true;
+      await management.tick();
+      fleet.paused = false;
+      await management.tick();
+      await management.settle();
+      // The first heartbeat names no manifest and its reply carries it twice (the signed desired
+      // state and the unsigned field older agents read); the second names the one it holds, and
+      // its reply carries neither copy.
+      expect(fleet.held.slice(-2)).toEqual([
+        null,
+        wanted.releaseManifestSha256,
+      ]);
+      const [first = 0, second = 0] = fleet.replyBytes.slice(-2);
+      expect(first - second).toBeGreaterThan(2 * wanted.releaseManifest.length);
+      expect(cluster.pins).toEqual([`sha256:${"a".repeat(64)}`]);
+      expect(cluster.pinnedImage()).toContain(`sha256:${"1".repeat(64)}`);
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "a changed release manifest is sent in full, and the agent holds the new one from then on",
+    async () => {
+      const cluster = scriptedCluster();
+      const { management } = managed(cluster);
+      fleet.paused = true;
+      const before = await release("v1.2.0", { image: "1", chart: "a" });
+      fleet.desired = before;
+      await management.tick();
+      await management.tick();
+      const after = await release("v1.3.0", { image: "3", chart: "c" });
+      fleet.desired = after;
+      await management.tick();
+      await management.tick();
+      expect(fleet.held.slice(-4)).toEqual([
+        null,
+        before.releaseManifestSha256,
+        before.releaseManifestSha256,
+        after.releaseManifestSha256,
+      ]);
+      const [, lean = 0, changed = 0, leanAgain = 0] =
+        fleet.replyBytes.slice(-4);
+      // The changed manifest comes once, in the signed desired state: an agent that names a held
+      // manifest reads no unsigned copy, so none is sent.
+      expect(changed - lean).toBeGreaterThan(after.releaseManifest.length);
+      expect(changed - leanAgain).toBeGreaterThan(after.releaseManifest.length);
+      expect(last(fleet.heartbeats)?.upgrade.journal ?? "").not.toContain(
+        "refused",
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "a heartbeat that names no held manifest, as every older agent sends, gets it in every reply, as their contract reads it",
+    async () => {
+      const wanted = await release("v1.2.0", { image: "1", chart: "a" });
+      fleet.desired = wanted;
+      const client = new ManagementClient(url, agent().credentials);
+      const cluster = scriptedCluster();
+      const { management } = managed(cluster);
+      await management.tick();
+      const heartbeat = last(fleet.heartbeats);
+      if (!heartbeat) throw new Error("no heartbeat sent");
+      for (let beat = 0; beat < 3; beat++) {
+        const reply = await client.heartbeat(heartbeat);
+        // An older agent reads the reply strictly, with the manifest required in both places.
+        const strict = HeartbeatReply.parse(reply);
+        expect(strict.desired?.releaseManifest).toBe(wanted.releaseManifest);
+        const signed = strict.commands.find(
+          (entry) => entry.kind === "desired-state",
+        ) as SignedDesiredState | undefined;
+        expect(signed?.desired?.releaseManifest).toBe(wanted.releaseManifest);
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "a reply that leaves out a manifest the agent does not hold is refused, and the next heartbeat names none",
+    async () => {
+      const cluster = scriptedCluster();
+      const { management, logs } = managed(cluster);
+      const wanted = await release("v1.2.0", { image: "1", chart: "a" });
+      fleet.desired = wanted;
+      fleet.tamper = (reply) => {
+        for (const entry of reply.commands as {
+          kind?: string;
+          desired?: { releaseManifest?: string };
+        }[])
+          if (entry.kind === "desired-state")
+            delete entry.desired?.releaseManifest;
+      };
+      await management.tick();
+      expect(refusals(logs)[0]?.fields?.reason).toBe(
+        "the reply leaves out a release manifest this agent does not hold",
+      );
+      expect(cluster.pins).toEqual([]);
+      fleet.tamper = null;
+      await tickAndReport(management);
+      expect(fleet.held.slice(-3)).toEqual([
+        null,
+        null,
+        wanted.releaseManifestSha256,
+      ]);
+      expect(cluster.pins).toEqual([`sha256:${"a".repeat(64)}`]);
+    },
+    TIMEOUT_MS,
+  );
+});
+
+function last<T>(items: T[]) {
+  return items.at(-1);
+}
 
 describe("downgrades", () => {
   /** The agent has accepted v1.2.0, and Flux is pinned to it. */

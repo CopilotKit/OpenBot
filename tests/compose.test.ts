@@ -1,4 +1,4 @@
-import { beforeAll, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { parse } from "yaml";
 
 function composeFile() {
@@ -973,7 +973,12 @@ test("starts each service on the OpenBot image as its own part of it, never as t
   expect(services["agent-computer"].image).toBe(pinned);
   expect(services.supervisor.environment?.COMPUTER_IMAGE).toBe(pinned);
 
-  expect(services.server.entrypoint).toEqual(["/app/bin/openbot", "server"]);
+  // The server's executable and command, in a shell that waits after a refusal (see the test of
+  // that shell below).
+  expect(services.server.entrypoint?.slice(0, 2)).toEqual(["/bin/sh", "-c"]);
+  expect(services.server.entrypoint?.[2]).toStartWith(
+    "/app/bin/openbot server &\n",
+  );
   expect(services.server.command ?? null).toBeNull();
   expect(services.server.working_dir).toBe("/app/server");
   expect(services["agent-computer"].entrypoint).toEqual([
@@ -997,7 +1002,7 @@ test("starts each service on the OpenBot image as its own part of it, never as t
 
   // Every other service on that image names an executable too.
   for (const [name, service] of Object.entries(services)) {
-    if (service.image !== pinned) continue;
+    if (service.image !== pinned || name === "server") continue;
     expect({ name, entrypoint: service.entrypoint?.[0] }).toEqual({
       name,
       entrypoint:
@@ -1401,7 +1406,7 @@ test("gives the server the supervisor unless the deployment empties it", () => {
 test("puts the server beside the database and the Bots, and nothing a Bot can reach beside the database", () => {
   const services = composeServices();
 
-  expect(services.server.networks).toEqual(["data", "default"]);
+  expect(services.server.networks).toEqual(["data", "default", "control"]);
   const besideTheDatabase = Object.entries(services)
     .filter(([, service]) => service.networks?.includes("data"))
     .map(([name]) => name);
@@ -1417,6 +1422,57 @@ test("puts the server beside the database and the Bots, and nothing a Bot can re
   ]);
   for (const name of ["object-storage", "object-storage-init"])
     expect(services[name]?.networks).toEqual(["data"]);
+});
+
+/**
+ * The supervisor holds the Docker socket, which is root on the host. Every computer is on `default`,
+ * the shared one and every per-Bot one the supervisor makes there, and each runs what a Bot's shell
+ * asks. So the supervisor is on a network of its own with the server, the one service that calls
+ * it, and nothing else is.
+ */
+test("puts the supervisor on a network with the server alone", () => {
+  const services = composeServices();
+  expect(services.supervisor.networks).toEqual(["control"]);
+  const besideTheSupervisor = Object.entries(services)
+    .filter(([, service]) => service.networks?.includes("control"))
+    .map(([name]) => name);
+  expect(besideTheSupervisor.sort()).toEqual(["server", "supervisor"]);
+  // A service with no `networks:` is on `default`, beside the computers, and never on `control`.
+  expect(services["agent-computer"].networks).toBeUndefined();
+});
+
+/**
+ * Each per-Bot computer's token is derived from COMPUTER_TOKEN and whose computer it is, so a
+ * fallback printed in this file would let anybody work out every computer's token. Neither token
+ * has one: OpenBot Desktop and `scripts/start.sh` mint both, and the computer and the supervisor
+ * refuse to start without them. Not `:?` either, which would fail `compose ps`, `logs` and `stop`
+ * too, and OpenBot Desktop runs those with no secrets in hand.
+ */
+test("falls back to no published token, and still reads without one", () => {
+  const services = composeServices();
+  for (const [name, service] of Object.entries(services))
+    for (const [key, value] of Object.entries(service.environment ?? {}))
+      if (key.endsWith("_TOKEN"))
+        expect({ name, key, published: /openbot-dev-/.test(value) }).toEqual({
+          name,
+          key,
+          published: false,
+        });
+  for (const [name, key] of [
+    ["server", "COMPUTER_TOKEN"],
+    ["server", "SUPERVISOR_TOKEN"],
+    ["agent-computer", "COMPUTER_TOKEN"],
+    ["supervisor", "COMPUTER_TOKEN"],
+    ["supervisor", "SUPERVISOR_TOKEN"],
+  ] as const)
+    expect({ name, value: services[name]?.environment?.[key] }).toEqual({
+      name,
+      value: `\${${key}:-}`,
+    });
+  // With neither set, as OpenBot Desktop's `ps` and `stop` run it, Compose still reads the file.
+  const resolved = runComposeConfig({}).services;
+  expect(resolved.supervisor.environment?.SUPERVISOR_TOKEN ?? "").toBe("");
+  expect(resolved["agent-computer"].environment?.COMPUTER_TOKEN ?? "").toBe("");
 });
 
 /**
@@ -1879,4 +1935,213 @@ test("gives the gateway token to the server and the engines, and to no service a
     "agent-langgraph-ts",
     "server",
   ]);
+});
+
+type HealthCheck = {
+  test?: string[];
+  interval?: string;
+  start_period?: string;
+  start_interval?: string;
+  retries?: number;
+};
+
+/** Each service's healthcheck as written, before Compose interpolates anything. */
+function healthChecks(text: string) {
+  const parsed = parse(text) as {
+    services: Record<string, { healthcheck?: HealthCheck }>;
+  };
+  return Object.fromEntries(
+    Object.entries(parsed.services).map(([name, service]) => [
+      name,
+      service.healthcheck,
+    ]),
+  );
+}
+
+/** Compose's own escaping undone: `$$` in the file is one `$` in the container. */
+function asTheContainerSeesIt(text: string) {
+  return text.replaceAll("$$", "$");
+}
+
+/**
+ * A computer or a supervisor that answers 500 is not healthy. Their checks used to `await fetch` and
+ * nothing more, which passes on any answer at all. Run here as the container runs them, against a
+ * server that answers 500 and then 200.
+ */
+test("the server's, computer's and supervisor's health checks fail on an error answer", async () => {
+  let status = 500;
+  const health = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: () => new Response("{}", { status }),
+  });
+  try {
+    const checks = healthChecks(composeFile());
+    for (const [name, port] of [
+      ["server", 3001],
+      ["agent-computer", 4100],
+      ["supervisor", 4300],
+    ] as const) {
+      const command = checks[name]?.test;
+      expect(command?.[0]).toBe("CMD-SHELL");
+      const shell = asTheContainerSeesIt(command?.[1] ?? "").replace(
+        `127.0.0.1:${port}`,
+        `127.0.0.1:${health.port}`,
+      );
+      expect(shell).toContain(`127.0.0.1:${health.port}`);
+      // Not spawnSync: the answering server is in this process, and must keep running.
+      const run = () =>
+        Bun.spawn(["sh", "-c", shell], {
+          env: { PATH: `${dirname(process.execPath)}:${process.env.PATH}` },
+        }).exited;
+      status = 500;
+      expect({ name, status, exit: await run() }).toEqual({
+        name,
+        status,
+        exit: 1,
+      });
+      status = 200;
+      expect({ name, status, exit: await run() }).toEqual({
+        name,
+        status,
+        exit: 0,
+      });
+    }
+  } finally {
+    health.stop(true);
+  }
+}, 30_000);
+
+/**
+ * docker-compose.healthchecks.yml: once a minute after a fast start, laid over this file by
+ * `scripts/start.sh` and OpenBot Desktop where the engine runs `start_interval`. Every service it
+ * names is one this file checks, so a renamed service cannot drop out of it unnoticed, and every
+ * service this file checks with an interpreter is in it.
+ */
+test("the once-a-minute health checks cover every service checked here, and Compose reads them laid over", () => {
+  const base = healthChecks(composeFile());
+  const overlay = healthChecks(
+    readFileSync(
+      join(import.meta.dir, "..", "docker-compose.healthchecks.yml"),
+      "utf8",
+    ),
+  );
+  const checked = Object.entries(base)
+    .filter(([, check]) => (check?.test?.length ?? 0) > 0)
+    .map(([name]) => name)
+    .sort();
+  expect(Object.keys(overlay).sort()).toEqual(checked);
+  for (const [name, check] of Object.entries(overlay))
+    expect({ name, ...check }).toEqual({
+      name,
+      interval: "60s",
+      start_period: expect.stringMatching(/^\d+s$/),
+      start_interval: "1s",
+      retries: 3,
+    });
+
+  const resolved = JSON.parse(
+    execFileSync(
+      "docker",
+      [
+        "compose",
+        "-f",
+        "docker-compose.yml",
+        "-f",
+        "docker-compose.healthchecks.yml",
+        "--env-file",
+        "/dev/null",
+        "--profile",
+        "*",
+        "config",
+        "--format",
+        "json",
+      ],
+      {
+        cwd: join(import.meta.dir, ".."),
+        env: { PATH: process.env.PATH ?? "" },
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    ),
+  ) as {
+    services: Record<
+      string,
+      { healthcheck?: HealthCheck & { test?: string[] } }
+    >;
+  };
+  for (const name of checked) {
+    const check = resolved.services[name]?.healthcheck;
+    // The test itself is the base file's; only when it runs changes.
+    expect({ name, test: check?.test }).toEqual({
+      name,
+      test: base[name]?.test?.map(asTheContainerSeesIt),
+    });
+    expect({ name, interval: check?.interval }).toEqual({
+      name,
+      interval: "1m0s",
+    });
+    expect({ name, start_interval: check?.start_interval }).toEqual({
+      name,
+      start_interval: "1s",
+    });
+  }
+});
+
+/**
+ * The server exits 78 when it refuses to start, and refuses again until its settings change, so
+ * `restart: unless-stopped` used to start it again at once, for ever. The shell around it waits
+ * after a 78, passes every other exit straight on, and hands a stop to the server. Run here as the
+ * container runs it, with the server stood in for and the wait shortened.
+ */
+describe("the shell the server runs in", () => {
+  const directory = mkdtempSync(join(tmpdir(), "openbot-server-shell-"));
+  const stub = join(directory, "openbot");
+  const script = () => {
+    const entrypoint = (
+      parse(composeFile()) as {
+        services: { server: { entrypoint: string[] } };
+      }
+    ).services.server.entrypoint;
+    return asTheContainerSeesIt(entrypoint[2] ?? "")
+      .replace("/app/bin/openbot server", `${stub} server`)
+      .replace("sleep 300", "sleep 20");
+  };
+  const start = (server: string) => {
+    writeFileSync(stub, `#!/bin/sh\n${server}\n`, { mode: 0o755 });
+    return Bun.spawn(["sh", "-c", script()], { stderr: "pipe" });
+  };
+
+  test("after a refusal it says so and waits, and a stop ends the wait with 78", async () => {
+    const shell = start('echo "No licence." >&2; exit 78');
+    await Bun.sleep(1_500);
+    expect(shell.exitCode).toBeNull();
+    const began = Date.now();
+    shell.kill("SIGTERM");
+    expect(await shell.exited).toBe(78);
+    expect(Date.now() - began).toBeLessThan(5_000);
+    const said = await new Response(shell.stderr).text();
+    expect(said).toContain("No licence.");
+    expect(said).toContain("The server refused to start (exit 78)");
+  }, 20_000);
+
+  test("passes any other exit straight on, at once", async () => {
+    const began = Date.now();
+    expect(await start("exit 3").exited).toBe(3);
+    expect(await start("exit 0").exited).toBe(0);
+    expect(Date.now() - began).toBeLessThan(5_000);
+  }, 20_000);
+
+  test("hands a stop to the server, which shuts down as it would on its own", async () => {
+    const shell = start(
+      'sleep 30 & pause=$!; trap \'kill "$pause"; echo "stopping cleanly" >&2; exit 0\' TERM; wait "$pause"',
+    );
+    await Bun.sleep(1_000);
+    shell.kill("SIGTERM");
+    expect(await shell.exited).toBe(0);
+    expect(await new Response(shell.stderr).text()).toContain(
+      "stopping cleanly",
+    );
+    rmSync(directory, { recursive: true, force: true });
+  }, 20_000);
 });

@@ -201,16 +201,24 @@ export function desktopConnectionQueryOptions() {
 }
 
 /**
+ * How often Settings, This computer measures memory again while it shows: as often as OpenBot
+ * Desktop's Status window does. Each measure has Docker sample every container (`docker stats`), which
+ * starts a process for each, so it is not a figure to follow second by second.
+ */
+export const DESKTOP_MEMORY_EVERY_MS = 30_000;
+
+/**
  * What runs here, in two reads. Without `memory` it answers in milliseconds, with every container
  * listed and none measured, so the page draws at once. With `memory` it takes about two seconds,
- * because Docker samples before it reports, and fills the figures in; that one repeats while the page
- * shows, since memory moves.
+ * because Docker samples before it reports, and fills the figures in; that one repeats every
+ * {@link DESKTOP_MEMORY_EVERY_MS} while the page shows, since memory moves. It used to repeat every
+ * five seconds, which kept Docker sampling all day on a page left open.
  */
 export function desktopStatusQueryOptions({ memory }: { memory: boolean }) {
   return queryOptions({
     queryKey: desktopKeys.status(memory),
     queryFn: (): Promise<DesktopStatus> => invokeDesktop("status", { memory }),
-    refetchInterval: memory ? 5000 : false,
+    refetchInterval: memory ? DESKTOP_MEMORY_EVERY_MS : false,
   });
 }
 
