@@ -267,7 +267,10 @@ describe.skipIf(!asked)("a Bot's instructions at 5000 characters", () => {
           expect(await field.inputValue()).toHaveLength(5000);
           await save.click();
           // Saved, in place.
-          await page.getByRole("status").filter({ hasText: "Saved." }).waitFor();
+          await page
+            .getByRole("status")
+            .filter({ hasText: "Saved." })
+            .waitFor();
           expect((await measure(page)).sideways).toBe(false);
           await page.close();
         }, 90_000);
