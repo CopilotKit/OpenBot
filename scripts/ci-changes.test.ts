@@ -154,12 +154,14 @@ function actionsDecision(options: {
   const directory = mkdtempSync(join(tmpdir(), "openbot-ci-changes-test-"));
   try {
     const git = (...args: string[]) => {
-      const result = Bun.spawnSync(["git", ...args], { cwd: directory });
+      const result = Bun.spawnSync(
+        ["git", "-c", "commit.gpgsign=false", ...args],
+        { cwd: directory },
+      );
       if (result.exitCode !== 0) throw new Error(result.stderr.toString());
       return result.stdout.toString().trim();
     };
     git("init", "--quiet");
-    git("config", "--local", "commit.gpgsign", "false");
     git(
       "-c",
       "user.name=CI",
