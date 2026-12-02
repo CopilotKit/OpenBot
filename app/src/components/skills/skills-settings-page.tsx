@@ -102,9 +102,13 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
 
   const writtenRow = (skill: Skill) => (
     <Item size="sm">
-      {/* The row opens the skill's screen; the menu sits beside that link, not inside it. */}
+      {/*
+       * The name and summary open the skill's screen. The menu sits beside that link, not inside
+       * it, so the row can't be one link through `render`, and has no chevron: a chevron outside
+       * the link would open nothing.
+       */}
       <Link
-        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+        className="min-w-0 flex-1"
         params={{ slug: skill.slug }}
         to="/skills/$slug"
       >
@@ -158,7 +162,6 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-        <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
       </ItemActions>
     </Item>
   );
