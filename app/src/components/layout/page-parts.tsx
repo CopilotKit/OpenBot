@@ -225,7 +225,7 @@ export function PageSection({
                 className="ml-2 font-normal text-muted-foreground tabular-nums"
                 data-slot="page-section-count"
               >
-                {count}
+                {count.toLocaleString()}
               </span>
             )}
           </h2>

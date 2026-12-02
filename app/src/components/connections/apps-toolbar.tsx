@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { IconChevronDown, IconPlus, IconSearch } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,8 +13,8 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PluginsProvider } from "@/lib/plugins/provider-vocabulary";
-import { cn } from "@/lib/utils";
 
 export function AppsNavigation({
   provider,
@@ -23,29 +23,45 @@ export function AppsNavigation({
   provider: PluginsProvider;
   browsing?: boolean;
 }) {
-  const style = (active: boolean) =>
-    cn(
-      "border-b-2 border-transparent px-1 pb-2 text-sm font-medium text-muted-foreground",
-      active && "border-foreground text-foreground",
-    );
+  /*
+   * The two pages as `Tabs`' line tabs, each a link to its route: the active one follows the address,
+   * not a click, so `value` is read from the route and nothing sets it. Rendered as the `nav` that
+   * `PageShell` spaces tabs by (24px under the title, 32px above what follows).
+   */
   return (
-    <nav aria-label="App pages" className="mt-6 flex gap-5 border-b">
-      <Link
-        to="/connections"
-        aria-current={!browsing ? "page" : undefined}
-        className={style(!browsing)}
-      >
-        Your apps
-      </Link>
-      <Link
-        to={browsePath(provider)}
-        data-testid="account-browse"
-        aria-current={browsing ? "page" : undefined}
-        className={style(!!browsing)}
-      >
-        Browse apps
-      </Link>
-    </nav>
+    <Tabs
+      render={<nav aria-label="App pages" />}
+      value={browsing ? "browse" : "yours"}
+    >
+      <TabsList variant="line">
+        <TabsTrigger
+          nativeButton={false}
+          render={
+            <Link
+              activeOptions={{ exact: true }}
+              aria-current={!browsing ? "page" : undefined}
+              to="/connections"
+            />
+          }
+          value="yours"
+        >
+          Your apps
+        </TabsTrigger>
+        <TabsTrigger
+          data-testid="account-browse"
+          nativeButton={false}
+          render={
+            <Link
+              aria-current={browsing ? "page" : undefined}
+              to={browsePath(provider)}
+            />
+          }
+          value="browse"
+        >
+          Browse apps
+        </TabsTrigger>
+      </TabsList>
+    </Tabs>
   );
 }
 
@@ -96,6 +112,8 @@ export function AppsToolbar({
   mayAdd,
   browse = null,
   placeholder = "Search apps",
+  count,
+  ref,
   children,
 }: {
   search: string;
@@ -104,12 +122,16 @@ export function AppsToolbar({
   /** The directory "Add" offers to browse, where it isn't the page already open. */
   browse?: PluginsProvider | null;
   placeholder?: string;
+  /** How many the list under the search holds ("12 apps"), on the search's own row. */
+  count?: ReactNode;
+  ref?: Ref<HTMLDivElement>;
   children?: ReactNode;
 }) {
   return (
-    <div className="sticky top-0 z-10 border-b bg-background py-2">
+    // Opaque in the panel's own color, so the rows scrolling under the stuck bar don't show through.
+    <div ref={ref} className="sticky top-0 z-10 border-b bg-background py-2">
       <div className="flex items-center gap-2">
-        <InputGroup className="min-w-0 flex-1 bg-card">
+        <InputGroup className="min-w-0 flex-1">
           <InputGroupAddon>
             <IconSearch aria-hidden="true" />
           </InputGroupAddon>
@@ -121,6 +143,11 @@ export function AppsToolbar({
             onChange={(event) => onSearch(event.target.value)}
           />
         </InputGroup>
+        {count ? (
+          <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
+            {count}
+          </span>
+        ) : null}
         {mayAdd && <AddMenu browse={browse} />}
       </div>
       {children}

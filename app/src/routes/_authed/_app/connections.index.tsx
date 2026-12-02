@@ -619,7 +619,11 @@ function RouteComponent() {
 
   return (
     <PageShell
-      className="@container [&>header+nav+*]:mt-0"
+      /*
+       * A container for the tiles' two columns (`@min-[36rem]`), which follow the column's width,
+       * not the window's. The gaps are the frame's own: tabs, toolbar and sections are spaced by it.
+       */
+      className="@container"
       description={
         personal
           ? "Connect your accounts so your Bots can use apps on your behalf."
@@ -632,6 +636,15 @@ function RouteComponent() {
       {browse && <AppsNavigation provider={provider} />}
       <AppsToolbar
         browse={browse ? provider : null}
+        /*
+         * How many of your connections the search leaves, on the search's row: the page title
+         * already names the list, so it has no heading of its own to put a count after.
+         */
+        count={
+          showingApps && !personal && matching.length > 0
+            ? `${matching.length} ${matching.length === 1 ? "app" : "apps"}`
+            : undefined
+        }
         search={search}
         onSearch={setSearch}
         mayAdd={mayAddServer}
@@ -688,7 +701,11 @@ function RouteComponent() {
       />
       {/* What a move to OpenBot Cloud left to connect again, and the way to the list of it. */}
       <MovedAppsNotice />
-      <PageSection className="mt-5">
+      {/*
+       * The page's one list in the team edition, so no title: "Apps" above already names it, and
+       * its count sits on the search's row.
+       */}
+      <PageSection>
         {/*
          * BOTH APP READS DECIDE THIS. Apps that loaded (listApps, the catalogue, getAppSetup) beside a
          * listConnections that failed would leave the `connected` set empty and every row
@@ -768,19 +785,11 @@ function RouteComponent() {
                 Nothing matches “{search.trim()}”.
               </PageEmpty>
             ) : personal || matching.length === 0 ? null : (
-              <>
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="font-semibold text-base">Your connections</h2>
-                  <span className="text-sm text-muted-foreground">
-                    {matching.length} {matching.length === 1 ? "app" : "apps"}
-                  </span>
-                </div>
-                <ConnectionGrid
-                  connectApp={connectApp}
-                  press={press}
-                  rows={matching}
-                />
-              </>
+              <ConnectionGrid
+                connectApp={connectApp}
+                press={press}
+                rows={matching}
+              />
             )}
             {searchesDirectory && directory.error ? (
               <p className="mt-4 text-destructive text-sm" role="alert">
@@ -886,7 +895,11 @@ function ConnectionGrid({
    */
   const appPage = useOpenAppPage();
   return (
-    <div className="mt-4 grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">
+    /*
+     * 8px under a section's title, as every section's content sits; first in a section with no
+     * title, nothing: the section's own gap is the space above it.
+     */
+    <div className="mt-2 grid grid-cols-1 gap-3 first:mt-0 @min-[36rem]:grid-cols-2">
       {rows.map((row) => {
         const entry = row.directoryEntryId
           ? directory.find((candidate) => candidate.id === row.directoryEntryId)
@@ -973,16 +986,15 @@ function SignInNote({
 }
 
 /**
- * The page's shape before the apps and your accounts have both answered: the search box and a grid
- * of tiles as tall as real ones. No tile says Connect or Connected until both reads are in, so an
- * account you have is never shown as one you don't.
+ * The page's shape before the apps and your accounts have both answered: a grid of tiles as tall as
+ * real ones, under the toolbar's own search. No tile says Connect or Connected until both reads are
+ * in, so an account you have is never shown as one you don't.
  */
 function ConnectionsLoading() {
   return (
     <div aria-label="Loading your apps" role="status">
       <div aria-hidden="true">
-        <Skeleton className="h-9 w-full rounded-md bg-muted/60 motion-reduce:animate-none" />
-        <div className="mt-4 grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">
           {["a", "b", "c", "d"].map((key) => (
             <div
               className="flex min-h-14 items-center gap-3 rounded-lg border border-border bg-card px-3"
@@ -1035,9 +1047,7 @@ function ConnectionItem({
         <ConnectionMark mark={row.mark} name={row.title} />
       </RowMark>
       <ItemContent className="min-w-0 gap-0.5">
-        <ItemTitle className="block w-auto truncate text-base font-semibold">
-          {row.title}
-        </ItemTitle>
+        <ItemTitle className="block w-auto truncate">{row.title}</ItemTitle>
         {row.summary ? (
           <ItemDescription
             className="line-clamp-1 break-all text-xs"
