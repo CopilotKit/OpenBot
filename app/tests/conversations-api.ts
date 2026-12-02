@@ -171,8 +171,11 @@ export type GroupFixture = {
     declined?: boolean;
     answeredBy?: string;
     consent?: { botId: string; serverId: string };
+    stoppedBy?: string;
     [other: string]: unknown;
   }[];
+  /** What a shared conversation's Bots wait for, as `GET /conversations/{id}/waits` answers it. */
+  waits?: readonly Record<string, unknown>[];
 };
 
 /** A group's members as the API lists them: its Bots and its people in one list, by `kind`. */
@@ -207,6 +210,9 @@ export function messagesOf(group: Pick<GroupFixture, "messages">) {
         : { answeredBy: message.answeredBy }),
       ...(message.consent === undefined ? {} : { consent: message.consent }),
       ...(message.files === undefined ? {} : { files: message.files }),
+      ...(message.stoppedBy === undefined
+        ? {}
+        : { stoppedBy: message.stoppedBy }),
     }))
     .reverse();
 }
@@ -226,6 +232,8 @@ export function answerGroupRead(
   if ((init?.method ?? "GET").toUpperCase() !== "GET") return undefined;
   if (url.pathname === conversationPath(conversationId, "/members"))
     return NativeResponse.json({ members: membersOf(group), nextCursor: null });
+  if (url.pathname === conversationPath(conversationId, "/waits"))
+    return NativeResponse.json({ waits: group.waits ?? [], nextCursor: null });
   if (url.pathname === conversationPath(conversationId, "/messages")) {
     const limit = Number(url.searchParams.get("limit") ?? "50");
     return NativeResponse.json({

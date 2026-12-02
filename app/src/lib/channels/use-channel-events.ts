@@ -1,4 +1,5 @@
 import { CAPABILITIES_QUERY } from "@openbot/shared/client-capabilities";
+import { groupKeys } from "@/lib/groups";
 import {
   type Query,
   type QueryClient,
@@ -788,7 +789,7 @@ export function useChannelEvents() {
         const activity = parsed;
         // A group conversation's shared transcript moves with the same events; refetch it if open.
         void queryClient.invalidateQueries({
-          queryKey: ["groups", activity.channelId],
+          queryKey: groupKeys.detail(activity.channelId),
         });
 
         applyToRoster(queryClient, activity);

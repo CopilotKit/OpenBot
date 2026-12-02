@@ -11,11 +11,20 @@ import {
   listConversationMessages,
   removeConversationMember,
   sendConversationMessage,
+  stopConversationTurn,
+  addConversationBot,
+  removeConversationBot,
+  listConversationWaits,
+  respondToConversationQuestion,
+  decideConversationApproval,
 } from "@/lib/api/generated/conversations/conversations";
 import type {
+  Approval,
   ConversationMember,
   ConversationMessage,
+  Question,
 } from "@/lib/api/generated/model";
+import { ClientError } from "@/lib/client";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import {
   type AgentChannel,
@@ -62,6 +71,7 @@ function groupMessageOf(
     createdAt: message.createdAt ?? "",
     ...(message.reason === undefined ? {} : { reason: message.reason }),
     ...(message.declined ? { declined: true } : {}),
+    ...(message.stoppedBy ? { stoppedBy: message.stoppedBy } : {}),
     ...(message.answeredBy === undefined
       ? {}
       : { answeredBy: message.answeredBy }),
@@ -98,6 +108,8 @@ export type GroupMessage = {
   reason?: string;
   /** A failed reply its person chose not to share: a choice, drawn as a notice and not an error. */
   declined?: true;
+  /** On a stopped reply in a shared conversation: who stopped it. */
+  stoppedBy?: string;
   /** For an answer relayed from another Bot through `message_bot`: which Bot answered. */
   answeredBy?: string;
   /** A Team Bot asking the person whose turn it was to use their own account. */
@@ -121,6 +133,7 @@ export type GroupConversation = {
 
 export const groupKeys = {
   detail: (channelId: string) => ["groups", channelId] as const,
+  waits: (channelId: string) => ["groups", channelId, "waits"] as const,
 };
 
 /**
@@ -219,11 +232,15 @@ export function sendGroupMessageMutationOptions(
       id: string;
       text: string;
       agentId: string | null;
+      /** In a shared conversation, every Bot the person named; sent in place of one botId. */
+      agentIds?: string[];
     }) => {
       await sendConversationMessage(
         organizationId(),
         channelId,
-        { id: input.id, text: input.text, botId: input.agentId },
+        input.agentIds && input.agentIds.length > 0
+          ? { id: input.id, text: input.text, botIds: input.agentIds }
+          : { id: input.id, text: input.text, botId: input.agentId },
         once(),
         { fallback: "Your message could not be sent to the group." },
       );
@@ -293,5 +310,177 @@ export function removeGroupMemberMutationOptions(
         }),
         queryClient.invalidateQueries({ queryKey: channelKeys.all }),
       ]),
+  });
+}
+
+/** A shared conversation started with its Bots and its people, as the person's list holds it. */
+export function createSharedConversationMutationOptions(
+  queryClient: QueryClient,
+) {
+  return mutationOptions({
+    mutationFn: async (input: {
+      agentIds: string[];
+      people: string[];
+    }): Promise<AgentChannel> => {
+      const made = await createConversation(
+        organizationId(),
+        { botIds: input.agentIds, shared: true, people: input.people },
+        once(),
+        { fallback: "The shared conversation could not be started." },
+      );
+      return channelOf(made.conversation);
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+  });
+}
+
+/** Everything a write to a shared conversation changes: its transcript and what it waits for. */
+const settleShared = (queryClient: QueryClient, channelId: string) =>
+  Promise.all([
+    queryClient.invalidateQueries({ queryKey: groupKeys.detail(channelId) }),
+    queryClient.invalidateQueries({ queryKey: groupKeys.waits(channelId) }),
+  ]);
+
+/**
+ * Stop a Bot's turn, or cancel one still waiting for its Bot. A turn that has just ended is not an
+ * error: the next read shows it finished.
+ */
+export function stopTurnMutationOptions(
+  queryClient: QueryClient,
+  channelId: string,
+) {
+  return mutationOptions({
+    mutationFn: async (messageId: string): Promise<void> => {
+      try {
+        await stopConversationTurn(
+          organizationId(),
+          channelId,
+          messageId,
+          once(),
+          { fallback: "That reply could not be stopped." },
+        );
+      } catch (error) {
+        if (
+          error instanceof ClientError &&
+          error.code === "CONVERSATION_TURN_OVER"
+        )
+          return;
+        throw error;
+      }
+    },
+    onSettled: () => settleShared(queryClient, channelId),
+  });
+}
+
+/** Add a Bot the person may use. Everyone in the conversation can ask it from then on. */
+export function addGroupBotMutationOptions(
+  queryClient: QueryClient,
+  channelId: string,
+) {
+  return mutationOptions({
+    mutationFn: async (botId: string) => {
+      await addConversationBot(organizationId(), channelId, { botId }, once(), {
+        fallback: "That Bot could not be added.",
+      });
+    },
+    onSettled: () =>
+      Promise.all([
+        settleShared(queryClient, channelId),
+        queryClient.invalidateQueries({
+          queryKey: channelKeys.detail(channelId),
+        }),
+      ]),
+  });
+}
+
+/** Take a Bot out: the person who started the conversation, or the Bot's owner. */
+export function removeGroupBotMutationOptions(
+  queryClient: QueryClient,
+  channelId: string,
+) {
+  return mutationOptions({
+    mutationFn: async (botId: string) => {
+      await removeConversationBot(organizationId(), channelId, botId, once(), {
+        fallback: "That Bot could not be taken out.",
+      });
+    },
+    onSettled: () =>
+      Promise.all([
+        settleShared(queryClient, channelId),
+        queryClient.invalidateQueries({
+          queryKey: channelKeys.detail(channelId),
+        }),
+      ]),
+  });
+}
+
+/** A question or an approval a shared conversation's Bot waits on, as anyone in it reads it. */
+export type SharedWait = {
+  kind: string;
+  messageId: string | null;
+  botId: string;
+  askedFor: string;
+  question?: Question;
+  approval?: Approval;
+};
+
+/** What a shared conversation's Bots wait for, read again while its transcript is `live`. */
+export function sharedWaitsQueryOptions(channelId: string, live = false) {
+  return queryOptions({
+    queryKey: groupKeys.waits(channelId),
+    queryFn: async (): Promise<SharedWait[]> => {
+      const page = await listConversationWaits(
+        organizationId(),
+        channelId,
+        { limit: 100 },
+        { fallback: "What this conversation waits for could not be loaded." },
+      );
+      return page.waits as SharedWait[];
+    },
+    refetchInterval: live ? 1_500 : false,
+  });
+}
+
+/** Answer a Bot's question in a shared conversation, as anyone in it. */
+export function respondSharedQuestionMutationOptions(
+  queryClient: QueryClient,
+  channelId: string,
+) {
+  return mutationOptions({
+    mutationFn: async (input: { questionId: string; response: string }) => {
+      await respondToConversationQuestion(
+        organizationId(),
+        channelId,
+        input.questionId,
+        { response: input.response },
+        once(),
+        { fallback: "Your answer could not be sent." },
+      );
+    },
+    onSettled: () => settleShared(queryClient, channelId),
+  });
+}
+
+/** Allow once, or refuse, what a Bot holds for approval in a shared conversation. */
+export function decideSharedApprovalMutationOptions(
+  queryClient: QueryClient,
+  channelId: string,
+) {
+  return mutationOptions({
+    mutationFn: async (input: {
+      approvalId: string;
+      decision: "allow" | "deny";
+    }) => {
+      await decideConversationApproval(
+        organizationId(),
+        channelId,
+        input.approvalId,
+        { decision: input.decision },
+        once(),
+        { fallback: "Your answer could not be sent." },
+      );
+    },
+    onSettled: () => settleShared(queryClient, channelId),
   });
 }
