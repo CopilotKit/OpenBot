@@ -1,15 +1,15 @@
 import { approvalPhrase } from "@openbot/shared/tool-name";
-import { IconCircleCheck } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { IconCircleCheck } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   type ActionKind,
-  approvalInboxOptions,
   type ConversationGrant,
+  conversationGrantsOptions,
   revokeConversationGrantMutationOptions,
 } from "@/lib/approvals";
-import { queryClient } from "@/query-client";
 import { failureSaid } from "@/lib/load-failure";
+import { queryClient } from "@/query-client";
 
 /** A kind of action, as the start of a sentence about where it is allowed. */
 const KIND_WORDS: Record<ActionKind, string> = {
@@ -44,11 +44,11 @@ function allowedWords(grant: ConversationGrant): string {
  * allowed here.
  */
 export function ConversationAllowances({ threadId }: { threadId: string }) {
-  const inbox = useQuery(approvalInboxOptions());
+  const inbox = useQuery(conversationGrantsOptions());
   const revoke = useMutation(
     revokeConversationGrantMutationOptions(queryClient),
   );
-  const grants = (inbox.data?.conversationGrants ?? []).filter(
+  const grants = (inbox.data ?? []).filter(
     (grant) => grant.threadId === threadId,
   );
   if (grants.length === 0) return null;

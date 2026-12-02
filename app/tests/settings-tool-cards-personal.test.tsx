@@ -521,7 +521,7 @@ describe.skipIf(!asked)("the personal settings cards", () => {
 type Pair = {
   /** Each row of the card: its label and what it says now. */
   rows: { label: string; now: string }[];
-  /** The screen's words, and its switches and choices by name. */
+  /** The screen's words and what its fields hold, and its switches and choices by name. */
   screen: string;
   switches: Record<string, boolean>;
   side: boolean;
@@ -544,7 +544,17 @@ function pairs(page: Page): Promise<Record<string, Pair>> {
             now: words(row.querySelector('[data-value="after"]')),
           }),
         ),
-        screen: words(screen),
+        // What the screen shows: its words, and what its fields hold (Setup edits text in place).
+        screen: [
+          words(screen),
+          ...[
+            ...(screen?.querySelectorAll<
+              HTMLInputElement | HTMLTextAreaElement
+            >("input, textarea") ?? []),
+          ].map((field) => field.value),
+        ]
+          .join(" ")
+          .trim(),
         switches: Object.fromEntries(
           [...(screen?.querySelectorAll('[role="switch"]') ?? [])].map(
             (control) => [

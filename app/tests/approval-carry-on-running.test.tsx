@@ -7,7 +7,8 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import {
-  type ApprovalInboxData,
+  type ApprovalQueueData,
+  type ApprovalSettingsData,
   carryingOnAfterApproval,
 } from "@/lib/approvals";
 import { type AgentChannel, channelKeys } from "@/lib/channels/queries";
@@ -109,9 +110,9 @@ const said = (content: string) =>
 let originalFetch: typeof fetch;
 
 /** Requests the server's turn opened after the first, as the inbox lists them. */
-let later: ApprovalInboxData["requests"] = [];
+let later: ApprovalQueueData["requests"] = [];
 
-function inbox(): ApprovalInboxData {
+function inbox(): ApprovalQueueData & Partial<ApprovalSettingsData> {
   return {
     enabled: true,
     requests: [
@@ -299,7 +300,9 @@ test("after Allow once, the conversation shows the Bot working until the server'
 
   // Still going once the action has started.
   status = "consumed";
-  await act(() => queryClient.invalidateQueries({ queryKey: ["approvals"] }));
+  await act(() =>
+    queryClient.invalidateQueries({ queryKey: ["approvals", "queue"] }),
+  );
   expect(view.container.querySelector(WORKING)).not.toBeNull();
   /*
    * No Stop: this tab has no run of its own to stop, and the server's turn cannot be reached from
@@ -309,7 +312,9 @@ test("after Allow once, the conversation shows the Bot working until the server'
 
   // The server's turn ends: nothing says the Bot is working any more.
   status = "completed";
-  await act(() => queryClient.invalidateQueries({ queryKey: ["approvals"] }));
+  await act(() =>
+    queryClient.invalidateQueries({ queryKey: ["approvals", "queue"] }),
+  );
   await waitFor(() => expect(view.container.querySelector(WORKING)).toBeNull());
 });
 
@@ -358,7 +363,9 @@ async function carriedOnThenEnded(
   );
   stored = history;
   status = "completed";
-  await act(() => queryClient.invalidateQueries({ queryKey: ["approvals"] }));
+  await act(() =>
+    queryClient.invalidateQueries({ queryKey: ["approvals", "queue"] }),
+  );
   await waitFor(() => expect(view.container.querySelector(WORKING)).toBeNull());
 }
 

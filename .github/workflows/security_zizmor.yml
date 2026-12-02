@@ -26,9 +26,11 @@ on:
     # Catch findings introduced by newly-published advisories even in a week when no workflow changed.
     - cron: "0 9 * * 1"
 
+# A pull request's newer push cancels the run before it. Every commit on main keeps its own run, and
+# a scheduled run is never cancelled.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

@@ -59,6 +59,7 @@ import {
   IconClock,
   IconDownload,
   IconPhoto,
+  IconX,
 } from "@/components/icons";
 import { AddCardButton } from "@/components/plan/add-card-button";
 import {
@@ -136,6 +137,8 @@ import {
   type LinkedFile,
   markdownComponents,
   markdownPlugins,
+  REPLY_TYPESET_CLASS,
+  replyMarkdownComponents,
   replyRemarkPluginsFor,
   SentFilesContext,
 } from "@/lib/markdown";
@@ -187,6 +190,7 @@ import { FileTypeIcon } from "./file-icon";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { usePacedReveal } from "./paced-reveal";
+import { latestPlanPerTurn } from "./plan-turns";
 import { ResearchResults } from "./research-results";
 import { TeamBotConsentCard } from "./team-bot-consent";
 import { ReplyToolbar } from "./telemetry-assistant-message";
@@ -203,7 +207,7 @@ import {
   useReportsDesktopActivity,
 } from "./tool-activity";
 import { ToolRenderBoundary, toolCallFinal } from "./tool-boundary";
-import { ToolLine } from "./tool-line";
+import { DrawnWhenOpened, ToolLine } from "./tool-line";
 import { shouldDrawEarlier, useTranscriptPages } from "./transcript-pages";
 import { TranscriptRail } from "./transcript-rail";
 import {
@@ -280,6 +284,13 @@ type ChatTranscriptProps = {
    * a turn that ended for a reason carrying on would not fix (a refusal, a Bot no longer shared).
    */
   onCarryOn?: () => void;
+  /**
+   * The person dismissed `stopped` for this turn: it is not drawn, though the turn is still the one
+   * that stopped (its work stays unfolded, as it was under the notice).
+   */
+  stoppedDismissed?: boolean;
+  /** Dismiss `stopped`, drawn as a button on it and heard as Escape. Absent: it can't be dismissed. */
+  onDismissStopped?: () => void;
   /**
    * Work this conversation is waiting on that is not this tab's run: a Bot it asked, a routine.
    * Drawn in the same slot as `Thinking`, under the last thing said, because that is where the
@@ -501,14 +512,21 @@ function useAllInView(
  * and the conversation is sent back to the model on the next turn, so the Bot would then read its
  * own obituary as something it had written.
  */
+/** Where Escape means something else: a field being typed in, or a menu or dialog it closes. */
+const ESCAPE_BELONGS_TO =
+  'input, textarea, select, [contenteditable="true"], [contenteditable=""], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+
 function Stopped({
   reason,
   onCarryOn,
+  onDismiss,
   notice,
 }: {
   reason: Failure;
   /** A turn cut off part way can be carried on from here. See `onCarryOn` on the transcript. */
   onCarryOn?: () => void;
+  /** Puts the notice down. See `onDismissStopped` on the transcript. */
+  onDismiss?: () => void;
   /** More about why, drawn under it. See `stoppedNotice` on the transcript. */
   notice?: React.ReactNode;
 }) {
@@ -517,6 +535,22 @@ function Stopped({
    * the server's sentence in muted words, a clock in place of the warning, and nothing to press.
    */
   const held = isHeld(reason);
+  /*
+   * Escape puts it down too, as it does a dialog: from its own buttons, or with nothing in
+   * particular focused. Not from a field being typed in, nor from a menu or a dialog open over the
+   * conversation, where Escape closes that.
+   */
+  useEffect(() => {
+    if (!onDismiss) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const at = event.target instanceof Element ? event.target : null;
+      if (at?.closest(ESCAPE_BELONGS_TO)) return;
+      onDismiss();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onDismiss]);
   /*
    * The app's notice: one outlined row, its icon in the media tile, the sentence in the foreground
    * where it reads as words rather than as an error code in red, and the one way on beside it (on a
@@ -551,8 +585,11 @@ function Stopped({
           {failureSaid(reason)}
         </ItemDescription>
       </ItemContent>
-      {/* Nothing drawn when there is no way on: the actions below render nothing then. */}
-      <ItemActions className="empty:hidden max-sm:basis-full">
+      {/*
+       * Nothing drawn when there is no way on: the actions below render nothing then. On a phone
+       * the way on drops to a line of its own, after Dismiss, which stays beside the sentence.
+       */}
+      <ItemActions className="empty:hidden max-sm:order-last max-sm:basis-full">
         {held ? null : onCarryOn ? (
           <Button onClick={onCarryOn} size="sm" variant="outline">
             Carry on
@@ -566,6 +603,23 @@ function Stopped({
           </>
         )}
       </ItemActions>
+      {/*
+       * FOUND IN A USER STUDY ON OPENBOT CLOUD, 2026-12-01: the person tried to dismiss this notice
+       * and couldn't, because nothing here did. Dismiss puts it down for this turn; typing to the
+       * Bot still carries on.
+       */}
+      {onDismiss ? (
+        <Button
+          aria-label="Dismiss"
+          className="-mr-1"
+          onClick={onDismiss}
+          size="icon-sm"
+          title="Dismiss"
+          variant="ghost"
+        >
+          <IconX />
+        </Button>
+      ) : null}
     </Item>
   );
   return notice ? (
@@ -917,7 +971,10 @@ function ArrivalsLive({
  */
 function useArrivedLive(happenedAt?: string): boolean {
   const liveRef = useContext(ArrivalsLiveContext);
+  // Drawn when the fold it is in was opened: history, at rest (`DrawnWhenOpened`).
+  const drawnWhenOpened = useContext(DrawnWhenOpened);
   const [live] = useState(() => {
+    if (drawnWhenOpened) return false;
     if (liveRef === null) return true;
     const since = liveRef.current;
     if (since === null) return false;
@@ -1301,7 +1358,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
                       words={text}
                     >
                       <BotMarkdown
-                        components={markdownComponents}
+                        className={REPLY_TYPESET_CLASS}
+                        components={replyMarkdownComponents}
                         mode={mode}
                         plugins={markdownPlugins}
                         remarkPlugins={replyRemarkPluginsFor(slackNames)}
@@ -1311,7 +1369,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
                     </TaskReport>
                   ) : (
                     <BotMarkdown
-                      components={markdownComponents}
+                      className={REPLY_TYPESET_CLASS}
+                      components={replyMarkdownComponents}
                       mode={mode}
                       plugins={markdownPlugins}
                       remarkPlugins={replyRemarkPluginsFor(slackNames)}
@@ -2396,6 +2455,54 @@ export function arrivedAsOneSend(arrived: readonly TranscriptItem[]): boolean {
   );
 }
 
+/**
+ * The person's rows that arrived in this view as a send: the only rows the scroller may lift.
+ *
+ * THE SCROLLER LIFTS ANY PERSON'S MESSAGE APPENDED TO IT, AS IF IT HAD JUST BEEN SENT. It finds a
+ * new turn by position (see the block drawn first in the scroll content) and lifts the first
+ * `data-scroll-anchor` row among the rows appended to the top of the view, with the room under it
+ * for the reply. But history keeps arriving after a conversation is drawn: the read taken with the
+ * join can be a moment behind, so the turn that ended just before the conversation opened comes in
+ * with the replay or the read after it; a conversation gone back to is drawn from what was kept and
+ * the read brings what was said meanwhile, on a phone say. Each of those brought a turn, the
+ * scroller lifted its question to the top, and the conversation opened partway up its history with
+ * its newest message below the fold and the scroll-to-end button showing (the 1.2.4 Windows upgrade
+ * test). And a row the history drew stayed an anchor the scroller had never lifted, so a later
+ * change that kept the number of rows had it lift the first of them instead (its `Ge`).
+ *
+ * So a row is an anchor only if it arrived as a send, told apart from history as the glide tells
+ * them apart (`arrivedAsOneSend`): one turn of the person's own, in a commit of its own, after the
+ * conversation was drawn. Everything the conversation opened with, and everything that arrived
+ * with history, is drawn without one, and the scroller then follows the end as it does for any
+ * other row.
+ *
+ * Decided in render, because the attribute has to be on the row in the commit that adds it: that is
+ * when the scroller looks. Against the rows of the last commit, so a render run twice (StrictMode)
+ * decides the same both times. Forgotten while restoring, so a conversation opened again starts with
+ * no sends.
+ */
+function useSentHere(
+  items: readonly TranscriptItem[],
+  restoring: boolean,
+): ReadonlySet<string> {
+  const committedRef = useRef<ReadonlySet<string> | null>(null);
+  const sentRef = useRef<Set<string>>(new Set());
+  if (restoring) {
+    if (sentRef.current.size > 0) sentRef.current = new Set();
+  } else if (committedRef.current !== null) {
+    const committed = committedRef.current;
+    const arrived = items.filter((item) => !committed.has(item.id));
+    if (arrivedAsOneSend(arrived))
+      for (const item of arrived) sentRef.current.add(item.id);
+  }
+  useLayoutEffect(() => {
+    committedRef.current = restoring
+      ? null
+      : new Set(items.map((item) => item.id));
+  });
+  return sentRef.current;
+}
+
 function useSmoothSendScroll(
   viewport: React.RefObject<HTMLDivElement | null>,
   newestUserMessageId: string | null,
@@ -2507,6 +2614,8 @@ export function ChatTranscript({
   refusals = NO_REFUSALS,
   stoppedNotice,
   onCarryOn,
+  stoppedDismissed = false,
+  onDismissStopped,
   working,
 }: ChatTranscriptProps) {
   const isDrawn = useDrawnTool();
@@ -2526,8 +2635,9 @@ export function ChatTranscript({
    */
   /* Which row each tool step was drawn in, so a row keeps its key; see `groupToolSteps`. */
   const rowIdsRef = useRef(new Map<string, string>());
-  const visible = dropRepeatedAppCards(
-    toVisibleChatItems(messages, isComponent),
+  // One plan per turn, filling in where it first appeared (`latestPlanPerTurn`).
+  const visible = latestPlanPerTurn(
+    dropRepeatedAppCards(toVisibleChatItems(messages, isComponent)),
   );
   const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
   // Task threads fold narration too. Regular conversation only folds completed tool work.
@@ -2703,6 +2813,8 @@ export function ChatTranscript({
 
   /* One rule for both kinds of row — see `anchorRowIds`, which is where it is written down. */
   const anchorRows = anchorRowIds(items);
+  /* Of those, the ones sent here: history is never lifted. See `useSentHere`. */
+  const sentHere = useSentHere(items, restoring);
   /* The tasks' results drawn directly under their own card, which says which task each is about. */
   const underTheirCards = reportsUnderTheirCards(items);
 
@@ -3059,7 +3171,7 @@ export function ChatTranscript({
         messageId={item.id}
         scrollAnchor={
           item.kind === "text" || item.kind === "attachments"
-            ? anchorRows.has(item.id)
+            ? anchorRows.has(item.id) && sentHere.has(item.id)
             : undefined
         }
         {...openingProps(item.id)}
@@ -3196,11 +3308,14 @@ export function ChatTranscript({
                     </ArrivalsLiveContext.Provider>
                     <div className="contents [&>*]:order-1">
                       {stopped ? (
-                        <Stopped
-                          notice={stoppedNotice}
-                          onCarryOn={onCarryOn}
-                          reason={stopped}
-                        />
+                        stoppedDismissed ? null : (
+                          <Stopped
+                            notice={stoppedNotice}
+                            onCarryOn={onCarryOn}
+                            onDismiss={onDismissStopped}
+                            reason={stopped}
+                          />
+                        )
                       ) : waitingOnTheModel ? (
                         <Thinking />
                       ) : null}

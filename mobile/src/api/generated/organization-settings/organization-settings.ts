@@ -3,6 +3,7 @@
  */
 import type {
   AppsSetting,
+  ArtifactCollaborationSetting,
   ComputerActionPage,
   Deployment,
   GetModelUsageParams,
@@ -12,6 +13,7 @@ import type {
   OrganizationSettings,
   SetupChecklist,
   UpdateAppsSettingRequest,
+  UpdateArtifactCollaborationSettingRequest,
   UpdateOrganizationSettingsRequest,
   UpdateWindowsAllowlistRequest,
   WindowsAllowlist,
@@ -392,4 +394,77 @@ export const checkSetup = async (
     ...options,
     method: "POST",
   });
+};
+
+export const getGetArtifactCollaborationSettingUrl = (
+  organizationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/artifact-collaboration`;
+};
+
+/**
+ * Return whether people see who else has an artifact open (presence), and whether pages in artifacts may use the viewer's connected apps (appsInPages). Both are on by default. Every member may read them, so the viewer knows what to offer. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields.
+ * @summary Read the organization's artifact collaboration switches
+ */
+export const getArtifactCollaborationSetting = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ArtifactCollaborationSetting> => {
+  return apiRequest<ArtifactCollaborationSetting>(
+    getGetArtifactCollaborationSettingUrl(organizationId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getUpdateArtifactCollaborationSettingUrl = (
+  organizationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/artifact-collaboration`;
+};
+
+/**
+ * Turn presence, or pages' use of connected apps, on or off for the organization. Turning presence off clears who has what open at once; turning apps off refuses every page's app call from then on. The change is recorded on the audit trail. Only an administrator of the organization may change them.
+ * @summary Turn artifact presence or connected apps in pages on or off
+ */
+export const updateArtifactCollaborationSetting = async (
+  organizationId: string,
+  updateArtifactCollaborationSettingRequest: UpdateArtifactCollaborationSettingRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ArtifactCollaborationSetting> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<ArtifactCollaborationSetting>(
+    getUpdateArtifactCollaborationSettingUrl(organizationId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(updateArtifactCollaborationSettingRequest),
+    },
+  );
 };

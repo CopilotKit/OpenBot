@@ -70,6 +70,7 @@ export function AdminSidebar({
                * would otherwise light up on all of them.
                */}
               <SidebarMenuButton
+                size="page"
                 render={(props) => (
                   <Link
                     {...adminLinkOptions}
@@ -93,6 +94,7 @@ export function AdminSidebar({
                 return (
                   <SidebarMenuItem key={item.title}>
                     <SidebarMenuButton
+                      size="page"
                       render={(props) => (
                         <Link
                           {...item.linkOptions}
