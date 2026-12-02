@@ -62,6 +62,15 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   long list never meets a proxy's limit on an address. The web app uses the new operations, and
   falls back to the old ones on a server from before them.
 
+**Conversations.**
+
+- **A reply reads in order after the connection drops part way through it.** On a phone's mobile
+  network, a reply's connection could drop and come back while the Bot was still writing, and the
+  reply then read as pieces of the right words, out of order and with gaps, until the conversation
+  was opened again. The pieces that arrive out of order are no longer drawn, and once the turn is
+  over the reply is read back whole from the conversation. A page shown again that finds its Bot
+  still writing no longer joins the conversation a second time beside its own connection.
+
 ## 1.2.7
 
 **Before upgrading.**

@@ -109,6 +109,7 @@ import {
   turnAnswered,
   waitsOnPerson,
 } from "@/lib/copilot/carried-turn";
+import { guardCaughtUpText } from "@/lib/copilot/caught-up-text";
 import { ConversationProvider } from "@/lib/copilot/conversation";
 import { afterMs, joinWithin } from "@/lib/copilot/join-thread";
 import {
@@ -1256,6 +1257,8 @@ export function ChannelChat({
         !waitsOnPerson(agent)
       ) {
         let following = false;
+        // See `caught-up-text.ts`: what a caught-up follow would draw out of order is left out.
+        const caughtUp = guardCaughtUpText(agent);
         const followed = await followServerTurn({
           agent,
           conversationId: channel.id,
@@ -1272,9 +1275,17 @@ export function ChannelChat({
           },
           quietMs: quietRunPeriod.ms,
           stopped: () => !current || turnsRef.current > 0,
-        });
+        }).finally(() => caughtUp.stop());
         if (following && turnsRef.current === 0)
           void setChannelBusy({ channelId: channel.id, busy: false });
+        /*
+         * A TURN FOLLOWED HERE IS READ BACK ONCE IT IS OVER. The history read above put the store's
+         * copy of the reply on screen, and the follow's join then replayed the run onto it from the
+         * join's cursor: pieces the screen already held, again, or the gateway's out-of-order block
+         * (`caught-up-text.ts`). Nothing read the thread again, so the reply stayed that way until a
+         * reload. The read merges as any read does: the store's copy wins wherever it differs.
+         */
+        if (following && current) pullHistoryRef.current?.();
         // A turn this join said had stopped went on to its answer: it no longer says so.
         if (
           followed !== null &&
@@ -2096,6 +2107,14 @@ export function ChannelChat({
         if (!onScreen.current) runStartedAway(channel.id);
       },
     });
+    /*
+     * A STREAM CAUGHT UP PART WAY DRAWS NONE OF ITS WORDS OUT OF ORDER, AND IS READ BACK. The socket a
+     * run's events come down can drop and connect again mid-reply, and the gateway then sends what
+     * it has stored of the reply so far, out of order and with gaps. See `caught-up-text.ts`.
+     */
+    const caughtUp = guardCaughtUpText(target);
+    // Whether the turn was read back from the thread since it was last caught up.
+    let readBackSince = false;
     streamBroke.current = false;
     setRunsInFlight((count) => count + 1);
     try {
@@ -2109,6 +2128,7 @@ export function ChannelChat({
        * says so under the turn rather than looping.
        */
       for (let carriedOn = false; ; carriedOn = true) {
+        readBackSince = false;
         /*
          * A RUN THAT GOES QUIET IS ASKED ABOUT, and ended here only on the runtime's answer: no run
          * going, or no answer (`quiet-run.ts`). Its events reach this browser by a service that can
@@ -2286,6 +2306,7 @@ export function ChannelChat({
               if (ending === "stopped") lostTouch = false;
             }
             const whole = await readBackFromThread(target, existingMessageIds);
+            readBackSince = true;
             if (whole) reportReadBack(target);
             const unrun = unansweredToolCalls(target.messages).size > 0;
             /*
@@ -2402,6 +2423,7 @@ export function ChannelChat({
           stopped: stoppedSince(stops),
         });
         const whole = await readBackFromThread(target, existingMessageIds);
+        readBackSince = true;
         if (whole) reportReadBack(target);
         const unrun = unansweredToolCalls(target.messages).size > 0;
         if (whole && !unrun) break;
@@ -2414,7 +2436,18 @@ export function ChannelChat({
         setRunError({ message: STREAM_BROKE });
         break;
       }
+      /*
+       * A turn whose stream was caught up part way drew only some of its words, in order: once it is
+       * over, the thread's whole copy takes their place. Found on OpenBot Cloud, in Safari on a phone:
+       * the run ended as any other, nothing read it back, and the reply stayed in scrambled pieces
+       * until a reload. See `caught-up-text.ts`.
+       */
+      if (caughtUp.caughtUp() && !readBackSince) {
+        if (await readBackFromThread(target, existingMessageIds))
+          reportReadBack(target);
+      }
     } finally {
+      caughtUp.stop();
       watching.unsubscribe();
       setRunsInFlight((count) => count - 1);
     }

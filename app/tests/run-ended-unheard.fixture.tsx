@@ -21,7 +21,7 @@ import {
 import { ActiveBotProvider } from "@/lib/copilot/active-bot";
 import { BotOffers } from "@/lib/copilot/bot-offer";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
-import { quietRunPeriod } from "@/lib/copilot/quiet-run";
+import { askTimes, quietRunPeriod } from "@/lib/copilot/quiet-run";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
@@ -32,12 +32,13 @@ import { queryClient } from "@/query-client";
  * answers comes from the test's server.
  *
  * The quiet period is the test's (`?quietMs=`): nothing in a browser check can wait out the
- * three quarters of a minute the app waits before it asks the server about a quiet run.
+ * three quarters of a minute the app waits before it asks the server about a quiet run. So is the
+ * moment a page shown again waits before it asks (`?wakeMs=`), for wake-mid-reply-browser.test.tsx.
  */
 setCurrentOrganization("default");
-quietRunPeriod.ms = Number(
-  new URLSearchParams(location.search).get("quietMs") ?? quietRunPeriod.ms,
-);
+const asked = new URLSearchParams(location.search);
+quietRunPeriod.ms = Number(asked.get("quietMs") ?? quietRunPeriod.ms);
+askTimes.wakeMs = Number(asked.get("wakeMs") ?? askTimes.wakeMs);
 
 const CONVERSATION: AgentChannel = {
   id: "launch-conversation",

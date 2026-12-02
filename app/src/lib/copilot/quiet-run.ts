@@ -205,9 +205,15 @@ export const RUN_ENDING_RETRY_MS = 2_000;
  *
  * Shown again, the page waits this long for its socket to connect again and bring what it missed,
  * then asks the server. Anything that arrives meanwhile is heard as usual and starts the full quiet
- * over. A run that finished is then read back whole and shown as finished; one still going that
- * nothing reaches is joined again (`SILENT_AFTER_ASKS`). Five seconds covers the socket's own
- * reconnect, with a fresh join token, several times over.
+ * over. A run that finished is then read back whole and shown as finished. Five seconds covers the
+ * socket's own reconnect, with a fresh join token, several times over.
+ *
+ * A RUN STILL GOING IS NOT JOINED AGAIN ON THAT ASK. A "going" answer to it used to end the watch as
+ * silent (`SILENT_AFTER_ASKS`), so a phone whose socket was still coming back on a mobile network
+ * joined the thread again in the middle of the reply, beside the socket's own rejoin, and each join
+ * caught the run up with the gateway's out-of-order block (`caught-up-text.ts`; reported against
+ * 1.2.7 by Tyler). Five seconds says nothing of a run that nothing reaches: it is asked about again a
+ * whole quiet period later, as any quiet run is, and joined again only then.
  */
 export const WAKE_ASK_MS = 5_000;
 
@@ -385,6 +391,8 @@ export function watchQuietRun(options: {
   // Whether the page was shown again while the server was being asked: its answer is about the
   // time asleep, so the server is asked again soon rather than a whole quiet period later.
   let wokeSince = false;
+  // Whether the ask waited for now is the one a page shown again makes: see `onWake` above.
+  let wakeAsk = false;
   // The asks in a row the server could not answer.
   let unanswered = 0;
   // The asks in a row that said the run is going, with nothing of it heard here in between.
@@ -396,14 +404,17 @@ export function watchQuietRun(options: {
   const over = new Promise<QuietEnding>((resolve) => {
     settle = resolve;
   });
-  const wait = (ms = quietMs) => {
+  const wait = (ms = quietMs, woke = false) => {
     clearTimeout(timer);
     if (stopped) return;
+    wakeAsk = woke;
     timer = setTimeout(() => {
       asking = true;
       heardSince = false;
       wokeSince = false;
       const askedResting = resting;
+      const askedOnWake = wakeAsk;
+      wakeAsk = false;
       void options
         .ask()
         .catch(() => "unreachable" as const)
@@ -417,7 +428,7 @@ export function watchQuietRun(options: {
           }
           if (wokeSince) {
             unanswered = 0;
-            return wait(wakeMs());
+            return wait(wakeMs(), true);
           }
           // While resting no run is expected: a server that answers at all is still taking the step.
           if (askedResting && (answer === "live" || answer === "over")) {
@@ -425,9 +436,14 @@ export function watchQuietRun(options: {
             return wait();
           }
           // A run going that this browser has not heard a word of since: see `SILENT_AFTER_ASKS`.
+          // Not when asked a moment after the page was shown again: see `onWake` above.
           if (answer === "live") {
             unanswered = 0;
-            if (silentAfter === undefined || ++goingUnheard < silentAfter)
+            if (
+              askedOnWake ||
+              silentAfter === undefined ||
+              ++goingUnheard < silentAfter
+            )
               return wait();
             stopped = true;
             forgetWakes();
@@ -449,7 +465,7 @@ export function watchQuietRun(options: {
     if (stopped) return;
     unanswered = 0;
     if (asking) wokeSince = true;
-    else wait(wakeMs());
+    else wait(wakeMs(), true);
   });
   return {
     // Something arrived: the quiet starts again, and an answer on its way is about a run that
