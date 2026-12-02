@@ -1509,6 +1509,39 @@ describe("a merge group", () => {
 });
 
 describe("the checkout a passing run proves", () => {
+  test("manual and scheduled fixed-list runs cannot discharge a PR's unlisted browser edit", () => {
+    const file = "app/tests/access-requests-layout.test.tsx";
+    for (const event of ["workflow_dispatch", "schedule"]) {
+      const result = actionsDecision({
+        event: "pull_request",
+        commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
+        responses: (sha, commits) => ({
+          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+            {
+              workflow_runs: [
+                {
+                  id: 1,
+                  event,
+                  path: ".github/workflows/ci.yml",
+                  run_attempt: 1,
+                  head_repository: { full_name: "CopilotKit/OpenBot" },
+                },
+              ],
+            },
+          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${commits[0]}&per_page=100`]:
+            { workflow_runs: [] },
+          "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+            { jobs: API_BASELINE_JOBS },
+        }),
+      });
+      expect(JSON.parse(result.browser_tests)).toEqual([file]);
+      expect(result.partial).toBe("true");
+      expect(result.suite).toBe("false");
+      expect(result.static).toBe("false");
+      expect(result.build).toBe("false");
+    }
+  });
+
   test("a docs push retains failed partial browser work until the latest partial attempt passes", () => {
     const app = "app/tests/access-requests-layout.test.tsx";
     const desktop = "desktop/src/unlisted.browser.test.ts";

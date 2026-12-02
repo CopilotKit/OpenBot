@@ -1269,8 +1269,10 @@ function liveDeps(
         )[0];
       const browserCovered =
         workflow !== "ci" ||
-        partial?.conclusion === "success" ||
-        partial?.conclusion === "skipped";
+        // Manual/scheduled runs do not discover a feature branch's changed browser files.
+        (["pull_request", "push", "merge_group"].includes(run.event) &&
+          (partial?.conclusion === "success" ||
+            partial?.conclusion === "skipped"));
       for (const job of jobs)
         if (
           job.conclusion === "success" &&
