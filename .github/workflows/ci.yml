@@ -33,9 +33,13 @@ permissions:
 # the shared standard runners, and one contributor's push never cancels another's run. A fork run
 # GitHub drops from the group's one pending slot is re-run later by Contributor CI
 # (scripts/contributor-ci.ts), which also pauses fork runs while CopilotKit's are waiting.
+#
+# Only a pull request's own push cancels. The release's call of these checks runs with the release
+# push's context, a push to main or to a release branch, and is never cancelled by the next one
+# (scripts/workflow-concurrency.test.ts).
 concurrency:
   group: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && format('ci-{0}-forks', github.workflow) || format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref) }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
 
 # Runners. The checks run on the 16-core larger runners (org runner group openbot-larger, billed per
 # minute) for main, releases and pull requests from this repository: the standard runners are shared
