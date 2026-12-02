@@ -243,7 +243,7 @@ test.each([
     "/channel/models",
   ],
   ["Apps (Connections)", "link", /^Apps/, "/connections"],
-  ["New conversation", "link", /^New conversation$/, "/channel/new"],
+  ["New conversation", "button", /^New conversation$/, "/channel/new"],
 ] as const)(
   "picking %s in the narrow sheet closes it and opens the page",
   async (_label, role, name, path) => {
@@ -330,16 +330,16 @@ test("New organization in the account menu closes the sheet and opens its dialog
   expect(app.router.state.location.pathname).toBe("/channel/models");
 });
 
-test("Search in the sheet opens the command palette over it and leaves the sheet open", async () => {
+test("searching the sheet keeps it open", async () => {
   const app = renderNarrowApp();
   const sheet = await app.openSheet();
-  await app.user.click(within(sheet).getByRole("button", { name: /^Search/ }));
+  await app.user.type(
+    within(sheet).getByRole("textbox", { name: "Search conversations" }),
+    "hacker",
+  );
+  expect(app.view.getByRole("dialog", { name: "Sidebar" })).toBeTruthy();
   expect(
-    await app.view.findByRole("dialog", { name: "Command palette" }),
-  ).toBeTruthy();
-  // `hidden`: the palette over the sheet hides it from the accessibility tree without closing it.
-  expect(
-    app.view.getByRole("dialog", { name: "Sidebar", hidden: true }),
-  ).toBeTruthy();
+    within(sheet).getByRole("textbox", { name: "Search conversations" }),
+  ).toHaveProperty("value", "hacker");
   expect(app.router.state.location.pathname).toBe("/channel/models");
 });
