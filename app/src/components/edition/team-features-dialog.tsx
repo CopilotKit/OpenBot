@@ -108,10 +108,13 @@ function setOpen(next: boolean) {
 /*
  * The opening is counted here, as the entry is pressed, and never as the dialog draws: so StrictMode's
  * second run of an effect, or the dialog drawn again, counts nothing more. Closed and opened again is
- * a new opening; an entry reached while the dialog is already open is not.
+ * a new opening; an entry reached while the dialog is already open is not, and changes nothing: the
+ * place stays the first entry's for the dialog's life, so its count, its calendar's `utm_content` and
+ * a call booked in it name the same entry, even when a second is reached before the dialog draws.
  */
 export function openTeamFeatures(from: AppBusinessPlace) {
-  if (!open) void recordBusiness("opened", from);
+  if (open) return;
+  void recordBusiness("opened", from);
   openedFrom = from;
   setOpen(true);
 }
