@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Server } from "bun";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { getGetBotDelegationResponseMock } from "@/lib/api/generated/agents/agents.msw";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { TURN_INTERRUPTED } from "@/lib/copilot/stopped-turn";
 import { personBody } from "./accounts-api";
@@ -59,16 +60,29 @@ const BOT = {
   canManage: true,
   systemOwned: false,
   visibility: "private" as const,
-  ...(process.env.DIAG_OPENBOT_MODEL
-    ? { runsOnOpenBotModel: process.env.DIAG_OPENBOT_MODEL === "1" }
-    : {}),
 };
-console.error("BOT runsOnOpenBotModel", BOT.runsOnOpenBotModel);
 
-/** What the runtime keeps of the thread: every run's events, and the messages said. */
-type Scene = { runs: number; recorded: unknown[]; stored: unknown[] };
-let scene: Scene = { runs: 0, recorded: [], stored: [] };
-let held = Promise.withResolvers<void>();
+/**
+ * What the runtime keeps of the thread: every run's events, and the messages said. And when the
+ * server answers the Bot's delegation, which says whether the conversation picks a model and so
+ * what is drawn under the notice: at once, unless a test holds it back.
+ */
+type Scene = {
+  runs: number;
+  recorded: unknown[];
+  stored: unknown[];
+  delegation: Promise<void>;
+};
+const fresh = (): Scene => ({
+  runs: 0,
+  recorded: [],
+  stored: [],
+  delegation: Promise.resolve(),
+});
+let scene: Scene = fresh();
+
+/** The Bot's delegation, as the API answers it: the Bot does the work itself. */
+const DELEGATION = { ...getGetBotDelegationResponseMock(), botId: BOT_ID };
 
 const json = (body: unknown, status = 200) =>
   Response.json(body, {
@@ -131,18 +145,16 @@ async function answer(request: Request): Promise<Response | undefined> {
   if (path.startsWith(`${ORGANIZATION}/people/me/approval-modes/`))
     return json({ asksEveryStep: false });
   if (/\/agent\/[^/]+\/stop\//.test(path)) return json({ stopped: true });
-  if (path === `${BOT_PATH}/delegation` && process.env.DIAG_HOLD) {
-    await held.promise;
-    return json({ detail: "Not found." }, 404);
+  /*
+   * Unanswered, this read was retried and failed a second or so after the page opened, and the
+   * notice was drawn again then, under the turn, at a moment of its own: sometimes as the test
+   * measured it.
+   */
+  if (path === `${BOT_PATH}/delegation`) {
+    await scene.delegation;
+    return json(DELEGATION);
   }
-  if (path === `${BOT_PATH}/delegation` && process.env.DIAG_DELEGATION_DELAY) {
-    await Bun.sleep(Number(process.env.DIAG_DELEGATION_DELAY));
-    return json({ detail: "Not found." }, 404);
-  }
-  if (path === BOT_PATH) {
-    await Bun.sleep(Number(process.env.DIAG_BOT_DELAY ?? 0));
-    return json({ bot: BOT });
-  }
+  if (path === BOT_PATH) return json({ bot: BOT });
   if (path === `${ORGANIZATION}/bots`)
     return json({ bots: [BOT], nextCursor: null });
   if (path === `${BOT_PATH}/grants`) return json(botGrantsBody());
@@ -272,7 +284,6 @@ async function stylesheet(classes: string[]): Promise<string> {
       return { path, base: dirname(path), content: readFileSync(path, "utf8") };
     },
   });
-  await Bun.sleep(Number(process.env.DIAG_COMPILE_DELAY ?? 0));
   return compiler.build(classes);
 }
 
@@ -330,14 +341,8 @@ async function style(page: Page) {
       ...element.classList,
     ]),
   );
-  for (const c of classes) collected.add(c);
-  const t0 = performance.now();
-  const css = await stylesheet([...new Set(classes)]);
-  compileMs.push(Math.round(performance.now() - t0));
-  await page.addStyleTag({ content: css });
+  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
 }
-const collected = new Set<string>();
-const compileMs: number[] = [];
 
 async function shoot(page: Page, name: string) {
   await style(page);
@@ -365,273 +370,168 @@ async function type(page: Page, text: string) {
   await page.getByRole("button", { name: "Send message" }).click();
 }
 
+/**
+ * Where Dismiss is drawn in the notice on the page now: inside it, beside its sentence, and nothing
+ * pushed sideways.
+ *
+ * Found and read in one step, in the page. The notice is a new element each time it is drawn again:
+ * when the Bot's delegation arrives, it moves into the column that holds what goes under it. A
+ * locator's `evaluate` finds the element first and measures it in a second step, so a move landing
+ * in between measured the element it replaced, gone from the page, where every box is zero: Dismiss
+ * "inside" a notice of no size and never beside the sentence. That is how this check failed in CI
+ * on a notice drawn correctly.
+ */
+function dismissDrawn(page: Page) {
+  return page.evaluate(() => {
+    const row = document.querySelector('[data-testid="transcript-stopped"]');
+    const box = row?.getBoundingClientRect();
+    const button = row
+      ?.querySelector('[aria-label="Dismiss"]')
+      ?.getBoundingClientRect();
+    const sentence = row
+      ?.querySelector('[role="alert"]')
+      ?.getBoundingClientRect();
+    return {
+      inside:
+        !!box &&
+        !!button &&
+        button.left >= box.left &&
+        button.right <= box.right,
+      besideSentence:
+        !!button &&
+        !!sentence &&
+        button.top < sentence.bottom &&
+        button.bottom > sentence.top,
+      sideways: document.documentElement.scrollWidth > innerWidth,
+    };
+  });
+}
+
+const DRAWN = { inside: true, besideSentence: true, sideways: false };
+
 describe.skipIf(!asked)("an interrupted turn's notice", () => {
-  for (const round of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
-    for (const engine of engines)
-      for (const theme of ["light", "dark"] as const)
-        for (const how of ["Dismiss", "Escape"] as const)
-          for (const window of [
-            { width: 1280, height: 800 },
-            { width: 390, height: 844 },
-          ])
-            if (round === 1 || (engine === "chromium" && window.width === 1280))
-              test(`dismissed with ${how} stays dismissed through a reload, until the next turn, in ${engine}, ${theme}, ${window.width}px${round > 1 ? ` #${round}` : ""}`, async () => {
-                scene = { runs: 0, recorded: [], stored: [] };
-                collected.clear();
-                held = Promise.withResolvers<void>();
-                const began = Date.now();
-                if (round > 1) {
-                  // A fresh browser, as the file's first case has.
-                  await browsers.get(engine)?.close();
-                  const playwright = await import("playwright-core");
-                  browsers.set(
-                    engine,
-                    await playwright[engine].launch(
-                      engine === "chromium" ? { channel: "chromium" } : {},
-                    ),
-                  );
-                }
-                const browser = browsers.get(engine);
-                if (!browser) throw new Error(`no ${engine}`);
-                const page = await browser.newPage({
-                  viewport: window,
-                  colorScheme: theme,
-                  reducedMotion: "reduce",
-                });
-                page.on("pageerror", (error) => console.error(error));
-                await page.addInitScript(() => {
-                  const seen: string[] = [];
-                  (window as unknown as { __mounts: string[] }).__mounts = seen;
-                  let last: Element | null = null;
-                  new MutationObserver(() => {
-                    const row = document.querySelector(
-                      '[data-testid="transcript-stopped"]',
-                    );
-                    if (row !== last) {
-                      last = row;
-                      seen.push(
-                        `${Math.round(performance.now())} ${row ? `row in ${row.parentElement?.className.slice(0, 30)} kids=${row.children.length}` : "none"}`,
-                      );
-                    }
-                  }).observe(document, { childList: true, subtree: true });
-                });
-                if (process.env.DIAG_CPU && engine === "chromium") {
-                  const cdp = await page.context().newCDPSession(page);
-                  await cdp.send("Emulation.setCPUThrottlingRate", {
-                    rate: Number(process.env.DIAG_CPU),
-                  });
-                }
-                const name = (step: string) =>
-                  `stopped-turn-dismiss-${how.toLowerCase()}-${step}-${engine}-${theme}-${window.width}`;
-                try {
-                  await page.goto(
-                    `${origin}/channel/${CONVERSATION}?quietMs=400&theme=${theme}`,
-                  );
-                  await type(page, ASKED);
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const how of ["Dismiss", "Escape"] as const)
+        for (const window of [
+          { width: 1280, height: 800 },
+          { width: 390, height: 844 },
+        ])
+          test(`dismissed with ${how} stays dismissed through a reload, until the next turn, in ${engine}, ${theme}, ${window.width}px`, async () => {
+            scene = fresh();
+            const browser = browsers.get(engine);
+            if (!browser) throw new Error(`no ${engine}`);
+            const page = await browser.newPage({
+              viewport: window,
+              colorScheme: theme,
+              reducedMotion: "reduce",
+            });
+            page.on("pageerror", (error) => console.error(error));
+            const name = (step: string) =>
+              `stopped-turn-dismiss-${how.toLowerCase()}-${step}-${engine}-${theme}-${window.width}`;
+            try {
+              await page.goto(
+                `${origin}/channel/${CONVERSATION}?quietMs=400&theme=${theme}`,
+              );
+              await type(page, ASKED);
 
-                  const stopped = page.getByTestId("transcript-stopped");
-                  await stopped.waitFor({ timeout: 15_000 });
-                  expect(await stopped.getByRole("alert").textContent()).toBe(
-                    TURN_INTERRUPTED,
-                  );
-                  const shownAt = Date.now() - began;
-                  await shoot(page, name("1-before"));
-                  if (process.env.DIAG_HOLD) {
-                    held.resolve();
-                    await page.waitForFunction(
-                      () =>
-                        document
-                          .querySelector('[data-testid="transcript-stopped"]')
-                          ?.parentElement?.classList.contains("items-start"),
-                      undefined,
-                      { timeout: 10_000, polling: "raf" },
-                    );
-                    if (process.env.DIAG_HOLD === "still") await still(page);
-                  }
-                  const measuredAt = Date.now() - began;
-                  // Dismiss sits beside the sentence, inside the notice, at any width.
-                  const drawn = await stopped.evaluate((row) => {
-                    const dismiss = row.querySelector('[aria-label="Dismiss"]');
-                    const said = row.querySelector('[role="alert"]');
-                    const box = row.getBoundingClientRect();
-                    const button = dismiss?.getBoundingClientRect();
-                    const sentence = said?.getBoundingClientRect();
-                    (window as unknown as { __drawn: unknown }).__drawn = {
-                      at: Math.round(performance.now()),
-                      box: JSON.stringify(box),
-                      button: JSON.stringify(button),
-                      sentence: JSON.stringify(sentence),
-                      wrapped: row.parentElement?.className,
-                      connected: row.isConnected,
-                      kids: [...row.children].map((k) => [
-                        k.getAttribute("data-slot") ?? k.localName,
-                        getComputedStyle(k).display,
-                        JSON.stringify(k.getBoundingClientRect()),
-                      ]),
-                      rowDisplay: getComputedStyle(row).display,
-                      rowHtml: row.innerHTML.length,
-                      text: row.textContent,
-                      sheets: document.styleSheets.length,
-                    };
-                    return {
-                      inside:
-                        !!button &&
-                        button.left >= box.left &&
-                        button.right <= box.right,
-                      besideSentence:
-                        !!button &&
-                        !!sentence &&
-                        button.top < sentence.bottom &&
-                        button.bottom > sentence.top,
-                      sideways:
-                        document.documentElement.scrollWidth > innerWidth,
-                    };
-                  });
-                  console.error("TIMING", engine, theme, how, window.width, {
-                    shownAt,
-                    measuredAt,
-                    compileMs,
-                    besideSentence: drawn.besideSentence,
-                    wrapped: await page.evaluate(
-                      () =>
-                        (window as unknown as { __drawn: { wrapped?: string } })
-                          .__drawn.wrapped,
-                    ),
-                    drawnAt: await page.evaluate(
-                      () =>
-                        (window as unknown as { __drawn: { at: number } })
-                          .__drawn.at,
-                    ),
-                    mounts: await page.evaluate(
-                      () =>
-                        (window as unknown as { __mounts: string[] }).__mounts,
-                    ),
-                  });
-                  if (!drawn.besideSentence)
-                    console.error(
-                      "DRAWN",
-                      JSON.stringify(
-                        await page.evaluate(() => ({
-                          drawn: (window as unknown as { __drawn: unknown })
-                            .__drawn,
-                          mounts: (window as unknown as { __mounts: unknown })
-                            .__mounts,
-                        })),
-                      ),
-                    );
-                  if (!drawn.besideSentence || process.env.DIAG_ALWAYS)
-                    console.error(
-                      "DIAG",
-                      { shownAt, measuredAt },
-                      "ROWPNG",
-                      (
-                        await page.screenshot({
-                          type: "jpeg",
-                          quality: 40,
-                        })
-                      ).toString("base64"),
-                      "ENDPNG",
-                      await page.evaluate(() =>
-                        document.body.innerText.slice(0, 1500),
-                      ),
-                      JSON.stringify(
-                        await stopped.evaluate(
-                          (row, had) => {
-                            const r = (e: Element | null) =>
-                              e
-                                ? JSON.stringify(e.getBoundingClientRect())
-                                : null;
-                            const chain: string[] = [];
-                            for (
-                              let e: Element | null = row;
-                              e && chain.length < 12;
-                              e = e.parentElement
-                            )
-                              chain.push(
-                                `${e.localName}.${[...e.classList].join(".")} ${getComputedStyle(e).display} w=${Math.round(e.getBoundingClientRect().width)}`,
-                              );
-                            const now = new Set(
-                              [...document.querySelectorAll("[class]")].flatMap(
-                                (e) => [...e.classList],
-                              ),
-                            );
-                            return {
-                              missing: [...now].filter((c) => !had.includes(c)),
-                              chain,
-                              narrow: matchMedia("(width < 40rem)").matches,
-                              inner: [innerWidth, innerHeight],
-                              since: Math.round(performance.now()),
-                              display: getComputedStyle(row).display,
-                              wrap: getComputedStyle(row).flexWrap,
-                              sheets: [...document.styleSheets].map(
-                                (s) =>
-                                  `${s.ownerNode?.nodeName} ${s.href ?? ""} rules=${s.cssRules.length} ${(s.ownerNode?.textContent ?? "").slice(0, s.cssRules.length < 50 ? 5000 : 100)}`,
-                              ),
-                              row: r(row),
-                              parent: r(row.parentElement),
-                              kids: [...row.children].map((k) => [
-                                k.className,
-                                getComputedStyle(k).display,
-                                r(k),
-                              ]),
-                              html: row.outerHTML.slice(0, 3000),
-                              fonts: document.fonts.status,
-                            };
-                          },
-                          [...collected],
-                        ),
-                      ),
-                      "compileMs",
-                      compileMs,
-                    );
-                  expect(drawn).toEqual({
-                    inside: true,
-                    besideSentence: true,
-                    sideways: false,
-                  });
+              const stopped = page.getByTestId("transcript-stopped");
+              await stopped.waitFor({ timeout: 15_000 });
+              expect(await stopped.getByRole("alert").textContent()).toBe(
+                TURN_INTERRUPTED,
+              );
+              await shoot(page, name("1-before"));
+              // Dismiss sits beside the sentence, inside the notice, at any width.
+              expect(await dismissDrawn(page)).toEqual(DRAWN);
 
-                  if (how === "Dismiss")
-                    await stopped
-                      .getByRole("button", { name: "Dismiss" })
-                      .click();
-                  else {
-                    // Pressed with nothing in particular focused: the page, after the reply was read.
-                    await page.getByText(SAVED).click();
-                    await page.keyboard.press("Escape");
-                  }
-                  await stopped.waitFor({ state: "detached", timeout: 5_000 });
-                  // What it saved stays on screen.
-                  await page.getByText(SAVED).waitFor();
-                  await shoot(page, name("2-dismissed"));
+              if (how === "Dismiss")
+                await stopped.getByRole("button", { name: "Dismiss" }).click();
+              else {
+                // Pressed with nothing in particular focused: the page, after the reply was read.
+                await page.getByText(SAVED).click();
+                await page.keyboard.press("Escape");
+              }
+              await stopped.waitFor({ state: "detached", timeout: 5_000 });
+              // What it saved stays on screen.
+              await page.getByText(SAVED).waitFor();
+              await shoot(page, name("2-dismissed"));
 
-                  /*
-                   * The join replays the run's end and says it again before the history is read, so once
-                   * that read has answered and the page is still, a notice that was coming has come.
-                   */
-                  const historyRead = page.waitForResponse((response) =>
-                    /\/threads\/[^/]+\/messages$/.test(
-                      new URL(response.url()).pathname,
-                    ),
-                  );
-                  await page.reload();
-                  await historyRead;
-                  await composer(page);
-                  await page.getByText(SAVED).waitFor({ timeout: 15_000 });
-                  await shoot(page, name("3-reloaded"));
-                  expect(await stopped.count()).toBe(0);
+              /*
+               * The join replays the run's end and says it again before the history is read, so once
+               * that read has answered and the page is still, a notice that was coming has come.
+               */
+              const historyRead = page.waitForResponse((response) =>
+                /\/threads\/[^/]+\/messages$/.test(
+                  new URL(response.url()).pathname,
+                ),
+              );
+              await page.reload();
+              await historyRead;
+              await composer(page);
+              await page.getByText(SAVED).waitFor({ timeout: 15_000 });
+              await shoot(page, name("3-reloaded"));
+              expect(await stopped.count()).toBe(0);
 
-                  // The person types to the Bot, and the next turn's notice is said, with Carry on.
-                  await type(page, CARRY_ON_TYPED);
-                  await stopped.waitFor({ timeout: 15_000 });
-                  expect(scene.runs).toBe(2);
-                  expect(
-                    await stopped
-                      .getByRole("button", { name: "Carry on" })
-                      .count(),
-                  ).toBe(1);
-                  await shoot(page, name("4-next-turn"));
-                } finally {
-                  await page.close();
-                }
-              }, 120_000);
+              // The person types to the Bot, and the next turn's notice is said, with Carry on.
+              await type(page, CARRY_ON_TYPED);
+              await stopped.waitFor({ timeout: 15_000 });
+              expect(scene.runs).toBe(2);
+              expect(
+                await stopped.getByRole("button", { name: "Carry on" }).count(),
+              ).toBe(1);
+              await shoot(page, name("4-next-turn"));
+            } finally {
+              await page.close();
+            }
+          }, 120_000);
+
+  /*
+   * FOUND IN CI, 2026-12-02: the check above failed in the merge queue, in Chromium at 1280px, on a
+   * notice drawn correctly. The Bot's delegation read went unanswered here, so the app retried it
+   * and it failed a second or so after the page opened. The notice then moved into the column that
+   * holds what goes under it, as a new element, at about the moment the test measured it, and the
+   * measurement read the element that move had replaced. Here the delegation is held back until the
+   * notice is on screen and still, then answered, and Dismiss is measured again and again as the
+   * notice moves: before the move, as it lands, and after it.
+   */
+  for (const engine of engines)
+    test(`Dismiss stays beside the sentence while the notice moves into place under the turn, in ${engine}`, async () => {
+      const delegation = Promise.withResolvers<void>();
+      scene = { ...fresh(), delegation: delegation.promise };
+      const browser = browsers.get(engine);
+      if (!browser) throw new Error(`no ${engine}`);
+      const page = await browser.newPage({
+        viewport: { width: 1280, height: 800 },
+        colorScheme: "light",
+        reducedMotion: "reduce",
+      });
+      page.on("pageerror", (error) => console.error(error));
+      try {
+        await page.goto(
+          `${origin}/channel/${CONVERSATION}?quietMs=400&theme=light`,
+        );
+        await type(page, ASKED);
+        const stopped = page.getByTestId("transcript-stopped");
+        await stopped.waitFor({ timeout: 15_000 });
+        await shoot(page, `stopped-turn-dismiss-moving-1-before-${engine}`);
+        expect(await dismissDrawn(page)).toEqual(DRAWN);
+
+        const before = await stopped.elementHandle();
+        delegation.resolve();
+        const until = Date.now() + 10_000;
+        for (;;) {
+          expect(await dismissDrawn(page)).toEqual(DRAWN);
+          if (!(await before?.evaluate((row) => row.isConnected))) break;
+          if (Date.now() > until)
+            throw new Error(
+              "The notice was never drawn again once the Bot's delegation arrived, so its move was not measured.",
+            );
+        }
+
+        await shoot(page, `stopped-turn-dismiss-moving-2-moved-${engine}`);
+        expect(await dismissDrawn(page)).toEqual(DRAWN);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
 });
