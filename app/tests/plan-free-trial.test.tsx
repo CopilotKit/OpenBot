@@ -78,17 +78,32 @@ let members: {
   role: string;
 }[] = [];
 /** The person's Bots, as the Bots list answers them. */
-let bots: { id: string; name: string; avatarSeed: string; hidden: boolean }[] =
-  [];
+let bots: {
+  id: string;
+  name: string;
+  avatarSeed: string;
+  hidden: boolean;
+  mine: boolean;
+}[] = [];
 
-/** Six Bots, for the dialog's row of paused Bots. */
+/** Six of the person's own Bots, for the dialog's row of paused Bots. */
 const sixBots = () =>
   ["Scout", "Ledger", "Pixel", "Atlas", "Juno", "Otto"].map((name) => ({
     id: name.toLowerCase(),
     name,
     avatarSeed: name,
     hidden: false,
+    mine: true,
   }));
+
+/** A Bot somebody else made and shared with the person: not theirs to call paused. */
+const sharedBot = {
+  id: "shared",
+  name: "Team Helper",
+  avatarSeed: "Team Helper",
+  hidden: false,
+  mine: false,
+};
 
 /** Who is in the organization: Ana, a member, and its owner and an admin. */
 const ACME = [
@@ -372,7 +387,7 @@ test("on the free trial the Plan row shows how much is used, and once paid the p
 
 test("once the trial is used up, the dialog says so once, and then opens in place of every AI action", async () => {
   plan = usedUp(true);
-  bots = sixBots();
+  bots = [sharedBot, ...sixBots()];
   members = ACME;
   const sent: string[] = [];
   const view = open(
@@ -409,10 +424,9 @@ test("once the trial is used up, the dialog says so once, and then opens in plac
   expect(bar?.textContent).toContain("100% used");
   // The plan card: the price and what the card does. No total: the API sends no billed count.
   await waitFor(() =>
-    expect(dialog()?.querySelector('[data-slot="plan-card"]')).not.toBeNull(),
+    expect(dialog()?.querySelector("[data-plan-card]")).not.toBeNull(),
   );
-  const card =
-    dialog()?.querySelector('[data-slot="plan-card"]')?.textContent ?? "";
+  const card = dialog()?.querySelector("[data-plan-card]")?.textContent ?? "";
   expect(card).toContain("Keep your Bots running");
   expect(card).toContain("$5 per member a month");
   expect(card).toContain("Your Bots run again as soon as the card is added");
@@ -477,6 +491,19 @@ test("once the trial is used up, the dialog says so once, and then opens in plac
   expect(view.container.textContent).toContain("Summarize this week's signups");
 });
 
+test("a person whose only Bots are shared with them isn't told any are paused", async () => {
+  plan = usedUp(true);
+  bots = [sharedBot];
+  open(null);
+  await opened();
+  await settled();
+  expect(dialog()?.querySelector('[data-slot="paused-bots"]')).toBeNull();
+  expect(dialog()?.textContent).toContain(
+    "All 500 Bot runs in your free trial are used. Your Bots",
+  );
+  expect(dialog()?.textContent).not.toContain("paused");
+});
+
 test("a member is told which admins to ask, as rows, and Got it closes it", async () => {
   plan = usedUp(false);
   members = ACME;
@@ -496,11 +523,11 @@ test("a member is told which admins to ask, as rows, and Got it closes it", asyn
   expect(ask).toContain("Priya Ramanpriya@example.comAdmin");
   expect(ask.indexOf("Ines")).toBeLessThan(ask.indexOf("Priya"));
   expect(ask).not.toContain("Ana Lopez");
-  expect(ask).toContain("It's $5 a month for each member.");
+  expect(ask).toContain("It's $5 per member a month.");
   await waitFor(() =>
     expect(dialog()?.textContent).toContain("so your Bot is paused."),
   );
-  expect(dialog()?.querySelector('[data-slot="plan-card"]')).toBeNull();
+  expect(dialog()?.querySelector("[data-plan-card]")).toBeNull();
   expect(dialog()?.textContent).not.toContain(EMPLOYEE_LINE);
   expect(view.queryByAltText(SENTRY_ALT)).toBeNull();
   expect(view.queryAllByRole("link")).toHaveLength(0);
@@ -546,7 +573,7 @@ test("a failed payment says so, with no bar and no plan card, and Update card fo
   expect(said).toContain("Your last payment didn't go through");
   expect(said).toContain("Your Bots, conversations and memory are all kept.");
   expect(dialog()?.querySelector('[role="progressbar"]')).toBeNull();
-  expect(dialog()?.querySelector('[data-slot="plan-card"]')).toBeNull();
+  expect(dialog()?.querySelector("[data-plan-card]")).toBeNull();
   expect(
     view.getByRole("link", { name: "Update card" }).getAttribute("href"),
   ).toBe(ADD_CARD);

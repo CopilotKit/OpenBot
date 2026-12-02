@@ -33,7 +33,7 @@ export function coversEveryone(organizationName: string | undefined): string {
 }
 
 /** Under the admins a member is told to ask, while the free trial is what stopped them. */
-export const PRICE_FOR_EACH = `It's ${PRICE_AMOUNT} a month for each member.`;
+export const PRICE_FOR_EACH = `It's ${PRICE_AMOUNT} ${PRICE_PER}.`;
 
 /** Said wherever Bots stop for want of a card, so nobody thinks their work is gone. */
 export const NOTHING_LOST = "Your Bots, conversations and memory are all kept.";
@@ -53,7 +53,7 @@ export const COPILOTKIT_EMPLOYEE_LINE =
  * On the Plan row, for a CopilotKit employee who is an admin of an organization whose other members
  * need a card: their own runs are free, everyone else's aren't.
  */
-export const OTHERS_NEED_A_CARD = `Everyone else in this organization needs a card added to keep their Bots running. ${PRICE_FOR_EACH}`;
+export const OTHERS_NEED_A_CARD = `Everyone else in this organization needs a card added to keep their Bots running. It's ${PRICE_AMOUNT} a month for each member.`;
 
 /** Under the photo of Sentry that follows that line, word for word as it was asked for. */
 export const SENTRY_LINE = "Sentry loves you too.";

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useRef, useSyncExternalStore } from "react";
 import sentry from "@/assets/sentry.webp";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { IconCheck, IconPlayerPause } from "@/components/icons";
@@ -15,10 +15,20 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
+import {
   Progress,
   ProgressLabel,
   ProgressValue,
 } from "@/components/ui/progress";
+import { Separator } from "@/components/ui/separator";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
@@ -65,8 +75,8 @@ import { queryClient } from "@/query-client";
  * Bots can't run until a card is added: the free trial is used up, or the last payment failed.
  * Top to bottom: the person's Bots, faded, marked Paused; the title, and a line with the size of
  * the trial the server sent, how many Bots that paused and that nothing is lost; the trial's bar,
- * full. An admin then gets a plan card (the price and what adding the card does) and the one way on (`addCardUrl`, the server's verdict on who may
- * add a card) with Not now beside it. A member gets the owners and admins to ask, as rows
+ * full. An admin then gets a plan card (the price and what adding the card does) and the one way
+ * on (`addCardUrl`, the server's verdict on who may add a card) with Not now beside it. A member gets the owners and admins to ask, as rows
  * (`useOrganizationAdmins`), and Got it. A failed payment has no bar and no plan card.
  *
  * One for the whole app, mounted once in the signed-in layout so every skin, and OpenBot Desktop's
@@ -135,11 +145,12 @@ export function CardNeededDialog() {
       ? plan.addCardUrl
       : refusalAddCardUrl();
   const stopped = open && !employee;
-  // The person's Bots, the same list the sidebar reads, to show what the stop paused.
+  // The person's own Bots, from the list the sidebar reads: what the stop paused. Not the Bots
+  // shared with them, which aren't theirs to call paused.
   const bots = useQuery({
     ...agentListQueryOptions(),
     enabled: stopped && known,
-  }).data;
+  }).data?.filter((bot) => bot.mine);
   const words = stoppedWords(plan, addCardUrl, bots?.length);
   // A member is told who to ask by name: the organization's owners and admins, read only for them.
   const admins = useOrganizationAdmins(stopped && words.ask !== null);
@@ -153,27 +164,17 @@ export function CardNeededDialog() {
       {employee ? (
         <EmployeeContent plan={plan} />
       ) : (
-        <DialogContent
-          className="max-w-md gap-5 p-6"
-          initialFocus={addCardUrl ? pay : undefined}
-        >
+        <DialogContent initialFocus={addCardUrl ? pay : undefined}>
           {bots && bots.length > 0 ? <PausedBots bots={bots} /> : null}
           <DialogHeader>
-            <DialogTitle className="font-semibold text-lg">
-              {words.title}
-            </DialogTitle>
-            <DialogDescription className="mt-0.5">
-              {words.said}
-            </DialogDescription>
+            <DialogTitle>{words.title}</DialogTitle>
+            <DialogDescription>{words.said}</DialogDescription>
           </DialogHeader>
           {words.meter || words.plan || words.ask ? (
-            <DialogBody className="gap-5">
+            <DialogBody>
               {words.meter ? (
                 // The same bar as the Plan row in Settings, full.
-                <Progress
-                  className="gap-2 [&_[data-slot=progress-track]]:h-1.5"
-                  value={100}
-                >
+                <Progress className="gap-2" value={100}>
                   <ProgressLabel>Free trial</ProgressLabel>
                   <ProgressValue>{() => trialUsed(100)}</ProgressValue>
                 </Progress>
@@ -257,28 +258,30 @@ function PausedBots({ bots }: { bots: readonly AgentProfile[] }) {
 function PlanCard() {
   const name = useCurrentOrganizationName();
   return (
-    <div
-      className="flex flex-col gap-3 rounded-xl p-4 ring-1 ring-border ring-inset"
-      data-slot="plan-card"
-    >
-      <div className="flex items-baseline justify-between gap-3">
-        <p className="font-semibold text-sm">{PLAN_CARD.title}</p>
-        <p className="whitespace-nowrap text-muted-foreground text-sm">
-          <span className="font-semibold text-foreground text-lg tabular-nums">
+    <Item data-plan-card="" variant="outline">
+      <ItemContent className="gap-2">
+        <ItemTitle>{PLAN_CARD.title}</ItemTitle>
+        <ul className="flex flex-col gap-1.5 text-sm">
+          {[PLAN_CARD.runsAgain, coversEveryone(name)].map((line) => (
+            <li className="flex items-start gap-2" key={line}>
+              <IconCheck
+                aria-hidden="true"
+                className="mt-0.5 size-4 shrink-0"
+              />
+              {line}
+            </li>
+          ))}
+        </ul>
+      </ItemContent>
+      <ItemActions className="self-start whitespace-nowrap text-muted-foreground">
+        <span>
+          <span className="font-medium text-base text-foreground tabular-nums">
             {PRICE_AMOUNT}
           </span>{" "}
           {PRICE_PER}
-        </p>
-      </div>
-      <ul className="flex flex-col gap-2 text-sm">
-        {[PLAN_CARD.runsAgain, coversEveryone(name)].map((line) => (
-          <li className="flex items-start gap-2" key={line}>
-            <IconCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            {line}
-          </li>
-        ))}
-      </ul>
-    </div>
+        </span>
+      </ItemActions>
+    </Item>
   );
 }
 
@@ -305,26 +308,29 @@ function AdminsToAsk({
       <p className="mb-1 font-medium text-muted-foreground text-sm">
         {ask.label}
       </p>
-      <ul className="flex flex-col divide-y divide-border">
-        {shown.map((admin) => (
-          <li className="flex items-center gap-2.5 py-2" key={admin.id}>
-            <PersonAvatar className="size-7" person={admin} />
-            <div className="min-w-0">
-              <p className="truncate font-medium text-sm">
-                {admin.name?.trim() || admin.email}
-              </p>
-              {admin.name?.trim() ? (
-                <p className="truncate text-muted-foreground text-xs">
-                  {admin.email}
-                </p>
-              ) : null}
-            </div>
-            <span className="ml-auto shrink-0 text-muted-foreground text-xs">
-              {roleName(admin.role)}
-            </span>
-          </li>
+      <ItemGroup className="gap-0">
+        {shown.map((admin, index) => (
+          <Fragment key={admin.id}>
+            {index > 0 ? <Separator /> : null}
+            <Item className="px-0" role="listitem" size="xs">
+              <ItemMedia>
+                <PersonAvatar className="size-7" person={admin} />
+              </ItemMedia>
+              <ItemContent className="min-w-0">
+                <ItemTitle>{admin.name?.trim() || admin.email}</ItemTitle>
+                {admin.name?.trim() ? (
+                  <ItemDescription className="truncate">
+                    {admin.email}
+                  </ItemDescription>
+                ) : null}
+              </ItemContent>
+              <ItemActions className="text-muted-foreground text-xs">
+                {roleName(admin.role)}
+              </ItemActions>
+            </Item>
+          </Fragment>
         ))}
-      </ul>
+      </ItemGroup>
       {more > 0 ? (
         <p className="text-muted-foreground text-xs">And {more} more</p>
       ) : null}

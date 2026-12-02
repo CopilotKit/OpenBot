@@ -1,6 +1,3 @@
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { Fragment, useEffect, useId, useState } from "react";
 import {
   IconBuilding,
   IconChevronDown,
@@ -8,6 +5,9 @@ import {
   IconCreditCard,
   IconSearch,
 } from "@/components/icons";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { Fragment, useEffect, useId, useState } from "react";
 import {
   PageEmpty,
   PageRows,
@@ -226,14 +226,8 @@ function PlanRow() {
           </ItemMedia>
           <ItemContent className="min-w-0">
             <ItemTitle>Plan</ItemTitle>
-            {/*
-             * An 8px bar in the primary color on the muted track, with the row's own text size, so
-             * it reads as a meter and not a rule. Its track is the primitive's own part.
-             */}
-            <Progress
-              className="mt-1 gap-x-3 gap-y-2 [&_[data-slot=progress-track]]:h-2"
-              value={used}
-            >
+            {/* The primitive's own bar, with the row's own text size. */}
+            <Progress className="mt-1 gap-x-3 gap-y-2" value={used}>
               <ProgressLabel className="font-normal text-muted-foreground">
                 Free trial
               </ProgressLabel>
