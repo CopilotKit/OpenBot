@@ -35,17 +35,6 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   added later. An OpenBot that doesn't offer `openbot` is asked for every permission it lists, as
   before.
 
-**OpenBot Cloud.**
-
-- **The free trial warns before it runs out, and the dialog at the end shows what stopped.** From
-  80% used, a line under the message box says how much is used, with Add a card for an owner or an
-  admin where OpenBot offers it, and "Ask an admin to add a card" for a member. Once it's used up,
-  the dialog shows your Bots marked Paused, says how many runs were used and that your Bots,
-  conversations and memory are all kept, and shows the full bar. An owner or an admin gets the
-  price, $5 per member a month, and Not now beside Add a card. A member sees the owners and admins to ask, with their roles. Settings,
-  Organization's Plan row says "When it's used up, Bots pause until a card
-  is added."
-
 **API.**
 
 - **Added: the scope `openbot`, for OpenBot's own apps.** It is every other scope of the `appOAuth`
