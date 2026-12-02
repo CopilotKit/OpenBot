@@ -112,7 +112,7 @@ describe("the Vault", () => {
     await view.findByText("https://example.com");
     expect(
       view.getByText(
-        "Your saved website logins are kept here. Bots never see them, and you approve each use.",
+        "Bots never see your saved website logins, and you approve each use.",
       ),
     ).toBeTruthy();
     expect(view.queryByText(/logins and keys/)).toBeNull();
@@ -136,25 +136,20 @@ describe("the Vault", () => {
   test("in the personal edition says it keeps logins and keys", async () => {
     const view = draw("personal");
     expect(
-      await view.findByText(
-        "Your saved logins and keys are kept here. Bots never see them.",
-      ),
+      await view.findByText("Bots never see your saved logins and keys."),
     ).toBeTruthy();
   });
 
-  test("a key's row has an icon tile, as a login's row above it does", async () => {
+  test("a key's row has no icon tile, as a login's row above it has none", async () => {
     const view = draw("personal");
     for (const name of ["https://example.com", "openai"]) {
       const row = (await view.findByText(name)).closest(
         "[data-slot=item]",
       ) as HTMLElement;
-      const media = row.querySelector(
-        "[data-slot=item-media][data-variant=icon]",
-      );
-      expect({ name, icon: media?.querySelector(".icon-key") }).toEqual({
+      expect({
         name,
-        icon: expect.anything(),
-      });
+        tile: row.querySelector("[data-slot=item-media][data-variant=icon]"),
+      }).toEqual({ name, tile: null });
     }
   });
 });

@@ -1,4 +1,3 @@
-import { IconRadar } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
@@ -6,7 +5,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
@@ -57,9 +55,6 @@ export function CheckInsSection() {
       ) : (
         <PageRows>
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconRadar />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Check-ins from all your Bots</ItemTitle>
               <ItemDescription>

@@ -14,20 +14,13 @@ import {
   shownValue,
 } from "@/components/bot-profile/setup-fields";
 import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
-import {
-  IconChevronRight,
-  IconDeviceDesktop,
-  IconEye,
-  IconKey,
-  IconShieldCheck,
-} from "@/components/icons";
+import { IconChevronRight } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -123,9 +116,6 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
             <>
               <Separator />
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconShieldCheck />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>System owned</ItemTitle>
                   <ItemDescription>
@@ -168,7 +158,6 @@ function FieldRow({
   /** For the description, where the row's text is the point (an address in full). */
   className?: string;
 }) {
-  const Icon = entry.icon;
   return (
     <Item
       render={
@@ -178,9 +167,6 @@ function FieldRow({
       }
       size="sm"
     >
-      <ItemMedia variant="icon">
-        <Icon />
-      </ItemMedia>
       <ItemContent>
         <ItemTitle>{entry.label}</ItemTitle>
         <ItemDescription className={className}>
@@ -210,9 +196,6 @@ function VisibilityRow({
   const everyone = publicVisibilityWords(useOrganizationAudience());
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        <IconEye />
-      </ItemMedia>
       <ItemContent>
         <ItemTitle>Visibility</ItemTitle>
         <ItemDescription>
@@ -320,9 +303,6 @@ function IsolatedRow({
 
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        <IconDeviceDesktop />
-      </ItemMedia>
       <ItemContent>
         <ItemTitle id={`isolated-${agent.id}`}>Isolated</ItemTitle>
         <ItemDescription className="line-clamp-none">
@@ -395,9 +375,6 @@ function ConnectionSection({ agent }: { agent: AgentProfile }) {
           render={editable ? <Link {...botKeyLink(agent.id)} /> : undefined}
           size="sm"
         >
-          <ItemMedia variant="icon">
-            <IconKey />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Key</ItemTitle>
             <ItemDescription>{keySummary(agent)}</ItemDescription>

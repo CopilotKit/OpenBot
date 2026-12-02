@@ -10,7 +10,6 @@ import {
   IconBrandNotion,
   IconCheck,
   IconChevronRight,
-  IconLock,
   IconPlug,
   IconSearch,
 } from "@/components/icons";
@@ -44,7 +43,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -844,9 +842,6 @@ function RouteComponent() {
       <PageSection>
         <PageRows>
           <Item render={<Link to="/settings/vault" />} size="sm">
-            <ItemMedia variant="icon">
-              <IconLock />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Vault</ItemTitle>
               <ItemDescription>

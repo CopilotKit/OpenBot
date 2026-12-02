@@ -5,13 +5,9 @@ import {
   IconChevronRight,
   IconCircleCheck,
   IconFlag,
-  IconHistory,
-  IconMessage,
   IconPlayerPause,
-  IconPlayerPlay,
   IconProgress,
   IconTarget,
-  IconWebhook,
 } from "@/components/icons";
 import { LoadingRows } from "@/components/layout/loading-rows";
 import {
@@ -51,7 +47,6 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -322,9 +317,6 @@ export function GoalPage({
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconPlayerPlay />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Run now</ItemTitle>
                   <ItemDescription>
@@ -350,9 +342,6 @@ export function GoalPage({
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconCircleCheck />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Complete</ItemTitle>
                   <ItemDescription>
@@ -372,9 +361,6 @@ export function GoalPage({
             }
             size="sm"
           >
-            <ItemMedia variant="icon">
-              <IconMessage />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Open conversation</ItemTitle>
             </ItemContent>
@@ -494,13 +480,10 @@ export function GoalPage({
       {standing.length ? (
         <PageSection title="Where it stands">
           <PageRows>
-            {standing.map(({ key, label, icon: Icon, text }, index) => (
+            {standing.map(({ key, label, text }, index) => (
               <Fragment key={key}>
                 {index > 0 ? <Separator /> : null}
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <Icon />
-                  </ItemMedia>
                   <ItemContent className="min-w-0">
                     <ItemTitle>{label}</ItemTitle>
                     <RunMarkdown>{text}</RunMarkdown>
@@ -528,9 +511,6 @@ export function GoalPage({
               >
                 {index > 0 ? <Separator /> : null}
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <IconWebhook />
-                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle>{describeEvent(subscription)}</ItemTitle>
                     {/* The exact identifier under the words: this is where a person checks it. */}
@@ -657,9 +637,6 @@ function Runs({ goalId, channelId }: { goalId: string; channelId: string }) {
             <Fragment key={run.id}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconHistory />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle className={runStatusClass(run.status)}>
                     {RUN_LABEL[run.status]}

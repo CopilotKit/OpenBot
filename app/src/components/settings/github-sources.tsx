@@ -1,11 +1,11 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Fragment, useId, useState } from "react";
 import {
   IconBrandGithub,
   IconCheck,
   IconChevronDown,
   IconPlus,
 } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Fragment, useId, useState } from "react";
 import {
   PageEmpty,
   PageRows,
@@ -34,17 +34,16 @@ import {
   ItemActions,
   ItemContent,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { failureSaid } from "@/lib/load-failure";
 import {
   createGithubBindingMutationOptions,
   githubBindingsQueryOptions,
   removeGithubBindingMutationOptions,
 } from "@/lib/responsibilities";
 import { queryClient } from "@/query-client";
-import { failureSaid } from "@/lib/load-failure";
 
 /**
  * The repositories whose GitHub events can start this person's responsibilities. One per person, not
@@ -161,9 +160,6 @@ function RepositoryRow({
   const [copied, setCopied] = useState<boolean | null>(null);
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        <IconBrandGithub />
-      </ItemMedia>
       <ItemContent>
         <ItemTitle>{repository}</ItemTitle>
       </ItemContent>

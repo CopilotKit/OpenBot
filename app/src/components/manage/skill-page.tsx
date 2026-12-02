@@ -1,13 +1,12 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, linkOptions, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 import {
   IconBolt,
   IconChevronRight,
   IconFileOff,
   IconPencil,
-  IconTrash,
 } from "@/components/icons";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, linkOptions, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
 import {
   PageEmpty,
   PageRows,
@@ -32,7 +31,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -246,7 +244,7 @@ export function SkillPage({
             description={
               <>
                 Bots with their switch on offer {skill.title} when someone types{" "}
-                <code>/</code>. It takes effect at once.
+                <code>/</code>.
               </>
             }
             title="Bots"
@@ -332,9 +330,6 @@ export function SkillPage({
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconTrash />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Delete</ItemTitle>
                   <ItemDescription>

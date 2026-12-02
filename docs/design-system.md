@@ -47,7 +47,7 @@ A screen is a few surfaces, one on another. Each level has its token, and the to
 | --- | --- | --- | --- |
 | Frame | `sidebar` | The sidebar and the window's edge. The darkest. | None |
 | Panel | `background` | What the page sits in. | None |
-| Card | `card` | A group on the panel: rows, a form, a table. The lightest. | A hairline border, no shadow |
+| Card | `card` | A group on the panel: a form, a table, one thing such as a Bot's tile. The lightest. | A hairline border, no shadow |
 | Beside | `popover` | What opens beside what opened it: menus, selects, popovers. | A border and `shadow-lg` |
 | Over | `popover` | What sits over the app: dialogs, sheets, the command menu. | A border and `shadow-2xl` |
 
@@ -56,8 +56,9 @@ On a surface, a fill marks a part of it: `secondary` and `muted` for a button, a
 on it. Every line is `border`, the text color at one strength (10% in light, 12% in dark), so no
 line is fainter than another.
 
-- **Choose the level by what the thing is,** never by the shade you want. A group of rows is a
-  card. If a card looks wrong where you put it, the layout is wrong, not the token.
+- **Choose the level by what the thing is,** never by the shade you want. A form is a card. A
+  list of rows sits on the panel, split by lines, with no card. If a card looks wrong where you
+  put it, the layout is wrong, not the token.
 - **In the page, the level is the color. Above it, the level is the shadow.** Nothing in the page
   has a shadow, and a shadow never decorates: it says how far something floats.
 - **Neighbors never match.** The frame is darker than the panel and the panel darker than a card,

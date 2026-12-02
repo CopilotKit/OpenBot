@@ -1,6 +1,6 @@
-import { IconExternalLink, IconKey, IconPlus } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
+import { IconExternalLink, IconKey, IconPlus } from "@/components/icons";
 import {
   PageAddButton,
   PageEmpty,
@@ -25,7 +25,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -37,7 +36,7 @@ import {
 import { type ApiKey, apiKeyListQueryOptions } from "@/lib/api-keys/queries";
 import { desktopConnectionQueryOptions } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
-import { loadFailure, failureSaid } from "@/lib/load-failure";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
   ONLY_ORGANIZATION,
   useOrganizationChoices,
@@ -235,9 +234,6 @@ function ApiKeyRow({ apiKey }: { apiKey: ApiKey }) {
   return (
     <>
       <Item size="sm">
-        <ItemMedia variant="icon">
-          <IconKey />
-        </ItemMedia>
         <ItemContent className="min-w-0">
           <ItemTitle>
             <span className="truncate">{name}</span>

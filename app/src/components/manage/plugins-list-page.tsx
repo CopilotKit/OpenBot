@@ -1,3 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import * as React from "react";
 import {
   IconApps,
   IconBrandGoogleDrive,
@@ -6,9 +9,6 @@ import {
   IconCircleCheck,
   IconPlug,
 } from "@/components/icons";
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import * as React from "react";
 import {
   PageAddButton,
   PageEmpty,

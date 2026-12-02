@@ -1,13 +1,8 @@
-import {
-  IconBook,
-  IconChalkboardTeacher,
-  IconChevronRight,
-  IconDots,
-} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { TEACH_A_BOT } from "@/components/browser/browser-nav-item";
+import { IconChevronRight, IconDots } from "@/components/icons";
 import { DetailPanel } from "@/components/layout/detail-panel";
 import {
   PageAddButton,
@@ -34,7 +29,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -114,9 +108,6 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
         params={{ slug: skill.slug }}
         to="/skills/$slug"
       >
-        <ItemMedia variant="icon">
-          <IconBook />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>
             {skill.title}
@@ -183,9 +174,6 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
     return (
       // A real link with no children: children passed to `render` replace the row's own.
       <Item render={<Link {...paths.skill(skill.slug)} />} size="sm">
-        <ItemMedia variant="icon">
-          <IconBook />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>
             {skill.title}
@@ -229,9 +217,6 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconBook />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{skill.title}</ItemTitle>
                   {skill.summary ? (
@@ -270,7 +255,8 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
           </PageAddButton>
         }
         className="@container"
-        description="Skills are how your Bots do a task your way. Write one, teach a Bot by showing it, or review what OpenBot proposes."
+        description="Write a skill, teach a Bot by showing it, or review what OpenBot proposes."
+        learnMore="Skills are how your Bots do a task your way."
         title="Skills"
       >
         {error ? (
@@ -301,9 +287,6 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
           <PageSection title={TEACH_A_BOT}>
             <PageRows>
               <Item render={<Link to="/browser" />} size="sm">
-                <ItemMedia variant="icon">
-                  <IconChalkboardTeacher />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Record a task</ItemTitle>
                   <ItemDescription>
