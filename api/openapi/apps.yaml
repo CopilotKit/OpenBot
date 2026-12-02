@@ -1274,7 +1274,13 @@ components:
             which is also the assertion's audience. No user, password,
             fragment, backslash or space, spaces around it included: an
             endpoint with a space or newline before or after it is refused,
-            not trimmed.
+            not trimmed. Written in ASCII: an endpoint with any other
+            character in it (a zero-width space, a soft hyphen, fullwidth
+            letters, 。, an accented letter in the path) is refused, not
+            rewritten; write an internationalized host in its xn-- form and
+            percent-encode anything else. So is one whose host a URL parser
+            would read as another host (percent-encoded, or a short IPv4 form
+            like 127.1).
         scope:
           type: [string, 'null']
           minLength: 1

@@ -880,18 +880,24 @@ request follows `REFUSE_PRIVATE_ADDRESSES` like every other address an admin giv
 `OPENBOT_EMBED_HOST_TOKEN_ENDPOINTS` refuses an `http` entry at start unless it is on `127.0.0.1` or
 `[::1]` and `OPENBOT_ALLOW_LOOPBACK_MCP=1` (exactly `1`): `localhost`, `127.0.0.2`, and a loopback
 entry without that setting are all refused, naming both settings, so start never takes an endpoint
-no call could reach. Blank entries are skipped. An entry with a control character in it, or longer
-than 2048 characters, is refused. The Helm chart is stricter at install: it takes `https` only,
-written in plain ASCII (a host of letters, digits, dots and hyphens or an IPv4 address, an optional
-port, a path, and only RFC 3986 path and query characters, with no quote, comma or bare `%`); an
-`xn--` host or a loopback `http` endpoint for development goes in through the server's environment
-instead.
+no call could reach. Blank entries are skipped. An entry with a control character or a character
+outside ASCII in it, a host a URL parser would read as another, or longer than 2048 characters, is
+refused. The Helm chart is stricter at install: it takes `https` only, written in plain ASCII (a
+host of letters, digits, dots and hyphens or an IPv4 address, an optional port, a path, and only RFC
+3986 path and query characters, with no quote, comma or bare `%`); an `xn--` host (the server takes
+it as typed ASCII; never the Unicode spelling) or a loopback `http` endpoint for development goes in
+through the server's environment instead.
 
 OpenBot keeps the endpoint in one spelling, the way the URL parser writes it: lower-case scheme and
 host, no default port, dot segments resolved. That spelling is what `hostTokenEndpoint` answers, what
 the assertion's `aud` carries, and what OpenBot calls. An endpoint with a user, password, fragment,
 backslash, space (spaces or a newline around it included: it is refused, not trimmed) or an empty
-`?` is refused, as is one longer than 2048 characters.
+`?` is refused, as is one longer than 2048 characters. So is one with a character outside ASCII in
+it, which the URL parser would map, drop or percent-encode into another address (a zero-width space,
+a soft hyphen, fullwidth letters, `。`): write an internationalized host in its `xn--` form, as typed
+ASCII, and percent-encode anything else. A host the parser would read as another one, such as
+`h%6Fst.example.com` or `127.1`, is refused naming the host it would be read as. A host in upper
+case is only lower-cased.
 
 **The request.** OpenBot POSTs a form to the token endpoint, with no client secret:
 
@@ -910,7 +916,10 @@ Anything else is refused with `400`. An empty or blank scope is the same as none
 `JWT`, and its `kid` is the key's own `kid`, or its RFC 7638 thumbprint where it has none. OpenBot
 publishes the public key at `<OpenBot API address>/.well-known/jwks.json`. Check the assertion
 against that key set, and look a key up by `kid`. The chart refuses a key whose `alg` isn't `ES256`,
-whose `use` isn't `sig` or whose `kid` is malformed, as the server does at start.
+whose `use` isn't `sig`, whose `key_ops`, where it has one, doesn't include `sign`, or whose `kid` is
+malformed, as the server does at start. The server also refuses a key whose `x` or `y` isn't 32
+bytes (43 base64url characters): RFC 7518 keeps a coordinate's leading zero bytes, and a generator
+that strips them writes a key OpenBot won't take.
 
 | Claim | Value                                                                                                                                       |
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -924,9 +933,10 @@ whose `use` isn't `sig` or whose `kid` is malformed, as the server does at start
 
 There is no `nbf`. RFC 7523 doesn't ask for one, and one equal to `iat` makes a host whose clock
 runs a second behind OpenBot's refuse the assertion. jose, for one, checks `nbf` with no tolerance
-by default. `iat` and the 60-second `exp` bound it. A host that sets jose's `maxTokenAge` still
-checks `iat` with no tolerance. With its clock behind OpenBot's, it should set a `clockTolerance` of
-a few seconds.
+by default. `iat` and the 60-second `exp` bound it. A host that sets jose's `maxTokenAge` must also
+set a `clockTolerance` of a few seconds: `iat` is the instant OpenBot signs, so to a host whose clock
+runs even a second behind it is in the future, and jose then refuses the assertion (`"iat" claim
+timestamp check failed`).
 
 With the key set, `OPENBOT_EMBED_CLAIM_ORG` can't name a registered claim (RFC 7519 §4.1) the
 assertion uses or a host reads as one (`iss`, `sub`, `aud`, `iat`, `nbf`, `exp`, `jti`) or a dotted
@@ -968,7 +978,8 @@ organization, until five minutes before its `expires_in`, and never longer than 
 `expires_in` says. OpenBot takes `expires_in` as a positive number of seconds, or as a string of
 digits (spaces around it are ignored). Anything else (`0`, a negative number, `"1e3"`, `"3600.5"`,
 words) means the token is used for that one call and not kept, and the operator's log says so. One
-that lives five minutes or less, or comes with no `expires_in`, is used for that one call. Before it
+that lives five minutes or less, or comes with no `expires_in` (or `expires_in: null`, which says the
+same), is used for that one call, and only the other cases are logged. Before it
 hands out any token, cached or new, OpenBot checks again that the person is still admitted, still a
 member of the organization, still has their host account, and that their organization still maps to
 the same host organization. The person must have exactly one account from the host, and its subject
