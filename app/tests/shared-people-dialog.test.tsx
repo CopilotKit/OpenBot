@@ -1,0 +1,144 @@
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { cleanup, fireEvent, render } from "@testing-library/react";
+import { GroupPeopleButton } from "@/components/channels/group-people";
+import { queryClient } from "@/query-client";
+import { ME_PATH, meResponse } from "./accounts-api";
+import { answerBotsList } from "./bots-api";
+import { answerGroupRead, type GroupFixture } from "./conversations-api";
+import { settleReactWork } from "./settle-react-work";
+
+const CHANNEL = "shared-dialog";
+const PRIYA = {
+  userId: "priya",
+  email: "priya@example.test",
+  name: "Priya",
+  creator: true,
+};
+const MARCUS = {
+  userId: "marcus",
+  email: "marcus@example.test",
+  name: "Marcus",
+  creator: false,
+};
+let me = PRIYA;
+let offered = true;
+let group: GroupFixture;
+let originalFetch: typeof fetch;
+
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "http://localhost/" });
+  originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (
+    input: Parameters<typeof fetch>[0],
+    init?: RequestInit,
+  ) => {
+    const url = new URL(String(input), "http://localhost");
+    if (url.pathname.endsWith("/deployment"))
+      return Response.json({
+        edition: "team",
+        generativeUi: true,
+        selfHostBanner: false,
+        localEvaluation: false,
+        sharedConversations: offered,
+      });
+    if (url.pathname === ME_PATH)
+      return meResponse({
+        user: { id: me.userId, role: "user", email: me.email },
+      });
+    const bots = answerBotsList(url, init, {
+      visible: [
+        { id: "ada", name: "Ada", avatarSeed: "ada" },
+        { id: "grace", name: "Grace", avatarSeed: "grace" },
+      ],
+    });
+    if (bots) return bots;
+    const read = answerGroupRead(url, init, CHANNEL, group);
+    if (read) return read;
+    return Response.json({ people: [], nextCursor: null });
+  }) as typeof fetch;
+});
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+  me = PRIYA;
+  offered = true;
+});
+afterAll(async () => {
+  await settleReactWork();
+  globalThis.fetch = originalFetch;
+  GlobalRegistrator.unregister();
+});
+
+const withBots = (ids: string[]): GroupFixture => ({
+  bots: ids.map((id) => ({ id, name: id === "ada" ? "Ada" : "Grace" })),
+  people: [PRIYA, MARCUS],
+  messages: [],
+});
+async function openDialog(shared: boolean) {
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: createRootRoute({
+      component: () => (
+        <GroupPeopleButton channelId={CHANNEL} shared={shared} />
+      ),
+    }),
+  });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await view.findByRole("button", { name: /2 people/ }));
+  return view;
+}
+
+test("the person who started it can take a Bot out, but not the last one", async () => {
+  group = withBots(["ada", "grace"]);
+  let view = await openDialog(true);
+  expect(await view.findByText("In this conversation")).not.toBeNull();
+  expect(
+    view.getAllByRole("button", { name: /^Remove (Ada|Grace)$/ }),
+  ).toHaveLength(2);
+  cleanup();
+  group = withBots(["ada"]);
+  view = await openDialog(true);
+  await view.findByText("In this conversation");
+  expect(view.queryByRole("button", { name: "Remove Ada" })).toBeNull();
+});
+
+test("adding a Bot says everyone here can ask it", async () => {
+  group = withBots(["ada"]);
+  const view = await openDialog(true);
+  fireEvent.click(await view.findByRole("button", { name: "Add Grace" }));
+  expect(
+    await view.findByText(
+      "Everyone in this conversation will be able to ask Grace here.",
+    ),
+  ).not.toBeNull();
+});
+
+test("a group that is not shared offers a shared conversation in place of adding a person", async () => {
+  group = withBots(["ada", "grace"]);
+  const view = await openDialog(false);
+  const start = (await view.findByText("Start shared conversation")).closest(
+    "a",
+  );
+  expect(start?.getAttribute("href")).toContain("/channel/new");
+  expect(view.queryByRole("combobox")).toBeNull();
+});
+
+test("without shared conversations the dialog is unchanged", async () => {
+  offered = false;
+  group = withBots(["ada", "grace"]);
+  const view = await openDialog(false);
+  expect(await view.findByText("People in this group")).not.toBeNull();
+  expect(view.queryByText("Start shared conversation")).toBeNull();
+});

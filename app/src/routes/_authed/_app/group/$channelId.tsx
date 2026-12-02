@@ -100,7 +100,7 @@ function GroupBody({
         <span className="min-w-0 truncate text-sm tracking-tight">
           {name ?? "Group"}
         </span>
-        <GroupPeopleButton channelId={channelId} />
+        <GroupPeopleButton channelId={channelId} shared={shared} />
       </div>
       {agentIds.map((agentId) => (
         <BotPausedBanner agentId={agentId} key={agentId} />

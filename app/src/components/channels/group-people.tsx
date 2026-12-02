@@ -20,10 +20,16 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { Link } from "@tanstack/react-router";
+import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import {
+  addGroupBotMutationOptions,
   addGroupMemberMutationOptions,
+  type GroupBot,
   groupQueryOptions,
+  removeGroupBotMutationOptions,
   removeGroupMemberMutationOptions,
 } from "@/lib/groups";
 import { failureSaid } from "@/lib/load-failure";
@@ -35,9 +41,27 @@ import type { OrganizationPerson } from "@/lib/teams/queries";
  * can take someone out, anyone else can leave, and anyone in it can add a member of the
  * organization, found by name or address as they type. Everyone added sees the whole conversation.
  */
-export function GroupPeopleButton({ channelId }: { channelId: string }) {
+export function GroupPeopleButton({
+  channelId,
+  shared = false,
+}: {
+  channelId: string;
+  /** A shared conversation: its Bots are listed too, and any member can add one they may use. */
+  shared?: boolean;
+}) {
   const queryClient = useQueryClient();
   const group = useQuery(groupQueryOptions(channelId));
+  const offersShared =
+    useQuery(deploymentCapabilitiesQueryOptions()).data?.sharedConversations ===
+    true;
+  const mine = useQuery(agentListQueryOptions()).data ?? [];
+  const addBot = useMutation(
+    addGroupBotMutationOptions(queryClient, channelId),
+  );
+  const removeBot = useMutation(
+    removeGroupBotMutationOptions(queryClient, channelId),
+  );
+  const [addedBot, setAddedBot] = useState<string | null>(null);
   const me = useQuery(currentUserQueryOptions()).data;
   const add = useMutation(
     addGroupMemberMutationOptions(queryClient, channelId),
@@ -74,10 +98,13 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
       <Dialog onOpenChange={setOpen} open={open}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>People in this group</DialogTitle>
+            <DialogTitle>
+              {shared ? "In this conversation" : "People in this group"}
+            </DialogTitle>
             <DialogDescription>
-              Everyone here sees the whole conversation. Every Bot in it answers
-              them.
+              {shared
+                ? "Everyone here sees the whole conversation and can ask any Bot in it."
+                : "Everyone here sees the whole conversation. Every Bot in it answers them."}
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="mt-4 grid gap-4 overflow-y-auto">
@@ -97,7 +124,11 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
                           {self ? "You" : (person.name ?? person.email)}
                         </ItemTitle>
                         <ItemDescription>
-                          {person.creator ? "Started this group" : person.email}
+                          {person.creator
+                            ? shared
+                              ? "Started this conversation"
+                              : "Started this group"
+                            : person.email}
                         </ItemDescription>
                       </ItemContent>
                       {removable ? (
@@ -122,45 +153,154 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
                 );
               })}
             </div>
-            {/*
+            {shared ? (
+              <SharedBots
+                addedBot={addedBot}
+                bots={group.data.bots}
+                canRemove={iCreated}
+                mine={mine}
+                onAdd={(bot) =>
+                  addBot.mutate(bot.id, {
+                    onSuccess: () => setAddedBot(bot.name),
+                  })
+                }
+                onRemove={(botId) => removeBot.mutate(botId)}
+                pending={addBot.isPending || removeBot.isPending}
+              />
+            ) : null}
+            {!shared && offersShared ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="min-w-0 flex-1 text-sm text-muted-foreground">
+                  To add people, start a shared conversation with these Bots.
+                </p>
+                <Button
+                  render={
+                    <Link
+                      search={{ agent: group.data.bots[0]?.id }}
+                      to="/channel/new"
+                    />
+                  }
+                  size="sm"
+                  variant="outline"
+                >
+                  Start shared conversation
+                </Button>
+              </div>
+            ) : (
+              /*
               Somebody is added from the organization's own members, found as they are typed:
               nobody outside it can be found or added here.
-            */}
-            <PeopleTypeahead
-              announcement={
-                last ? `${personName(last)} added to this group` : undefined
-              }
-              autoFocus={false}
-              label="People to add to this group"
-              onChoose={(person) => {
-                setAdding((now) => new Set([...now, person.id]));
-                add.mutate(person.email, {
-                  onSuccess: () => setLast(person),
-                  onSettled: () =>
-                    setAdding(
-                      (now) =>
-                        new Set([...now].filter((one) => one !== person.id)),
-                    ),
-                });
-              }}
-              unavailable={(person) =>
-                inGroup.has(person.id) ||
-                inGroup.has(person.email.toLowerCase()) ||
-                adding.has(person.id)
-                  ? "In this group"
-                  : person.email.trim()
-                    ? null
-                    : "Hasn't signed in yet"
-              }
-            />
-            {add.error || remove.error ? (
+            */
+              <PeopleTypeahead
+                announcement={
+                  last ? `${personName(last)} added to this group` : undefined
+                }
+                autoFocus={false}
+                label="People to add to this group"
+                onChoose={(person) => {
+                  setAdding((now) => new Set([...now, person.id]));
+                  add.mutate(person.email, {
+                    onSuccess: () => setLast(person),
+                    onSettled: () =>
+                      setAdding(
+                        (now) =>
+                          new Set([...now].filter((one) => one !== person.id)),
+                      ),
+                  });
+                }}
+                unavailable={(person) =>
+                  inGroup.has(person.id) ||
+                  inGroup.has(person.email.toLowerCase()) ||
+                  adding.has(person.id)
+                    ? "In this group"
+                    : person.email.trim()
+                      ? null
+                      : "Hasn't signed in yet"
+                }
+              />
+            )}
+            {add.error || remove.error || addBot.error || removeBot.error ? (
               <p className="text-destructive text-sm" role="alert">
-                {failureSaid(add.error ?? remove.error)}
+                {failureSaid(
+                  add.error ?? remove.error ?? addBot.error ?? removeBot.error,
+                )}
               </p>
             ) : null}
           </DialogBody>
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+/** A shared conversation's Bots, and the reader's own Bots that can be added to it. */
+function SharedBots({
+  bots,
+  mine,
+  canRemove,
+  onAdd,
+  onRemove,
+  pending,
+  addedBot,
+}: {
+  bots: GroupBot[];
+  mine: { id: string; name: string }[];
+  canRemove: boolean;
+  onAdd: (bot: { id: string; name: string }) => void;
+  onRemove: (botId: string) => void;
+  pending: boolean;
+  addedBot: string | null;
+}) {
+  const inIt = new Set(bots.map((bot) => bot.id));
+  const addable = mine.filter((bot) => !inIt.has(bot.id));
+  return (
+    <div className="grid gap-2">
+      <div className="overflow-hidden rounded-lg">
+        {bots.map((bot, index) => (
+          <Fragment key={bot.id}>
+            {index > 0 ? <Separator /> : null}
+            <Item size="sm" variant="muted">
+              <ItemContent>
+                <ItemTitle>{bot.name}</ItemTitle>
+              </ItemContent>
+              {canRemove && bots.length > 1 ? (
+                <ItemActions>
+                  <Button
+                    aria-label={`Remove ${bot.name}`}
+                    disabled={pending}
+                    onClick={() => onRemove(bot.id)}
+                    size="sm"
+                    variant="outline"
+                  >
+                    Remove
+                  </Button>
+                </ItemActions>
+              ) : null}
+            </Item>
+          </Fragment>
+        ))}
+      </div>
+      {addable.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          {addable.map((bot) => (
+            <Button
+              aria-label={`Add ${bot.name}`}
+              disabled={pending}
+              key={bot.id}
+              onClick={() => onAdd(bot)}
+              size="sm"
+              variant="outline"
+            >
+              {bot.name}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+      {addedBot ? (
+        <p className="text-xs text-muted-foreground" role="status">
+          Everyone in this conversation will be able to ask {addedBot} here.
+        </p>
+      ) : null}
+    </div>
   );
 }
