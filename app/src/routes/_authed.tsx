@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { BotLookProvider } from "../components/agents/bot-look";
 import { BeingDeletedGate } from "../components/auth/being-deleted-page";
 import { HeldOutGate } from "../components/auth/company-sign-in-page";
+import { SignedOutWatch } from "../components/auth/signed-out-watch";
 import { WebPushKeeper } from "../components/delivery/web-push-keeper";
 import { OpenFromApp } from "../components/desktop/open-from-app";
 import { TeamFeaturesDialog } from "../components/edition/team-features-dialog";
@@ -32,6 +33,9 @@ import {
 import { signInReturnPath } from "../lib/auth/resume";
 import { fittedReturnPath } from "../lib/auth/return-address";
 import { forgetSignedIn, rememberSignedIn } from "../lib/auth/was-signed-in";
+import { CopilotProvider } from "../lib/copilot/provider";
+import { whenConnectionBack } from "../lib/desktop/connection-lost";
+import { noteUnreachable } from "../lib/desktop/reachability";
 import { embedConfig } from "../lib/embed/config";
 import {
   EMBED_REFUSED_DEFAULT_MESSAGE,
@@ -41,9 +45,6 @@ import {
   SIGNED_OUT,
   withoutEmbedRenewal,
 } from "../lib/embed/session";
-import { CopilotProvider } from "../lib/copilot/provider";
-import { whenConnectionBack } from "../lib/desktop/connection-lost";
-import { noteUnreachable } from "../lib/desktop/reachability";
 import { ReportedErrorComponent } from "../lib/error-reporting";
 import { AppHotkeys } from "../lib/hotkeys/app-hotkeys";
 import { standingInWhileLoadingAgain } from "../lib/load-again";
@@ -342,6 +343,8 @@ function AuthedApp() {
          */}
         <SkinBotLook>
           <AppHotkeys />
+          {/* Nobody signed in any more, found out by a socket or a read refused: the gate again, so the tab signs in. */}
+          <SignedOutWatch />
           {/* This browser's push subscription, saved again in each organization OpenBot starts in. */}
           <WebPushKeeper />
           {/* For an admin: requests for apps kept counted, and a notice for a new one while OpenBot is out of sight. */}
