@@ -81,7 +81,11 @@ function RecordedActions() {
       </p>
     );
   if (actions.data.length === 0)
-    return <PageEmpty icon={IconTerminal2} title="No commands recorded yet" />;
+    return (
+      <PageEmpty icon={IconTerminal2} title="No commands recorded yet">
+        They show here once Bots run commands.
+      </PageEmpty>
+    );
   return (
     <PageRows>
       {actions.data.map((action, index) => (

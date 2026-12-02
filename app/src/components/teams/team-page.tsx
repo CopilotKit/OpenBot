@@ -300,7 +300,7 @@ function People({ team, canEdit }: { team: TeamSummary; canEdit: boolean }) {
         </p>
       ) : rows.length === 0 && query ? (
         <PageEmpty icon={IconSearch} title="No matches">
-          {`Nobody in this team matches "${query}".`}
+          {`Nobody in this team matches "${query}". Clear the search to see them all.`}
         </PageEmpty>
       ) : rows.length === 0 ? (
         <PageEmpty

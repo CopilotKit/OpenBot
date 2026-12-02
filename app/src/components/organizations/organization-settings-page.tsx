@@ -465,7 +465,7 @@ function MembersSection({
       ) : rows.length === 0 ? (
         // A list with nobody in it at all can't be read by anybody, so this is a search's answer.
         <PageEmpty icon={IconSearch} title="No matches">
-          {`Nobody matches "${query}".`}
+          {`Nobody matches "${query}". Clear the search to see them all.`}
         </PageEmpty>
       ) : (
         <PageRows>

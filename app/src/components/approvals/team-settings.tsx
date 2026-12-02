@@ -223,7 +223,10 @@ export function TeamApprovalSettings() {
       >
         {/* "None" only once the inbox has said so: a read that failed is said above instead. */}
         {inbox.data && teamRules.length === 0 ? (
-          <PageEmpty icon={IconChecklist} title="No organization rules" />
+          <PageEmpty icon={IconChecklist} title="No organization rules">
+            Bots follow each person's own rules until you add one with Add an
+            organization rule.
+          </PageEmpty>
         ) : null}
         <PageRows>
           {teamRules.map((rule) => (

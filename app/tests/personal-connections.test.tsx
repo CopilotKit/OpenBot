@@ -428,7 +428,9 @@ test("a search that matches nothing says No matches, with no sections and no dir
   await view.findByTestId("account-browse");
   await user.type(view.getByRole("textbox", { name: "Search apps" }), "zzzz");
   expect(await view.findByText("No matches")).toBeTruthy();
-  expect(view.getByText("Nothing matches “zzzz”.")).toBeTruthy();
+  expect(
+    view.getByText("Nothing matches “zzzz”. Clear the search to see them all."),
+  ).toBeTruthy();
   expect(
     view.container.querySelector(".icon-search:not([aria-hidden])"),
   ).not.toBeNull();

@@ -456,9 +456,9 @@ export function BrokerDirectory({
             title={query || category ? "No matches" : "No apps"}
           >
             {query
-              ? `No app matches "${query}".`
+              ? `No app matches "${query}". Clear the search to see them all.`
               : category
-                ? `No apps in ${category} here yet.`
+                ? `No apps in ${category} yet. Browse all apps to see the rest.`
                 : "No apps to show yet. Try again in a moment."}
           </PageEmpty>
         ) : (

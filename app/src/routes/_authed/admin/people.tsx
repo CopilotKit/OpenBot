@@ -209,7 +209,7 @@ function PeoplePage() {
             title={query ? "No matches" : "Nobody has signed in yet"}
           >
             {query
-              ? `Nobody matches "${query}".`
+              ? `Nobody matches "${query}". Clear the search to see them all.`
               : "People show here once they do."}
           </PageEmpty>
         ) : (

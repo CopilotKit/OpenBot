@@ -1,4 +1,3 @@
-import { IconMessage, IconPlus, IconSearch } from "@/components/icons";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -11,6 +10,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { IconMessage, IconPlus, IconSearch } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -419,7 +419,7 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
         />
         {!results.length && !searching && trimmed.length > 1 ? (
           <p className="px-2 py-6 text-center text-muted-foreground text-sm">
-            No matches.
+            {`Nothing matches “${trimmed}”. Try other words.`}
           </p>
         ) : null}
       </div>

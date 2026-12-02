@@ -257,7 +257,11 @@ function TeamModelsDialog({
                 value={search}
               />
               {rows.length === 0 ? (
-                <PageEmpty icon={IconSearch} title="No matches" />
+                <PageEmpty icon={IconSearch} title="No matches">
+                  {needle
+                    ? `No model matches "${search.trim()}". Clear the search to see them all.`
+                    : null}
+                </PageEmpty>
               ) : (
                 <div className="flex flex-col gap-px">
                   {rows.map((model) => (

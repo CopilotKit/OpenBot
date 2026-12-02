@@ -178,7 +178,10 @@ export function MemoryList({
           })}
         </PageRows>
       ) : (
-        <PageEmpty icon={IconBrain} title="No memories yet" />
+        <PageEmpty icon={IconBrain} title="No memories yet">
+          What your Bots learn about you shows here. Add one yourself with Add
+          fact.
+        </PageEmpty>
       )}
     </PageSection>
   );

@@ -184,7 +184,7 @@ export function SentInvitationsSection({
         </p>
       ) : rows.length === 0 && query ? (
         <PageEmpty icon={IconSearch} title="No matches">
-          {`No invitation matches "${query}".`}
+          {`No invitation matches "${query}". Clear the search to see them all.`}
         </PageEmpty>
       ) : rows.length === 0 ? (
         <PageEmpty icon={IconMail} title="No invitations">

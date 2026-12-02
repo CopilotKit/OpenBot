@@ -634,7 +634,8 @@ function RouteComponent() {
               <ConnectionGrid rows={matching} connectApp={connectApp} />
             ) : query ? (
               <PageEmpty icon={IconSearch} title="No matches">
-                Nothing matches “{search.trim()}”.
+                Nothing matches “{search.trim()}”. Clear the search to see them
+                all.
               </PageEmpty>
             ) : (
               <PageEmpty
