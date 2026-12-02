@@ -41,7 +41,9 @@
  *   bun scripts/ci-changes.ts ci|desktop
  *
  * Env: GITHUB_EVENT_PATH, GITHUB_EVENT_NAME, GITHUB_REF, GITHUB_SHA, GITHUB_REPOSITORY,
- * GITHUB_RUN_ID and GH_TOKEN, as Actions sets them, and WORKFLOW_NAME (`github.workflow`). Writes one
+ * GITHUB_RUN_ID and GH_TOKEN, as Actions sets them, and WORKFLOW_NAME (`github.workflow`).
+ * CI_HISTORY_BUDGET_MS can shorten the 45000 ms historical-proof deadline (0..45000); each remote
+ * history call is limited to the remaining time or 5000 ms, whichever is less. Writes one
  * output per job (`true` to run it), the changed tests as JSON arrays, and `queue_run` (the merge
  * queue's run that stands in for this one, or empty) to $GITHUB_OUTPUT, and what it decided and why
  * to $GITHUB_STEP_SUMMARY.
@@ -544,19 +546,31 @@ function decideFrom(
     }
     return names;
   };
-  /** Along each history, the newest commit where every one of these checks passed. */
-  const baselinesOf = (checks: string[]) =>
-    histories.flatMap((ancestors) => {
-      for (const sha of ancestors) {
+  /** Visit each history at the same depth before looking farther back on either one. */
+  const baselinesOf = (checks: string[]) => {
+    const baselines: string[] = [];
+    const found = new Set<number>();
+    const depth = Math.max(0, ...histories.map((history) => history.length));
+    for (let index = 0; index < depth; index++) {
+      for (const [lane, ancestors] of histories.entries()) {
+        if (found.has(lane)) continue;
+        const sha = ancestors[index];
+        if (!sha) continue;
         const trees = deps.testedTrees
           ? deps.testedTrees(sha, checks)
           : checks.every((check) => passed(sha).has(check))
             ? [sha]
             : [];
-        if (trees.length > 0) return trees;
+        if (trees.length > 0) found.add(lane);
+        for (const tree of trees) {
+          baselines.push(tree);
+          if (since(tree).length === 0) return baselines;
+        }
       }
-      return [];
-    });
+      if (found.size === histories.length) break;
+    }
+    return baselines;
+  };
   const changesSince = new Map<string, Change[]>();
   const since = (sha: string) => {
     let changes = changesSince.get(sha);
@@ -605,8 +619,11 @@ function decideFrom(
       changes.filter(
         (change) => !manualOnly(change.path) && rule.reads(change.path),
       ).length;
-    return usable.reduce((best, changes) =>
-      readBy(changes) < readBy(best) ? changes : best,
+    return (
+      usable.find((changes) => changes.length === 0) ??
+      usable.reduce((best, changes) =>
+        readBy(changes) < readBy(best) ? changes : best,
+      )
     );
   };
 
@@ -744,7 +761,16 @@ function decideSuite(
   current ??= currentChanges?.().filter((change) => !isIgnored(change.path));
   add(current, true, true, true, fullBrowserFiles(deps));
 
+  const coveredByCrossBrowser = run.app_browser_webkit
+    ? fullBrowserFiles(deps, ["app-browser-webkit"])
+    : new Set<string>();
   for (const file of [...candidates].sort()) {
+    if (
+      !file.startsWith("desktop/") &&
+      coveredByCrossBrowser.has(file) &&
+      isBrowserTest(file, deps)
+    )
+      continue;
     if (!isBrowserTest(file, deps)) {
       decision.tests.push(file);
     } else if (file.startsWith("desktop/")) {
@@ -776,7 +802,10 @@ function decideSuite(
 }
 
 /** Only literal full arrays in the current browser jobs prove file coverage. Unknown is no proof. */
-function fullBrowserFiles(deps: Pick<Deps, "read">): Set<string> {
+function fullBrowserFiles(
+  deps: Pick<Deps, "read">,
+  jobs = ["app-browser", "app-browser-webkit", "app-browser-desktop"],
+): Set<string> {
   const files = new Set<string>();
   try {
     const workflow = Bun.YAML.parse(
@@ -784,11 +813,7 @@ function fullBrowserFiles(deps: Pick<Deps, "read">): Set<string> {
     ) as {
       jobs?: Record<string, { steps?: { run?: string; if?: unknown }[] }>;
     } | null;
-    for (const id of [
-      "app-browser",
-      "app-browser-webkit",
-      "app-browser-desktop",
-    ]) {
+    for (const id of jobs) {
       for (const step of workflow?.jobs?.[id]?.steps ?? []) {
         const run = step.run;
         if (
@@ -1197,8 +1222,16 @@ function describe(changes: Change[]): string {
 // ---------------------------------------------------------------------------------------------
 // Running it in Actions.
 
-function exec(cmd: string[], allowedExitCode?: number): string {
-  const result = Bun.spawnSync(cmd, { stdout: "pipe", stderr: "pipe" });
+function exec(
+  cmd: string[],
+  allowedExitCode?: number,
+  timeout?: number,
+): string {
+  const result = Bun.spawnSync(cmd, {
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout,
+  });
   if (result.exitCode !== 0 && result.exitCode !== allowedExitCode) {
     throw new Error(`${cmd.join(" ")}: ${result.stderr.toString().trim()}`);
   }
@@ -1221,9 +1254,13 @@ type ApiJob = {
 };
 
 /** Every page and attempt: a partial rerun retains the jobs that did not rerun. */
-function jobsOf(repository: string, run: Pick<CiRun, "id">): ApiJob[] {
+function jobsOf(
+  repository: string,
+  run: Pick<CiRun, "id">,
+  command: (cmd: string[]) => string = exec,
+): ApiJob[] {
   const pages = JSON.parse(
-    exec([
+    command([
       "gh",
       "api",
       "--paginate",
@@ -1260,6 +1297,19 @@ function liveDeps(
   trustedRepositories: string[],
 ): Deps {
   const trusted = trustedRepositories.map((name) => name.toLowerCase());
+  // Test overrides can shorten this deadline, never extend it beyond the production bound.
+  const requestedBudget = process.env.CI_HISTORY_BUDGET_MS;
+  const budgetMs =
+    requestedBudget !== undefined && /^\d+$/.test(requestedBudget)
+      ? Math.min(45_000, Number(requestedBudget))
+      : 45_000;
+  const deadline = performance.now() + budgetMs;
+  const remaining = () => Math.max(0, Math.floor(deadline - performance.now()));
+  const historyCommand = (cmd: string[]) => {
+    const timeout = Math.min(5_000, remaining());
+    if (timeout <= 0) throw new Error("Historical CI proof budget exhausted");
+    return exec(cmd, undefined, timeout);
+  };
   const browserChecks = new Set(
     CI_RULES.filter((rule) =>
       ["app_browser", "app_browser_webkit"].includes(rule.output),
@@ -1270,43 +1320,47 @@ function liveDeps(
     const cached = records.get(sha);
     if (cached) return cached;
     const trees = new Map<string, Set<string>>();
-    const runs = (
-      JSON.parse(
-        exec([
-          "gh",
-          "api",
-          `repos/${repository}/actions/runs?head_sha=${sha}&per_page=100`,
-        ]),
-      ).workflow_runs as ApiRun[]
-    ).filter(
-      (run) =>
-        run.path === WORKFLOW_PATH[workflow] &&
-        run.id !== currentRun &&
-        trusted.includes(run.head_repository?.full_name?.toLowerCase() ?? ""),
-    );
+    records.set(sha, trees);
+    if (remaining() <= 0) return trees;
+    let runs: ApiRun[];
+    try {
+      runs = (
+        JSON.parse(
+          historyCommand([
+            "gh",
+            "api",
+            `repos/${repository}/actions/runs?head_sha=${sha}&per_page=100`,
+          ]),
+        ).workflow_runs as ApiRun[]
+      ).filter(
+        (run) =>
+          run.path === WORKFLOW_PATH[workflow] &&
+          run.id !== currentRun &&
+          trusted.includes(run.head_repository?.full_name?.toLowerCase() ?? ""),
+      );
+    } catch {
+      return trees;
+    }
     for (const run of runs) {
+      if (remaining() <= 0) break;
       let tree = testedCheckout(workflow, sha, run.event);
       if (workflow === "ci" && run.event === "pull_request") {
         // Actions attributes this run to the PR head, but checkout tested its temporary merge.
         // Runs before this proof existed, expired artifacts and unreachable trees never stand in.
         const directory = mkdtempSync(join(tmpdir(), "openbot-ci-tree-"));
         try {
-          const downloaded = Bun.spawnSync(
-            [
-              "gh",
-              "run",
-              "download",
-              String(run.id),
-              "--repo",
-              repository,
-              "--name",
-              `ci-tested-tree-${run.id}`,
-              "--dir",
-              directory,
-            ],
-            { stdout: "pipe", stderr: "pipe", timeout: 15_000 },
-          );
-          if (downloaded.exitCode !== 0) continue;
+          historyCommand([
+            "gh",
+            "run",
+            "download",
+            String(run.id),
+            "--repo",
+            repository,
+            "--name",
+            `ci-tested-tree-${run.id}`,
+            "--dir",
+            directory,
+          ]);
           tree = testedCheckout(
             workflow,
             sha,
@@ -1320,18 +1374,15 @@ function liveDeps(
               stderr: "pipe",
             }).exitCode === 0;
           if (!present()) {
-            const fetched = Bun.spawnSync(
-              [
-                "git",
-                "fetch",
-                "--no-tags",
-                "--filter=blob:none",
-                "origin",
-                tree,
-              ],
-              { stdout: "pipe", stderr: "pipe", timeout: 15_000 },
-            );
-            if (fetched.exitCode !== 0 || !present()) continue;
+            historyCommand([
+              "git",
+              "fetch",
+              "--no-tags",
+              "--filter=blob:none",
+              "origin",
+              tree,
+            ]);
+            if (!present()) continue;
           }
         } catch {
           continue;
@@ -1340,33 +1391,36 @@ function liveDeps(
         }
       }
       if (!tree) continue;
-      const names = trees.get(tree) ?? new Set<string>();
-      const jobs = jobsOf(repository, run);
-      // A fixed browser list cannot discharge a failed unlisted-file obligation. Failed-only
-      // reruns retain older jobs, so only the latest partial result establishes that coverage.
-      const partial = jobs
-        .filter((job) => job.name === "tests (changed files)")
-        .sort(
-          (a, b) =>
-            (b.run_attempt ?? 0) - (a.run_attempt ?? 0) ||
-            (b.id ?? 0) - (a.id ?? 0),
-        )[0];
-      const browserCovered =
-        workflow !== "ci" ||
-        // Only supported producers discover PR changes or test the protected main branch.
-        ((["pull_request", "merge_group"].includes(run.event) ||
-          (run.event === "push" && run.head_branch === "main")) &&
-          (partial?.conclusion === "success" ||
-            partial?.conclusion === "skipped"));
-      for (const job of jobs)
-        if (
-          job.conclusion === "success" &&
-          (browserCovered || !browserChecks.has(job.name))
-        )
-          names.add(job.name);
-      trees.set(tree, names);
+      try {
+        const names = trees.get(tree) ?? new Set<string>();
+        const jobs = jobsOf(repository, run, historyCommand);
+        // A fixed browser list cannot discharge a failed unlisted-file obligation. Failed-only
+        // reruns retain older jobs, so only the latest partial result establishes that coverage.
+        const partial = jobs
+          .filter((job) => job.name === "tests (changed files)")
+          .sort(
+            (a, b) =>
+              (b.run_attempt ?? 0) - (a.run_attempt ?? 0) ||
+              (b.id ?? 0) - (a.id ?? 0),
+          )[0];
+        const browserCovered =
+          workflow !== "ci" ||
+          // Only supported producers discover PR changes or test the protected main branch.
+          ((["pull_request", "merge_group"].includes(run.event) ||
+            (run.event === "push" && run.head_branch === "main")) &&
+            (partial?.conclusion === "success" ||
+              partial?.conclusion === "skipped"));
+        for (const job of jobs)
+          if (
+            job.conclusion === "success" &&
+            (browserCovered || !browserChecks.has(job.name))
+          )
+            names.add(job.name);
+        trees.set(tree, names);
+      } catch {
+        // An unreadable run is no proof; earlier completed/cached proofs remain usable.
+      }
     }
-    records.set(sha, trees);
     return trees;
   };
   return {

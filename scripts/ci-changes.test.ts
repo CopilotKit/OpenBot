@@ -150,6 +150,7 @@ function actionsDecision(options: {
   baseIndex?: number;
   expectFailure?: boolean;
   grepExit?: number;
+  historyBudgetMs?: number;
 }) {
   const directory = mkdtempSync(join(tmpdir(), "openbot-ci-changes-test-"));
   try {
@@ -206,6 +207,10 @@ function actionsDecision(options: {
         proof: options.proof,
         proofs: options.proofs?.(commits),
         sha,
+        historyCalls:
+          options.historyBudgetMs === undefined
+            ? undefined
+            : join(directory, "history-called"),
       }),
     );
     const gh = join(directory, "gh");
@@ -223,6 +228,7 @@ if (args[0] === "run" && args[1] === "download") {
   writeFileSync(join(args[args.indexOf("--dir") + 1], "ci-tested-tree.txt"), proof);
 } else {
   const endpoint = args.find((arg) => arg.startsWith("repos/"));
+  if (fixture.historyCalls && endpoint?.includes("/actions/runs")) writeFileSync(fixture.historyCalls, "called");
   if (!(endpoint in fixture.responses)) process.exit(1);
   const response = fixture.responses[endpoint];
   console.log(JSON.stringify(args.includes("--slurp") ? (Array.isArray(response) ? response : [response]) : (Array.isArray(response) ? response[0] : response)));
@@ -288,6 +294,7 @@ process.exit(result.exitCode);
           WORKFLOW_NAME: "CI",
           GITHUB_OUTPUT: output,
           GITHUB_STEP_SUMMARY: "",
+          CI_HISTORY_BUDGET_MS: String(options.historyBudgetMs ?? 45_000),
         },
       },
     );
@@ -297,6 +304,8 @@ process.exit(result.exitCode);
       return {};
     }
     expect(result.exitCode).toBe(0);
+    if (options.historyBudgetMs === 0)
+      expect(existsSync(join(directory, "history-called"))).toBe(false);
     return Object.fromEntries(
       [
         ...readFileSync(output, "utf8").matchAll(
@@ -436,6 +445,39 @@ describe("what a changed file is", () => {
 });
 
 describe("a pull request push", () => {
+  test("scheduled cross-browser jobs cover listed files without duplicate partial work", () => {
+    const listed = "app/tests/composer-dictation-language.test.tsx";
+    const unlisted = "app/tests/access-requests-layout.test.tsx";
+    const desktop = "desktop/src/setupLayout.browser.test.ts";
+    for (const extra of [false, true]) {
+      const files = [listed, ...(extra ? [unlisted, desktop] : [])];
+      const base = deps({
+        passed: { c2: ALL_CI },
+        changes: { c2: ["app/src/main.tsx", ...files] },
+        files: {
+          [listed]:
+            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+          [unlisted]:
+            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+          ".github/workflows/ci.yml": readTracked(
+            ".github/workflows/ci.yml",
+          ) as string,
+        },
+      });
+      const result = decide("ci", PR, {
+        ...base,
+        diff: (from, to) =>
+          from === PR.base
+            ? files.map((path) => ({ path, deleted: false }))
+            : base.diff(from, to),
+      });
+      expect(result.run.app_browser_webkit).toBe(true);
+      expect(result.browserTests).toEqual(extra ? [unlisted] : []);
+      expect(result.webkitTests).toEqual(extra ? [unlisted] : []);
+      expect(result.desktopBrowserTests).toEqual(extra ? [desktop] : []);
+      expect(result.run.partial).toBe(extra);
+    }
+  });
   test("only literal unfiltered full-job arrays prove current browser-file coverage", () => {
     const file = "app/tests/selected.browser.test.ts";
     const array = `files=(\n  ${file}\n)\nbun test --parallel "\${files[@]}"`;
@@ -1420,6 +1462,50 @@ describe("a merge group", () => {
     ?.checks as string[];
   const GROUP: MergeGroup = { head: "g", pr: { labels: [], head: "h" } };
 
+  test("an exact PR proof is found before obsolete main-history lookups", () => {
+    const base = groupDeps({ passed: {}, changes: {} });
+    const visited: string[] = [];
+    const result = decideMergeGroup(
+      "ci",
+      ["app/src/main.tsx"],
+      {
+        ...base,
+        passed: (sha) => {
+          visited.push(sha);
+          if (sha === "b" || sha === "b1")
+            throw new Error("obsolete main history must not be queried");
+          return new Set(sha === "h" ? ALL_CI : []);
+        },
+        diff: (from) =>
+          from === "h" ? [] : [{ path: "app/src/main.tsx", deleted: false }],
+      },
+      GROUP,
+    );
+    expect(visited).toEqual(["g", "h"]);
+    expect(result.run.suite).toBe(false);
+    expect(result.run.app_browser_webkit).toBe(false);
+  });
+
+  test("an empty tree diff wins over an earlier equal-input test-only diff", () => {
+    const file = "app/tests/composer-dictation-language.test.tsx";
+    const base = groupDeps({
+      passed: { g: ALL_CI, h: ALL_CI },
+      changes: { g: [file], h: [] },
+    });
+    const result = decideMergeGroup(
+      "ci",
+      [file],
+      {
+        ...base,
+        read: () =>
+          "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+      },
+      GROUP,
+    );
+    expect(result.browserTests).toEqual([]);
+    expect(result.run.partial).toBe(false);
+  });
+
   test("a merge group without passing baselines retains changed browser files from its event base", () => {
     const file = "app/tests/access-requests-layout.test.tsx";
     const base = groupDeps({ passed: {}, changes: { "event-base": [file] } });
@@ -1574,6 +1660,60 @@ describe("a merge group", () => {
 });
 
 describe("the checkout a passing run proves", () => {
+  test("zero history budget runs unresolved checks and keeps current unlisted browser files", () => {
+    const file = "app/tests/access-requests-layout.test.tsx";
+    const result = actionsDecision({
+      event: "pull_request",
+      historyBudgetMs: 0,
+      commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
+      responses: (sha) => ({
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+          {
+            workflow_runs: [
+              {
+                id: 1,
+                event: "push",
+                head_branch: "main",
+                path: ".github/workflows/ci.yml",
+                run_attempt: 1,
+                head_repository: { full_name: "CopilotKit/OpenBot" },
+              },
+            ],
+          },
+        "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+          { jobs: API_BASELINE_JOBS },
+      }),
+    });
+    expect(result.static).toBe("true");
+    expect(result.suite).toBe("true");
+    expect(JSON.parse(result.browser_tests)).toEqual([file]);
+  });
+
+  test("a cached static proof survives unreadable older history for unresolved checks", () => {
+    const result = actionsDecision({
+      event: "pull_request",
+      commits: [{ "README.md": "docs" }],
+      responses: (sha) => ({
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+          {
+            workflow_runs: [
+              {
+                id: 1,
+                event: "push",
+                head_branch: "main",
+                path: ".github/workflows/ci.yml",
+                run_attempt: 1,
+                head_repository: { full_name: "CopilotKit/OpenBot" },
+              },
+            ],
+          },
+        "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+          { jobs: [{ name: "format, lint, types", conclusion: "success" }] },
+      }),
+    });
+    expect(result.static).toBe("false");
+    expect(result.suite).toBe("true");
+  });
   test("restoring an unlisted browser file remains owed even when its old main tree passed", () => {
     const file = "app/tests/access-requests-layout.test.tsx";
     const content = "process.env.OPENBOT_APP_BROWSER";
@@ -1666,8 +1806,9 @@ describe("the checkout a passing run proves", () => {
             { jobs: API_BASELINE_JOBS },
         }),
       });
-      expect(JSON.parse(result.browser_tests)).toEqual(covered ? [] : [file]);
-      expect(result.partial).toBe(String(!covered));
+      expect(JSON.parse(result.browser_tests)).toEqual([]);
+      expect(result.app_browser_webkit).toBe(String(!covered));
+      expect(result.partial).toBe("false");
       expect(result.suite).toBe("false");
       expect(result.static).toBe("false");
       expect(result.build).toBe("false");
