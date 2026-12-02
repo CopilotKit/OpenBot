@@ -74,7 +74,8 @@ describe("extraHandlers", () => {
           `${ORIGIN}/api/v2/organizations/default/computers/${botId}`,
         ),
       );
-      return ((await response?.json()) as { state: string }).state;
+      const body = (await response?.json()) as { state: string } | undefined;
+      return body?.state;
     };
     expect(await state("research-assistant")).toBe("ready");
     expect(await state("general-assistant")).toBe("absent");
