@@ -841,6 +841,73 @@ not. Pass the `--claim-*` flags when the server sets
 accepted, `1` when it is refused, and `2` on a usage error or when the issuer's keys could not be
 fetched. It does not check `jti` reuse.
 
+#### Calling an MCP server as the person
+
+An MCP server added by URL can be called as the person the host app signed in. OpenBot signs a
+short assertion about the person and swaps it at the host's own token endpoint for an access token
+(the JWT bearer grant of RFC 7523). Each call to the server then carries that token as
+`Authorization: Bearer <token>`. The server sees the host's own person, with only their access.
+There is no consent screen and no shared key.
+
+An administrator sets it per server, in their own organization, with `hostToken` on `replaceApp`.
+`scope` is optional:
+
+```http
+PUT /api/v2/organizations/{organizationId}/apps/orders
+Idempotency-Key: <a key of your own>
+{ "title": "Orders", "url": "https://orders.example.com/mcp",
+  "hostToken": { "tokenEndpoint": "https://auth.example.com/oauth/token", "scope": "orders:read" } }
+```
+
+Adding the same server again without `hostToken` keeps it. Send `"hostToken": null` to take it
+away. The server answers `hostTokenEndpoint` and `hostTokenScope`, both `null` on a server not
+reached this way. Where the host has several organizations, each organization's admin adds the
+server in their own organization.
+
+**The request.** OpenBot POSTs a form to the token endpoint, with no client secret:
+
+```http
+POST /oauth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=<jwt>&scope=orders:read
+```
+
+`scope` is sent only when one is set.
+
+**The assertion.** OpenBot signs it with its own key. The header's `alg` is `ES256`, and its `kid`
+is the key's RFC 7638 thumbprint. OpenBot publishes the public key at
+`<OpenBot API address>/.well-known/jwks.json`. Check the assertion against that key set, and look a
+key up by `kid`.
+
+| Claim | Value                                                                                                                                |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `iss` | OpenBot's API address (`OPENBOT_API_URL`).                                                                                           |
+| `sub` | The host's own `sub` for the person, the one their embedded sign-in token carried.                                                   |
+| `org` | `{ "id": "<host org id>" }`, under the claim name `OPENBOT_EMBED_CLAIM_ORG` sets. Left out where everyone works in one organization. |
+| `aud` | The token endpoint's URL, exactly as the admin gave it.                                                                              |
+| `exp` | 60 seconds after it is signed.                                                                                                       |
+| `jti` | A new random id for every assertion. Accept each one once.                                                                           |
+
+**What OpenBot needs back.** A `200` with JSON naming `token_type` `Bearer` and an `access_token`,
+and `expires_in` for how long the token lasts. Anything else is a refusal, and the person is told
+the server refused them. An `invalid_grant` error reads as the host not recognizing them. OpenBot follows no
+redirects, and gives up after 15 seconds.
+
+**Caching and re-checks.** A token is kept for each person, organization and server, until five
+minutes before its `expires_in`. Before it hands out any token, cached or new, OpenBot checks again
+that the person is still admitted, still a member of the organization, and still has their host
+account. A person removed in OpenBot gets no further token from it.
+
+**Requirements.**
+
+- Embedded sign-in is set up, and the person signed in through the host app. Anyone who signed in
+  another way is refused.
+- The token endpoint is `https` (`http` only on a loopback address).
+- The server has no credential, `entraScope`, key header (`tokenHeader`) or sign-in of its own
+  beside it. A request that gives one with `hostToken` is refused with `400`.
+- An organization that requires single sign-on refuses it, as it refuses `entraScope`.
+
 ## One Bot handing work to another
 
 | Variable                   | Meaning                                                                                     |
