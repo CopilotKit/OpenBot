@@ -469,14 +469,27 @@ paths:
       operationId: getComputerScreenshot
       summary: Read one frame of a Bot's screen
       description: >-
-        Return a picture of the Bot's screen as it is now, as a base64 PNG in
-        JSON. A computer that is asleep or starting is not woken: the answer
-        is ready false with its state.
+        Return a picture of the Bot's screen as it is now, in base64 in JSON:
+        a PNG at the screen's own size unless format or maxWidth ask for
+        less. A computer that is asleep or starting is not woken: the answer
+        is ready false with its state. getComputerScreenshotImage answers the
+        same picture as bytes, without base64, which is what a client that
+        draws the screen again and again should read.
       x-openbot-singleton: true
       security:
         - webSession: []
         - appOAuth: [computers:read]
         - apiKey: []
+      parameters:
+        - name: format
+          in: query
+          description: >-
+            What kind of picture: png, the default, or jpeg or webp, which are
+            several times smaller. mediaType in the answer says which it is.
+          schema:
+            $ref: '#/components/schemas/ScreenshotFormat'
+        - $ref: '#/components/parameters/ScreenshotQuality'
+        - $ref: '#/components/parameters/ScreenshotMaxWidth'
       responses:
         '200':
           description: The frame, or the state of a computer that is not ready.
@@ -500,6 +513,92 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ComputerBotNotFound'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ComputerUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/computers/{botId}/screenshot/image:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/BotId'
+    get:
+      tags: [Computers]
+      operationId: getComputerScreenshotImage
+      summary: Read one frame of a Bot's screen as a picture
+      description: >-
+        Return a picture of the Bot's screen as it is now, as the picture's
+        own bytes: a JPEG unless format asks for another, no wider than
+        maxWidth when it is given. The screen's own size, which a tap on the
+        picture is scaled back to, is in X-Screen-Width and X-Screen-Height. A
+        computer that is asleep or starting is not woken: there is no picture
+        to answer, so it is refused with 409 COMPUTER_NOT_READY, whose state
+        says which, and the client keeps the last picture it drew. An image
+        view can load the address as it is, with the request's own sign-in.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [computers:read]
+        - apiKey: []
+      parameters:
+        - name: format
+          in: query
+          description: >-
+            What kind of picture: jpeg, the default, webp, or png, which is
+            the largest.
+          schema:
+            $ref: '#/components/schemas/ScreenshotImageFormat'
+        - $ref: '#/components/parameters/ScreenshotQuality'
+        - $ref: '#/components/parameters/ScreenshotMaxWidth'
+      responses:
+        '200':
+          description: The frame.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+            X-Screen-Width:
+              description: The screen's width, in the page's own pixels.
+              schema:
+                type: integer
+                minimum: 1
+            X-Screen-Height:
+              description: The screen's height, in the page's own pixels.
+              schema:
+                type: integer
+                minimum: 1
+            X-Captured-At:
+              description: When it was taken.
+              schema:
+                type: string
+                format: date-time
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ComputerBotNotFound'
+        '409':
+          $ref: '#/components/responses/ComputerNotReadyForPicture'
+        '429':
+          $ref: './conversations.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1749,7 +1848,39 @@ components:
         type: string
         minLength: 1
         maxLength: 200
+    ScreenshotQuality:
+      name: quality
+      in: query
+      description: >-
+        How good a jpeg or webp picture is, from 1 to 100. Higher is sharper
+        and larger. A png ignores it.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 75
+    ScreenshotMaxWidth:
+      name: maxWidth
+      in: query
+      description: >-
+        The widest the picture may be, in pixels. A wider screen is scaled
+        down to it, keeping its shape; a narrower one is never scaled up.
+        The screen's own size when absent.
+      schema:
+        type: integer
+        minimum: 64
+        maximum: 4096
   schemas:
+    ScreenshotFormat:
+      type: string
+      enum: [png, jpeg, webp]
+      default: png
+      description: What kind of picture getComputerScreenshot answers.
+    ScreenshotImageFormat:
+      type: string
+      enum: [jpeg, webp, png]
+      default: jpeg
+      description: What kind of picture getComputerScreenshotImage answers.
     ComputerProblem:
       description: >-
         A problem from a Bot's computer: the shared problem details, with what a Bot or the app needs to carry on when an action was refused or could not finish.
@@ -1780,6 +1911,8 @@ components:
               description: >-
                 Why an action on an element that is there did not finish, as the
                 computer named it (COMPUTER_ACTION_UNFINISHED).
+            computerState:
+              $ref: '#/components/schemas/ComputerState'
     ComputerState:
       type: string
       x-extensible-enum: [absent, starting, ready, unreachable]
@@ -1807,11 +1940,24 @@ components:
       properties:
         base64:
           type: string
-          description: The picture, a PNG in base64.
+          description: >-
+            The picture in base64: a PNG unless format asked for another kind,
+            which mediaType names.
+        mediaType:
+          type: string
+          x-extensible-enum: [image/png, image/jpeg, image/webp]
+          description: >-
+            What kind of picture base64 holds. Absent from a server that
+            answers only PNG.
         width:
           type: number
+          description: >-
+            The screen's width in the page's own pixels, which a tap on the
+            picture is scaled back to. The picture itself may be narrower when
+            maxWidth was given.
         height:
           type: number
+          description: The screen's height in the page's own pixels.
         capturedAt:
           type: string
           description: When it was taken.
@@ -3104,6 +3250,30 @@ components:
                 code: BOT_NOT_FOUND
                 category: not_found
                 retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ComputerNotReadyForPicture:
+      description: >-
+        The computer is asleep or starting and was not woken, so there is no
+        picture of its screen yet. computerState says which.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ComputerProblem'
+          examples:
+            asleep:
+              value:
+                type: https://open.bot/errors/computer-not-ready
+                title: The computer is not ready.
+                status: 409
+                detail: This Bot's computer is asleep. It starts on the Bot's next action.
+                code: COMPUTER_NOT_READY
+                category: conflict
+                retryable: true
+                computerState: absent
                 requestId: req_example
                 traceId: trace_example
     ComputerRestoreConflict:

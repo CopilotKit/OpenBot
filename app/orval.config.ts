@@ -44,6 +44,8 @@ export default defineConfig({
         operations: {
           // A part of a move's bundle is bytes, which no example in the spec can be: an empty one.
           downloadExportPart: { mock: { data: new Blob([]) } },
+          // A frame of a Bot's screen as a picture is bytes as well.
+          getComputerScreenshotImage: { mock: { data: new Blob([]) } },
           // Two answers (200 ended, 202 stopping) would be picked between at random, with a package the
           // app doesn't install: the one a test of Stop reads, a run being stopped.
           stopConversationRun: {
