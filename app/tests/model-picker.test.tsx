@@ -189,7 +189,7 @@ function thinking(popup: HTMLElement) {
   return within(popup).queryByRole("group", { name: "Thinking" });
 }
 
-test("the trigger is a CPU icon, and names a model that takes no effort on its own", () => {
+test("the trigger says the model by its name, and names a model that takes no effort on its own", () => {
   const { getByRole } = render(
     <ModelPicker
       catalogue={catalogue}
@@ -198,10 +198,13 @@ test("the trigger is a CPU icon, and names a model that takes no effort on its o
     />,
   );
   const trigger = getByRole("combobox", { name: "Model: GPT-4o" });
-  // No name and no maker's mark in the row: the CPU icon and a chevron, named for screen readers.
-  expect(trigger.textContent).toBe("");
+  // The model's name and a chevron, cut short when long. No maker's mark and no chip icon.
+  expect(trigger.textContent).toBe("GPT-4o");
   expect(trigger.querySelector("img")).toBeNull();
-  expect(trigger.firstElementChild?.classList.contains("icon-cpu")).toBe(true);
+  expect(trigger.querySelector(".icon-cpu")).toBeNull();
+  expect(trigger.querySelector("span")?.classList.contains("truncate")).toBe(
+    true,
+  );
 });
 
 /** The open popup of a picker drawn on its own. */

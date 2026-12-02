@@ -101,7 +101,8 @@ function Greeting() {
   // not yet shown.
   if (greeting === undefined && (!channels.isPending || waited))
     setGreeting(choose());
-  const heading = "text-2xl font-semibold tracking-tight text-center";
+  // The title step, at a lighter weight than a page title: a greeting, not a heading to scan.
+  const heading = "text-2xl font-medium tracking-tight text-center";
   if (!waits) return <h1 className={heading}>{greeting}</h1>;
   const could = [
     ...new Set([
