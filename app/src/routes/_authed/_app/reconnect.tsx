@@ -1,7 +1,7 @@
+import { IconCheck, IconX } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import * as React from "react";
-import { IconCheck, IconX } from "@/components/icons";
 import { PageRows, PageShell } from "@/components/layout/page-shell";
 import { RowMark } from "@/components/layout/row-mark";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
@@ -145,10 +145,7 @@ export function ReconnectList({
       description={DESCRIPTION}
       title={TITLE}
     >
-      <PageRows
-        // Each app is told apart by its own mark, so the tiles stay.
-        icons
-      >
+      <PageRows>
         {moved.apps.map((app, index) => (
           <React.Fragment key={app.appId}>
             <MovedAppRow

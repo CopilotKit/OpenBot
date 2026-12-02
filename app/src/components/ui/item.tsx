@@ -43,14 +43,12 @@ const itemVariants = cva(
         muted: "border-transparent bg-muted/50",
       },
       /*
-       * 16px in from the sides and 12px between media, text and actions. `default` is a row standing
-       * on its own: a title over a one-line description comes to 65px. `sm` is a row in a list
-       * (`PageRows`), 8px above and below, as ChatGPT's and Claude's settings rows: the same two lines
-       * come to about 53px, and the list's dividers do the separating the padding did.
+       * Linear's settings row: 16px in from every edge and 12px between media, text and actions.
+       * A title over a one-line description comes to 65px, a single line to 48px.
        */
       size: {
         default: "gap-3 px-4 py-3.5",
-        sm: "gap-3 px-4 py-2",
+        sm: "gap-3 px-4 py-3.5",
         xs: "gap-2 px-2.5 py-2 in-data-[slot=dropdown-menu-content]:p-0",
       },
     },
@@ -91,10 +89,7 @@ const itemMediaVariants = cva(
     variants: {
       variant: {
         default: "bg-transparent",
-        /*
-         * A 32px tile behind a 16px glyph. Inside `PageRows` it is drawn only where the list asks for
-         * it (`icons`), because the icon tells the rows apart: app marks, file types.
-         */
+        // A 32px tile behind a 16px glyph, so a column of rows reads as a column of marks.
         icon: "size-8 rounded-md bg-background text-muted-foreground ring-1 ring-border group-data-[size=xs]/item:size-6 [&_svg:not([class*='size-'])]:size-4",
         image:
           "size-10 overflow-hidden rounded-md group-data-[size=sm]/item:size-8 group-data-[size=xs]/item:size-6 [&_img]:size-full [&_img]:object-cover",

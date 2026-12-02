@@ -1,3 +1,4 @@
+import { IconArchive, IconBuilding, IconTrash } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
@@ -9,7 +10,6 @@ import {
   useState,
 } from "react";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
-import { IconArchive, IconBuilding, IconTrash } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { LeaveOrganizationDialog } from "@/components/organizations/organization-settings-page";
 import { Button } from "@/components/ui/button";
@@ -183,7 +183,7 @@ function BlockerRow({ blocker }: { blocker: AccountDeletionBlocker }) {
         </ItemDescription>
       </ItemContent>
       {/* Under the words on a phone, as on Organization's members: a button beside them squeezes them. */}
-      <ItemActions className="max-sm:basis-full">
+      <ItemActions className="max-sm:basis-full max-sm:pl-11">
         {settledInItsSettings(blocker) ? (
           <OpenOrganizationSettings organizationId={blocker.organizationId} />
         ) : (

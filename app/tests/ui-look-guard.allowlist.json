@@ -137,7 +137,7 @@
     "text": 1
   },
   "components/layout/page-parts.tsx": {
-    "card": 1
+    "card": 2
   },
   "components/manage/plugin-page.tsx": {
     "cornerStep": 1
