@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { clientRequest } from "@/lib/client";
-import type { PendingWrite } from "./renewal";
+import { type PendingWrite, pendingWriteBody } from "./renewal";
 
 /** What sending again came to, in the words the page says it in. */
 export type ReplayOutcome = { done: true } | { done: false; said: string };
@@ -23,7 +23,9 @@ export async function replayPendingWrite(
       {
         method: write.method,
         headers: write.headers,
-        ...(write.body === undefined ? {} : { body: write.body }),
+        ...(write.body === undefined && write.kept === undefined
+          ? {}
+          : { body: pendingWriteBody(write) }),
       },
       FAILED,
     );
