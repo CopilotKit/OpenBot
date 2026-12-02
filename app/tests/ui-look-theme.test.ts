@@ -50,14 +50,15 @@ describe("the look's theme values", () => {
   });
 
   /*
-   * A hairline is the text color, at 20% in light and 16% in dark (Guido, 2026-11-24): about 1.6:1
-   * against a card in both themes, where the scheme's old border was 1.37 in light and 1.20 in dark
-   * and all but vanished. One value for lines between things, a field's edge and the sidebar's
-   * lines, so no line in the app is fainter than another.
+   * A hairline is the text color, at 10% in light and 12% in dark (Sam, 2026-12-01): about 1.25:1
+   * against a card in light and 1.38:1 in dark. At 20% and 16% (1.6:1) cards and rows read heavy and
+   * boxed beside ChatGPT, Claude and Grok, whose lines are 4% to 10%. One value for lines between
+   * things, a field's edge and the sidebar's lines, so no line in the app is fainter than another.
+   * An edge that must reach 3:1 (a checkbox's) is `muted-foreground`, never a line.
    */
   test.each([
-    [":root", "20%"],
-    [".dark", "16%"],
+    [":root", "10%"],
+    [".dark", "12%"],
   ])("%s draws every line in the text color at %s", (selector, strength) => {
     const block =
       new RegExp(
@@ -72,5 +73,23 @@ describe("the look's theme values", () => {
         name,
         value: `${foreground} / ${strength})`,
       });
+  });
+
+  /*
+   * A line is too faint for a mark someone has to find: the thumb that shows a list scrolls, and the
+   * grab handle on OpenFuse's sheets. Both are drawn in secondary text.
+   */
+  test("the scrollbar's thumb and OpenFuse's sheet handle are muted-foreground, never a line", () => {
+    expect(withoutComments).toMatch(
+      /::-webkit-scrollbar-thumb\s*\{[^}]*background:\s*var\(--muted-foreground\);/,
+    );
+    expect(withoutComments).toMatch(
+      /scrollbar-color:\s*var\(--muted-foreground\) transparent;/,
+    );
+    const openfuse = readFileSync(
+      new URL("../src/skins/openfuse/skin.css", import.meta.url),
+      "utf8",
+    ).replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(openfuse).toMatch(/--openfuse-handle:\s*var\(--muted-foreground\);/);
   });
 });

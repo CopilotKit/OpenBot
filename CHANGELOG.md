@@ -126,6 +126,255 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 **Before upgrading.**
 
+- **Deprecated.** Each still works, answers with `Deprecation` and `Sunset` headers, and is
+  removed no earlier than its sunset, and only once nothing uses it.
+  - `GET /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId} query actions`: Sunset 2027-12-01.
+    Send the actions in the body of `POST /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/read`
+    (`readBotApp`) instead: fifty actions of 300 characters make an address longer than proxies carry.
+  - `GET /api/v2/organizations/{organizationId}/people/{personId}/recording-titles`: Sunset 2027-12-01.
+    Send the ids in the body of `POST /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read`
+    (`readRecordingTitles`) instead.
+
+**Apps.**
+
+- Browse apps opens with popular apps and category shortcuts. Search and Add custom MCP stay
+  within reach as you scroll through the directory or your connections.
+
+**OpenBot Desktop.**
+
+- **Desktop's backend log no longer holds your email address.** Signing in wrote the signed-in
+  person's email in plain text into `~/.copilotkit/cli.log`, the log of the tool Desktop sets up
+  the backend with. It now writes the account's ids instead, and every line it writes has email
+  addresses, tokens, keys and the user name in a home folder path taken out. A `cli.log` written
+  before this update keeps what it already holds.
+
+- **Desktop's sign-in address stays short, and a sign-in gets new features without signing in
+  again.** Desktop asked for every permission the server listed, more than ninety, by name in the
+  address it sends the browser to. That address grew past 2,048 characters, which broke sign-in to
+  OpenBot Cloud until 1.2.7, and a sign-in kept only the permissions that existed when it was made. Desktop now asks for one
+  permission, `openbot`, which stands for all of them, decided on each request, including ones
+  added later. An OpenBot that doesn't offer `openbot` is asked for every permission it lists, as
+  before.
+
+**API.**
+
+- **Added: the scope `openbot`, for OpenBot's own apps.** It is every other scope of the `appOAuth`
+  scheme, decided as each request is made, so a sign-in also gets scopes added after it was made.
+  Only OpenBot's own apps (`openbot-desktop-oauth`, `openbot-mobile`, `openbot-cli`) may use it;
+  for any other app it allows nothing. They ask for `openbot` and `offline_access`, and ask a server
+  that does not list `openbot` in its metadata for every scope it lists instead. Apps that ask for
+  the scopes by name keep working.
+- **Changed: a token of OpenBot's own apps is allowed every scope, whatever it was granted.** A
+  Desktop signed in before `openbot` holds the list of scopes there were then, and a refresh can't
+  widen it, so each new scope refused it. Now it reaches every scope, new ones included. A token of
+  any other app is allowed exactly the scopes it was granted.
+- **Fixed: an open artifact hears who may see it in OpenBot Desktop connected to an OpenBot that
+  runs elsewhere.** The artifact's socket (`artifactEvents`) took only the web app's session, an
+  invitation's cookie, or nobody. Desktop's window signs in with an app's access token, so its
+  socket was refused as not found on a private artifact that the same token could read, and Desktop
+  missed every change to who could see it. The socket now also takes an app's access token or an
+  API key, with the scope and organization it has on the artifact's REST operations. A credential
+  that isn't good there opens what nobody signed in opens, as before.
+
+**Smaller addresses.**
+
+- **Lists travel in a body, not the address.** Reading an app for the actions a Bot needs, and the
+  titles of the recordings a learned skill came from, now send their lists in a request body, so a
+  long list never meets a proxy's limit on an address. The web app uses the new operations, and
+  falls back to the old ones on a server from before them.
+
+**Conversations.**
+
+- **A long conversation opened again comes to rest at its newest message.** When it was laid out
+  shorter for a moment as it opened (its rows drawn again as the Bot's last turn was replayed), the
+  browser pulled the view up to fit, and the view took that for the person scrolling up and stopped
+  following. It came to rest partway up the history with the scroll-to-end button showing, seen most
+  in WebKit: OpenBot Desktop on a Mac, and Safari. Now only the person (a wheel, keys, a touch, the
+  scrollbar) stops it following.
+
+## 1.2.7
+
+**Before upgrading.**
+
+- **No migrations.** The database stays at `0206_artifacts_collab`, where 1.2.5 left it, so 1.2.5
+  and 1.2.6 upgrade to 1.2.7 with their servers rolling one by one, with no downtime. Upgrading from
+  1.2.4 or older runs 1.2.5's migrations as well: read 1.2.5's Before upgrading first.
+- **No downtime, and nothing new is required.** No setting is added or changed.
+
+**Signing in.**
+
+- **OpenBot Desktop signs in to OpenBot Cloud again.** Since 1.2.5, choosing "Continue with OpenBot
+  by CopilotKit" in OpenBot Desktop stopped at once with `[query.returnTo] Too big: expected string
+  to have <=2048 characters`. Desktop asks for every permission the server offers, and the artifact
+  permissions 1.2.5 added took the address it returns to past that limit. A return address that long
+  now stays on the server for up to an hour while the person signs in, and is used once, so the
+  sign-in goes through with any number of permissions. It is checked as a return before it is kept
+  and again when the person comes back, as before. Desktop needs no update. The web app and the phone
+  app were never affected.
+- **A refused hosted sign-in is logged.** It writes `hosted-sign-in-refused`, with the step and the
+  reason but never the value sent, and counts on `/metrics` as `openbot.hosted_sign_in.refusals`.
+
+## 1.2.6
+
+**Before upgrading.**
+
+- **No migrations.** The database stays at `0206_artifacts_collab`, where 1.2.5 left it, so 1.2.5
+  upgrades to 1.2.6 with its servers rolling one by one, with no downtime. Upgrading from 1.2.4 or
+  older runs 1.2.5's migrations as well: read 1.2.5's Before upgrading first.
+- **No downtime, and nothing new is required.** No setting is added or changed.
+
+**Artifacts.**
+
+- **Artifacts open in apps signed in before 1.2.5.** 1.2.5 gave artifacts permissions of their own,
+  and an app's sign-in keeps the permissions it was first given through every refresh. So OpenBot
+  Desktop, the phone app and the CLI, signed in before 1.2.5, were refused every artifact, and the
+  card in the conversation and the Artifacts page said each new one "was deleted, or it isn't shared
+  with you any more". The server now lets such a sign-in open artifacts as it could open the Bots, a
+  read for a read and a change for a change, as it does for the other things that got permissions
+  of their own later, so they open with no new sign-in and no app update. A browser was never
+  affected.
+- **A refused sign-in no longer looks like a deleted artifact.** Only "not found" means an artifact
+  is gone or isn't the person's now. When a sign-in may not see artifacts, the card, the viewer and
+  the Artifacts page say "This sign-in can't see your artifacts. Sign in again." instead.
+
+**Your account.**
+
+- **Deleting your account on OpenBot Cloud finishes.** Since 1.2.4 deleted an account at once, a
+  deletion could stop part-way and answer that it couldn't finish (503) when the person's own
+  organization was the one made for them when they signed up for OpenBot Cloud, which OpenBot may
+  not close. Each try, and each pass of the server's backstop, stopped at the same step. That
+  organization now stays with its owner, OpenBot's side of it is deleted with the account, and the
+  deletion finishes. A deletion already stopped this way finishes on the person's next try, or on
+  the backstop's next pass without them. A failure that may pass, such as the sign-in service out of
+  reach, still stops the deletion to be finished later.
+- **Deleting your account while you're the only admin of a shared organization tells you first,
+  and deletes nothing.** On OpenBot Cloud an organization with other members can't lose its only
+  admin, and that was found out only at the last step, after most of the account was already
+  deleted, with a 503 on every try. When the person is the only admin of an organization that has
+  other members, including members who have never opened OpenBot, Settings now lists it before
+  they press anything ("You're its only admin: make someone else an admin."), and asking anyway is
+  refused at once ("You're the only admin of <organization>. Make someone else an admin, then try
+  again.") with nothing deleted. Once someone else is an admin there, the deletion goes ahead and
+  they keep the organization.
+
+**Conversations.**
+
+- **A long conversation opens at its newest message.** Opened again, it could show its history
+  partway up, with the scroll-to-end button showing, when its newest turn arrived a moment after
+  the rest: a read of its history a moment behind, or a turn asked from another device while it was
+  closed. That turn was taken for one just sent and lifted to the top of the view, its answer below
+  the fold. Only a message sent in the open conversation is lifted now, so a turn sent from another
+  device while the conversation is open here is followed to the end instead.
+- **A Bot's wait for a person stops when it can never be carried on.** When a Bot handed its
+  browser to a person and the conversation was then deleted, or the person left it, every server
+  asked about that wait on every pass, for ever, and logged `person-wait-not-carried-on` each time
+  (about 36 times a minute on OpenBot Cloud for three such waits). Such a wait is now given up,
+  with the reason kept, and cleared after a week. A wait that may still be carried on, such as one
+  whose conversation another server is busy with, waits 30 seconds before it is tried again,
+  doubling to 15 minutes, and is given up after about a day. The person sees the same as before:
+  once the conversation is free, the turn is carried on with the call answered as it would have
+  been.
+
+## 1.2.5
+
+**Before upgrading.**
+
+- **Migrations run at start: three, and all are expands.** The database moves from
+  `0203_work_items_announce_due`, where 1.2.4 left it, to `0206_artifacts_collab`. Each adds only
+  new, empty tables that no 1.2.4 server reads or writes, so the upgrade rolls its servers one by
+  one, with no downtime. Each waits at most 5 seconds for its locks and 60 seconds for a statement,
+  and gives up rather than hold reads behind a long transaction. Every new table keeps one
+  organization's rows to that organization.
+  - `0204_artifacts_store` adds `artifacts`: each artifact's title, kind, owner, audience and the
+    conversation it came from. Never its content, which lives in the artifact store (below).
+  - `0205_artifacts_share` adds who an artifact is shared with (people and teams, as viewer or
+    editor), invitations to people outside the organization (their one-time codes kept only as
+    hashes), requests for access, and each organization's artifact policy.
+  - `0206_artifacts_collab` adds comment threads and their comments, who has an artifact open, what
+    each person allowed a page artifact to use, and the small documents a page keeps.
+- **Artifacts need a versioned bucket of their own, and are off until you give them one.** Every
+  version of every artifact is kept as a version of one object in that bucket, never in the
+  database and never in the files bucket. The server reads `ARTIFACTS_STORE` (`s3`, `gcs` or
+  `azure`) and `ARTIFACTS_BUCKET`, with `ARTIFACTS_PREFIX`, `ARTIFACTS_REGION`,
+  `ARTIFACTS_ENDPOINT`, `ARTIFACTS_FORCE_PATH_STYLE` and `ARTIFACTS_AZURE_ACCOUNT_URL` beside them.
+  Credentials are the artifact store's own (`ARTIFACTS_ACCESS_KEY_ID` and
+  `ARTIFACTS_SECRET_ACCESS_KEY`, `ARTIFACTS_GOOGLE_APPLICATION_CREDENTIALS`,
+  `ARTIFACTS_AZURE_CONNECTION_STRING`), so the files store's keys never reach it; without them the
+  server uses its own identity. With neither `ARTIFACTS_STORE` nor `ARTIFACTS_BUCKET` set, the server
+  keeps no artifacts and the artifacts API says so (`ARTIFACTS_UNAVAILABLE`). As it starts, a server
+  given a store writes a probe object twice and checks that the bucket kept both versions and
+  refused a stale write; if not, it does not start, and says which bucket, which identity and what
+  to change. Leave no lifecycle rule that expires old versions on that bucket: they are people's
+  history.
+- **The artifacts host.** Share links, and every page an artifact draws, are served from a host of
+  their own (`ARTIFACTS_PUBLIC_HOST`), never the app's, so a page runs sandboxed on another origin
+  and can never reach the app's sign-in. Unset, there is no artifacts host and pages are not
+  framed. Behind Cloudflare, `ARTIFACTS_CLOUDFLARE_ZONE_ID` and `ARTIFACTS_CLOUDFLARE_API_TOKEN` (a
+  token allowed only Cache Purge on that zone) let the server purge a page from Cloudflare's cache
+  as soon as it stops being public; without them it purges nothing.
+- **Pages are compiled on the server.** A page artifact is built with OpenBot's design system before
+  it is shown, and the packages it names are installed from `https://registry.npmjs.org/`
+  (`ARTIFACTS_NPM_REGISTRY` names another registry), so the server needs to reach one.
+- **Compose.** `docker-compose.yml` adds `object-storage` (a MinIO build, pinned by digest) and
+  `object-storage-init`, which makes the `openbot-artifacts` bucket and switches versioning on at
+  every start. Both are on the `data` network only, with no published port; the server starts once
+  the bucket is ready. `ARTIFACTS_PORT` publishes the artifacts host on 127.0.0.1 alone, and a
+  single-user OpenBot refuses any artifacts host that isn't loopback. Set
+  `OBJECT_STORAGE_ACCESS_KEY` and `OBJECT_STORAGE_SECRET_KEY` for a stack you start by hand; OpenBot
+  Desktop makes its own for each installation.
+- **Kubernetes.** The `openbot` chart's new `artifacts` values are off by default and render nothing
+  until set: `artifacts.publicHost`, `artifacts.cloudflare` and `artifacts.objectStorage`, which
+  takes a bucket you already made and refuses one unless `versioning: enabled` says versioning is on.
+  With an ingress or an HTTPRoute, the artifacts host is routed to the server too; add it to your TLS
+  and DNS as you did the app's host. The chart README has a command per cloud to make the bucket and
+  turn versioning on.
+- **No downtime, and nothing new is required.** The upgrade rolls (`openbot.ai/requires-downtime`
+  stays `"false"`). Every new setting is optional; without them a deployment runs as 1.2.4 did, with
+  no artifacts.
+
+**Artifacts.**
+
+- **A Bot's work is kept, versioned and shareable.** When a Bot makes a document, a deck, a
+  dashboard, a sheet, a diagram or a page, it makes an artifact: a card in the conversation that
+  opens beside it, and a page of its own under Artifacts. Documents, decks, dashboards, sheets and
+  diagrams are drawn with OpenBot's own components; a page is built with OpenBot's design system,
+  and runs sandboxed. Every Bot gets the artifact tools, a Bot connected over AG-UI as much as one
+  OpenBot runs.
+- **Every version is kept.** Each save is a new version (v1, v2, v3). Step back through them,
+  compare two, and restore an older one, which adds a new version rather than losing any. A save
+  made on an older version than the current one is refused instead of overwriting someone else's.
+  Artifacts can be renamed, duplicated, pinned and deleted.
+- **Share it.** An artifact is seen by its owner alone, by everyone in the organization, or by anyone
+  with its link. Share it with people and teams as viewers or editors, invite someone outside the
+  organization by email with a one-time code, and take any of it back; a viewer who loses access is
+  closed at once. People without access can ask for it. Admins decide whether public links, outside
+  invitations and pages using connected apps are allowed, and how many days earlier versions are
+  kept (for good unless they set it; the latest version is always kept). Turning public links or
+  outside invitations off closes the ones already given.
+- **Download it as a real file.** A document as PDF, Word or Markdown; a deck as PowerPoint, PDF or
+  pictures; a dashboard as PDF or a picture; a sheet as Excel or CSV; a diagram as SVG, a picture or
+  PDF; a page as one HTML file, PDF or a picture.
+- **Comment on it, and hand a comment to a Bot.** Comment threads sit on a version, on a stretch of
+  text or on one part of a page. Send to Bot hands a thread to a Bot, which answers for the person
+  who sent it, with their access, and may resolve it. Who has an artifact open shows as their
+  pictures, which an admin can turn off. Someone on a public link or an outside invitation sees the
+  artifact alone, never its comments or who else is there.
+- **Pages that do more ask first.** A page artifact can keep data, ask the model, use the viewer's
+  connected apps and know who is viewing, each only after that person says yes.
+- **On OpenBot Desktop** artifacts are kept in a versioned store on the computer and served on
+  their own port. There are no public links or outside invitations there, because a computer has no
+  address anybody else can open.
+- **Moving to OpenBot Cloud carries artifacts,** each with every version and the files it uses.
+
+**Security.**
+
+- **The web app turns on Trusted Types** (`require-trusted-types-for 'script'`), so the browser
+  refuses to put script into the page except through OpenBot's own policies.
+
+## 1.2.4
+
+**Before upgrading.**
+
 - **Migrations run at start: six, and all are expands.** The database moves from
   `0197_windows_computers`, where 1.2.3 left it, to `0203_work_items_announce_due`. A 1.2.3 server
   works against the new schema, so the upgrade rolls its servers one by one, with no downtime. None

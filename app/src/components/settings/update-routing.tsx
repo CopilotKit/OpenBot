@@ -1,6 +1,6 @@
-import { IconInbox, IconRoute } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
+import { IconInbox, IconRoute } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -12,7 +12,6 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -119,11 +118,7 @@ export function UpdateRoutingSection() {
   return (
     <PageSection
       // Said only above the switches: above the empty state it would point at nothing to choose.
-      description={
-        choosing
-          ? "Choose where to receive each type of update when you’re away. All updates remain available in the web app."
-          : undefined
-      }
+      description={choosing ? "Every update also stays in OpenBot." : undefined}
       title="Where updates go"
     >
       {routing.isPending || transports.isPending ? null : routing.error ? (
@@ -169,16 +164,13 @@ export function UpdateRoutingSection() {
               <Fragment key={kind}>
                 {index > 0 ? <Separator /> : null}
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <IconRoute />
-                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle>{KIND_LABEL[kind].title}</ItemTitle>
                     <ItemDescription>
                       {KIND_LABEL[kind].description}
                     </ItemDescription>
                   </ItemContent>
-                  <ItemFooter className="flex-wrap justify-start gap-x-6 gap-y-3 pl-8">
+                  <ItemFooter className="flex-wrap justify-start gap-x-6 gap-y-3">
                     {shown.map((transport) => (
                       <div
                         className="flex items-center gap-2 text-sm"
@@ -264,7 +256,7 @@ export function AppRequestRoutingSection() {
     <PageSection
       description={
         channels.length > 0
-          ? "As an admin, choose where you hear that someone asked for access to an app. Every request also waits in Admin, under Apps."
+          ? "Every request for an app also waits in Admin, under Apps."
           : undefined
       }
       title="Requests for apps"
@@ -303,14 +295,11 @@ export function AppRequestRoutingSection() {
       ) : (
         <PageRows>
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconInbox />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>{APP_REQUESTS_ROW.title}</ItemTitle>
               <ItemDescription>{APP_REQUESTS_ROW.description}</ItemDescription>
             </ItemContent>
-            <ItemFooter className="flex-wrap justify-start gap-x-6 gap-y-3 pl-8">
+            <ItemFooter className="flex-wrap justify-start gap-x-6 gap-y-3">
               {channels.map((channel) => (
                 <div
                   className="flex items-center gap-2 text-sm"

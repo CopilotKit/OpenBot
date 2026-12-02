@@ -1,0 +1,741 @@
+// Included by connected_ipc_tests.rs: the window signed in at OpenBot's own origin with OpenBot's own
+// session cookie (`connected::window`), through the shell's own commands, its window rules and its
+// sign-out. The library's tests run the sign-in itself against the full OpenBot stand-in; here a
+// small one answers what the shell asks, and a test browser plays the person's.
+
+/// The session cookie the stand-in's window holds once it signed in.
+const WINDOW_SESSION: (&str, &str) = ("__Secure-better-auth.session_token", "obs_window.sig");
+
+/// What the window stand-in saw: each request's method, path, `Cookie` and `Origin`.
+#[derive(Clone, Debug)]
+struct WindowSeen {
+    method: String,
+    path: String,
+    cookie: Option<String>,
+    origin: Option<String>,
+}
+
+struct WindowStand {
+    /// Whether its metadata names the window sign-in (an OpenBot from 1.2.8), or not (before).
+    window: bool,
+    /// Off the network: every connection is closed unanswered.
+    offline: bool,
+    seen: Vec<WindowSeen>,
+    issued: usize,
+}
+
+impl WindowStand {
+    fn new(window: bool) -> Arc<Mutex<WindowStand>> {
+        Arc::new(Mutex::new(WindowStand {
+            window,
+            offline: false,
+            seen: Vec::new(),
+            issued: 0,
+        }))
+    }
+}
+
+/// An OpenBot stand-in on 127.0.0.1: the two public questions (with or without the window's
+/// sign-in), the window sign-in sending the browser back with a code, Better Auth's sign-out, the
+/// token endpoint for a sign-in of the app's own, and the person's organizations and email to the
+/// window's session cookie only.
+fn window_stand_in(stand: Arc<Mutex<WindowStand>>) -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let home = address.clone();
+    std::thread::spawn(move || {
+        use std::io::{BufRead, BufReader, Read, Write};
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            if stand.lock().unwrap().offline {
+                drop(stream);
+                continue;
+            }
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut first = String::new();
+            if reader.read_line(&mut first).is_err() {
+                continue;
+            }
+            let (mut length, mut cookie, mut origin) = (0, None, None);
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|read| read > 2) {
+                let (name, value) = line.split_once(':').unwrap_or(("", ""));
+                let value = value.trim().to_owned();
+                match name.to_ascii_lowercase().as_str() {
+                    "content-length" => length = value.parse().unwrap_or(0),
+                    "cookie" => cookie = Some(value),
+                    "origin" => origin = Some(value),
+                    _ => {}
+                }
+                line.clear();
+            }
+            let mut body = vec![0; length];
+            let _ = reader.read_exact(&mut body);
+            let mut parts = first.split_whitespace();
+            let method = parts.next().unwrap_or("GET").to_owned();
+            let target = parts.next().unwrap_or("/").to_owned();
+            let url = reqwest::Url::parse(&format!("{home}{target}")).unwrap();
+            let path = url.path().to_owned();
+            let signed_in = cookie.as_deref().is_some_and(|cookie| {
+                cookie.contains(&format!("{}={}", WINDOW_SESSION.0, WINDOW_SESSION.1))
+            });
+            let (status, location, body) = {
+                let mut stand = stand.lock().unwrap();
+                stand.seen.push(WindowSeen {
+                    method: method.clone(),
+                    path: path.clone(),
+                    cookie: cookie.clone(),
+                    origin: origin.clone(),
+                });
+                match (method.as_str(), path.as_str()) {
+                    ("GET", "/api/v2/organizations/default/deployment") => {
+                        (200, None, r#"{"edition":"team","localEvaluation":false}"#.to_owned())
+                    }
+                    ("GET", "/.well-known/oauth-authorization-server/api/auth") => {
+                        let mut metadata = serde_json::json!({
+                            "authorization_endpoint": format!("{home}/api/auth/oauth2/authorize"),
+                            "token_endpoint": format!("{home}/api/auth/oauth2/token"),
+                            "scopes_supported": ["openid", "offline_access", "openbot"],
+                            "code_challenge_methods_supported": ["S256"],
+                        });
+                        if stand.window {
+                            metadata["openbot_window_sign_in_endpoint"] =
+                                format!("{home}/api/auth/window/sign-in").into();
+                            metadata["openbot_window_origin"] = home.clone().into();
+                        }
+                        (200, None, metadata.to_string())
+                    }
+                    ("GET", "/api/auth/window/sign-in") => {
+                        let asked: std::collections::HashMap<_, _> =
+                            url.query_pairs().into_owned().collect();
+                        let mut back = reqwest::Url::parse(&asked["redirect_uri"]).unwrap();
+                        back.query_pairs_mut()
+                            .append_pair("code", "window-code")
+                            .append_pair("state", &asked["state"]);
+                        (302, Some(back.to_string()), String::new())
+                    }
+                    ("POST", "/api/auth/sign-out") => (200, None, r#"{"success":true}"#.into()),
+                    ("POST", "/api/auth/oauth2/token") => {
+                        stand.issued += 1;
+                        let n = stand.issued;
+                        (
+                            200,
+                            None,
+                            format!(
+                                r#"{{"access_token":"oba_{n}{}","refresh_token":"obr_{n}{}","expires_in":3600}}"#,
+                                "a".repeat(32),
+                                "r".repeat(32)
+                            ),
+                        )
+                    }
+                    ("POST", "/api/auth/oauth2/revoke") => (200, None, "{}".into()),
+                    ("GET", "/api/copilotkit/info") => (200, None, r#"{"id":"p"}"#.into()),
+                    ("GET", "/api/v2/people/me/organizations") if signed_in => (
+                        200,
+                        None,
+                        r#"{"organizations":[{"id":"org_ada","name":"Ada's","personal":true}]}"#
+                            .into(),
+                    ),
+                    ("GET", "/api/v2/organizations/org_ada/people/me") if signed_in => (
+                        200,
+                        None,
+                        r#"{"person":{"email":"ada@example.com"}}"#.into(),
+                    ),
+                    _ => (401, None, r#"{"error":"unauthorized"}"#.into()),
+                }
+            };
+            let location = location
+                .map(|to| format!("location: {to}\r\n"))
+                .unwrap_or_default();
+            let _ = stream.write_all(
+                format!(
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\n{location}\
+                     content-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            );
+        }
+    });
+    address
+}
+
+/// The person's browser: it opens what the app hands it, approves, and follows the redirect back
+/// to the app's listener. Every address it was handed, in order.
+fn approving_browser() -> (desktop_connected::UsingBrowser, Arc<Mutex<Vec<String>>>) {
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let noting = opened.clone();
+    let using = desktop_connected::use_browser_for_test(move |address: &str| {
+        noting.lock().unwrap().push(address.to_owned());
+        let address = address.to_owned();
+        std::thread::spawn(move || {
+            let client = reqwest::blocking::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_secs(10))
+                .build()
+                .unwrap();
+            let Ok(answered) = client.get(&address).send() else {
+                return;
+            };
+            if let Some(back) = answered.headers().get("location") {
+                let _ = client.get(back.to_str().unwrap()).send();
+            }
+        });
+        Ok(())
+    });
+    (using, opened)
+}
+
+/// The shell with the page's real sign-in commands, under the ACL that guards them.
+fn window_shell() -> Connected {
+    Connected::with_page_plugin(
+        tauri::plugin::Builder::<tauri::test::MockRuntime>::new(desktop_page::PLUGIN)
+            .invoke_handler(tauri::generate_handler![
+                desktop_page::sign_in_with_browser,
+                desktop_page::window_sign_in_failed,
+                desktop_page::open_in_browser,
+                desktop_page::sign_out,
+                desktop_page::sign_in_refused
+            ])
+            .build(),
+    )
+}
+
+/// The fragment of the window's address, as the page reads it.
+fn fragment_of(url: &tauri::Url) -> std::collections::HashMap<String, String> {
+    reqwest::Url::parse(&format!("form:/?{}", url.fragment().unwrap_or("")))
+        .unwrap()
+        .query_pairs()
+        .into_owned()
+        .collect()
+}
+
+/**
+Connect, to an OpenBot that signs the window in itself: the browser goes to its window sign-in,
+comes back with a code, and the window goes to that OpenBot's own origin, to the page that trades
+the code (and its verifier, in the fragment) for the session cookie, then home. No relay, and no
+token of this app's in the credential store. The choice says so. That exact origin's pages are
+OpenBot's own, with the page's commands, and a page anywhere else gets none of them.
+
+This app's own calls (About's "signed in as") carry the window's cookie and its `Origin`.
+*/
+#[test]
+fn connect_signs_the_window_in_at_openbots_own_origin_and_trusts_exactly_that_origin() {
+    let stand = WindowStand::new(true);
+    let address = window_stand_in(stand.clone());
+    let shell = window_shell();
+    let jar = desktop_connected::use_jar_for_test(shell.handle());
+    let (_browser, opened) = approving_browser();
+
+    shell
+        .ask_with(SETUP, "connect_to_openbot", serde_json::json!({ "address": address }))
+        .expect("connected");
+
+    let opened = opened.lock().unwrap().clone();
+    assert_eq!(opened.len(), 1, "{opened:?}");
+    assert!(
+        opened[0].starts_with(&format!("{address}/api/auth/window/sign-in?")),
+        "{}",
+        opened[0]
+    );
+    let at = shell.window.url().unwrap();
+    assert_eq!(at.origin().ascii_serialization(), address);
+    assert_eq!(at.path(), "/desktop/signed-in");
+    assert_eq!(at.query(), None, "nothing secret in a part a server sees");
+    let fragment = fragment_of(&at);
+    assert_eq!(fragment["code"], "window-code");
+    assert_eq!(fragment["next"], "/");
+    let asked = reqwest::Url::parse(&opened[0]).unwrap();
+    let asked: std::collections::HashMap<_, _> = asked.query_pairs().into_owned().collect();
+    // S256 (RFC 7636): the base64url of the verifier's SHA-256, unpadded.
+    let challenge = {
+        use base64::Engine;
+        use sha2::Digest;
+        base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(sha2::Sha256::digest(fragment["code_verifier"].as_bytes()))
+    };
+    assert_eq!(asked["code_challenge"], challenge);
+    assert_eq!(asked["code_challenge_method"], "S256");
+
+    // No relay, no token of this app's, and the choice is the window's.
+    assert_eq!(desktop_connected::relay_origin(shell.handle()), None);
+    assert_eq!(
+        desktop_connected::window_origin(shell.handle()).as_deref(),
+        Some(address.as_str())
+    );
+    assert_eq!(shell.store.get(&address).unwrap(), None);
+    let file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(shell.config.join(choice::FILE)).unwrap()).unwrap();
+    assert_eq!(
+        file,
+        serde_json::json!({ "mode": "connected", "address": address, "window": address })
+    );
+    assert_eq!(shell.ask(SETUP, "connection").unwrap()["signedIn"], true);
+
+    // That origin is OpenBot's page, with the page's commands; nothing else is.
+    let page = format!("{address}/settings");
+    assert!(desktop_connected::is_relay_page(
+        shell.handle(),
+        &page.parse().unwrap()
+    ));
+    assert_eq!(
+        desktop_connected::leaves_for_browser(shell.handle(), &page.parse().unwrap()),
+        Some(false)
+    );
+    assert_eq!(
+        desktop_connected::leaves_for_browser(
+            shell.handle(),
+            &"https://elsewhere.example/".parse().unwrap()
+        ),
+        Some(true)
+    );
+    for elsewhere in [
+        "https://evil.example/",
+        "http://127.0.0.1:1/",
+        "https://openbot.example.com/",
+    ] {
+        assert!(
+            shell
+                .ask_with(
+                    elsewhere,
+                    "plugin:openbot-desktop|window_sign_in_failed",
+                    serde_json::json!({ "reason": "refused" })
+                )
+                .is_err(),
+            "{elsewhere} reached the page's commands"
+        );
+    }
+
+    // About: once the window holds its session, OpenBot is asked with its cookie and Origin.
+    jar.lock().unwrap().push((
+        WINDOW_SESSION.0.to_owned(),
+        WINDOW_SESSION.1.to_owned(),
+    ));
+    shell.ask(SETUP, "show_connected").expect("shown again");
+    wait_until("About learned the account", || {
+        desktop_connected::signed_in_as(shell.handle()).as_deref() == Some("ada@example.com")
+    });
+    let asked = stand
+        .lock()
+        .unwrap()
+        .seen
+        .iter()
+        .find(|seen| seen.path == "/api/v2/people/me/organizations" && seen.cookie.is_some())
+        .cloned()
+        .expect("asked with the cookie");
+    assert_eq!(
+        asked.cookie.as_deref(),
+        Some(format!("{}={}", WINDOW_SESSION.0, WINDOW_SESSION.1).as_str())
+    );
+    assert_eq!(asked.origin.as_deref(), Some(address.as_str()));
+    // A 1Password fill works with the same OpenBot, signed in the same way: the window's cookie.
+    assert!(matches!(
+        desktop_onepassword::OpenBot::now(shell.handle()),
+        desktop_onepassword::OpenBot::Connected {
+            signed_in: desktop_connected::SignedInNow::Window(_),
+            ..
+        }
+    ));
+}
+
+/**
+Signing out with the window signed in at OpenBot's own origin. From the page: it has already signed
+out at OpenBot (Better Auth's sign-out), so the desktop asks OpenBot nothing, deletes every cookie
+the window holds there, and shows setup. From the menu (or Change, or Use this computer): the
+desktop signs the session out at OpenBot itself, with the window's cookie and Origin, then the same.
+*/
+#[test]
+fn signing_out_deletes_the_windows_cookies_and_the_menu_also_ends_the_session_at_openbot() {
+    let stand = WindowStand::new(true);
+    let address = window_stand_in(stand.clone());
+    let shell = window_shell();
+    let jar = desktop_connected::use_jar_for_test(shell.handle());
+    let (_browser, _opened) = approving_browser();
+    let sign_in = || {
+        shell
+            .ask_with(SETUP, "connect_to_openbot", serde_json::json!({ "address": address }))
+            .expect("connected");
+        jar.lock().unwrap().extend([
+            (WINDOW_SESSION.0.to_owned(), WINDOW_SESSION.1.to_owned()),
+            ("theme".to_owned(), "dark".to_owned()),
+        ]);
+    };
+    let sign_outs = || {
+        stand
+            .lock()
+            .unwrap()
+            .seen
+            .iter()
+            .filter(|seen| seen.path == "/api/auth/sign-out")
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+
+    sign_in();
+    let before = sign_outs().len();
+    shell
+        .ask(&format!("{address}/settings"), "plugin:openbot-desktop|sign_out")
+        .expect("signed out");
+    assert!(jar.lock().unwrap().is_empty(), "the window's cookies are gone");
+    assert_eq!(sign_outs().len(), before, "the page signed out at OpenBot itself");
+    assert_eq!(shell.window.url().unwrap().as_str(), SETUP);
+    assert_eq!(desktop_connected::window_origin(shell.handle()), None);
+    let kept = choice::read(&shell.config);
+    assert_eq!(kept.connected_to(), Some(address.as_str()));
+    assert_eq!(kept.window, None);
+    assert_eq!(shell.ask(SETUP, "connection").unwrap()["signedIn"], false);
+    // No longer OpenBot's page there, as the window's rules read it.
+    assert!(!desktop_connected::is_relay_page(
+        shell.handle(),
+        &format!("{address}/settings").parse().unwrap()
+    ));
+
+    // The menu's Sign Out: OpenBot asked to end the session, with the cookie and the Origin.
+    sign_in();
+    let before = sign_outs().len();
+    desktop_connected::sign_out_now(shell.handle());
+    let asked = sign_outs();
+    assert_eq!(asked.len(), before + 1);
+    let asked = asked.last().unwrap();
+    assert_eq!(asked.method, "POST");
+    assert!(asked
+        .cookie
+        .as_deref()
+        .is_some_and(|cookie| cookie.contains(WINDOW_SESSION.1)));
+    assert_eq!(asked.origin.as_deref(), Some(address.as_str()));
+    assert!(jar.lock().unwrap().is_empty());
+    assert_eq!(choice::read(&shell.config).window, None);
+}
+
+/**
+OpenBot's page at `/desktop/signed-in` couldn't trade the code: the code was past its time or used
+(`invalid_code`), OpenBot refused it, or nothing answered. The window's sign-in is let go, and the
+setup window comes back at that address saying which, with Sign in again.
+*/
+#[test]
+fn a_code_the_page_could_not_trade_puts_setup_back_saying_why() {
+    for (reason, kind, said) in [
+        (
+            "invalid_code",
+            "sign-in-expired",
+            "Your sign-in at {host} didn't go through. Sign in again to keep going.",
+        ),
+        (
+            "refused",
+            "sign-in-failed",
+            "OpenBot couldn't sign you in at {host}. Try again, or ask whoever runs your OpenBot.",
+        ),
+        (
+            "unreachable",
+            "unreachable",
+            "OpenBot couldn't reach {host}. Check the address and your network, then try again.",
+        ),
+    ] {
+        let stand = WindowStand::new(true);
+        let address = window_stand_in(stand);
+        let host = openbot_desktop_lib::connected::host_of(&address);
+        let shell = window_shell();
+        let (_browser, _opened) = approving_browser();
+        shell
+            .ask_with(SETUP, "connect_to_openbot", serde_json::json!({ "address": address }))
+            .expect("connected");
+
+        shell
+            .ask_with(
+                &format!("{address}/desktop/signed-in"),
+                "plugin:openbot-desktop|window_sign_in_failed",
+                serde_json::json!({ "reason": reason }),
+            )
+            .unwrap_or_else(|error| panic!("{reason}: {error}"));
+
+        assert_eq!(shell.window.url().unwrap().as_str(), SETUP, "{reason}");
+        assert_eq!(choice::read(&shell.config).window, None, "{reason}");
+        assert_eq!(
+            choice::read(&shell.config).connected_to(),
+            Some(address.as_str())
+        );
+        assert_eq!(
+            shell.ask(SETUP, "take_connection_notice"),
+            Ok(serde_json::json!({ "kind": kind, "message": said.replace("{host}", &host) })),
+            "{reason}"
+        );
+        assert_eq!(shell.ask(SETUP, "connection").unwrap()["signedIn"], false);
+    }
+    // A reason the desktop doesn't know is refused as it arrives, and changes nothing.
+    let address = window_stand_in(WindowStand::new(true));
+    let shell = window_shell();
+    let (_browser, _opened) = approving_browser();
+    shell
+        .ask_with(SETUP, "connect_to_openbot", serde_json::json!({ "address": address }))
+        .expect("connected");
+    assert!(shell
+        .ask_with(
+            &format!("{address}/desktop/signed-in"),
+            "plugin:openbot-desktop|window_sign_in_failed",
+            serde_json::json!({ "reason": "something-else" })
+        )
+        .is_err());
+    assert_eq!(
+        choice::read(&shell.config).window_origin(),
+        Some(address.as_str())
+    );
+}
+
+/**
+OpenBot's sign-in screen in the window asks the desktop to sign in (`sign_in_with_browser`), to
+come back to the page it was on. The browser signs in, and the window goes to OpenBot's page that
+trades the code, then to that page. A `next` that could leave OpenBot's origin is refused before
+the browser opens.
+*/
+#[test]
+fn the_pages_sign_in_goes_through_the_browser_and_back_to_the_page_it_was_on() {
+    let stand = WindowStand::new(true);
+    let address = window_stand_in(stand);
+    let shell = window_shell();
+    let (_browser, opened) = approving_browser();
+    shell
+        .ask_with(SETUP, "connect_to_openbot", serde_json::json!({ "address": address }))
+        .expect("connected");
+    let page = format!("{address}/c/abc");
+
+    for next in ["//evil.example/", "https://evil.example/", "settings"] {
+        let refused = shell
+            .ask_with(
+                &page,
+                "plugin:openbot-desktop|sign_in_with_browser",
+                serde_json::json!({ "next": next }),
+            )
+            .expect_err(next);
+        assert!(refused.is_string(), "{refused}");
+    }
+    assert_eq!(opened.lock().unwrap().len(), 1, "no browser for those");
+
+    shell
+        .ask_with(
+            &page,
+            "plugin:openbot-desktop|sign_in_with_browser",
+            serde_json::json!({ "next": "/c/abc?tab=files" }),
+        )
+        .expect("signed in");
+    assert_eq!(opened.lock().unwrap().len(), 2);
+    let at = shell.window.url().unwrap();
+    assert_eq!(at.path(), "/desktop/signed-in");
+    assert_eq!(fragment_of(&at)["next"], "/c/abc?tab=files");
+    // With none: home.
+    shell
+        .ask(&page, "plugin:openbot-desktop|sign_in_with_browser")
+        .expect("signed in");
+    assert_eq!(fragment_of(&shell.window.url().unwrap())["next"], "/");
+}
+
+/**
+OpenBot's page at the window's own origin opens one of its own addresses in the person's browser
+(`open_in_browser`): a hosted sign-in renewal, which can't happen inside the window. Only an address
+on exactly that origin, asked from a page there. Another host, another port, a name and password,
+another scheme, the relay's page, and a window with no OpenBot at its own origin are all refused,
+and the browser is never opened for them.
+*/
+#[test]
+fn the_window_page_opens_only_its_own_origins_addresses_in_the_browser() {
+    let stand = WindowStand::new(true);
+    let address = window_stand_in(stand);
+    let shell = window_shell();
+    let (_browser, opened) = approving_browser();
+    let open = |from: &str, url: &str| {
+        shell.ask_with(
+            from,
+            "plugin:openbot-desktop|open_in_browser",
+            serde_json::json!({ "url": url }),
+        )
+    };
+    let renewal = format!("{address}/api/auth/hosted/sign-in?returnTo=%2Fsettings%3Fopenbot-renewed%3D1");
+
+    // No window signed in at OpenBot's own origin: nothing, from anywhere.
+    assert!(open(SETUP, &renewal).is_err());
+
+    shell
+        .ask_with(SETUP, "connect_to_openbot", serde_json::json!({ "address": address }))
+        .expect("connected");
+    let page = format!("{address}/settings");
+    let sign_ins = opened.lock().unwrap().len();
+
+    open(&page, &renewal).expect("its own address");
+    assert_eq!(opened.lock().unwrap().last(), Some(&renewal));
+    assert_eq!(opened.lock().unwrap().len(), sign_ins + 1);
+
+    let port = reqwest::Url::parse(&address).unwrap().port().unwrap();
+    for elsewhere in [
+        "https://evil.example/api/auth/hosted/sign-in".to_owned(),
+        format!("http://127.0.0.1:{}/api/auth/hosted/sign-in", port + 1),
+        format!("http://localhost:{port}/api/auth/hosted/sign-in"),
+        format!("http://user:pass@127.0.0.1:{port}/"),
+        "javascript:alert(1)".to_owned(),
+        "file:///etc/hosts".to_owned(),
+        "not an address".to_owned(),
+    ] {
+        let refused = open(&page, &elsewhere).expect_err(&elsewhere);
+        assert_eq!(
+            refused,
+            "OpenBot can only open its own pages in your browser.",
+            "{elsewhere}"
+        );
+    }
+    assert_eq!(opened.lock().unwrap().len(), sign_ins + 1, "opened another host");
+
+    // A page anywhere else may not ask, the setup window included (the ACL refuses it).
+    assert!(open(SETUP, &renewal).is_err());
+    assert!(open("https://evil.example/", &renewal).is_err());
+    // Nor the relay's page, though it holds the page's other commands.
+    desktop_connected::showing_for_test(shell.handle(), RELAY);
+    shell
+        .window
+        .navigate(format!("{RELAY}/settings").parse().unwrap())
+        .unwrap();
+    assert!(open(&format!("{RELAY}/settings"), &renewal).is_err());
+    assert_eq!(opened.lock().unwrap().len(), sign_ins + 1);
+}
+
+/**
+At launch, signed in at the window's origin: that OpenBot is asked first. Offline, or not
+answering, the sign-in is kept and setup says it is reconnecting (`unreachable`), and the window
+never loads a page it can't reach. Back online, the window goes straight to that origin, home.
+*/
+#[test]
+fn a_launch_offline_reconnects_and_never_loads_a_page_it_cannot_reach() {
+    let stand = WindowStand::new(true);
+    let address = window_stand_in(stand.clone());
+    let shell = window_shell();
+    choice::write(
+        &shell.config,
+        &choice::window_signed_in_at(&address, &address),
+    )
+    .unwrap();
+    assert_eq!(shell.ask(SETUP, "connection").unwrap()["signedIn"], true);
+
+    stand.lock().unwrap().offline = true;
+    let before = shell.window.url().unwrap();
+    let problem = shell.ask(SETUP, "show_connected").expect_err("offline");
+    assert_eq!(problem["kind"], "unreachable", "{problem}");
+    assert_eq!(shell.window.url().unwrap(), before, "the window went nowhere");
+    assert_eq!(desktop_connected::window_origin(shell.handle()), None);
+    assert_eq!(
+        choice::read(&shell.config).window_origin(),
+        Some(address.as_str())
+    );
+
+    stand.lock().unwrap().offline = false;
+    shell.ask(SETUP, "show_connected").expect("back online");
+    assert_eq!(
+        shell.window.url().unwrap().as_str(),
+        format!("{address}/")
+    );
+}
+
+/**
+The window loaded a page at OpenBot's origin and nothing answered from it, the webview's own error
+page: OpenBot out of reach puts setup back, which reconnects. A page that answers (it reports its
+appearance as it draws) is left where it is.
+*/
+#[test]
+fn a_page_load_that_never_shows_a_page_goes_back_to_reconnecting() {
+    let stand = WindowStand::new(true);
+    let address = window_stand_in(stand.clone());
+    let shell = window_shell();
+    choice::write(
+        &shell.config,
+        &choice::window_signed_in_at(&address, &address),
+    )
+    .unwrap();
+    shell.ask(SETUP, "show_connected").expect("shown");
+    let home: tauri::Url = format!("{address}/").parse().unwrap();
+
+    // A page that answers: kept.
+    desktop_connected::watch_window_load(shell.handle(), &home, false);
+    desktop_connected::watch_window_load(shell.handle(), &home, true);
+    desktop_connected::page_alive(shell.handle(), &home);
+    std::thread::sleep(Duration::from_millis(800));
+    assert_eq!(shell.window.url().unwrap(), home);
+
+    // Offline, and the next load never shows a page.
+    stand.lock().unwrap().offline = true;
+    desktop_connected::watch_window_load(shell.handle(), &home, false);
+    desktop_connected::watch_window_load(shell.handle(), &home, true);
+    wait_until("setup came back to reconnect", || {
+        shell.window.url().unwrap().as_str() == SETUP
+    });
+    // Still signed in: setup reconnects by itself.
+    assert_eq!(
+        choice::read(&shell.config).window_origin(),
+        Some(address.as_str())
+    );
+}
+
+/**
+OpenBot from before 1.2.8 publishes no window sign-in: Connect signs in as it always has, the
+browser sent to its authorization endpoint for a sign-in of this app's own. And a person signed in
+that way stays on it when their OpenBot starts signing windows in, until they next sign in: the
+relay shows it, with no forced sign-out. Their next sign-in is the window's, and the sign-in of
+this app's own is let go.
+*/
+#[test]
+fn an_older_openbot_and_a_sign_in_from_before_go_on_through_the_relay() {
+    let stand = WindowStand::new(false);
+    let address = window_stand_in(stand.clone());
+    let shell = window_shell();
+    let (_browser, opened) = {
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let noting = opened.clone();
+        (
+            desktop_connected::use_browser_for_test(move |address: &str| {
+                noting.lock().unwrap().push(address.to_owned());
+                // The person never comes back: the test cancels.
+                Ok(())
+            }),
+            opened,
+        )
+    };
+    let connecting = {
+        let app = shell.handle().clone();
+        let address = address.clone();
+        std::thread::spawn(move || {
+            tauri::async_runtime::block_on(desktop_connected::connect_to_openbot(
+                app, address, None, None,
+            ))
+        })
+    };
+    wait_until("the browser opened", || !opened.lock().unwrap().is_empty());
+    desktop_connected::cancel_sign_in(shell.handle());
+    let _ = connecting.join();
+    let sent = opened.lock().unwrap()[0].clone();
+    assert!(
+        sent.starts_with(&format!("{address}/api/auth/oauth2/authorize?")),
+        "{sent}"
+    );
+
+    // Signed in through the relay before; OpenBot now signs windows in. The launch keeps the relay.
+    stand.lock().unwrap().window = true;
+    shell.choose(choice::Mode::Connected, &address, None);
+    shell.store.set(&address, &format!("obr_before{}", "b".repeat(32))).unwrap();
+    shell.ask(SETUP, "show_connected").expect("shown through the relay");
+    assert!(desktop_connected::relay_origin(shell.handle()).is_some());
+    assert_eq!(desktop_connected::window_origin(shell.handle()), None);
+    assert!(shell.store.get(&address).unwrap().is_some());
+    assert_eq!(choice::read(&shell.config).window, None);
+    drop(_browser);
+
+    // The next sign-in is the window's, and the sign-in of this app's own is let go.
+    let (_approving, _) = approving_browser();
+    shell
+        .ask_with(SETUP, "connect_to_openbot", serde_json::json!({ "address": address }))
+        .expect("connected");
+    assert_eq!(desktop_connected::relay_origin(shell.handle()), None);
+    assert_eq!(
+        desktop_connected::window_origin(shell.handle()).as_deref(),
+        Some(address.as_str())
+    );
+    assert_eq!(shell.store.get(&address).unwrap(), None);
+    assert_eq!(
+        choice::read(&shell.config).window_origin(),
+        Some(address.as_str())
+    );
+}

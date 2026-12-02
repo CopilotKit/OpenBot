@@ -59,6 +59,9 @@ export default defineConfig({
               },
             },
           },
+          // An artifact's asset is bytes too, and so is an artifact export's file.
+          downloadArtifactAsset: { mock: { data: new Blob([]) } },
+          downloadArtifactExport: { mock: { data: new Blob([]) } },
         },
       },
     },

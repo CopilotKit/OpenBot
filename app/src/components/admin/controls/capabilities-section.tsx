@@ -1,13 +1,8 @@
-import {
-  IconChevronRight,
-  IconSparkles,
-  IconToggleRight,
-  IconUsersGroup,
-} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
+import { IconChevronRight } from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,7 +18,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
@@ -44,7 +38,7 @@ import type {
   CapabilitySetting,
   EnterpriseOverview,
 } from "@/lib/enterprise/queries";
-import { loadFailure, failureSaid } from "@/lib/load-failure";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { MISSING_TEAM } from "@/lib/teams/names";
 import { teamListQueryOptions } from "@/lib/teams/queries";
 import { queryClient } from "@/query-client";
@@ -87,9 +81,6 @@ export function CapabilitiesSection() {
                 return (
                   <div key={capability.capability}>
                     <Item size="sm">
-                      <ItemMedia variant="icon">
-                        <IconToggleRight />
-                      </ItemMedia>
                       <ItemContent>
                         <ItemTitle>{capability.title}</ItemTitle>
                         <ItemDescription>
@@ -134,9 +125,6 @@ export function CapabilitiesSection() {
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconUsersGroup />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Role and team overrides</ItemTitle>
                   <ItemDescription>
@@ -154,9 +142,6 @@ export function CapabilitiesSection() {
                 render={<Link to="/admin/permissions/describe" />}
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconSparkles />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Describe it in words</ItemTitle>
                   <ItemDescription>

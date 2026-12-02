@@ -31,7 +31,7 @@ pub fn is_secret(key: &str) -> bool {
 }
 
 /// Every credential by name: what `is_secret` answers from, and what Restart reads back.
-pub const SECRETS: [&str; 16] = [
+pub const SECRETS: [&str; 18] = [
     // Somebody's own credentials, pasted or signed in for.
     "INTELLIGENCE_API_KEY",
     "CPK_INTELLIGENCE_API_KEY",
@@ -51,6 +51,10 @@ pub const SECRETS: [&str; 16] = [
     "WORKER_SHARED_SECRET",
     "KEY_ENCRYPTION_KEY",
     crate::install_token::NAME,
+    // The artifacts store's root credentials: handed to Compose by Start and by Restart alike, so
+    // the server a Restart makes again signs in to the store with the key the store has.
+    crate::env::OBJECT_STORAGE_ACCESS_KEY,
+    crate::env::OBJECT_STORAGE_SECRET_KEY,
     crate::saved_intent::COMPATIBLE_CREDENTIAL,
 ];
 

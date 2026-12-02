@@ -598,8 +598,19 @@ def _text(content) -> str:
     return ""
 
 
-def bind_tools(model):
+def bind_tools(model, cache: bool = False):
+    """The model with the run's tools; with `cache`, marked for Anthropic's prompt cache.
+
+    Marked, the tools go in Anthropic's own shape with the last one ending the cached tools, and the
+    request carries the top-level mark for the conversation (prompt_cache.py).
+    """
     tools = current_tools().tools
+    if cache:
+        from .prompt_cache import EPHEMERAL, cached_tools
+
+        if not tools:
+            return model.bind(cache_control=dict(EPHEMERAL))
+        return model.bind_tools(cached_tools(tools), cache_control=dict(EPHEMERAL))
     if not tools:
         return model
     return model.bind_tools(

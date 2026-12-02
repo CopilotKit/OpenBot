@@ -1,16 +1,7 @@
-import {
-  IconAppWindow,
-  IconBrandWindows,
-  IconChevronRight,
-  IconDeviceDesktop,
-  IconNetwork,
-  IconPlus,
-  IconUsersGroup,
-  IconWorld,
-} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useEdition } from "@/components/edition/for-a-team";
+import { IconChevronRight } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,7 +25,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
@@ -135,9 +125,6 @@ export function InactiveComputersSection() {
               }
               size="sm"
             >
-              <ItemMedia variant="icon">
-                <IconDeviceDesktop />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Stop inactive computers</ItemTitle>
                 <ItemDescription>
@@ -230,9 +217,6 @@ export function WindowsAllowlistSection() {
     <PageSection title={WINDOWS_ALLOWLIST_TITLE}>
       <PageRows>
         <Item size="sm">
-          <ItemMedia variant="icon">
-            <IconBrandWindows />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Only the programs listed here</ItemTitle>
             <ItemDescription className="line-clamp-none">
@@ -258,9 +242,6 @@ export function WindowsAllowlistSection() {
               <div key={program}>
                 <Separator />
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <IconAppWindow />
-                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle className="font-mono">{program}</ItemTitle>
                   </ItemContent>
@@ -298,9 +279,6 @@ export function WindowsAllowlistSection() {
               }
               size="sm"
             >
-              <ItemMedia variant="icon">
-                <IconPlus />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Add a program</ItemTitle>
                 <ItemDescription>
@@ -441,9 +419,6 @@ function NetworkPolicies({ data }: { data: EnterpriseOverview }) {
           }
           size="sm"
         >
-          <ItemMedia variant="icon">
-            <IconWorld />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Organization</ItemTitle>
             <ItemDescription>
@@ -471,13 +446,6 @@ function NetworkPolicies({ data }: { data: EnterpriseOverview }) {
               }
               size="sm"
             >
-              <ItemMedia variant="icon">
-                {policy.scopeKind === "team" ? (
-                  <IconUsersGroup />
-                ) : (
-                  <IconNetwork />
-                )}
-              </ItemMedia>
               <ItemContent>
                 {/* A long team name wraps, and the row is a button, whose words center unless told. */}
                 <ItemTitle className="text-left">{titleOf(policy)}</ItemTitle>

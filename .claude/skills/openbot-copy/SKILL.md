@@ -112,9 +112,11 @@ because the admin is the one who sets them. A page anybody can open may not.
    "OK" when it does something specific.
 9. **Errors**: what failed, in the person's terms, and one next step. "Couldn't load your
    connections. Try again in a moment." No stack of reasons, no blame. Never "Reload the page": the
-   same screens show in the OpenBot Desktop window, which has no reload button. While OpenBot
-   Desktop can't reach the OpenBot it is connected to, one line says so and the screens wait
-   (`lib/desktop/connection-lost.ts`), so a section's error is never the place to name that cause.
+   same screens show in the OpenBot Desktop window, which has no reload button. While the person
+   is offline or OpenBot isn't answering, in a browser or in OpenBot Desktop, one line says so and
+   the screens wait (`lib/desktop/connection-lost.ts`): "You're offline, or {host} isn't
+   answering. OpenBot will reconnect by itself." A section's error is never the place to name that
+   cause, and a network failure is never told as being signed out.
    `tests/no-reload-the-page-in-user-copy.test.ts` reads every shown string.
 10. **Empty states** say what will appear and how: "No skills yet. Write one with New skill."
 

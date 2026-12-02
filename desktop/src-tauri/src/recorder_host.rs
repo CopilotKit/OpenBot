@@ -278,13 +278,16 @@ fn own_origin_path(path: &str) -> bool {
         && !path.chars().any(char::is_control)
 }
 
-/// Where the Recorder opens `path` of this computer's OpenBot in the person's own browser: the entry address for it
-/// once the app is proved to be this OpenBot's and its server was given a token (`install_token::entry`), else the
-/// page's own address.
+/// Where the Recorder opens `path` of this computer's OpenBot in the person's own browser: the entry address for it,
+/// with a one-use code asked of the server, once the app is proved to be this OpenBot's and its server was given a
+/// token (`install_token::entry_with`), else the page's own address. The browser keeps every address it opens in its
+/// history, and may sync it, so the install's token is never in it: only a code that is spent by the time the page
+/// has loaded.
 fn entry(
     origin_allowed: bool,
     path: Option<&str>,
     env: &HostEnvironment,
+    client: &Client,
 ) -> Result<String, Refusal> {
     if !origin_allowed {
         return Err(Refusal::OriginNotAllowed);
@@ -304,7 +307,7 @@ fn entry(
         })?;
     // Asked only now, once the app is proved to be this OpenBot's: the token goes to nobody else.
     let token = (env.install_token)();
-    Ok(crate::install_token::entry(&page, token.as_deref()).into())
+    Ok(crate::install_token::entry_with(client, &page, token.as_deref()).into())
 }
 
 fn handoff(
@@ -372,8 +375,8 @@ fn handoff(
     }
 }
 
-/// Answers one message, however long that takes. Only "handoff" mints anything; only "handoff" and "entry" read the
-/// install's token.
+/// Answers one message, however long that takes. Only "handoff" and "entry" mint anything (a Recorder connect code,
+/// and a one-use code to enter with), and only they read the install's token.
 fn handle(message: &Value, origin_allowed: bool, env: &HostEnvironment, client: &Client) -> Value {
     match message.get("type").and_then(Value::as_str) {
         Some("ping") => ping_reply(ping(origin_allowed, env)),
@@ -389,6 +392,7 @@ fn handle(message: &Value, origin_allowed: bool, env: &HostEnvironment, client: 
             origin_allowed,
             message.get("path").and_then(Value::as_str),
             env,
+            client,
         ) {
             Ok(url) => json!({ "ok": true, "url": url }),
             Err(refusal) => refused(refusal),
@@ -1176,31 +1180,73 @@ mod tests {
     }
 
     /// The personal edition only admits requests carrying its install's token, so a page the Recorder opens at its
-    /// OpenBot in the person's own browser goes through the entry address, which carries it.
+    /// OpenBot in the person's own browser goes through the entry address. The browser keeps that address in its
+    /// history, and may sync it, so it carries a one-use code the host asked for natively, and never the token.
     #[test]
-    fn entry_answers_the_entry_address_for_the_path_the_recorder_asked() {
-        let (url, listener) = fake_app();
+    fn entry_answers_the_entry_address_with_a_one_use_code_and_never_the_token() {
+        use crate::install_token::test_server::{header, reply, serve, CODE, MINTED};
+        let token = "3f1c9a7e5b2d8046f1e3c5a7b9d0e2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c2e4b6";
+        let (url, app) = serve(vec![
+            reply("201 Created", MINTED),
+            reply("201 Created", MINTED),
+        ]);
         let (environment, asked) = environment(Computer {
-            install_token: Some("install-token-abc".into()),
+            install_token: Some(token.into()),
             ..running(&url)
         });
         for (path, to) in [
             ("/settings/browsers", "%2Fsettings%2Fbrowsers"),
             ("/browser?recordings=1", "%2Fbrowser%3Frecordings%3D1"),
         ] {
+            let answer = ask(json!({ "type": "entry", "path": path }), true, &environment);
             assert_eq!(
-                ask(json!({ "type": "entry", "path": path }), true, &environment),
+                answer,
                 json!({
                     "ok": true,
-                    "url": format!("{url}/api/install/enter?token=install-token-abc&to={to}")
+                    "url": format!("{url}/api/install/enter?code={CODE}&to={to}")
                 }),
                 "{path}"
             );
+            assert!(!answer.to_string().contains(token), "{answer}");
+            assert!(!answer.to_string().contains("token="), "{answer}");
         }
-        // The ownership checks ran before the token was read, and nothing asked the app for anything.
+        // The ownership checks ran before the token was read, and the token went to the app in a header alone.
         assert_eq!(asked.app_url.load(Ordering::SeqCst), 2);
         assert_eq!(asked.install_token.load(Ordering::SeqCst), 2);
-        assert_untouched(&listener);
+        let heads = app.join().unwrap();
+        assert_eq!(heads.len(), 2);
+        for head in heads {
+            assert!(
+                head.starts_with("POST /api/install/codes HTTP/1.1\r\n"),
+                "{head}"
+            );
+            assert_eq!(header(&head, crate::install_token::HEADER), [token]);
+        }
+    }
+
+    /// A Desktop newer than the server it runs still opens the Recorder's page signed in: a server from a release
+    /// before the codes has no address for one, and is entered with the token as before.
+    #[test]
+    fn entry_on_a_server_from_before_the_codes_carries_the_token_as_before() {
+        use crate::install_token::test_server::{reply, serve};
+        let (url, app) = serve(vec![reply("404 Not Found", r#"{"error":"Not found."}"#)]);
+        let (environment, _) = environment(Computer {
+            install_token: Some("install-token-abc".into()),
+            ..running(&url)
+        });
+        assert_eq!(
+            ask(
+                json!({ "type": "entry", "path": "/settings/browsers" }),
+                true,
+                &environment
+            ),
+            json!({
+                "ok": true,
+                "url": format!("{url}/api/install/enter?token=install-token-abc&to=%2Fsettings%2Fbrowsers")
+            })
+        );
+        // Only after asking for a code, and being told there are none.
+        assert_eq!(app.join().unwrap().len(), 1);
     }
 
     #[test]

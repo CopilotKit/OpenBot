@@ -3081,6 +3081,12 @@
           "markdownDescription": "Enables the onepassword_fill command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_in_browser command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-open-in-browser",
+          "markdownDescription": "Enables the open_in_browser command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_logs command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:allow-open-logs",
@@ -3135,6 +3141,18 @@
           "markdownDescription": "Enables the settle_ai_connection command without any pre-configured scope."
         },
         {
+          "description": "Enables the sign_in_refused command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-sign-in-refused",
+          "markdownDescription": "Enables the sign_in_refused command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the sign_in_with_browser command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-sign-in-with-browser",
+          "markdownDescription": "Enables the sign_in_with_browser command without any pre-configured scope."
+        },
+        {
           "description": "Enables the sign_out command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:allow-sign-out",
@@ -3187,6 +3205,12 @@
           "type": "string",
           "const": "openbot-desktop:allow-usage-data",
           "markdownDescription": "Enables the usage_data command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the window_sign_in_failed command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-window-sign-in-failed",
+          "markdownDescription": "Enables the window_sign_in_failed command without any pre-configured scope."
         },
         {
           "description": "Enables the zoom command without any pre-configured scope.",
@@ -3333,6 +3357,12 @@
           "markdownDescription": "Denies the onepassword_fill command without any pre-configured scope."
         },
         {
+          "description": "Denies the open_in_browser command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-open-in-browser",
+          "markdownDescription": "Denies the open_in_browser command without any pre-configured scope."
+        },
+        {
           "description": "Denies the open_logs command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:deny-open-logs",
@@ -3387,6 +3417,18 @@
           "markdownDescription": "Denies the settle_ai_connection command without any pre-configured scope."
         },
         {
+          "description": "Denies the sign_in_refused command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-sign-in-refused",
+          "markdownDescription": "Denies the sign_in_refused command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sign_in_with_browser command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-sign-in-with-browser",
+          "markdownDescription": "Denies the sign_in_with_browser command without any pre-configured scope."
+        },
+        {
           "description": "Denies the sign_out command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:deny-sign-out",
@@ -3439,6 +3481,12 @@
           "type": "string",
           "const": "openbot-desktop:deny-usage-data",
           "markdownDescription": "Denies the usage_data command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the window_sign_in_failed command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-window-sign-in-failed",
+          "markdownDescription": "Denies the window_sign_in_failed command without any pre-configured scope."
         },
         {
           "description": "Denies the zoom command without any pre-configured scope.",

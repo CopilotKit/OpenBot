@@ -155,6 +155,11 @@ stays small however long a manifest grows. The agent acts on it only if:
 - its counter isn't below the last one the agent accepted. The agent keeps that counter in its
   state ConfigMap (`desired.json`).
 
+The manifest crosses once. Each heartbeat names the SHA-256 of the manifest the agent already holds
+(the `openbot-held-release-manifest` header), and while the desired release keeps that manifest,
+replies leave its text out: the signed digest still binds it, and the agent uses the copy it holds.
+A changed manifest, or an agent that has just started, gets the full text again.
+
 The agent never moves to a release older than the one it runs: going back is the signed rollback
 command, to the release it ran before. A refusal shows on the agent's status line in the heartbeat
 and in its log.
