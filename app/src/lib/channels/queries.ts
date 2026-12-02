@@ -181,6 +181,14 @@ export type ChannelPage = {
 };
 
 /**
+ * How long a list of conversations is taken as current. The conversation socket keeps it so: each
+ * conversation's activity patches it as it happens, and a reconnect or a resync reads it again
+ * (`use-channel-events.ts`), as does every change made here. Within this, a screen, a reply or an
+ * avatar that mounts uses the list already read; past it, the next one to mount reads it again.
+ */
+export const CONVERSATION_LIST_FRESH_MS = 5 * 60_000;
+
+/**
  * The sidebar's channels, a page at a time.
  *
  * It used to ask for every channel this person has, one row per channel-agent pair, on every render.
@@ -189,10 +197,15 @@ export type ChannelPage = {
  *
  * The pages are flattened for the caller, so the sidebar and the socket that patches it both see one
  * array in recency order and neither has to know this is paged.
+ *
+ * NOT READ AGAIN ON EVERY MOUNT ({@link CONVERSATION_LIST_FRESH_MS}). Everything that names a
+ * conversation holds this list, and with no `staleTime` each one that mounted read every page of it
+ * again.
  */
 export function channelListQueryOptions() {
   return infiniteQueryOptions({
     queryKey: channelKeys.list(),
+    staleTime: CONVERSATION_LIST_FRESH_MS,
     initialPageParam: "",
     queryFn: async ({ pageParam }): Promise<ChannelPage> =>
       channelPageOf(
@@ -219,6 +232,8 @@ export function botConversationsInfiniteQueryOptions(
 ) {
   return infiniteQueryOptions({
     queryKey: channelKeys.byBot(botId),
+    // Patched by the socket as the roster is, and read again with it on a reconnect.
+    staleTime: CONVERSATION_LIST_FRESH_MS,
     initialPageParam: "",
     queryFn: async ({ pageParam }): Promise<ChannelPage> =>
       channelPageOf(

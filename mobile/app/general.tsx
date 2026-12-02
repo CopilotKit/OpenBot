@@ -40,7 +40,10 @@ export default function General() {
       })),
     [],
   );
-  const saved = useLoad(load, Boolean(session));
+  const saved = useLoad(
+    { queryKey: ["general"], queryFn: load },
+    Boolean(session),
+  );
   const [name, setName] = useState("");
   const [instructions, setInstructions] = useState("");
   // What was read fills the fields once.

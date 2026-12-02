@@ -1,10 +1,4 @@
-import {
-  Redirect,
-  router,
-  Stack,
-  useFocusEffect,
-  useLocalSearchParams,
-} from "expo-router";
+import { Redirect, router, Stack, useLocalSearchParams } from "expo-router";
 import { useCallback } from "react";
 import { Alert, View } from "react-native";
 import { ApiError, ORGANIZATION_ID } from "../src/api";
@@ -20,9 +14,12 @@ import {
 } from "../src/components";
 import { headerActions } from "../src/header";
 import { IconPencil } from "../src/icons";
+import { readAgain } from "../src/query-client";
 import { mayChange } from "../src/skill-form";
 import { useAction } from "../src/use-action";
+import { useFocusRefresh } from "../src/use-focus-refresh";
 import { useLoad } from "../src/use-load";
+import { usePull } from "../src/use-pull";
 import { whoChangesSkills } from "../src/your-skills";
 
 /**
@@ -45,14 +42,14 @@ export default function SkillScreen() {
     ]);
     return { skill, who };
   }, [slug, sessionId]);
-  const read = useLoad(load, Boolean(session && slug));
+  const read = useLoad(
+    { queryKey: ["skills", slug, sessionId], queryFn: load },
+    Boolean(session && slug),
+  );
   // Back from Edit skill: the page shows what was saved.
   const { refresh } = read;
-  useFocusEffect(
-    useCallback(() => {
-      void refresh();
-    }, [refresh]),
-  );
+  useFocusRefresh(refresh);
+  const pull = usePull(refresh);
   if (!session && !isPending) return <Redirect href="/" />;
   const skill = read.data?.skill;
   const changes = skill && read.data ? mayChange(skill, read.data.who) : false;
@@ -61,11 +58,14 @@ export default function SkillScreen() {
     const removed = await action.run("delete", () =>
       deleteSkill(ORGANIZATION_ID, slug),
     );
-    if (removed) router.back();
+    if (removed) {
+      readAgain(["skills"]);
+      router.back();
+    }
   }
 
   return (
-    <ScrollScreen refreshing={read.pending} onRefresh={() => void refresh()}>
+    <ScrollScreen refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
       <Stack.Screen
         options={{
           // The page names it at the top, as a routine's page does.

@@ -26,7 +26,12 @@ import {
 import { reportOrganizationChosen } from "../organization-chosen";
 import { reportOrganizationGone } from "../organization-gone";
 import { clientHeaders } from "../release";
-import { reportRenewalNeedsClick } from "../renewal";
+import {
+  renewals,
+  renewOnce,
+  reportRenewalNeedsClick,
+  reportRenewed,
+} from "../renewal";
 import { reportSessionRefused } from "../session-refused";
 import type { Deployment } from "./generated/model";
 import { getDeployment } from "./generated/organization-settings/organization-settings";
@@ -123,6 +128,22 @@ export function setSignedInPerson(person: string | undefined): void {
   signedInPerson = person || undefined;
 }
 
+/** Who hears that the person now works in another organization (`onOrganizationMoved`). */
+const movedListeners = new Set<(organizationId: string) => void>();
+
+/**
+ * Hear each time the signed-in person comes to work in another organization: they picked it, or the one they worked in
+ * went. What the app holds from the last one is not theirs to show there. Returns how to stop hearing.
+ */
+export function onOrganizationMoved(
+  listener: (organizationId: string) => void,
+): () => void {
+  movedListeners.add(listener);
+  return () => {
+    movedListeners.delete(listener);
+  };
+}
+
 const organizations = createOrganizationChoice(
   everyOrganization,
   // Read off the module when used, so a phone with nowhere to keep it (a test that stands in for sign-in) keeps nothing.
@@ -132,8 +153,14 @@ const organizations = createOrganizationChoice(
     write: async (person, id) => {
       await auth.organizationStore?.write(person, id);
     },
+    forget: async (person) => {
+      await auth.organizationStore?.forget(person);
+    },
   },
   () => signedInPerson,
+  (organizationId) => {
+    for (const listener of [...movedListeners]) listener(organizationId);
+  },
 );
 
 /** An address with its organization filled in, for whoever holds `token`. Any other address is left as it is. */
@@ -300,6 +327,8 @@ export async function apiRequest<T>(
     ...init
   } = options;
   if (!url.startsWith("/api/")) throw new Error("Use an OpenBot API path.");
+  // The renewals finished before this is sent: one that finishes after it has already replaced the proof it carries.
+  const renewalsAtSend = renewals();
   const method = (init.method ?? "GET").toUpperCase();
   const headers: Record<string, string> = {};
   new Headers(init.headers).forEach((value, name) => {
@@ -343,21 +372,26 @@ export async function apiRequest<T>(
       reportSessionRefused();
     }
     /*
-     * A hosted OpenBot's proof ran out: renewed through the hosted sign-in in the in-app browser, then the request is
-     * sent again, once, exactly as it was, its Idempotency-Key and all, so a write that did land is answered as a
-     * repeat and never done twice. Refused for renewal again, the person is offered "Sign in again".
+     * A hosted OpenBot's proof ran out. Under something the person did (a write), it is renewed through the hosted
+     * sign-in in the in-app browser, one renewal for every request refused together, then the request is sent again,
+     * once, exactly as it was, its Idempotency-Key and all, so a write that did land is answered as a repeat and never
+     * done twice. A read never opens the browser by itself, and neither does a write refused again: the person is
+     * offered "Sign in again".
      */
     if (code === RENEWAL_REQUIRED && token) {
       const signIn = signInAddress(response.headers.get(SIGN_IN_HEADER));
-      if (!renewed && auth.renewHostedSignIn) {
+      const renewHostedSignIn = auth.renewHostedSignIn;
+      if (!renewed && apiWrite(url, method) && renewHostedSignIn) {
         const { authorization: _sent, ...again } = headers;
-        await auth.renewHostedSignIn(signIn);
-        return apiRequest<T>(url, {
+        await renewOnce(() => renewHostedSignIn(signIn), renewalsAtSend);
+        const answer = await apiRequest<T>(url, {
           ...init,
           headers: again,
           renewed: true,
           refreshed,
         });
+        reportRenewed();
+        return answer;
       }
       reportRenewalNeedsClick(signIn);
     }

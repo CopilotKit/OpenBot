@@ -16,9 +16,12 @@ import {
   Section,
   Text,
   Toggle,
+  LoadMore,
 } from "../src/components";
 import { useAction } from "../src/use-action";
 import { useLoad } from "../src/use-load";
+import { useLoadPages } from "../src/use-load-pages";
+import { usePull } from "../src/use-pull";
 
 /** Apps: what a Bot can use. Its skills are switched on and off here; its connected tools are listed. */
 export default function PluginsScreen() {
@@ -41,18 +44,23 @@ export default function PluginsScreen() {
       ),
     };
   }, [botId]);
-  const granted = useLoad(loadGranted, Boolean(session && botId));
-  // Every skill this person can see, page after page.
-  const loadCatalogue = useCallback(
-    async () => ({
-      skills: await everyPage(
-        (page) => listSkills(ORGANIZATION_ID, page),
-        (page) => page.skills,
-      ),
-    }),
-    [],
+  // Read again with the Bot, as the socket says it changed.
+  const granted = useLoad(
+    { queryKey: ["bots", botId, "grants"], queryFn: loadGranted },
+    Boolean(session && botId),
   );
-  const catalogue = useLoad(loadCatalogue, Boolean(session));
+  // The skills this person can see, a page at a time: the catalogue can run long.
+  const catalogue = useLoadPages(
+    {
+      queryKey: ["skills", "catalogue"],
+      readPage: async (page) => {
+        const answer = await listSkills(ORGANIZATION_ID, page);
+        return { items: answer.skills, nextCursor: answer.nextCursor };
+      },
+    },
+    Boolean(session),
+  );
+  const pull = usePull(granted.refresh, catalogue.refresh);
   if (!session && !isPending) return <Redirect href="/" />;
   const on = new Set(granted.data?.skills.map((skill) => skill.slug));
 
@@ -73,16 +81,10 @@ export default function PluginsScreen() {
       await granted.refresh();
     });
 
-  const skills = catalogue.data?.skills;
+  const skills = catalogue.data;
   const tools = granted.data?.tools;
   return (
-    <ScrollScreen
-      refreshing={granted.pending || catalogue.pending}
-      onRefresh={() => {
-        void granted.refresh();
-        void catalogue.refresh();
-      }}
-    >
+    <ScrollScreen refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
       <Notice
         message={action.error || granted.error || catalogue.error || undefined}
       />
@@ -113,6 +115,11 @@ export default function PluginsScreen() {
             ))}
           </Rows>
         ) : null}
+        <LoadMore
+          more={catalogue.more}
+          loading={catalogue.loadingMore}
+          onPress={() => void catalogue.loadMore()}
+        />
       </Section>
       <Section title="Connected tools">
         {tools?.length === 0 ? (

@@ -230,17 +230,17 @@ describe.skipIf(!asked)("a Bot's instructions at 5000 characters", () => {
 
         test(`Setup holds them, and What it does saves all 5000 and refuses a 5001st, in ${engine}, ${theme}, ${window.width}px`, async () => {
           const page = await open(engine, theme, window, "setup");
-          const row = page.getByRole("link", { name: /^What it does/ });
-          await row.waitFor();
+          // What it does is a field on Setup itself, saved with the form's one Save.
+          const field = page.getByRole("textbox", { name: "What it does" });
+          const save = page.getByRole("button", { name: "Save" });
+          await field.waitFor();
           await styled(page);
           expect((await measure(page)).sideways).toBe(false);
           await shoot(page, `setup-${at}.png`);
 
-          await row.click();
-          const field = page.getByRole("textbox", { name: "What it does" });
-          await field.waitFor();
-          await styled(page);
-          expect(await field.inputValue()).toHaveLength(5000);
+          const original = await field.inputValue();
+          expect(original).toHaveLength(5000);
+          await save.scrollIntoViewIfNeeded();
           const editing = await measure(page);
           expect(editing.sideways).toBe(false);
           expect(editing.formInside).toBe(true);
@@ -249,22 +249,28 @@ describe.skipIf(!asked)("a Bot's instructions at 5000 characters", () => {
 
           await field.press("ControlOrMeta+End");
           await field.pressSequentially("!");
-          await page.getByRole("button", { name: "Save" }).click();
-          await page.getByRole("alert").waitFor();
+          await save.click();
+          const alert = page.getByRole("alert");
+          await alert.waitFor();
+          await alert.scrollIntoViewIfNeeded();
           await styled(page);
           const refused = await measure(page);
           expect(refused.alert).toBe(
             "What it does must be 5000 characters or fewer.",
           );
           expect(refused.alertSeen).toBe(true);
-          expect(refused.saveInside).toBe(true);
           expect(refused.sideways).toBe(false);
           await shoot(page, `what-it-does-5001-${at}.png`);
 
-          await field.press("Backspace");
-          await page.getByRole("button", { name: "Save" }).click();
-          // Saved, back on Setup.
-          await row.waitFor();
+          // Back to 5000 characters, with the last one changed: Save sends only a change.
+          await field.fill(`${original.slice(0, -1)}?`);
+          expect(await field.inputValue()).toHaveLength(5000);
+          await save.click();
+          // Saved, in place.
+          await page
+            .getByRole("status")
+            .filter({ hasText: "Saved." })
+            .waitFor();
           expect((await measure(page)).sideways).toBe(false);
           await page.close();
         }, 90_000);

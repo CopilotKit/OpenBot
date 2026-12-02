@@ -4,7 +4,13 @@ import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
-import { ApiError, ME, ORGANIZATION_ID, organizationsHeld } from "./api";
+import {
+  ApiError,
+  ME,
+  ORGANIZATION_ID,
+  onOrganizationMoved,
+  organizationsHeld,
+} from "./api";
 import { deleteDevice, registerDevice } from "./api/generated/devices/devices";
 
 const key = "openbot-device-id";
@@ -40,13 +46,23 @@ export async function registerPush() {
     id = Crypto.randomUUID();
     await SecureStore.setItemAsync(key, id);
   }
-  // Registered under the id this install made, every time the app starts: a token Expo has changed
-  // replaces the old one rather than adding a second phone.
-  await registerDevice(ORGANIZATION_ID, ME, id, {
-    token,
-    projectId,
-    platform: Platform.OS,
-  });
+  // Registered under the id this install made, in every organization the person is in, so a Bot in any of them can
+  // reach the phone, and sign-out takes it off each (unregisterPush). Sent again, a token Expo has changed replaces
+  // the old one rather than adding a second phone.
+  const device = { token, projectId, platform: Platform.OS };
+  const held = await organizationsHeld();
+  const where =
+    held.length > 0 ? held.map((each) => each.id) : [ORGANIZATION_ID];
+  const failures: unknown[] = [];
+  for (const organization of where) {
+    try {
+      await registerDevice(organization, ME, id, device);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  // Registered nowhere: say why. Refused by some organizations only (one that turned push off), the rest still reach it.
+  if (failures.length === where.length) throw failures[0];
   return id;
 }
 /**
@@ -66,6 +82,22 @@ export async function pushTurnedOn(): Promise<boolean> {
  */
 export async function renewPush(): Promise<void> {
   if (await pushTurnedOn()) await registerPush();
+}
+
+/**
+ * Keep the phone registered while somebody is signed in: now, each time they come to work in another organization
+ * (one they just joined is registered in too), and each time the phone's push token changes. Never asks for
+ * permission: a phone the person didn't turn notifications on for is left alone. Returns how to stop.
+ */
+export function keepPushRegistered(): () => void {
+  const renew = () => void renewPush().catch(() => {});
+  renew();
+  const leaveMoves = onOrganizationMoved(renew);
+  const tokens = Notifications.addPushTokenListener(renew);
+  return () => {
+    leaveMoves();
+    tokens.remove();
+  };
 }
 /**
  * Stop push notifications to this phone, from every organization the person is in: a device is registered in each

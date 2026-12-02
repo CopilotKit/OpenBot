@@ -40,11 +40,19 @@ export const CONVERSATION_WORK_TURN = "conversation-work-turn";
  */
 export const DATA_CHANGED = "data-changed";
 
+/**
+ * The conversation events socket may send `artifactActivity`: what changed on an artifact the person
+ * has open (its comments, who else has it open, a page's shared data). Without it, a socket is sent
+ * none, since an older app would read one as a conversation's activity. The socket's alone.
+ */
+export const ARTIFACT_ACTIVITY = "artifact-activity";
+
 /** Every token this release knows, for a server reading a request. */
 export const KNOWN_CAPABILITIES: readonly string[] = [
   COMPUTER_STEP_TAKEN,
   CONVERSATION_WORK_TURN,
   DATA_CHANGED,
+  ARTIFACT_ACTIVITY,
 ];
 
 /** The most tokens read from one value: a list longer than this is cut, never refused. */

@@ -3,7 +3,7 @@ import { Redirect, Stack, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
 import { Input } from "heroui-native/input";
 import { TextField } from "heroui-native/text-field";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { Alert, View } from "react-native";
 import {
   type ApprovalRule,
@@ -33,7 +33,9 @@ import {
 } from "../src/components";
 import { IconSelector } from "../src/icons";
 import { useAction } from "../src/use-action";
+import { useFocusRefresh } from "../src/use-focus-refresh";
 import { useLoad } from "../src/use-load";
+import { usePull } from "../src/use-pull";
 
 const BEHAVIOURS = (Object.keys(BEHAVIOUR_LABELS) as RuleBehaviour[]).map(
   (value) => ({ value, label: BEHAVIOUR_LABELS[value] }),
@@ -61,8 +63,13 @@ export default function RulesScreen() {
   const [toolRef, setToolRef] = useState("");
   const [behaviour, setBehaviour] = useState<RuleBehaviour>("ask");
   const [rowWidth, setRowWidth] = useState(0);
-  const load = useCallback(() => loadApprovalSettings(), []);
-  const settings = useLoad(load, Boolean(session));
+  const settings = useLoad(
+    { queryKey: ["approvalSettings"], queryFn: loadApprovalSettings },
+    Boolean(session),
+  );
+  const pull = usePull(settings.refresh);
+  // Rules change on the web app too, and no event says so: read again when the screen is back in view.
+  useFocusRefresh(settings.refresh);
   if (!session && !isPending) return <Redirect href="/" />;
   const data = settings.data;
   const rules = data?.rules.filter(
@@ -103,10 +110,7 @@ export default function RulesScreen() {
     ]);
 
   return (
-    <ScrollScreen
-      refreshing={settings.pending}
-      onRefresh={() => void settings.refresh()}
-    >
+    <ScrollScreen refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
       <Stack.Screen
         options={{ title: botId === "*" ? "Approvals" : "Custom rules" }}
       />

@@ -7,9 +7,10 @@
  * carries an id, so a socket that drops is opened again with a new token and the last id drawn, and an id already
  * drawn is dropped.
  *
- * Live is an extra, never a need: the conversation screen still reloads on its own every few seconds. So a server that
- * has no join tokens (older than the operation) or a socket that can't be held is quietly given up on, and nothing on
- * screen says so.
+ * Live is an extra, never a need: the conversation's messages are also read again when the conversation events socket
+ * says it moved (./live-updates.ts), when the app comes back to the front, and on a pull. So a server that has no join
+ * tokens (older than the operation) or a socket that can't be held is quietly given up on, and nothing on screen says
+ * so.
  *
  * Everything it reaches the app and the phone through is handed to it ({@link LiveDeps}); ./watch-conversation.ts hands
  * it the real ones.
@@ -28,6 +29,8 @@ export type LiveHandlers = {
   onEvent(event: LiveEvent, replayed: boolean): void;
   /** The replay is over: what follows is live. `runId` is the run in progress when the token was made, if any. */
   onCaughtUp(runId: string | null): void;
+  /** The gateway says no run is in progress in the thread (`stream_idle`), as after a run ends. */
+  onIdle?(): void;
 };
 
 /** The socket answered nothing for this long: it is dead, and opened again. The gateway's own timeout. */
@@ -177,10 +180,11 @@ export function watchConversation(
       later();
       return;
     }
-    if (stopped || socket) return;
+    // Stopped, opened again, or sent to the background on the way: a socket opened now would be left open behind it.
+    if (stopped || socket || !deps.inFront()) return;
     const { url, ours } = socketAddress(token, deps.server);
     const bearer = ours ? await deps.accessToken() : null;
-    if (stopped || socket) return;
+    if (stopped || socket || !deps.inFront()) return;
     const headers: Record<string, string> = { ...deps.clientHeaders() };
     if (bearer) headers.Authorization = `Bearer ${bearer}`;
     const topic = token.realtime.topic;
@@ -232,6 +236,10 @@ export function watchConversation(
       if (event === "replay_complete") {
         replaying = false;
         handlers.onCaughtUp(token.runId);
+        return;
+      }
+      if (event === "stream_idle") {
+        handlers.onIdle?.();
         return;
       }
       // Its time is up, its replay failed, or its topic failed or closed: open it again with a new token.

@@ -3,6 +3,7 @@ import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
 import { Inter_500Medium } from "@expo-google-fonts/inter/500Medium";
 import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
 import { Inter_700Bold } from "@expo-google-fonts/inter/700Bold";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
 import * as Notifications from "expo-notifications";
 import { router, Stack } from "expo-router";
@@ -23,9 +24,11 @@ import {
   useLaunchSettled,
 } from "../src/launch";
 import { notificationDestination } from "../src/links";
-import { renewPush } from "../src/notifications";
+import { startLiveUpdates } from "../src/live-updates";
+import { keepPushRegistered } from "../src/notifications";
 import { aboutShownConversation } from "../src/on-screen";
 import { OrbFlightProvider } from "../src/orb-flight";
+import { forgetEverything, queryClient } from "../src/query-client";
 import { onSessionRefused } from "../src/session-refused";
 import { SetupGate, useSetupGate } from "../src/setup-gate";
 import { useVersionVerdict, VersionGate } from "../src/version-gate";
@@ -53,7 +56,12 @@ const SHEET_FULL = Platform.OS === "android" ? 0.94 : 1;
 
 const SHEET =
   Platform.OS === "ios"
-    ? ({ presentation: "modal", ...NO_HEADER_LEFT } as const)
+    ? ({
+        presentation: "modal",
+        ...NO_HEADER_LEFT,
+        // iOS's own title, centered over the sheet, never a page's moved in for a big screen (useHeaderOptions).
+        headerTitle: undefined,
+      } as const)
     : ({
         presentation: "formSheet",
         ...NO_HEADER_LEFT,
@@ -63,17 +71,28 @@ const SHEET =
 
 function Layout() {
   const { data: session, isPending, refetch } = authClient.useSession();
+  const person = session?.user.id;
   // Who is signed in, said before anything below asks for their organization: each person's pick is their own.
-  setSignedInPerson(session?.user.id);
+  setSignedInPerson(person);
+  /*
+   * Nothing the phone holds is the next person's: dropped as the last one leaves, before anything below reads, so no
+   * screen shows the last person's answers and no read of theirs is left behind.
+   */
+  const heldFor = useRef(person);
+  if (heldFor.current !== person) {
+    if (heldFor.current !== undefined) forgetEverything();
+    heldFor.current = person;
+  }
+  // Kept up to date as things change, while somebody is signed in (src/live-updates.ts): no screen reads on a timer.
+  useEffect(() => (person ? startLiveUpdates() : undefined), [person]);
   // A signed-in request refused as signed out: the session is read again, and one that is gone shows the sign-in.
   useEffect(() => onSessionRefused(() => void refetch()), [refetch]);
   // Asked before sign-in: whether this app and its OpenBot can work together. When they can't, one sentence covers
   // the app, so no screen behind it is seen failing.
   const { verdict, check } = useVersionVerdict(Boolean(session), isPending);
-  // A phone that gets notifications sends its current push token each time the app starts signed in.
-  useEffect(() => {
-    if (session) void renewPush().catch(() => {});
-  }, [session]);
+  // A phone that gets notifications stays registered: at sign-in and each start, in each organization the person moves
+  // to, and with each new push token.
+  useEffect(() => (person ? keepPushRegistered() : undefined), [person]);
   const pending = useRef<unknown>(null);
   const handled = useRef<string | null>(null);
   useEffect(() => {
@@ -308,17 +327,19 @@ export default function RootLayout() {
   // The launch cover is drawn from the first frame, the fonts or not, so the phone's splash has it to hand over to.
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <LaunchProvider fontsReady={fontsReady}>
-        {fontsReady && (
-          <KeyboardProvider>
-            <HeroUINativeProvider
-              config={{ devInfo: { stylingPrinciples: false } }}
-            >
-              <SecuredLayout />
-            </HeroUINativeProvider>
-          </KeyboardProvider>
-        )}
-      </LaunchProvider>
+      <QueryClientProvider client={queryClient}>
+        <LaunchProvider fontsReady={fontsReady}>
+          {fontsReady && (
+            <KeyboardProvider>
+              <HeroUINativeProvider
+                config={{ devInfo: { stylingPrinciples: false } }}
+              >
+                <SecuredLayout />
+              </HeroUINativeProvider>
+            </KeyboardProvider>
+          )}
+        </LaunchProvider>
+      </QueryClientProvider>
     </GestureHandlerRootView>
   );
 }

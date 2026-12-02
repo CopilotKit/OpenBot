@@ -33,6 +33,7 @@ import {
   ThreadLinks,
 } from "@/components/tasks/task-thread";
 import { refreshTaskCards } from "@/lib/channels/use-channel-events";
+import { applyHint } from "@/lib/live/apply-hints";
 import { inAppPath, markdownComponents } from "@/lib/markdown";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
@@ -458,8 +459,12 @@ test("one card follows its task through every state without a reload: working, n
     lastActivityAt: ago(4),
   };
   // The card is drawn once and never drawn again: every change below reaches this one card.
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   const view = draw(
     <TaskCard channelId="channel_task" taskId="task-1" title="Order seeds" />,
+    client,
   );
   await view.findByText("Working");
   expect(stateOf(view)).toBe("working");
@@ -478,7 +483,11 @@ test("one card follows its task through every state without a reload: working, n
   // Nothing is counted while it waits on the person.
   expect(elapsedOf(view)).toBeUndefined();
 
-  // The person stops it in its thread. Its status is failed, and the card does not call it a failure.
+  /*
+   * The person stops it in its thread. Its status is failed, and the card does not call it a failure.
+   * Waiting on the person is not moving, so the card does not read it every few seconds meanwhile:
+   * the server's word that what waits on the person changed (`needsYou`) reads it again.
+   */
   task = {
     ...task,
     status: "failed",
@@ -487,6 +496,7 @@ test("one card follows its task through every state without a reload: working, n
     failedAt: ago(1),
     stoppedAt: ago(1),
   };
+  applyHint(client, { changed: ["needsYou"] });
   await view.findByText("Stopped", {}, { timeout: 6_000 });
   expect(stateOf(view)).toBe("stopped");
   expect(view.queryByText("Couldn't finish")).toBeNull();

@@ -39,7 +39,10 @@ export default function AddServer() {
   const { data: session, isPending } = authClient.useSession();
   const action = useAction();
   const loadAbout = useCallback(() => loadYourConnections(), []);
-  const about = useLoad(loadAbout, Boolean(session));
+  const about = useLoad(
+    { queryKey: ["connections"], queryFn: loadAbout },
+    Boolean(session),
+  );
   const [form, setForm] = useState<ServerForm>({
     title: "",
     url: "",

@@ -1,7 +1,7 @@
 import { router } from "expo-router";
 import { Button } from "heroui-native/button";
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { ScrollView, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { authClient, serverUrl, signIn } from "../src/auth";
 import { Notice, Text } from "../src/components";
@@ -15,6 +15,7 @@ import { LaunchOrb, LaunchReveal } from "../src/launch";
  */
 export default function SignIn() {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const { isPending } = authClient.useSession();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -35,9 +36,14 @@ export default function SignIn() {
       setBusy(false);
     }
   }
+  // The page's column: 440 points and the page's own margins (px-6).
+  const side = Math.max(0, Math.floor((width - 440 - 48) / 2));
   return (
     <ScrollView
       className="flex-1 bg-background"
+      // A phone's width at most, in the middle of a big screen (iPhone Duo open), as onboarding's steps are. On the
+      // scroll view, so a phone's own page is laid out just as it was.
+      style={side > 0 ? { paddingHorizontal: side } : undefined}
       contentContainerClassName="flex-grow justify-center gap-10 px-6"
       contentContainerStyle={{
         paddingTop: insets.top + 24,

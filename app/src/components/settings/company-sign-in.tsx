@@ -1,4 +1,3 @@
-import { IconBuildingBank } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { LinkCompanyAccount } from "@/components/auth/link-company-account";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
@@ -8,7 +7,6 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import type { CompanySignIn } from "@/lib/api/generated/model";
@@ -45,9 +43,6 @@ export function CompanySignInSection() {
     <PageSection title="Company sign-in">
       <PageRows>
         <Item size="sm">
-          <ItemMedia variant="icon">
-            <IconBuildingBank />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Company account</ItemTitle>
             <ItemDescription className="line-clamp-none">
@@ -62,7 +57,7 @@ export function CompanySignInSection() {
             // On a line of its own under the row: the button's words are long, and beside them the row's own
             // sentence was squeezed to a word a line in a narrow window.
             // In line with the row's words, past the icon's tile and the gap after it.
-            <ItemFooter className="pl-11">
+            <ItemFooter>
               <LinkCompanyAccount
                 className="flex-row flex-wrap"
                 providers={signIn.providers}

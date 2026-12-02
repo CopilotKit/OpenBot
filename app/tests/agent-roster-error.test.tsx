@@ -68,15 +68,15 @@ function failingQueryClient() {
  *
  * Combined with the always-failing `global.fetch` this file's `beforeEach` installs, mounting a
  * screen against this client reproduces a failed BACKGROUND refetch: TanStack Query's default
- * `refetchOnMount` fires a fetch immediately because `staleTime` is unset (0), that fetch hits the
- * mocked 500, and `isError` becomes true while `data` — per query-core's error action, which
- * spreads `...state` and never touches `data` — stays exactly this seeded roster. No fake timers or
- * queryFn stand-in are needed: seeding the cache and letting the real, already-mocked fetch fail is
- * the whole scaffold.
+ * `refetchOnMount` fires a fetch immediately because the roster was read longer ago than its
+ * `staleTime` (seeded as read at time 0), that fetch hits the mocked 500, and `isError` becomes true
+ * while `data` — per query-core's error action, which spreads `...state` and never touches `data` —
+ * stays exactly this seeded roster. No fake timers or queryFn stand-in are needed: seeding the cache
+ * and letting the real, already-mocked fetch fail is the whole scaffold.
  */
 function staleQueryClient(agents: AgentProfile[]) {
   const queryClient = failingQueryClient();
-  queryClient.setQueryData(agentKeys.list(false), agents);
+  queryClient.setQueryData(agentKeys.list(false), agents, { updatedAt: 0 });
   return queryClient;
 }
 

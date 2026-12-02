@@ -944,11 +944,12 @@ test("the board says the badge's count: a task under a Bot no longer shared is l
   await surface.findByText("History of freight forwarding");
   await surface.findByText("Order Fernhill seeds");
   await waitFor(() => expect(surface.getByText("1 waiting")).toBeTruthy());
-  // Listed under its Bot, with Mark done, and nothing there waits on the person.
+  // Listed under its Bot, with Mark done. Its header says nothing about waiting: it isn't counted,
+  // and a header never says "nothing waiting" above a row.
   const lost = surface
     .getByText("History of freight forwarding")
     .closest("[data-needs-you-bot]") as HTMLElement;
-  expect(within(lost).getByText(/nothing waiting on you/)).toBeTruthy();
+  expect(within(lost).queryByText(/waiting/)).toBeNull();
   expect(within(lost).getByRole("button", { name: "Mark done" })).toBeTruthy();
 });
 
@@ -1049,6 +1050,32 @@ test("a stalled hand-off is a row on the board and in its count, as in the badge
   ).toBeTruthy();
 });
 
+/*
+ * FOUND IN THE AUDIT: a Bot's header said "nothing waiting on you" right above a question waiting
+ * for an answer, whenever the badge's count for that Bot was 0 (still loading, or not yet caught
+ * up). A header above rows never says nothing is waiting.
+ */
+test("a Bot's header never says nothing is waiting above a row that waits", async () => {
+  tasks = [
+    task({
+      id: "q",
+      title: "Order Fernhill seeds",
+      origin: "delegated",
+      status: "needs_input",
+      next: "Waiting for your answer: tomato or basil?",
+    }),
+  ];
+  // The badge counts nothing for the Bot yet.
+  waitingBots = [];
+  serving();
+  const { region } = await drawAll();
+  const surface = region("Bots page");
+  const group = (await surface.findByText("Order Fernhill seeds")).closest(
+    "[data-needs-you-bot]",
+  ) as HTMLElement;
+  expect(within(group).queryByText(/nothing waiting on you/)).toBeNull();
+});
+
 test("a board with nothing waiting on the person never says it is waiting", async () => {
   tasks = [
     task({ id: "w", title: "Draft the board update", status: "working" }),
@@ -1068,7 +1095,8 @@ test("a board with nothing waiting on the person never says it is waiting", asyn
     expect(surface.getByText("Your tasks")).toBeTruthy();
     expect(surface.queryByText("Waiting on you")).toBeNull();
     expect(surface.queryByText(/\d+ waiting/)).toBeNull();
-    expect(surface.getByText(/nothing waiting on you/)).toBeTruthy();
+    // A header above rows never says "nothing waiting on you": it says nothing.
+    expect(surface.queryByText(/nothing waiting on you/)).toBeNull();
     expect(surface.queryByText(/waiting since/)).toBeNull();
   }
 });

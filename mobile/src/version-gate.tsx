@@ -5,7 +5,8 @@
  */
 
 import { Button } from "heroui-native/button";
-import { useCallback, useEffect, useState } from "react";
+import * as SecureStore from "expo-secure-store";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, View } from "react-native";
 import { useCSSVariable } from "uniwind";
 import { serverUrl } from "./auth";
@@ -16,31 +17,72 @@ import {
   type VersionVerdict,
 } from "./client-version";
 import { Text } from "./components";
+import { keptVerdictText, readKeptVerdict, recheckDue } from "./kept-checks";
+import { RELEASE } from "./release";
 import { checkVersion } from "./version-check";
 
-/** How long the check may hold the app before it opens anyway: a slow network decides nothing. */
+/** How long the first check, with no answer kept yet, may hold the app before it opens anyway. */
 const CHECK_WAIT_MS = 8_000;
 
-/** The decision, asked as the app opens and each time it comes back to the front, and changed by any refusal. */
+/** The last answer, kept for this OpenBot, so the next start opens on it. */
+const KEY = `openbot-version-verdict-${new URL(serverUrl).host}`.replace(
+  /[^a-zA-Z0-9._-]/g,
+  "-",
+);
+
+/**
+ * The decision, and how to ask again. The app opens on the answer kept from last time and asks again behind it; only a
+ * first start, with nothing kept, waits for the answer (at most {@link CHECK_WAIT_MS}). Coming back to the front asks
+ * again at most every 15 minutes (./kept-checks.ts). Any refusal that says the app is too old changes it at once.
+ */
 export function useVersionVerdict(signedIn: boolean, sessionPending = false) {
   const [verdict, setVerdict] = useState<VersionVerdict | "checking">(
     "checking",
   );
+  const lastAt = useRef(0);
   const check = useCallback(async () => {
     // Not before the session has answered: which organization's deployment to read depends on it.
     if (sessionPending) return;
+    lastAt.current = Date.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const waited = new Promise<VersionVerdict>((resolve) => {
-      timer = setTimeout(() => resolve({ kind: "ok" }), CHECK_WAIT_MS);
+    const waited = new Promise<"waited">((resolve) => {
+      timer = setTimeout(() => resolve("waited"), CHECK_WAIT_MS);
     });
-    const decided = await Promise.race([checkVersion(signedIn), waited]);
+    const asked = checkVersion(signedIn);
+    // Kept as it is answered, even after the wait gave up on it.
+    void asked.then((answer) =>
+      SecureStore.setItemAsync(KEY, keptVerdictText(answer, RELEASE)).catch(
+        () => {},
+      ),
+    );
+    const decided = await Promise.race([asked, waited]);
     clearTimeout(timer);
-    setVerdict(decided);
+    if (decided !== "waited") setVerdict(decided);
+    // Waited out: the app opens, unless a kept answer already decided, and the answer lands when it comes.
+    else {
+      setVerdict((now) => (now === "checking" ? { kind: "ok" } : now));
+      void asked.then(setVerdict);
+    }
   }, [signedIn, sessionPending]);
+  // The kept answer, once, before the first check finishes.
+  useEffect(() => {
+    let live = true;
+    void SecureStore.getItemAsync(KEY)
+      .catch(() => null)
+      .then((text) => {
+        const kept = readKeptVerdict(text, RELEASE);
+        if (live && kept)
+          setVerdict((now) => (now === "checking" ? kept : now));
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
   useEffect(() => {
     void check();
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") void check();
+      if (state === "active" && recheckDue(lastAt.current, Date.now()))
+        void check();
     });
     const stop = onUpdateRequired((detail, security) =>
       setVerdict(

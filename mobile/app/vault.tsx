@@ -55,7 +55,10 @@ export default function Vault() {
     );
     return { logins, passwordManager };
   }, []);
-  const vault = useLoad(load, Boolean(session));
+  const vault = useLoad(
+    { queryKey: ["vault"], queryFn: load },
+    Boolean(session),
+  );
   if (!session && !isPending) return <Redirect href="/" />;
   const logins = vault.data?.logins;
   function remove(login: SavedLogin) {

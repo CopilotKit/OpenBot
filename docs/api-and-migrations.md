@@ -38,7 +38,8 @@ This page is the rules. The detail behind them is in [api-versioning.md](api-ver
    `enum`; the answer gets its own open copy (`PersonRoleAnswer` for `PersonRole`).
 6. **Replace beside the old, then deprecate the old.** Mark it `deprecated: true` with
    `x-deprecation-date` and `x-sunset` (both `YYYY-MM-DD`), the sunset at least 365 days out. Say
-   in its description what to use instead. List it in `CHANGELOG.md`'s Deprecated list. How:
+   in its description what to use instead. Name it in the pull request's release note, under
+   `## Changelog` in its description; the release writes it into `CHANGELOG.md`. How:
    [api/README.md, "Deprecating"](../api/README.md#deprecating).
 
    ```yaml
@@ -168,8 +169,8 @@ or a migration runs twice. Fix the change, never the list of releases.
 - [ ] I read this page.
 - [ ] Nothing a released app uses is removed, renamed, retyped or tightened in place.
 - [ ] New request inputs are optional; a response enum that will grow is `x-extensible-enum`.
-- [ ] Anything replaced is deprecated with an `x-sunset` at least 365 days out, and listed in the
-      changelog.
+- [ ] Anything replaced is deprecated with an `x-sunset` at least 365 days out, and named in the
+      release note under `## Changelog` in this pull request's description.
 - [ ] Nothing new in `api/accepted-breaking-changes.md` takes anything from a client.
 - [ ] `bun run api:generate` run, and sources, bundle and clients committed together.
 - [ ] Every database change is an expand, or a contract of what a release already out stopped

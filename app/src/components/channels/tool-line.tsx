@@ -1,6 +1,20 @@
-import { type ReactNode, type SyntheticEvent, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  type SyntheticEvent,
+  useContext,
+  useState,
+} from "react";
 import { IconChevronRight } from "@/components/icons";
 import { useToolPlace } from "@/lib/copilot/tool-place";
+
+/**
+ * Inside a fold that draws what it holds once it is opened (`drawnWhenOpened`): the rows drawn there
+ * are history, drawn at rest, as they were when every fold drew its rows with the conversation. A
+ * row mounted after the conversation opened otherwise takes itself for one arriving live, and faded
+ * and slid in each time a "Worked for" line was opened (`useArrivedLive` in chat-transcript.tsx).
+ */
+export const DrawnWhenOpened = createContext(false);
 
 /**
  * The lines a person opened, by the tool call (or the group of calls) each one draws.
@@ -16,6 +30,45 @@ const opened = new Set<string>();
 /** Forget every line opened on this page, as a reload does. For tests. */
 export function forgetOpenedLines(): void {
   opened.clear();
+}
+
+/**
+ * Whether a fold's contents are drawn: not until it is first opened, and from then on while it is on
+ * screen, so closing it again keeps what the person had open inside it ("Show all", a step they had
+ * opened). `onToggle` goes on the `<details>`, `onSummaryClick` on its `<summary>`.
+ *
+ * DRAWN ON THE CLICK, NOT ONLY ON THE TOGGLE. The browser opens a `<details>` and tells it so a task
+ * later, so drawn on `toggle` alone a fold opened empty for a frame before what it holds appeared. A
+ * click (a press, or Enter or Space on the summary) is React's to render before the browser paints,
+ * so the fold opens with its contents in it. A fold opened by code is drawn on its toggle.
+ *
+ * A FOLDED STEP DRAWS NOTHING BENEATH IT. Seen in the nightly soak, on a conversation with one long
+ * turn (thirty meetings of a megabyte, read in 1,650 parts, then thirty DMs): every step's result
+ * was drawn inside its folded line, Markdown and all, every step's line inside its folded group, and
+ * every group inside the turn's folded "Worked for" line, though nobody could see any of it until
+ * they opened them. The tab held 30 MB of text in 33,000 elements, and anything that read the
+ * page's text then (the soak's own check for the answer) took Chromium's renderer to 4.7 GB and the
+ * tab was killed. A closed `<details>` shows none of what it holds, lays none of it out and gives
+ * none of it to a screen reader, so drawing it only once opened changes nothing anyone sees.
+ *
+ * Used where a fold holds only what is read when it is opened: a step's result (`StepFold`), a
+ * group's list of steps and a finished turn's "Worked for" rows (`ToolLine`'s `drawnWhenOpened`).
+ * A fold holding a card the page needs while folded (a terminal) still draws it.
+ */
+export function useDrawnOnceOpened(initiallyOpen: boolean): {
+  drawn: boolean;
+  onToggle: (event: SyntheticEvent<HTMLDetailsElement>) => void;
+  onSummaryClick: () => void;
+} {
+  const [drawn, setDrawn] = useState(initiallyOpen);
+  return {
+    drawn,
+    onToggle: (event) => {
+      if (event.currentTarget.open) setDrawn(true);
+    },
+    // Opening or closing: either way it has been, or is about to be, opened.
+    onSummaryClick: () => setDrawn(true),
+  };
 }
 
 /**
@@ -47,8 +100,15 @@ export function ToolLine({
   detailOnOneLine,
   openKey,
   live,
+  drawnWhenOpened,
   children,
 }: {
+  /**
+   * What it opens to is drawn only once it is opened (`useDrawnOnceOpened`), for a line holding
+   * nothing that must be on the page while folded: a group's list of steps, which can run to
+   * thousands. Lines holding a card the page reads (an approval, a terminal) leave it unset.
+   */
+  drawnWhenOpened?: boolean;
   /**
    * What is under way right now, shown beneath the line while it is folded and hidden once it is
    * opened, where the full list says the same and more. Only for a line that opens.
@@ -120,6 +180,9 @@ export function ToolLine({
   const [folded, setFolded] = useState(
     () => !(key !== undefined && opened.has(key)),
   );
+  const contents = useDrawnOnceOpened(!folded);
+  // Inside a fold that draws once opened, whatever this line holds is at rest too.
+  const atRestAbove = useContext(DrawnWhenOpened);
   const tone = refused
     ? "text-destructive"
     : failed
@@ -191,6 +254,7 @@ export function ToolLine({
 
   const remember = (event: SyntheticEvent<HTMLDetailsElement>) => {
     const open = event.currentTarget.open;
+    contents.onToggle(event);
     setFolded(!open);
     if (!key) return;
     if (open) opened.add(key);
@@ -208,7 +272,11 @@ export function ToolLine({
        * Native <details> owns expansion because SDK tool renderers can be re-invoked independently
        * of this component's React state.
        */}
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: a summary is its details' own control; the press only draws what it opens to (`useDrawnOnceOpened`). */}
+      <summary
+        className="flex cursor-pointer list-none items-center gap-1.5 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        onClick={drawnWhenOpened ? contents.onSummaryClick : undefined}
+      >
         <span
           aria-hidden
           className="tool-line-chevron shrink-0 text-muted-foreground motion-safe:transition-transform"
@@ -221,11 +289,18 @@ export function ToolLine({
        * Headings are cut down to the size of the surrounding text. A tool result is markdown a
        * server wrote for a model, so its `#` is a section marker rather than a page title.
        */}
-      <div
-        className={`mt-2 border-border border-l pl-3 text-xs ${bare ? "" : "max-h-80 overflow-auto"} [&_h1]:text-sm [&_h2]:text-xs [&_h3]:text-xs [&_h4]:text-xs [&_h1]:font-medium [&_h2]:font-medium [&_h3]:font-medium`}
-      >
-        {children}
-      </div>
+      {drawnWhenOpened && !contents.drawn ? null : (
+        <div
+          className={`mt-2 border-border border-l pl-3 text-xs ${bare ? "" : "max-h-80 overflow-auto"} [&_h1]:text-sm [&_h2]:text-xs [&_h3]:text-xs [&_h4]:text-xs [&_h1]:font-medium [&_h2]:font-medium [&_h3]:font-medium`}
+        >
+          {/* Always the provider, so a line that comes to draw once opened keeps its rows mounted. */}
+          <DrawnWhenOpened.Provider
+            value={atRestAbove || drawnWhenOpened === true}
+          >
+            {children}
+          </DrawnWhenOpened.Provider>
+        </div>
+      )}
     </details>
   );
   if (!live) return line;

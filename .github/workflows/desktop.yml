@@ -9,19 +9,21 @@ name: Desktop
 # it at runtime with an `expect`, so a bad row panics the window rather than failing a type check.
 on:
   pull_request:
-    paths: ["desktop/**", "shared/harnesses.json", "shared/marks/**", "shared/recorder-extension.json", "shared/fixtures/client-version/**", "package.json", ".github/workflows/desktop.yml", ".github/workflows/desktop-build.yml"]
+    paths: ["desktop/**", "shared/harnesses.json", "shared/marks/**", "shared/recorder-extension.json", "shared/fixtures/client-version/**", "package.json", ".github/workflows/desktop.yml", ".github/workflows/desktop-build.yml", "!**/*.md"]
   push:
     branches: [main]
-    paths: ["desktop/**", "shared/harnesses.json", "shared/marks/**", "shared/recorder-extension.json", "shared/fixtures/client-version/**", "package.json", ".github/workflows/desktop.yml", ".github/workflows/desktop-build.yml"]
+    paths: ["desktop/**", "shared/harnesses.json", "shared/marks/**", "shared/recorder-extension.json", "shared/fixtures/client-version/**", "package.json", ".github/workflows/desktop.yml", ".github/workflows/desktop-build.yml", "!**/*.md"]
   workflow_call:
 
 permissions:
   contents: read
 
-# Pull requests from forks share one group, one run at a time, as in CI.
+# As in CI: a pull request's newer push cancels the run before it; every commit on main keeps its own
+# run; a call of this workflow stays out of its caller's group and is never cancelled; and pull
+# requests from forks share one group, one run at a time.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'desktop-forks' || format('desktop-{0}', github.ref) }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
+  group: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'desktop-forks' || format('desktop-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
 
 # Match the source publisher's exact repository/distribution identity in official and fork builds.
 env:
@@ -33,23 +35,30 @@ jobs:
   # What this push has to run (scripts/ci-changes.ts), as in CI: on a pull request, a job whose
   # inputs are unchanged since a commit where it passed is skipped. The setup window's own tests run
   # in CI's suite, so a change to them alone builds no app here, and neither does a release PR that
-  # moves only the versions. Any other event builds everything.
+  # moves only the versions, nor that release's commit on main: the release's signing runs build its
+  # installers. Any other event builds everything.
   changes:
     name: changes
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    # A standard runner: it reads the API for a few seconds, and every other job waits on it,
+    # so it must not queue behind the 16-core pool's backlog.
+    runs-on: ubuntu-latest
     timeout-minutes: 5 # usually under half a minute
     permissions:
       contents: read
-      actions: read
+      # To read which jobs passed on earlier commits, and to cancel this run at its first failure
+      # (.github/actions/stop-on-failure).
+      actions: write
     outputs:
       core: ${{ steps.decide.outputs.core }}
       app: ${{ steps.decide.outputs.app }}
     steps:
+      # A pull request's history, without file contents; a push's commit and its parent, to tell a
+      # release commit (only the release files' versions) from any other.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # Strings, since 0 is falsy and `&& 0 || 1` would always give 1.
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || github.event_name == 'push' && '2' || '1' }}
           filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -58,8 +67,11 @@ jobs:
         name: Decide what runs
         env:
           GH_TOKEN: ${{ github.token }}
+          # The caller's name when another workflow calls this one, so Desktop's own run of a push to
+          # main is told from it.
+          WORKFLOW_NAME: ${{ github.workflow }}
         run: bun scripts/ci-changes.ts desktop
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
@@ -69,8 +81,13 @@ jobs:
     needs: changes
     if: needs.changes.outputs.core == 'true'
     # Clippy over the whole crate is CPU-bound: the 16-core larger runner, except for forks.
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    # A standard runner: about 1.2 minutes from the Rust cache on either (scripts/ci-runners.test.ts).
+    runs-on: ubuntu-latest
     timeout-minutes: 30 # usually about a minute from the Rust cache; a cold clippy takes longer
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -100,7 +117,7 @@ jobs:
         working-directory: desktop/src-tauri
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: desktop/src-tauri
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
@@ -115,6 +132,10 @@ jobs:
     if: needs.changes.outputs.app == 'true'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
     timeout-minutes: 30 # usually about 6 minutes
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
     strategy:
       fail-fast: false
       matrix:
@@ -183,7 +204,7 @@ jobs:
         if: matrix.suite == 'engines'
         run: cargo test --locked --lib host_access::live -- --ignored --test-threads=1
         working-directory: desktop/src-tauri
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 

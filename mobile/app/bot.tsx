@@ -1,13 +1,11 @@
 import { Redirect, router, Stack, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
-import { useCallback, useMemo, useState } from "react";
-import { Alert, ScrollView, View } from "react-native";
-import { everyPage, ME, ORGANIZATION_ID, type Routine } from "../src/api";
+import { useMemo, useState } from "react";
+import { Alert, View } from "react-native";
+import { ME, ORGANIZATION_ID, type Routine } from "../src/api";
 import {
   deleteBot,
   duplicateBot,
-  getBot,
-  getBotLifecycle,
   hideBot,
   pauseBot,
   pinBot,
@@ -16,22 +14,13 @@ import {
   unhideBot,
   unpinBot,
 } from "../src/api/generated/bots/bots";
-import { listCheckInItems } from "../src/api/generated/check-ins/check-ins";
-import { listConversations } from "../src/api/generated/conversations/conversations";
 import { updateBotNotificationSettings } from "../src/api/generated/notification-settings/notification-settings";
 import {
-  listRoutines,
   pauseRoutine,
   resumeRoutine,
 } from "../src/api/generated/routines/routines";
 import { authClient } from "../src/auth";
 import { activitySummary, groupActivity } from "../src/bot-activity";
-import {
-  loadBotActivity,
-  loadDestinations,
-  loadPublished,
-  useBotContext,
-} from "../src/bot-context";
 import {
   isNotifyLevel,
   manageOffer,
@@ -51,6 +40,7 @@ import {
   Row,
   Rows,
   Screen,
+  ScreenScrollView,
   Section,
   Segmented,
   Text,
@@ -81,8 +71,11 @@ import {
 } from "../src/icons";
 import { MenuRow } from "../src/menu-row";
 import { openConversationWith } from "../src/open-conversation";
+import { queries } from "../src/queries";
 import { routineLines } from "../src/routines";
 import { useAction } from "../src/use-action";
+import { useBotActivity } from "../src/use-bot-activity";
+import { useBotContext } from "../src/use-bot-context";
 import { useLoad } from "../src/use-load";
 import { usePull } from "../src/use-pull";
 import { dayHeading, timeOfDay } from "../src/when";
@@ -99,49 +92,24 @@ export default function BotScreen() {
   const { data: session, isPending } = authClient.useSession();
   const [view, setView] = useState<Showing>("conversations");
   const action = useAction();
-  const loadBot = useCallback(() => getBot(ORGANIZATION_ID, botId), [botId]);
-  const bot = useLoad(loadBot, Boolean(session && botId));
-  const loadLifecycle = useCallback(
-    () => getBotLifecycle(ORGANIZATION_ID, botId),
-    [botId],
-  );
-  const lifecycle = useLoad(loadLifecycle, Boolean(session && botId));
-  const loadConversations = useCallback(
-    () => listConversations(ORGANIZATION_ID, { limit: 100 }),
-    [],
-  );
-  const conversations = useLoad(loadConversations, Boolean(session));
-  const loadRoutines = useCallback(
-    () =>
-      everyPage(
-        (page) => listRoutines(ORGANIZATION_ID, page),
-        (page) => page.routines,
-      ),
-    [],
-  );
-  const routines = useLoad(loadRoutines, Boolean(session));
-  const loadItems = useCallback(
-    () =>
-      everyPage(
-        (page) => listCheckInItems(ORGANIZATION_ID, page),
-        (page) => page.checkInItems,
-      ),
-    [],
-  );
-  const items = useLoad(loadItems, Boolean(session));
-  const loadActivity = useCallback(() => loadBotActivity(botId), [botId]);
-  const activity = useLoad(loadActivity, Boolean(session && botId));
-  const context = useBotContext(Boolean(session && botId));
-  const loadPublication = useCallback(() => loadPublished(botId), [botId]);
+  const signedIn = Boolean(session && botId);
+  const bot = useLoad(queries.bot(botId), signedIn);
+  const lifecycle = useLoad(queries.botLifecycle(botId), signedIn);
+  // This Bot's newest conversations, asked of the server; kept to this Bot below too, for an OpenBot older than the filter.
+  const conversations = useLoad(queries.conversations(botId), signedIn);
+  // This Bot's routines and check-in items, asked of the server by Bot.
+  const routines = useLoad(queries.botRoutines(botId), signedIn);
+  const items = useLoad(queries.botCheckIns(botId), signedIn);
+  const activity = useBotActivity(botId, signedIn);
+  const context = useBotContext(signedIn);
   const published = useLoad(
-    loadPublication,
-    Boolean(session && botId) && !context.personal,
+    queries.botPublication(botId),
+    signedIn && !context.personal,
   );
-  const loadReach = useCallback(() => loadDestinations(botId), [botId]);
   // Slack, Teams and text: the personal edition has none of them.
   const reach = useLoad(
-    loadReach,
-    Boolean(session && botId) && !context.personal,
+    queries.botDestinations(botId),
+    signedIn && !context.personal,
   );
   const pull = usePull(
     bot.refresh,
@@ -166,8 +134,8 @@ export default function BotScreen() {
     return [...grouped.entries()];
   }, [conversations.data, botId]);
   if (!session && !isPending) return <Redirect href="/" />;
-  const mine = routines.data?.filter((routine) => routine.botId === botId);
-  const found = items.data?.filter((item) => item.botId === botId);
+  const mine = routines.data;
+  const found = items.data;
   const paused = lifecycle.data?.paused;
   const notify = lifecycle.data?.notify;
   const name = bot.data?.bot.name ?? "";
@@ -321,7 +289,8 @@ export default function BotScreen() {
             : [],
         )}
       />
-      <ScrollView
+      {/* Clear of the side bars, a column in the middle on a big screen (iPhone Duo open). */}
+      <ScreenScrollView
         className="flex-1"
         contentContainerClassName="gap-6 px-4 pb-12"
         contentInsetAdjustmentBehavior="automatic"
@@ -700,7 +669,7 @@ export default function BotScreen() {
             ) : null}
           </>
         )}
-      </ScrollView>
+      </ScreenScrollView>
     </Screen>
   );
 }

@@ -34,6 +34,8 @@ type LiveTool = {
   answered: boolean;
   /** What the call answered, for a question the person was asked. */
   result?: string;
+  /** The message the answer came in: the id the conversation's messages read the answer back by. */
+  resultId?: string;
 };
 
 /** A step's id as a message's, so a row keeps its place from the step's start to its end. */
@@ -146,17 +148,58 @@ function withRun(
   return runs.map((run, at) => (at === index ? change(run) : run));
 }
 
+/** How a run is named when its RUN_STARTED never reached the phone and its events name no run. */
+const UNSTARTED = "unstarted:";
+
+const fresh = (id: string): LiveRun => ({
+  id,
+  ended: false,
+  messages: [],
+  tools: [],
+});
+
+/**
+ * The runs, with one to take this event where none would. The phone joins the thread a moment after it sends, when
+ * the Bot's run is often under way already, and the gateway does not always replay that run's start: its words and
+ * steps then arrive for a run the phone never saw begin. They were dropped, so nothing was drawn live and the reply
+ * only appeared each time the messages were read again. Such a run is taken up from its first event instead: under
+ * the id the event names, else as the newest run when that one is over.
+ */
+function adopted(runs: LiveRuns, event: LiveEvent): LiveRuns {
+  const named = runOf(event);
+  if (named)
+    return runs.some((run) => run.id === named)
+      ? runs
+      : [...runs, fresh(named)];
+  const tool = toolOf(event);
+  const messages = [messageOf(event), text(event.parentMessageId)];
+  const holds = runs.some(
+    (run) =>
+      (tool !== undefined && run.tools.some((item) => item.id === tool)) ||
+      messages.some(
+        (id) => id !== undefined && run.messages.some((item) => item.id === id),
+      ),
+  );
+  if (holds || (runs.length > 0 && !runs[runs.length - 1]?.ended)) return runs;
+  return [...runs, fresh(`${UNSTARTED}${messages[0] ?? tool ?? runs.length}`)];
+}
+
 /** The runs after one more event. Events of a type it doesn't know change nothing. */
 export function reduce(runs: LiveRuns, event: LiveEvent): LiveRuns {
   switch (event.type) {
     case "RUN_STARTED": {
       const id = runOf(event);
       if (!id || runs.some((run) => run.id === id)) return runs;
-      return [...runs, { id, ended: false, messages: [], tools: [] }];
+      return [...runs, fresh(id)];
     }
     case "RUN_FINISHED":
     case "RUN_ERROR": {
-      const at = find(runs, event);
+      let at = find(runs, event);
+      // A run taken up without its start was named for its first message: its end names the real id.
+      if (at < 0)
+        at = runs.findLastIndex(
+          (run) => !run.ended && run.id.startsWith(UNSTARTED),
+        );
       const error =
         event.type === "RUN_ERROR"
           ? (text(event.message)?.trim() ??
@@ -177,10 +220,12 @@ export function reduce(runs: LiveRuns, event: LiveEvent): LiveRuns {
       if (typeof event.role === "string" && event.role !== "assistant")
         return runs;
       const id = messageOf(event);
-      const at = find(runs, event);
-      if (!id || at < 0) return runs;
+      if (!id) return runs;
+      const taken = adopted(runs, event);
+      const at = find(taken, event);
+      if (at < 0) return runs;
       const delta = typeof event.delta === "string" ? event.delta : "";
-      return withRun(runs, at, (run) => {
+      return withRun(taken, at, (run) => {
         const held = run.messages.some((item) => item.id === id);
         if (!held)
           return { ...run, messages: [...run.messages, { id, text: delta }] };
@@ -194,10 +239,15 @@ export function reduce(runs: LiveRuns, event: LiveEvent): LiveRuns {
       });
     }
     case "TOOL_CALL_START":
-      return started(runs, event);
+      return toolOf(event) && text(event.toolCallName)
+        ? started(adopted(runs, event), event)
+        : runs;
     case "TOOL_CALL_CHUNK": {
       // A chunk stands for START, ARGS and END in one: the first one of a call names it.
-      const begun = started(runs, event);
+      const begun =
+        toolOf(event) && text(event.toolCallName)
+          ? started(adopted(runs, event), event)
+          : runs;
       const delta = typeof event.delta === "string" ? event.delta : "";
       return delta
         ? withTool(begun, event, (tool) => ({
@@ -218,11 +268,13 @@ export function reduce(runs: LiveRuns, event: LiveEvent): LiveRuns {
       return withTool(runs, event, (tool) => ({ ...tool, done: true }));
     case "TOOL_CALL_RESULT": {
       const content = event.content;
+      const resultId = messageOf(event);
       return withTool(runs, event, (tool) => ({
         ...tool,
         done: true,
         answered: true,
         ...(typeof content === "string" ? { result: content } : {}),
+        ...(resultId ? { resultId } : {}),
       }));
     }
     default:
@@ -230,13 +282,41 @@ export function reduce(runs: LiveRuns, event: LiveEvent): LiveRuns {
   }
 }
 
-/** A live component as a message carries it, once what has arrived of its arguments reads as an object. */
+/** Most streaming cards whose last read is kept: more than a conversation draws at once. */
+const READS_KEPT = 64;
+/** Each streaming card's last read, by tool call: its arguments are read again only once more of them arrives. */
+const reads = new Map<
+  string,
+  { args: string; done: boolean; component: DrawnComponent | undefined }
+>();
+
+/** Keeps `value` as the newest under `key`, letting the oldest go past `most`. */
+function keep<T>(kept: Map<string, T>, key: string, value: T, most: number) {
+  kept.delete(key);
+  kept.set(key, value);
+  if (kept.size > most) kept.delete(kept.keys().next().value as string);
+}
+
+/**
+ * A live component as a message carries it, once what has arrived of its arguments reads as an object. The same
+ * arguments read again answer the same component, so its card isn't drawn again.
+ */
 function drawnNow(tool: LiveTool): DrawnComponent | undefined {
+  const read = reads.get(tool.id);
+  if (read && read.args === tool.args && read.done === tool.done)
+    return read.component;
   const args =
     tool.done && !tool.args.trim() ? {} : partialArguments(tool.args);
-  return args
+  const component = args
     ? { toolCallId: tool.id, name: tool.name, arguments: args }
     : undefined;
+  keep(
+    reads,
+    tool.id,
+    { args: tool.args, done: tool.done, component },
+    READS_KEPT,
+  );
+  return component;
 }
 
 /** The cards whose arguments may still be arriving: one drawn from them holds what is half written. */
@@ -279,6 +359,15 @@ export function liveStep(
   return message.status === "running" ? "running" : "over";
 }
 
+/** The tool call one of a live run's steps stands for, by its id; null for any other message. */
+export function liveStepCall(
+  message: Pick<ConversationMessage, "id" | "role">,
+): string | null {
+  return message.role === "tool" && message.id.startsWith(STEP)
+    ? message.id.slice(STEP.length)
+    : null;
+}
+
 /** What the person answered the questions a live run asked, by tool call. */
 export function liveAnswers(runs: LiveRuns): Map<string, Answer> {
   const out = new Map<string, Answer>();
@@ -308,41 +397,171 @@ export function stopOffer(
   return { runs: left, stopping: left.length === 0 };
 }
 
-/** What the thread replayed when the socket joined, down to the runs still in progress: an ended one is in the messages. */
-export function caughtUp(runs: LiveRuns): LiveRuns {
-  return runs.filter((run) => !run.ended);
+/**
+ * What the thread replayed when the socket joined, down to the runs still in progress: an ended one is in the messages.
+ * A run the screen was drawing before the socket went (`watched`) and that ended while it was away stays, and goes as
+ * any ended run does ({@link settle}): the person was reading it. `runId` is the run the join token said was under
+ * way: it is drawn even when the replay left out its start, so what it says next has a run to go to. Either may be
+ * given alone in the second place.
+ */
+export function caughtUp(
+  runs: LiveRuns,
+  under?: string | null | ReadonlySet<string>,
+  watched: ReadonlySet<string> = new Set(),
+): LiveRuns {
+  const runId = typeof under === "string" ? under : null;
+  const kept = typeof under === "object" && under !== null ? under : watched;
+  const going = runs.filter((run) => !run.ended || kept.has(run.id));
+  if (!runId || runs.some((run) => run.id === runId)) return going;
+  return [...going, fresh(runId)];
+}
+
+/** The gateway said no run is in progress in the thread (`stream_idle`): every run drawn as live is over. */
+export function idle(runs: LiveRuns): LiveRuns {
+  return runs.some((run) => !run.ended)
+    ? runs.map((run) => (run.ended ? run : { ...run, ended: true }))
+    : runs;
+}
+
+/** What the messages read hold of the runs, and whether they were read after the runs ended. */
+export type Held = {
+  read: readonly ConversationMessage[];
+  /** The read began after the last run's end was heard. */
+  afterEnd: boolean;
+};
+
+/**
+ * Whether the messages hold what an ended run wrote: every reply in full, by its id (as long as the run wrote it, so a
+ * reply never steps back to a shorter reading of itself) or, read after the end, by its words. A read made after the
+ * end that holds any of its replies in full holds the run: what else it wrote is the read's to show, as a group keeps
+ * only a Bot's last reply.
+ */
+function holds({ read, afterEnd }: Held, run: LiveRun): boolean {
+  const { length, said } = indexOf(read);
+  const written = run.messages.filter((item) => item.text);
+  const kept = written.filter(
+    (item) =>
+      (length.get(item.id) ?? -1) >= item.text.length ||
+      (afterEnd && said.has(item.text.trim())),
+  ).length;
+  return kept === written.length || (afterEnd && kept > 0);
 }
 
 /**
- * The runs after the messages were read again: an ended run they hold goes. The server's copy of a reply can be
- * behind the run for a moment after it ends (it answers with the reply's start), so with `read` an ended run
- * stays until every reply it wrote is there in full, and is drawn from the run meanwhile: a reply never steps
- * back to a shorter reading of itself. Without `read`, every ended run goes, which is for a run whose reply the
- * messages never came to hold as the run wrote it.
+ * The runs after the messages were read again: an ended run is in them now, and goes. Handed what was read (`held`, or
+ * the messages alone, taken as read after the end), it goes only once the messages hold what it wrote. The server keeps
+ * a reply a moment after its run ends, and its copy can be behind the run (it answers with the reply's start), so a
+ * read made at once may not hold it yet: the run stays drawn until one does, and its words never blink out or step
+ * back. Without what was read, every ended run goes, which is for a run whose reply the messages never came to hold as
+ * the run wrote it.
  */
 export function settle(
   runs: LiveRuns,
-  read?: readonly ConversationMessage[],
+  held?: Held | readonly ConversationMessage[],
 ): LiveRuns {
+  const read: Held | undefined =
+    held === undefined
+      ? undefined
+      : "afterEnd" in held
+        ? held
+        : { read: held, afterEnd: true };
   // A run that failed stays, as its failure: the messages may not hold one (asMessages leaves it out if they do).
-  if (!read) return runs.filter((run) => !run.ended || run.error);
-  const length = new Map(
-    read.map((message) => [message.id, message.text.length]),
+  return runs.filter(
+    (run) => !run.ended || run.error || (read ? !holds(read, run) : false),
   );
-  const said = new Set(read.map((message) => message.text.trim()));
-  const whole = (run: LiveRun) =>
-    run.messages.every(
-      (item) =>
-        !item.text ||
-        (length.get(item.id) ?? -1) >= item.text.length ||
-        said.has(item.text.trim()),
-    );
-  return runs.filter((run) => !run.ended || run.error || !whole(run));
 }
 
 /** The runs once the person sends again: a failure they have seen goes, so it isn't drawn after what they sent. */
 export function sentAgain(runs: LiveRuns): LiveRuns {
   return runs.filter((run) => !run.ended);
+}
+
+/** What asMessages needs of the messages read, made once for each list it is handed. */
+type ReadIndex = {
+  ids: Set<string>;
+  /** How long each message read is, by its id. */
+  length: Map<string, number>;
+  /** What the Bots' finished replies say. */
+  said: Set<string>;
+  /** The tool calls the messages already draw. */
+  drawn: Set<string>;
+  /** The Bot replies that failed. */
+  failed: Set<string>;
+  /**
+   * How many steps the messages hold since the person last spoke (they are newest first). They are the first steps of
+   * what the runs here did, in the server's words for them, so that many of the runs' steps that are over are theirs
+   * to say.
+   */
+  stepsRead: number;
+};
+const indexes = new WeakMap<readonly ConversationMessage[], ReadIndex>();
+
+function indexOf(read: readonly ConversationMessage[]): ReadIndex {
+  const kept = indexes.get(read);
+  if (kept) return kept;
+  const index: ReadIndex = {
+    ids: new Set(),
+    length: new Map(),
+    said: new Set(),
+    drawn: new Set(),
+    failed: new Set(),
+    stepsRead: 0,
+  };
+  let sincePerson = true;
+  for (const message of read) {
+    index.ids.add(message.id);
+    index.length.set(message.id, message.text.length);
+    if (message.role === "person") sincePerson = false;
+    if (sincePerson && message.role === "tool") index.stepsRead += 1;
+    if (message.role === "bot" && message.text)
+      index.said.add(message.text.trim());
+    if (message.role === "bot" && message.status === "failed")
+      index.failed.add(message.id);
+    for (const component of drawable(message))
+      index.drawn.add(component.toolCallId);
+  }
+  indexes.set(read, index);
+  return index;
+}
+
+/** Most live messages kept to be handed out again: more than a conversation draws at once. */
+const MESSAGES_KEPT = 200;
+/** The last message made for each live id. */
+const made = new Map<string, ConversationMessage>();
+
+/**
+ * A Bot's reply as the screen draws it. One that says what the last one made for its id said is that same object, so
+ * its row isn't drawn again while the run writes elsewhere.
+ */
+function reply(
+  id: string,
+  text: string,
+  status: "running" | "completed" | "failed",
+  components: DrawnComponent[],
+  role: "bot" | "tool" = "bot",
+): ConversationMessage {
+  const last = made.get(id);
+  if (
+    last &&
+    last.text === text &&
+    last.status === status &&
+    last.role === role &&
+    (last.components?.length ?? 0) === components.length &&
+    components.every((component, at) => last.components?.[at] === component)
+  )
+    return last;
+  const message: ConversationMessage = {
+    id,
+    role,
+    personId: null,
+    botId: null,
+    text,
+    status,
+    createdAt: null,
+    ...(components.length ? { components } : {}),
+  };
+  keep(made, id, message, MESSAGES_KEPT);
+  return message;
 }
 
 /**
@@ -354,57 +573,31 @@ export function sentAgain(runs: LiveRuns): LiveRuns {
  *
  * Each step the Bot takes follows the message it is part of, as a `tool` message in the web app's words for it
  * (./shared-copy/tool-name.js): `running` while it is going and said as what it is doing, then over and said as what
- * it did ({@link liveStep}). The read messages hold a step by the server's words for it and nothing else, so as
- * many of the steps that are over are left out as the read messages hold since the person last spoke. After a step that is over, with nothing written yet, the Bot
+ * it did ({@link liveStep}). The read messages hold a step as the tool's answer and nothing else, which
+ * ./run-steps.ts says in the same words as here, so as many of the steps that are over are left out as the read
+ * messages hold since the person last spoke. After a step that is over, with nothing written yet, the Bot
  * is thinking again, which is said as one more step under way ({@link THINKING}), on the same row.
+ *
+ * It is made again for each frame a run is drawn in, so it costs what the runs hold: what it needs of the messages read
+ * is made once for each list, and a message that hasn't changed is the object it was.
  */
 export function asMessages(
   runs: LiveRuns,
   read: readonly ConversationMessage[],
 ): ConversationMessage[] {
-  const ids = new Set(read.map((message) => message.id));
-  const readText = new Map(read.map((message) => [message.id, message.text]));
-  const said = new Set(
-    read
-      .filter((message) => message.role === "bot" && message.text)
-      .map((message) => message.text.trim()),
-  );
-  const drawn = new Set(
-    read.flatMap((message) =>
-      drawable(message).map((component) => component.toolCallId),
-    ),
-  );
-  const failedHere = new Set(
-    read
-      .filter(
-        (message) => message.role === "bot" && message.status === "failed",
-      )
-      .map((message) => message.id),
-  );
-  // How many steps the read messages hold since the person last spoke (they are newest first). They are the
-  // first steps of what the runs here did, in the server's words for them, so that many of the runs' steps that
-  // are over are theirs to say, and are left out here.
-  let stepsRead = 0;
-  for (const message of read) {
-    if (message.role === "person") break;
-    if (message.role === "tool") stepsRead += 1;
-  }
+  const {
+    ids,
+    length,
+    said,
+    drawn,
+    failed,
+    stepsRead: stepsHeld,
+  } = indexOf(read);
+  // How many of the runs' steps that are over the read messages already say (see ReadIndex.stepsRead).
+  let stepsRead = stepsHeld;
   const out: ConversationMessage[] = [];
   for (const run of runs) {
-    const reply = (
-      id: string,
-      text: string,
-      components: DrawnComponent[],
-    ): ConversationMessage => ({
-      id,
-      role: "bot",
-      personId: null,
-      botId: null,
-      text,
-      status: run.ended ? "completed" : "running",
-      createdAt: null,
-      ...(components.length ? { components } : {}),
-    });
+    const status = run.ended ? "completed" : "running";
     const shown: ConversationMessage[] = [];
     let waits = false;
     for (const item of run.messages) {
@@ -416,7 +609,7 @@ export function asMessages(
       // A reply still being written is never taken for an older one that says the same so far. One the read
       // messages hold by its id is theirs, unless the run is ahead of what was read of it: the screen then draws
       // this one in its place ({@link ahead}).
-      const behind = (readText.get(item.id)?.length ?? 0) < item.text.length;
+      const behind = (length.get(item.id) ?? 0) < item.text.length;
       const held =
         (ids.has(item.id) && !behind) ||
         (run.ended && Boolean(item.text) && said.has(item.text.trim()));
@@ -425,9 +618,9 @@ export function asMessages(
         !held &&
         (item.text || components.length || (!run.ended && steps.length === 0))
       )
-        shown.push(reply(item.id, item.text, components));
+        shown.push(reply(item.id, item.text, status, components));
       else if (held && components.length)
-        shown.push(reply(`${item.id}:components`, "", components));
+        shown.push(reply(`${item.id}:components`, "", status, components));
       if (item.text || components.length) waits = false;
       for (const tool of steps) {
         const over = tool.answered || run.ended;
@@ -437,34 +630,33 @@ export function asMessages(
           stepsRead -= 1;
           continue;
         }
-        shown.push({
-          ...reply(`${STEP}${tool.id}`, stepWords(tool.name, !over), []),
-          role: "tool",
-          status: over ? "completed" : "running",
-        });
+        shown.push(
+          reply(
+            `${STEP}${tool.id}`,
+            stepWords(tool.name, !over),
+            over ? "completed" : "running",
+            [],
+            "tool",
+          ),
+        );
       }
     }
     // Between a step that is over and the words that follow it, the Bot is thinking: said on the steps' own row,
     // as one more step under way, so nothing is added to the page and taken away again.
     if (!run.ended && waits)
-      shown.push({
-        ...reply(`${STEP}thinking:${run.id}`, THINKING, []),
-        role: "tool",
-        status: "running",
-      });
+      shown.push(
+        reply(`${STEP}thinking:${run.id}`, THINKING, "running", [], "tool"),
+      );
     // A run that failed says why, as a failed reply, unless the messages read back already do.
     if (
       run.error &&
       !said.has(run.error) &&
-      !run.messages.some((item) => failedHere.has(item.id))
+      !run.messages.some((item) => failed.has(item.id))
     )
-      shown.push({
-        ...reply(`error:${run.id}`, run.error, []),
-        status: "failed",
-      });
+      shown.push(reply(`error:${run.id}`, run.error, "failed", []));
     if (shown.length === 0) {
       if (!run.ended && run.messages.length === 0)
-        out.push(reply(`run:${run.id}`, "", []));
+        out.push(reply(`run:${run.id}`, "", "running", []));
       continue;
     }
     out.push(...shown);

@@ -4,7 +4,14 @@ import { Input } from "heroui-native/input";
 import { Label } from "heroui-native/label";
 import { TextField } from "heroui-native/text-field";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, Image, Pressable, View } from "react-native";
+import {
+  AppState,
+  Dimensions,
+  Image,
+  Pressable,
+  PixelRatio,
+  View,
+} from "react-native";
 import {
   type ComputerControl,
   ORGANIZATION_ID,
@@ -21,9 +28,13 @@ import {
 } from "../src/api/generated/computers/computers";
 import type { ComputerHumanInput } from "../src/api/generated/model";
 import { authClient, serverUrl } from "../src/auth";
+import { frameUri, screenshotAsk } from "../src/screenshot-ask";
 import { cn, Notice, ScrollScreen, Text } from "../src/components";
+import { KINDS } from "../src/queries";
+import { queryClient } from "../src/query-client";
 import { clientHeaders } from "../src/release";
 import { useAction } from "../src/use-action";
+import { useLoad } from "../src/use-load";
 
 type Frame = { uri: string; width: number; height: number };
 
@@ -31,38 +42,105 @@ type Frame = { uri: string; width: number; height: number };
 const screenSocketPath = (botId: string) =>
   organizationAddress(`/computers/${encodeURIComponent(botId)}/screen`);
 
+/** How long to wait before opening the screen again after it dropped, growing to the last. */
+const SCREEN_RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
+
+/** React Native's WebSocket accepts headers, which is how the access token reaches the upgrade. */
+const NativeSocket = WebSocket as unknown as new (
+  url: string,
+  protocols: string[] | null,
+  options: { headers: Record<string, string> },
+) => WebSocket;
+
 /**
- * The live screen: frames from the same authenticated stream the web view uses, with a screenshot
- * poll until the stream delivers (or when it cannot connect).
+ * The live screen: frames from the same authenticated stream the web view uses. The latest
+ * screenshot (a JPEG sized to the phone: `screenshotAsk`) shows while it connects, and again
+ * whenever it drops, until it is open again, which it is tried at growing waits (SCREEN_RETRY_MS).
+ *
+ * A screen that says it can't be shown (the computer is asleep or starting) is left closed until
+ * the computer says it changed (`wake`, a new read of its control: ./live-updates.ts hears it on the
+ * socket) or the app comes back to the front. Nothing here reads on a timer. A computer that counts
+ * confirmations (`confirmFrames` in its hello) is told each frame was drawn (`shown`, when the
+ * picture has loaded), and sends the next one only then.
  */
-function useLiveFrame(botId: string, enabled: boolean) {
+function useLiveFrame(botId: string, enabled: boolean, wake: unknown) {
   const [frame, setFrame] = useState<Frame>();
   const [problem, setProblem] = useState("");
-  const streaming = useRef(false);
+  // Says the last frame was drawn, when the computer counts confirmations.
+  const confirm = useRef<(() => void) | null>(null);
+  // Opens the screen again now, unless it is open.
+  const reopen = useRef<() => void>(() => {});
   useEffect(() => {
     if (!enabled) return;
     let closed = false;
     let socket: WebSocket | undefined;
-    streaming.current = false;
-    void (async () => {
+    let streaming = false;
+    let tries = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    // The screen said it can't be shown: it waits for word that the computer changed.
+    let resting = false;
+
+    const screenshot = async () => {
+      try {
+        // A frame, or `ready: false` for a computer that is asleep or starting, which this does not wake.
+        const value = await getComputerScreenshot(
+          ORGANIZATION_ID,
+          botId,
+          screenshotAsk(Dimensions.get("window").width, PixelRatio.get()),
+        );
+        if (closed || streaming || !("base64" in value)) return;
+        // The size is the screen's own, which taps are scaled back to, even when the picture is narrower.
+        setFrame({
+          uri: frameUri(value),
+          width: value.width,
+          height: value.height,
+        });
+        setProblem("");
+      } catch (failure) {
+        if (closed || streaming) return;
+        setProblem(
+          failure instanceof Error
+            ? failure.message
+            : "The screen is not available right now.",
+        );
+      }
+    };
+
+    const drop = () => {
+      if (retry) clearTimeout(retry);
+      retry = undefined;
+      streaming = false;
+      confirm.current = null;
+      const open = socket;
+      socket = undefined;
+      if (open) {
+        open.onmessage = open.onerror = open.onclose = null;
+        try {
+          open.close();
+        } catch {}
+      }
+    };
+
+    const connect = async () => {
+      if (closed || socket || AppState.currentState !== "active") return;
       const token = await authClient.getAccessToken();
-      // Which organization could not be read: the screenshot poll below says why.
+      // Which organization could not be read: the screenshot says why.
       const path = await screenSocketPath(botId).catch(() => undefined);
-      if (closed || path === undefined) return;
-      const url = `${serverUrl.replace(/^http/, "ws")}${path}`;
-      // React Native's WebSocket accepts headers, which is how the access token reaches the upgrade.
-      const Native = WebSocket as unknown as new (
-        url: string,
-        protocols: string[] | null,
-        options: { headers: Record<string, string> },
-      ) => WebSocket;
-      socket = new Native(url, null, {
-        headers: {
-          ...clientHeaders(),
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      if (closed || socket || path === undefined) return;
+      if (AppState.currentState !== "active") return;
+      const opened = new NativeSocket(
+        `${serverUrl.replace(/^http/, "ws")}${path}`,
+        null,
+        {
+          headers: {
+            ...clientHeaders(),
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
         },
-      });
-      socket.onmessage = (event) => {
+      );
+      socket = opened;
+      let confirms = false;
+      opened.onmessage = (event) => {
         let message: unknown;
         try {
           message = JSON.parse(String(event.data));
@@ -76,9 +154,15 @@ function useLiveFrame(botId: string, enabled: boolean) {
           width?: unknown;
           height?: unknown;
           error?: unknown;
+          confirmFrames?: unknown;
         };
+        if (value.type === "hello") {
+          confirms = value.confirmFrames === true;
+          return;
+        }
         if (value.type === "error" && typeof value.error === "string") {
           setProblem(value.error);
+          resting = true;
           return;
         }
         if (value.type !== "frame" || typeof value.data !== "string") return;
@@ -86,78 +170,131 @@ function useLiveFrame(botId: string, enabled: boolean) {
         const height = typeof value.height === "number" ? value.height : 800;
         if (!(width > 0 && height > 0 && width <= 8192 && height <= 8192))
           return;
-        streaming.current = true;
+        streaming = true;
+        resting = false;
+        tries = 0;
+        setProblem("");
+        confirm.current = confirms
+          ? () => {
+              confirm.current = null;
+              if (socket === opened)
+                opened.send(JSON.stringify({ type: "frame-received" }));
+            }
+          : null;
         setFrame({
           uri: `data:image/jpeg;base64,${value.data}`,
           width,
           height,
         });
       };
-      socket.onclose = () => {
-        streaming.current = false;
+      const dropped = () => {
+        if (socket !== opened) return;
+        drop();
+        if (closed || resting || AppState.currentState !== "active") return;
+        // The latest picture while it is away, then open it again.
+        void screenshot();
+        const ms = SCREEN_RETRY_MS[Math.min(tries, SCREEN_RETRY_MS.length - 1)];
+        tries += 1;
+        retry = setTimeout(() => {
+          retry = undefined;
+          void connect();
+        }, ms);
       };
-    })();
-    // Until frames stream, and whenever they stop, show the latest screenshot instead.
-    const poll = setInterval(async () => {
-      if (streaming.current || AppState.currentState !== "active") return;
-      try {
-        // A frame, or `ready: false` for a computer that is asleep or starting, which this does not wake.
-        const value = await getComputerScreenshot(ORGANIZATION_ID, botId);
-        if (closed || streaming.current || !("base64" in value)) return;
-        setFrame({
-          uri: `data:image/png;base64,${value.base64}`,
-          width: value.width,
-          height: value.height,
-        });
-        setProblem("");
-      } catch (failure) {
-        setProblem(
-          failure instanceof Error
-            ? failure.message
-            : "The screen is not available right now.",
-        );
-      }
-    }, 1500);
+      opened.onerror = dropped;
+      opened.onclose = dropped;
+    };
+
+    reopen.current = () => {
+      if (socket || closed) return;
+      resting = false;
+      tries = 0;
+      void connect();
+    };
+    void screenshot();
+    void connect();
+    // Only the background closes it: iOS is briefly "inactive" for an alert or the app switcher.
+    const appState = AppState.addEventListener("change", (state) => {
+      if (state === "active") reopen.current();
+      else if (state === "background") drop();
+    });
     return () => {
       closed = true;
-      clearInterval(poll);
-      socket?.close();
+      appState.remove();
+      reopen.current = () => {};
+      drop();
     };
   }, [botId, enabled]);
-  return { frame, problem };
+  // The computer changed (it woke, went to sleep, or changed hands): a screen that isn't open is opened again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: wake only says when to try again
+  useEffect(() => {
+    reopen.current();
+  }, [wake]);
+  const shown = useCallback(() => confirm.current?.(), []);
+  return { frame, problem, shown };
 }
 
 /**
+ * While control is changing hands, an OpenBot too old to say when it is done (`computers` on the
+ * conversation events socket) is asked again this long after, then longer, and no more after the
+ * last: only while it changes, never as the screen sits open.
+ */
+const HANDOVER_ASK_MS = [1_000, 2_000, 4_000, 8_000];
+
+/**
  * A Bot's computer on the phone. It opens in your control: the Bot pauses at its next step while
- * you tap and type, and Return control hands it back.
+ * you tap and type, and Return control hands it back. Who has control is read again when the
+ * conversation events socket says the computer changed (`computers`), so nothing reads on a timer.
  */
 export default function ComputerScreen() {
   const { botId = "" } = useLocalSearchParams<{ botId: string }>();
   const { data: session, isPending } = authClient.useSession();
   const action = useAction();
-  const [control, setControl] = useState<ComputerControl | null>(null);
   const [requestId, setRequestId] = useState("");
   const [text, setText] = useState("");
   const [secret, setSecret] = useState("");
   const [size, setSize] = useState({ width: 0, height: 0 });
   const opened = useRef(false);
-  const live = useLiveFrame(botId, Boolean(session && botId));
+  const controlKey = useCallback(
+    (id: string) => [...KINDS.computers, botId, "control", id || null],
+    [botId],
+  );
+  const readControlOf = useCallback(
+    (id: string) =>
+      getComputerControl(
+        ORGANIZATION_ID,
+        botId,
+        id ? { requestId: id } : undefined,
+      ),
+    [botId],
+  );
+  const controlRead = useLoad(
+    {
+      queryKey: controlKey(requestId),
+      queryFn: () => readControlOf(requestId),
+    },
+    Boolean(session && botId),
+  );
+  const control = controlRead.data ?? null;
+  const keepControl = useCallback(
+    (id: string, state: ComputerControl) =>
+      queryClient.setQueryData(controlKey(id), state),
+    [controlKey],
+  );
+  const live = useLiveFrame(
+    botId,
+    Boolean(session && botId),
+    controlRead.updatedAt,
+  );
   const driving = control?.holder === "human" && !control.transitioning;
-
-  const readControl = useCallback(async () => {
-    const state = await getComputerControl(
-      ORGANIZATION_ID,
-      botId,
-      requestId ? { requestId } : undefined,
-    );
-    setControl(state);
-    return state;
-  }, [botId, requestId]);
 
   const take = useCallback(
     () =>
       action.run("take", async () => {
-        const current = await readControl();
+        const current = await queryClient.fetchQuery({
+          queryKey: controlKey(requestId),
+          queryFn: () => readControlOf(requestId),
+          staleTime: 0,
+        });
         const waiting =
           current.request?.status === "waiting" ? current.request.id : "";
         const id =
@@ -168,12 +305,13 @@ export default function ComputerScreen() {
             })
           ).request?.id;
         if (!id) throw new Error("Control could not be requested.");
-        setRequestId(id);
-        setControl(
+        keepControl(
+          id,
           await takeComputerControl(ORGANIZATION_ID, botId, { requestId: id }),
         );
+        setRequestId(id);
       }),
-    [action, botId, readControl],
+    [action, botId, controlKey, keepControl, readControlOf, requestId],
   );
 
   // Opening the computer puts it in your control, once per visit.
@@ -183,14 +321,20 @@ export default function ComputerScreen() {
     void take();
   }, [session, botId, take]);
 
+  // A hand-over under way, on an OpenBot that may not say when it is done: asked again a few times, then left.
+  const transitioning = Boolean(control?.transitioning);
+  const refreshControl = controlRead.refresh;
   useEffect(() => {
-    if (!session || !botId) return;
-    const timer = setInterval(() => {
-      if (AppState.currentState === "active")
-        void readControl().catch(() => undefined);
-    }, 2000);
-    return () => clearInterval(timer);
-  }, [session, botId, readControl]);
+    if (!transitioning) return;
+    const timers = HANDOVER_ASK_MS.map((ms) =>
+      setTimeout(() => {
+        if (AppState.currentState === "active") void refreshControl();
+      }, ms),
+    );
+    return () => {
+      for (const timer of timers) clearTimeout(timer);
+    };
+  }, [transitioning, refreshControl]);
 
   // Leaving the screen hands control back rather than stranding the Bot.
   const release = useRef<() => void>(() => {});
@@ -296,6 +440,8 @@ export default function ComputerScreen() {
             source={{ uri: frame.uri }}
             resizeMode="contain"
             className="h-full w-full"
+            // Drawn: a computer that counts confirmations sends the next frame now.
+            onLoadEnd={live.shown}
           />
         ) : (
           <Text tone="muted">Connecting to the screen…</Text>
@@ -365,7 +511,8 @@ export default function ComputerScreen() {
             isDisabled={Boolean(action.busy)}
             onPress={() => {
               void action.run("release", async () => {
-                setControl(
+                keepControl(
+                  requestId,
                   await releaseComputerControl(ORGANIZATION_ID, botId, {
                     requestId,
                   }),

@@ -2,9 +2,9 @@ import { Redirect, Stack } from "expo-router";
 import { Button } from "heroui-native/button";
 import { TextArea } from "heroui-native/text-area";
 import { TextField } from "heroui-native/text-field";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { Alert, Pressable, View } from "react-native";
-import { everyPage, ME, type Memory, ORGANIZATION_ID } from "../src/api";
+import { ME, type Memory, ORGANIZATION_ID } from "../src/api";
 import {
   createMemory,
   deleteMemory,
@@ -21,11 +21,14 @@ import {
   Section,
   Text,
   Toggle,
+  LoadMore,
 } from "../src/components";
 import { headerActions } from "../src/header";
 import { IconBrain, IconPlus } from "../src/icons";
 import { useAction } from "../src/use-action";
-import { useLoad } from "../src/use-load";
+import { useFocusRefresh } from "../src/use-focus-refresh";
+import { useLoadPages } from "../src/use-load-pages";
+import { usePull } from "../src/use-pull";
 
 /**
  * Where a memory came from, said once: "You wrote this", "Learned by Inbox Zero, from Gmail",
@@ -60,16 +63,20 @@ export default function MemoryScreen() {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState<{ id: string; content: string }>();
-  const load = useCallback(
-    async () => ({
-      memories: await everyPage(
-        (page) => listMemories(ORGANIZATION_ID, ME, page),
-        (page) => page.memories,
-      ),
-    }),
-    [],
+  // A page at a time: what the Bots remember only grows.
+  const memories = useLoadPages(
+    {
+      queryKey: ["memories"],
+      readPage: async (page) => {
+        const answer = await listMemories(ORGANIZATION_ID, ME, page);
+        return { items: answer.memories, nextCursor: answer.nextCursor };
+      },
+    },
+    Boolean(session),
   );
-  const memories = useLoad(load, Boolean(session));
+  const pull = usePull(memories.refresh);
+  // A Bot remembers things in the conversations, and no event says so: read again when the screen is back in view.
+  useFocusRefresh(memories.refresh);
   if (!session && !isPending) return <Redirect href="/" />;
 
   const change = (id: string, body: UpdateMemoryRequest) =>
@@ -100,12 +107,9 @@ export default function MemoryScreen() {
       },
     ]);
 
-  const list = memories.data?.memories;
+  const list = memories.data;
   return (
-    <ScrollScreen
-      refreshing={memories.pending}
-      onRefresh={() => void memories.refresh()}
-    >
+    <ScrollScreen refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
       <Stack.Screen
         options={headerActions([
           { label: "Add a memory", sf: "plus", icon: IconPlus, onPress: add },
@@ -202,6 +206,11 @@ export default function MemoryScreen() {
           </Text>
         </View>
       ) : null}
+      <LoadMore
+        more={memories.more}
+        loading={memories.loadingMore}
+        onPress={() => void memories.loadMore()}
+      />
     </ScrollScreen>
   );
 }

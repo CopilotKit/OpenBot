@@ -1,22 +1,32 @@
 import { Link, useRouter } from "@tanstack/react-router";
 import { IconPlus } from "@/components/icons";
+import { PageAddButton } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 
 /**
  * New routine, opening the create screen. `agentId` starts it out for one Bot.
  *
- * `outline` where it stands alone in an empty state, `ghost` on a page's title row, as Add
- * credential and New skill are drawn.
+ * The page's one add action on a page's title row (`PageAddButton`), `outline` where it stands
+ * alone in an empty state.
  */
 export function NewRoutineButton({
   agentId,
-  variant = "ghost",
+  variant = "page",
 }: {
   agentId?: string;
-  variant?: "ghost" | "outline";
+  /** `page` for `PageShell`'s `action`, `outline` for an empty state. */
+  variant?: "page" | "outline";
 }) {
   // A list drawn with no router around it, as a skin's own tests draw it, has nowhere to link to.
   if (!useRouter({ warn: false })) return null;
+  if (variant === "page")
+    return (
+      <PageAddButton
+        link={{ search: agentId ? { agentId } : {}, to: "/routines/new" }}
+      >
+        New routine
+      </PageAddButton>
+    );
   return (
     <Button
       render={(props) => (
@@ -27,7 +37,7 @@ export function NewRoutineButton({
         />
       )}
       size="sm"
-      variant={variant}
+      variant="outline"
     >
       <IconPlus />
       New routine

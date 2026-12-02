@@ -231,7 +231,7 @@ export type PhoneProvider = {
 
 /**
  * The providers, in the setup window's order, each with its key or address way in. A sign-in (a ChatGPT or Claude
- * plan, a Google, xAI or Unbiased AI account) runs in the browser and comes back to OpenBot on a computer: the API
+ * plan, a Google or xAI account) runs in the browser and comes back to OpenBot on a computer: the API
  * has no way back to the phone, so those are connected there.
  */
 export const PHONE_PROVIDERS: readonly PhoneProvider[] = [

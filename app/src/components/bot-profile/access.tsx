@@ -1,3 +1,6 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment } from "react";
 import {
   IconApps,
   IconBox,
@@ -5,9 +8,6 @@ import {
   IconPlug,
   IconPlus,
 } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Fragment } from "react";
 import {
   PageEmpty,
   PageRows,
@@ -289,6 +289,7 @@ function YourSkills({ agentId }: { agentId: string }) {
   if (held.data === undefined && isHeld(held.error)) return null;
   return (
     <PageSection
+      count={page.data && held.data ? skills.length : undefined}
       description="Turn on a skill to use it with this Bot. Type / in a conversation to run it."
       title="Your skills"
     >
@@ -327,9 +328,6 @@ function YourSkills({ agentId }: { agentId: string }) {
             <Fragment key={skill.slug}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconBox />
-                </ItemMedia>
                 {/* By its title, as What it can use names it below; the section says how to run it. */}
                 <ItemContent>
                   <ItemTitle>{skill.title}</ItemTitle>
@@ -486,6 +484,7 @@ function Granted({
               `${withAdmins(SHARED_BOT_APPS, admins)} Add apps to your own Bot instead.`
             : "Review the apps this Bot can use, and check which are ready for you. It can't use apps outside this list."
       }
+      count={count}
       title={kind === "apps" ? "Apps it can use" : "Skills it has"}
     >
       {kind === "apps" && apps.error ? (
@@ -595,9 +594,6 @@ function Granted({
             <Fragment key={key}>
               {shownStates.length + index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconApps />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{connectorName(key)}</ItemTitle>
                   <ItemDescription>{toolList(labels)}</ItemDescription>
@@ -621,9 +617,6 @@ function Granted({
                 <Separator />
               ) : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconBox />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{skill.title}</ItemTitle>
                   <ItemDescription>{skill.summary}</ItemDescription>

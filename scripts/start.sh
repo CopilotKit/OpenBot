@@ -81,8 +81,6 @@ SUPERVISOR_PORT="$(setting SUPERVISOR_PORT 4500)"
 # was ignored: the supervisor was still started and the server still told to use it.
 ONE_COMPUTER_EACH="$(setting OPENBOT_ONE_COMPUTER_EACH true)"
 export APP_PORT SERVER_PORT
-SUPERVISOR_TOKEN="$(setting SUPERVISOR_TOKEN openbot-dev-supervisor-token)"
-COMPUTER_TOKEN="$(setting COMPUTER_TOKEN openbot-dev-computer-token)"
 
 # The secret the server sends to a managed Bot, generated and written back on first run.
 #
@@ -121,6 +119,48 @@ export MANAGED_AGENT_AG_UI_URL LANGGRAPH_TS_AG_UI_URL COMPUTER_PERSON_ID
 # the two are easy to confuse because one is observable and the other is not. Everything below that
 # skips work because a service "is already up" has to consult this first.
 SECRETS_ROTATED=false
+
+# Write NAME=VALUE into .env: in place of a line that names it, or as a new line.
+write_env_setting() {
+  local name="$1" value="$2" tmp
+  if grep -qE "^$name=" "$ROOT/.env"; then
+    tmp="$(mktemp)"
+    grep -vE "^$name=" "$ROOT/.env" > "$tmp"
+    printf '%s=%s\n' "$name" "$value" >> "$tmp"
+    mv "$tmp" "$ROOT/.env"
+  else
+    printf '\n%s=%s\n' "$name" "$value" >> "$ROOT/.env"
+  fi
+}
+
+# The values these two had before they were minted: fixed strings, printed in this repository, that
+# this script and docker-compose.yml fell back to when .env left them blank.
+PUBLISHED_SUPERVISOR_TOKEN=openbot-dev-supervisor-token
+PUBLISHED_COMPUTER_TOKEN=openbot-dev-computer-token
+
+# The secret the supervisor requires of the server, and the one every computer requires, each
+# generated once and kept in .env with the secrets below.
+#
+# NOT A FIXED DEFAULT ANY MORE. Each per-Bot computer's token is derived from COMPUTER_TOKEN and
+# whose computer it is (shared/computer-token.ts), so with the published default anybody could
+# work out every computer's token. An installation still holding a published one has it replaced
+# here, once: the containers are made again with the new ones below, the supervisor replaces each
+# computer still holding a token it no longer hands out, and every volume (profiles, files, the
+# database) is kept.
+SUPERVISOR_TOKEN="$(setting SUPERVISOR_TOKEN "")"
+if [ -z "$SUPERVISOR_TOKEN" ] || [ "$SUPERVISOR_TOKEN" = "$PUBLISHED_SUPERVISOR_TOKEN" ]; then
+  SECRETS_ROTATED=true
+  SUPERVISOR_TOKEN="$(openssl rand -hex 32)"
+  write_env_setting SUPERVISOR_TOKEN "$SUPERVISOR_TOKEN"
+  printf '\033[2m%s\033[0m\n' "Generated SUPERVISOR_TOKEN and wrote it to .env."
+fi
+COMPUTER_TOKEN="$(setting COMPUTER_TOKEN "")"
+if [ -z "$COMPUTER_TOKEN" ] || [ "$COMPUTER_TOKEN" = "$PUBLISHED_COMPUTER_TOKEN" ]; then
+  SECRETS_ROTATED=true
+  COMPUTER_TOKEN="$(openssl rand -hex 32)"
+  write_env_setting COMPUTER_TOKEN "$COMPUTER_TOKEN"
+  printf '\033[2m%s\033[0m\n' "Generated COMPUTER_TOKEN and wrote it to .env."
+fi
 
 MANAGED_AGENT_TOKEN="$(setting MANAGED_AGENT_TOKEN "")"
 if [ -z "$MANAGED_AGENT_TOKEN" ]; then
@@ -256,11 +296,41 @@ require_free_or_ours() {
   exit 1
 }
 
+# Why the server refused to start, or nothing while it has not. It writes its sentence to
+# .openbot/refusal as it exits 78; on Linux that folder is this user's and the server's container
+# runs as another, so it may not be able to. Then the shell it runs in (docker-compose.yml) says it
+# refused, in the log, on the line after the server's own sentence.
+REFUSED_LINE="The server refused to start (exit 78)"
+REFUSAL_FILE="$ROOT/.openbot/refusal"
+server_refusal() {
+  if [ -s "${REFUSAL_FILE:-}" ]; then
+    cat "$REFUSAL_FILE"
+    return
+  fi
+  # The last line only: a server started again after a refusal has written more since.
+  local last
+  last="$(docker compose logs --no-log-prefix --tail 2 server 2>/dev/null || true)"
+  case "${last##*$'\n'}" in
+    *"$REFUSED_LINE"*) printf '%s\n' "${last%%$'\n'*}" ;;
+  esac
+}
+
 # As wait_for, but satisfied only by OpenBot answering, not by anything answering.
 wait_for_openbot() {
   local port="$1" name="$2" tries="${3:-40}"
   for _ in $(seq 1 "$tries"); do
     identifies_as_openbot "$port" "$name" && { green "  $name ready"; return 0; }
+    # A server that refuses to start will not answer, so waiting out the tries would only hide the
+    # reason behind "never answered".
+    if [ "$name" = server ]; then
+      local refused
+      refused="$(server_refusal)"
+      if [ -n "$refused" ]; then
+        red "  The server refused to start: $refused"
+        red "  Change that setting, then run this script again. Log: docker compose logs server"
+        exit 1
+      fi
+    fi
     sleep 1
   done
   red "  $name never answered as OpenBot on port $port"
@@ -356,8 +426,32 @@ else
   export COMPUTER_SUPERVISOR_CONTAINER_URL=""
 fi
 
+# Health checks once a minute once a service is up, rather than every 5 or 10 seconds for as long as
+# it runs, on an engine that can check fast while it starts (docker-compose.healthchecks.yml says
+# why only there): Docker Engine 25 or newer, API 1.44. Not Podman, which takes the setting and
+# ignores it. Laid over the project's own files, which are what Compose would read without
+# COMPOSE_FILE; a COMPOSE_FILE that somebody set is theirs and left as it is.
+engine_runs_start_interval() {
+  local said api major minor
+  said="$(docker version --format '{{.Server.APIVersion}}|{{.Server.Platform.Name}}|{{range .Server.Components}}{{.Name}},{{end}}' 2>/dev/null || true)"
+  case "$said" in *[Pp]odman*) return 1 ;; esac
+  api="${said%%|*}"
+  major="${api%%.*}" minor="${api#*.}"
+  case "$major$minor" in '' | *[!0-9]*) return 1 ;; esac
+  [ "$major" -gt 1 ] || { [ "$major" -eq 1 ] && [ "$minor" -ge 44 ]; }
+}
+if [ -z "$(setting COMPOSE_FILE "")" ] && engine_runs_start_interval; then
+  # Before the override file, so a health check somebody set there still wins.
+  COMPOSE_FILE=docker-compose.yml:docker-compose.healthchecks.yml
+  for override in docker-compose.override.yml docker-compose.override.yaml; do
+    if [ -f "$ROOT/$override" ]; then COMPOSE_FILE="$COMPOSE_FILE:$override"; fi
+  done
+  export COMPOSE_FILE COMPOSE_PATH_SEPARATOR=":"
+fi
+
 info "1/4  Docker services"
-SERVICES=(postgres)
+# The database, and the versioned store artifacts are kept in (docker-compose.yml, object-storage).
+SERVICES=(postgres object-storage)
 if [ "$ONE_COMPUTER_EACH" = "true" ]; then
   SERVICES+=(supervisor)
 fi
@@ -414,6 +508,13 @@ fi
 # images were fetched above.
 if ! COMPOSE_PROGRESS=quiet docker compose up -d --build "${SERVICES[@]}" >/dev/null; then
   red "  The Docker services did not start. The OpenBot images are at $OPENBOT_BACKEND_TAG (backend-images.env)."
+  exit 1
+fi
+# The artifacts bucket, made and versioned before the server starts, which it does below with
+# `--no-deps` and so without the set-up `docker-compose.yml` makes it wait for. Run to its end here:
+# it makes the bucket only if it is missing, and switches versioning on, every start.
+if ! COMPOSE_PROGRESS=quiet docker compose run --rm object-storage-init >"$LOGS/object-storage.log" 2>&1; then
+  red "  The artifacts store did not set up its bucket. Log: $LOGS/object-storage.log"
   exit 1
 fi
 # No migration step here: the server applies its own migrations when it starts, below.
@@ -539,6 +640,14 @@ if [ "$SECRETS_ROTATED" = "true" ]; then
   info "  a secret was generated this run, so the server is restarted to pick it up"
   RECREATE=(--force-recreate)
 fi
+# A server that refused to start last time writes why to .openbot/refusal and waits before trying
+# again (docker-compose.yml). Started again now, with whatever was changed since, and the old
+# sentence taken away so that only this start's refusal is read below.
+if [ -s "$REFUSAL_FILE" ] || [ -n "$(server_refusal)" ]; then
+  info "  the server refused to start last time, so it is made again with the settings as they are now"
+  RECREATE=(--force-recreate)
+fi
+rm -f "$REFUSAL_FILE"
 # Docker Desktop can refuse the server's container with "bind source path does not exist" for
 # `.openbot`, a folder that is there. Compose mounts it strictly (create_host_path: false, see
 # docker-compose.yml), and Docker Desktop's view of a folder in a checkout made where another was
@@ -629,7 +738,8 @@ wait_for_openbot "$APP_PORT" app
 
 # Where people sign in, the app's own address. For one person, the address that lets a browser in:
 # it leaves the browser the install's cookie and goes on to the app, and every page after it carries
-# that cookie.
+# that cookie. The token itself, not a one-use code as OpenBot Desktop opens it with: the person opens
+# this address in each of their browsers, whenever they get to it, and it is already in their `.env`.
 READY_LINE="Ready. http://localhost:$APP_PORT"
 if [ "$SINGLE_USER" = "true" ]; then
   READY_LINE="$READY_LINE/api/install/enter?token=$(url_encoded "$OPENBOT_INSTALL_TOKEN")&to=/"

@@ -1,8 +1,7 @@
 import { Button } from "heroui-native/button";
-import { useCallback, useState } from "react";
-import { FlatList, Pressable, View } from "react-native";
+import { useState } from "react";
+import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { everyBot } from "../src/api";
 import { authClient } from "../src/auth";
 import {
   BotOrb,
@@ -10,6 +9,7 @@ import {
   Icon,
   Notice,
   Screen,
+  ScreenList,
   SheetTitle,
   Text,
 } from "../src/components";
@@ -21,6 +21,7 @@ import {
   IconUsersGroup,
 } from "../src/icons";
 import { openConversationWith } from "../src/open-conversation";
+import { queries } from "../src/queries";
 import { useLoad } from "../src/use-load";
 
 /**
@@ -30,8 +31,7 @@ import { useLoad } from "../src/use-load";
 export default function NewConversation() {
   const { data: session } = authClient.useSession();
   const insets = useSafeAreaInsets();
-  const load = useCallback(() => everyBot(), []);
-  const bots = useLoad(load, Boolean(session));
+  const bots = useLoad(queries.bots(), Boolean(session));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [grouping, setGrouping] = useState(false);
@@ -56,7 +56,7 @@ export default function NewConversation() {
     );
   return (
     <Screen>
-      <FlatList
+      <ScreenList
         className="flex-1"
         data={listed}
         keyExtractor={(bot) => bot.id}

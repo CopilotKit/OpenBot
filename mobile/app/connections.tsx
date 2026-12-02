@@ -1,5 +1,5 @@
-import { Redirect, router, Stack, useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { Redirect, router, Stack } from "expo-router";
+import { useEffect, useState } from "react";
 import { Alert, View } from "react-native";
 import { ME, ORGANIZATION_ID } from "../src/api";
 import { createApp, deleteApp, getApp } from "../src/api/generated/apps/apps";
@@ -44,6 +44,7 @@ import {
 } from "../src/icons";
 import { PHONE_CONNECT } from "../src/phone-connect";
 import { useAction } from "../src/use-action";
+import { useFocusRefresh } from "../src/use-focus-refresh";
 import { useLoad } from "../src/use-load";
 import { usePull } from "../src/use-pull";
 import { loadYourConnections } from "../src/your-apps";
@@ -101,16 +102,13 @@ export default function Connections() {
   const person = session?.user.id;
   const action = useAction();
   const [search, setSearch] = useState("");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: read again for whoever is signed in now
-  const load = useCallback(() => loadYourConnections(), [person]);
-  const connections = useLoad(load, Boolean(person));
-  // Back from an app's screen: the row says what was done there.
-  const { refresh } = connections;
-  useFocusEffect(
-    useCallback(() => {
-      void refresh();
-    }, [refresh]),
+  const connections = useLoad(
+    { queryKey: ["connections"], queryFn: loadYourConnections },
+    Boolean(person),
   );
+  // Back from an app's screen, or from the web app: the row says what was done there.
+  const { refresh } = connections;
+  useFocusRefresh(refresh);
   const pull = usePull(refresh);
   const data = connections.data;
   const query = search.trim().toLocaleLowerCase();

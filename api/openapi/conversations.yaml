@@ -240,6 +240,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ConversationRunNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -874,7 +876,11 @@ paths:
         caller's own exchange with one of its Bots, named by botId. A reply
         still being written is empty to everybody but the person whose Bot is
         writing it. A missing cursor starts at the newest page and nextCursor
-        null ends the list.
+        null ends the list, so a client reads a small newest page first and
+        older messages only when the person scrolls to them. With after, only
+        what was said after that message, so a client that already holds the
+        conversation asks for what is new rather than reading it again. A
+        server from before after answers the newest page as if it were absent.
       security:
         - webSession: []
         - appOAuth:
@@ -889,6 +895,19 @@ paths:
             type: string
             minLength: 1
             maxLength: 200
+        - name: after
+          in: query
+          description: >-
+            A message's id. Only the messages said after it come back, newest
+            first, and nextCursor pages back no further than it. Give the
+            newest message held whose status is completed or failed: a reply
+            still being written changes, so it is asked for again. An id that is
+            not in the conversation, or no longer is, is refused with 400, and
+            the client reads the conversation again without after.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 500
         - $ref: '#/components/parameters/ConversationLimit'
         - $ref: './common.yaml#/components/parameters/Cursor'
       responses:
@@ -1541,14 +1560,33 @@ paths:
       summary: List tasks
       description: "Return one page of the caller's tasks: the open ones, and the
         ones marked done in the last 7 days, newest first. Each says where it
-        stands and what it needs from the person. A missing cursor starts at the
-        first page and nextCursor null ends the list."
+        stands and what it needs from the person. With status, only the tasks
+        that stand at one of those, so a screen of what waits on the person
+        reads those and not every task. A server from before status reads every
+        task, so a client keeps its own check on each task's status. A missing
+        cursor starts at the first page and nextCursor null ends the list. How
+        many tasks of each Bot's wait on the person, with no list, is
+        listBotAttention."
       security:
         - webSession: []
         - appOAuth:
             - tasks:read
         - apiKey: []
       parameters:
+        - name: status
+          in: query
+          description: >-
+            Only the tasks that stand at one of these. Repeat it for several:
+            status=needs_input&status=ready_for_review&status=failed is what
+            waits on the person. Every task when absent.
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 20
+            items:
+              $ref: '#/components/schemas/TaskStatusFilter'
         - $ref: './common.yaml#/components/parameters/Limit'
         - $ref: './common.yaml#/components/parameters/Cursor'
       responses:
@@ -2066,6 +2104,54 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/app-errors:
+    post:
+      tags:
+        - Product events
+      operationId: recordSignedOutAppError
+      summary: Report an error the app hit before anyone signed in
+      description: >-
+        Tell OpenBot about an error the app hit and did not handle before
+        anyone is signed in to an organization: while signing in, or on the
+        sign-in page. A signed-in app keeps using recordAppError. Nobody is
+        signed in here, so the report names nobody: OpenBot attaches no
+        person and no organization to it. As with recordAppError, OpenBot
+        forwards it with the rest of its product telemetry and takes out of
+        its message and stack anything that could name a person, quote what
+        they wrote, or carry a secret before it leaves. It is best effort: a
+        client sends one per error, waits on nothing, and sends it with
+        keepalive. Where this OpenBot has product telemetry switched off, it
+        is accepted and dropped. OpenBot limits how many it takes from one
+        address and in all, and answers 429 past either. The Idempotency-Key
+        is required as on every write, and the answer is never kept.
+      security: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppError'
+            examples:
+              errorScreen:
+                $ref: '#/components/examples/AppErrorBoundary'
+      responses:
+        '204':
+          description: The error is accepted.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
         '413':
           $ref: './common.yaml#/components/responses/PayloadTooLarge'
         '429':
@@ -3215,6 +3301,16 @@ components:
         - ready_for_review
       description: 'Where a task stands: waiting on the person, being worked on,
         marked done, failed, or finished and ready to read.'
+    TaskStatusFilter:
+      type: string
+      enum:
+        - needs_input
+        - working
+        - resolved
+        - failed
+        - ready_for_review
+      description: A status listTasks is asked for, one of the values TaskStatus
+        answers.
     Task:
       type: object
       description: A piece of work a Bot does for a person in a conversation of its own.

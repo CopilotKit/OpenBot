@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Linking } from "react-native";
 import {
   EnrichedMarkdownText,
@@ -84,10 +85,11 @@ function resolveImage({ url }: MarkdownImageOccurrence) {
 }
 
 /**
- * A Bot's reply, as markdown. While it is `streaming` (the Bot is still writing it), what is half written is
- * closed or held back so no symbols show (../streaming-markdown.ts), and each new part fades in as it comes.
+ * A Bot's reply, as markdown, as the web app draws it. While it is `streaming` (the Bot is still writing it), what is
+ * half written is closed or held back so no symbols show (../streaming-markdown.ts), and each new part fades in as it
+ * comes. The text it is handed changes at most once a frame (../live-store.ts). Drawn again only when the text does.
  */
-export function BotMarkdown({
+export const BotMarkdown = memo(function BotMarkdown({
   text,
   streaming = false,
 }: {
@@ -110,4 +112,4 @@ export function BotMarkdown({
       resolveImageSource={resolveImage}
     />
   );
-}
+});

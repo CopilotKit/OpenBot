@@ -22,6 +22,7 @@ import {
 import { ClientError } from "@/lib/client";
 import { invokeDesktop } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
+import { noteKindsSent } from "@/lib/live/hinted";
 import { currentOrganizationId } from "@/lib/organizations/current";
 
 /**
@@ -84,6 +85,12 @@ export type DeploymentCapabilities = {
    * from that email, with no OpenBot link that accepts it.
    */
   hostedSignIn?: boolean;
+  /**
+   * The kinds of change this server sends as a hint on the conversation events socket. A list fed by
+   * one of them is read again on the hint instead of on a timer (`lib/live/hinted.ts`). Empty from a
+   * server that does not say, which every list is polled for, slowly.
+   */
+  dataChanged?: readonly string[];
 };
 
 /**
@@ -291,7 +298,15 @@ export function deploymentCapabilitiesQueryOptions() {
         signal,
         fallback: "Couldn't load what OpenBot can do.",
       });
+      const dataChanged = Array.isArray(body.dataChanged)
+        ? body.dataChanged.filter(
+            (kind): kind is string => typeof kind === "string",
+          )
+        : [];
+      // What the hint-fed lists poll for: only the kinds this server does not send.
+      noteKindsSent(dataChanged);
       return {
+        dataChanged,
         generativeUi: body.generativeUi === true,
         selfHostBanner: body.selfHostBanner === true,
         localEvaluation: body.localEvaluation === true,

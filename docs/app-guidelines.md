@@ -113,6 +113,7 @@ What `mobile/` has today, which stays:
 | App | Expo with React Native and React 19, in TypeScript's strict mode. One app for iOS and Android. |
 | Screens | Expo Router: a file under `mobile/app/` is a screen. |
 | The API | A client generated from `api/openapi.yaml` by Orval, in `src/api/generated`. Never edited by hand: see [mobile/AGENTS.md](../mobile/AGENTS.md). |
+| Data | TanStack Query (`mobile/src/query-client.ts`): one copy of each answer, shared by every screen that shows it, under keys that start with the kind of data (`mobile/src/queries.ts`). Nothing is read on a timer. What changed is read again when the conversation events socket says so (`mobile/src/live-updates.ts`), when the app comes back to the front, on a pull, and after the person's own change. |
 | Sign-in | OAuth 2.1 with PKCE, as the server's `openbot-mobile` client (`mobile/src/oauth.ts`), in the system browser's sign-in session. The refresh token is kept in `expo-secure-store`. It works on every OpenBot, OpenBot Cloud included, where the server has `EXPO_PROJECT_ID`. |
 | Notifications | `expo-notifications`. |
 | Builds | EAS. In development it runs as a development client (`expo-dev-client`), not in Expo Go. |
@@ -273,7 +274,9 @@ Native's, and builds its own only when neither fits. The development build shows
 - **A Bot's work shows as it happens, as in the web app.** From the moment a message is sent there
   is one row under it that says what the Bot is doing and only changes its words: "Thinking…",
   then each step in the web app's own words while it runs ("Search the web…"), then what the steps
-  were once they are over ("Took 2 steps"). The reply is written under it as it comes, as markdown,
+  did once they are over, in one phrase counted by kind as the web app's folded line says it
+  ("Searched the web and read 2 pages"). Opened, each step is a line after its kind's icon, on a thin
+  branch from that row, and never what the tool answered (`mobile/src/run-steps.ts`). The reply is written under it as it comes, as markdown,
   with what is half written closed or held back so no symbols show. Nothing is added to the page and
   taken away again, and a reply never steps back to a shorter reading of itself: a run that ended
   stays drawn from what the socket carried until the messages read back hold it in full
@@ -284,6 +287,45 @@ Native's, and builds its own only when neither fits. The development build shows
   (iOS 26's search button, Android's toolbar search icon). Android's sheets draw their handle and title in the sheet (`SheetTitle`), where iOS's sheet
   has its own. What is inside a screen, drawn from the scheme, is the same on both. Check a change
   on both before it lands.
+
+### iPhone Duo
+
+iPhone Duo folds. Closed, its outer display is a phone. Open, its inner display is about 950
+points across and 670 high. The app fills both, as Apple's own apps do: it is built with Xcode 27.1
+or newer, which is what lets an iPhone app fill the inner display rather than sit in the middle of
+it at a phone's size.
+
+- **Clear of the side bars.** On iPhone Duo, iOS puts the tab bar in a rail at the side of the
+  display, in the column the status bar runs down. Nothing the app draws goes under them: every
+  screen keeps clear of the display's side safe areas (`ScrollScreen`, `ScreenList` and
+  `ScreenScrollView` in `mobile/src/components/screen.tsx`, and a conversation's own). There is no
+  status bar at the top, so a bar the app draws keeps some room there (`useTopRoom`).
+- **Closed, the phone's layout.** The outer display is a phone, so every screen is the phone's own.
+- **Open, nothing is a stretched phone.** A window 700 points across or more is a big screen
+  (`mobile/src/wide.ts`). Read the window's width at each render and never keep it: folding and
+  unfolding change it while the app runs.
+  - **Chats is two panes, as on the desktop app.** The list is a column, headed by its own title,
+    New chat and search, with the conversation open beside it: the one picked, marked as the web
+    app's sidebar marks its row, or else the newest. Each pane heads itself, so the tab's own bar
+    steps aside: this, and a conversation's header, are the only bars the app draws. New chat
+    opens its conversation in the pane.
+  - **Every other page is a column.** Its rows and text keep a column 640 points wide in the middle
+    of what the side bars leave, and its title heads that column: a tab's title starts where its
+    rows do, and a page's is centered over it. A conversation opened over the tabs keeps its
+    messages and its message box in the same column.
+  - **Sign-in and onboarding are a phone's width,** in the middle.
+  - **A sheet is iOS's own,** a page sheet in the middle of the display with its title centered.
+- **Folding keeps the person where they were.** Closing the phone on a conversation picked beside
+  the list keeps it open on the outer display. Opening the phone on it again puts it back beside
+  the list.
+- **Android foldables and tablets get the same layout** at the same width (700 dp): Chats in two
+  panes, every other page a column, and folding that keeps the open conversation. A page's title
+  is Material's center-aligned top app bar, over the column. The tab bar stays Material's
+  navigation bar at the bottom, since the native tabs offer Android no navigation rail; New
+  chat's bottom sheet runs the display's width, with its rows in the column.
+- **Check it on iPhone Duo.** The iPhone Duo simulator folds from Device Hub's controls (Closed,
+  Partially Open, Open). Look at a change open, closed and half open, in light and in dark, and say
+  in the pull request which you looked at.
 
 ## The web app and OpenBot Desktop
 
@@ -299,20 +341,25 @@ data is already written down, in the skills under `.claude/skills/`:
 ### The look
 
 The web app keeps one look, drawn by the primitives in `app/src/components/ui` and the scheme's
-tokens. A screen draws with them and adds no look of its own. Sizes stay: this look changes how
-things are drawn, not how big they are.
+tokens. A screen draws with them and adds no look of its own. Sizes come from the scales: a
+screen takes the step it needs and never sets one of its own. A size changes only when its scale
+changes, for every screen at once, in a change agreed first.
 
 1. **Colors.** Only the scheme's tokens, as above.
-2. **Type.** Figtree and the type scale in `theme.css`. Controls, rows and navigation are
-   `text-sm`; labels, times and counts are `text-xs`. No text size written by hand (`text-[13px]`).
+2. **Type.** Figtree on Tailwind's own type scale, in whole pixels: `text-xs` is 12px, `text-sm`
+   14px, `text-base` 16px and a page title's `text-2xl` 24px. Controls, rows and navigation are
+   `text-sm`; labels, times and counts are `text-xs`. The line under a row's name
+   (`ItemDescription`) is `text-sm` too, in `muted-foreground`: the name's weight and color set it
+   apart. No text size written by hand (`text-[13px]`).
 3. **Corners.** All from `--radius`, 10px, the design's radius base. Controls are `rounded-md`
    (8px), cards and the page's panel `rounded-lg` (10px), menus, dialogs and the message box
    `rounded-xl` (14px), round things `rounded-full`. `rounded-none` squares a part off. No other
    step and no corner of its own (`rounded-[20px]`).
 4. **Surfaces.** The frame (`sidebar`), the panel the page sits in (`background`), cards on it
    (`card`). A card has a hairline border in light and in dark. Every line (`border`, a field's
-   `input`, the sidebar's `sidebar-border`) is the text color at 20% in light and 16% in dark,
-   about 1.6:1 against a card in both, so no line in the app is fainter than another.
+   `input`, the sidebar's `sidebar-border`) is the text color at 10% in light and 12% in dark,
+   about 1.25:1 against a card in light and 1.38:1 in dark, so no line in the app is fainter than
+   another. A line is never the only cue of a control: a checkbox's edge is `muted-foreground`.
 5. **Shadows.** A shadow says how far something floats, as Linear draws it, and Tailwind's own
    steps only:
    - none for everything in the page: the panel, cards, rows, fields, the sidebar;
@@ -325,16 +372,23 @@ things are drawn, not how big they are.
    Nothing else has a shadow, and none is written by hand.
 6. **Sizes.** Heights, padding and spacing come from the primitives and `PageShell`. A screen
    writes no size by hand (`h-[43px]`); it uses the nearest Tailwind step, never a smaller one.
-7. **Rows.** One card of rows with hairline dividers (`PageRows`). The leading icon is a 16px
-   glyph in `muted-foreground` on a 32px tile with a hairline ring.
+7. **Rows and sections.** A list is flat rows split by hairline dividers (`PageRows`), with no
+   card around it. A row is as tall as its content: about 59px with a description, never under
+   48px. A row has no leading icon, unless the icon tells the rows apart: an app's mark, a file's
+   kind, an avatar. There the icon is a 16px glyph in `muted-foreground` on a 32px tile with a
+   hairline ring (`ItemMedia variant="icon"`). A section's title is a small label above its rows
+   (`PageSection`: `text-sm`, `font-medium`, `foreground`), with a count after it when it has one
+   (`count`). A page or a section says what it is for in one short sentence. A longer explanation
+   goes behind "Learn more" (`learnMore`).
 8. **The message box** is a flat card at rest. While someone types in it, it glows in `ring`. It
    is the only control that glows.
 9. **Icons.** Hugeicons' free set, at their usual sizes, imported from `components/icons` and never
    from the set itself. The line is the set's own 1.5, which every glyph carries. An icon that
    needs another line says why in a comment.
 10. **Widths** come from `PageShell`. A screen sets no `max-w-*` of its own without a comment.
-11. **Cards.** A card is `PageRows`, `PageCard` or `Card` (`components/ui/card.tsx`). No screen
-    draws a bordered `bg-card` box by hand.
+11. **Cards.** A card is `PageCard`, for a form, or `Card` (`components/ui/card.tsx`), for one
+    thing such as a Bot's tile. A list of rows is not a card: it is `PageRows`. No screen draws a
+    bordered `bg-card` box by hand.
 12. **One class, both themes.** No `dark:` override of a color: the token carries both values.
 13. **Home's orb.** Behind Home's message box, OpenBot's orb is spread out as a pale field with
     rings of dots (`components/home/home-field.tsx`), and typing lights it. It is the app's one

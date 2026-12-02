@@ -97,7 +97,10 @@ export default function NotificationSettingsScreen() {
       })),
     [],
   );
-  const saved = useLoad(load, Boolean(session));
+  const saved = useLoad(
+    { queryKey: ["notificationSettings"], queryFn: load },
+    Boolean(session),
+  );
   // A switch follows the press while it saves, and what OpenBot kept after.
   const [pressed, setPressed] = useState<Record<string, boolean>>({});
   if (!session && !isPending) return <Redirect href="/" />;

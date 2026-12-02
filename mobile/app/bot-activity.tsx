@@ -1,6 +1,5 @@
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
-import { useCallback } from "react";
 import { ORGANIZATION_ID } from "../src/api";
 import { stopBotHandoff } from "../src/api/generated/bots/bots";
 import { cancelFollowUp } from "../src/api/generated/follow-ups/follow-ups";
@@ -15,7 +14,6 @@ import {
   routineIdOf,
   taskLabel,
 } from "../src/bot-activity";
-import { loadBotActivity } from "../src/bot-context";
 import {
   EmptyState,
   Notice,
@@ -26,7 +24,7 @@ import {
 } from "../src/components";
 import { IconHistory } from "../src/icons";
 import { useAction } from "../src/use-action";
-import { useLoad } from "../src/use-load";
+import { useBotActivity } from "../src/use-bot-activity";
 import { usePull } from "../src/use-pull";
 import { shortWhen } from "../src/when";
 
@@ -40,8 +38,7 @@ export default function BotActivityScreen() {
   const { botId = "" } = useLocalSearchParams<{ botId: string }>();
   const { data: session, isPending } = authClient.useSession();
   const action = useAction();
-  const load = useCallback(() => loadBotActivity(botId), [botId]);
-  const read = useLoad(load, Boolean(session && botId));
+  const read = useBotActivity(botId, Boolean(session && botId));
   const pull = usePull(read.refresh);
   if (!session && !isPending) return <Redirect href="/" />;
   const groups = read.data ? groupActivity(read.data) : [];

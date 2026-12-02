@@ -589,7 +589,14 @@ def test_person_message_after_a_pending_tool_is_answered_not_dropped(sdk, model_
     asyncio.run(scenario())
 
 
-def test_model_last_step_replaces_pending_query_with_tool_free_replay(sdk):
+def test_model_last_step_carries_on_its_query_and_may_call_nothing(sdk):
+    """The last step of a turn (`openbotAnswerOnly`) is answered by the query that waits on it.
+
+    It used to stop that query and start one with no tools, from the thread flattened into one
+    message: a new Claude Code and the whole conversation sent again, uncached. The query now takes
+    the step's result, and a hook refuses any tool it reaches for, telling the model to answer.
+    """
+
     async def scenario():
         adapter = OpenBotClaudeAgentAdapter(name="model", model_only=True)
         try:
@@ -599,15 +606,34 @@ def test_model_last_step_replaces_pending_query_with_tool_free_replay(sdk):
             final.tools = []
             final.forwarded_props = {"openbotAnswerOnly": True}
             answer = await events(adapter, final)
-            assert len(sdk) == 2
-            assert sdk[0].interrupted
-            assert sdk[0].disconnected
-            assert sdk[1].options.tools == []
-            assert sdk[1].options.allowed_tools == []
-            assert "Collected source" in str(sdk[1].input_messages)
-            assert any(event.type == "TEXT_MESSAGE_CONTENT" for event in answer)
+            assert len(sdk) == 1, "the last step started a new query"
+            assert sdk[0].results["thread-a-tool-0"] == [
+                {"type": "text", "text": "Collected source"}
+            ]
             assert not any(event.type == "TOOL_CALL_START" for event in answer)
             assert answer[-1].type == "RUN_FINISHED"
+        finally:
+            await adapter.shutdown()
+
+    asyncio.run(scenario())
+
+
+def test_model_last_step_refuses_every_tool_and_says_to_answer(sdk):
+    async def scenario():
+        adapter = OpenBotClaudeAgentAdapter(name="model", model_only=True)
+        try:
+            await events(adapter, request(tool_count=2))
+            # One call answered, the other still out, so the query waits through the last step.
+            final = request(run="final", results=[("thread-a-tool-0", "Collected source")], tool_count=2)
+            final.tools = []
+            final.forwarded_props = {"openbotAnswerOnly": True}
+            await events(adapter, final)
+            check = sdk[0].options.hooks["PreToolUse"][0].hooks[0]
+            for name in ("mcp__ag_ui__computer_navigate", "ToolSearch"):
+                refused = await check({"tool_name": name}, "late", {})
+                output = refused["hookSpecificOutput"]
+                assert output["permissionDecision"] == "deny"
+                assert "Answer the person now" in output["permissionDecisionReason"]
         finally:
             await adapter.shutdown()
 

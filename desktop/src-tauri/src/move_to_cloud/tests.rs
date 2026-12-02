@@ -51,6 +51,8 @@ fn quick() -> Limits {
         export: Duration::from_secs(5),
         import: Duration::from_secs(5),
         poll: Duration::from_millis(1),
+        import_poll: Duration::from_millis(1),
+        import_poll_cap: Duration::from_millis(1),
         part_tries: 3,
     }
 }
@@ -2715,4 +2717,72 @@ fn opening_within_a_budget_picks_the_organization_as_open_does() {
     .unwrap();
     assert_eq!(api.organization(), "org_mine");
     assert_eq!(api.organization_name.as_deref(), Some("Sam"));
+}
+
+/// A clock that moves only when the wait sleeps, and remembers every sleep.
+struct FakeClock {
+    now: Instant,
+    slept: Vec<Duration>,
+}
+
+impl FakeClock {
+    fn new() -> Self {
+        Self {
+            now: Instant::now(),
+            slept: Vec::new(),
+        }
+    }
+}
+
+impl Clock for FakeClock {
+    fn now(&self) -> Instant {
+        self.now
+    }
+    fn sleep(&mut self, wait: Duration) {
+        self.now += wait;
+        self.slept.push(wait);
+    }
+}
+
+/// An import Cloud takes the whole hour over was asked about once a second: 3,600 reads of its
+/// status against production. Now the asks start about 2 s apart and spread to 15-30 s.
+#[test]
+fn an_import_that_takes_the_whole_hour_asks_cloud_a_few_hundred_times_not_thousands() {
+    let mut cloud = MemoryCloud {
+        polls_before_imported: u32::MAX,
+        ..MemoryCloud::default()
+    };
+    let mut clock = FakeClock::new();
+    let failure =
+        wait_for_import_on(&mut cloud, "imp_1", Limits::default(), &mut clock).unwrap_err();
+    assert!(matches!(
+        failure,
+        Failure::Failed {
+            stage: Stage::Import,
+            ..
+        }
+    ));
+    let asked = u32::MAX - cloud.polls_before_imported;
+    assert!(asked < 260, "{asked} status reads in an hour");
+    assert!(clock.slept[0] <= Duration::from_secs(2));
+    assert!(clock
+        .slept
+        .iter()
+        .rev()
+        .take(50)
+        .all(|wait| *wait >= Duration::from_secs(15) && *wait <= Duration::from_secs(30)));
+}
+
+/// An import that finishes in seconds is still seen in seconds.
+#[test]
+fn an_import_that_finishes_soon_is_seen_within_seconds() {
+    let mut cloud = MemoryCloud {
+        polls_before_imported: 2,
+        ..MemoryCloud::default()
+    };
+    let mut clock = FakeClock::new();
+    let import = wait_for_import_on(&mut cloud, "imp_1", Limits::default(), &mut clock).unwrap();
+    assert_eq!(import.status, "imported");
+    let waited: Duration = clock.slept.iter().sum();
+    assert!(waited <= Duration::from_secs(14), "waited {waited:?}");
 }

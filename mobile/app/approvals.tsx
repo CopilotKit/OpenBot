@@ -2,21 +2,13 @@ import { Redirect, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
 import { TextArea } from "heroui-native/text-area";
 import { TextField } from "heroui-native/text-field";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { View } from "react-native";
-import {
-  everyBot,
-  everyPage,
-  loadApprovalInbox,
-  ME,
-  ORGANIZATION_ID,
-} from "../src/api";
+import { ME, ORGANIZATION_ID } from "../src/api";
 import {
   decideApproval,
   respondToQuestion,
 } from "../src/api/generated/approvals/approvals";
-import { listCheckInItems } from "../src/api/generated/check-ins/check-ins";
-import { listTasks } from "../src/api/generated/tasks/tasks";
 import {
   type ApprovalChange,
   approvalChange,
@@ -41,10 +33,10 @@ import {
 } from "../src/components";
 import { IconBell } from "../src/icons";
 import { pushTurnedOn, registerPush } from "../src/notifications";
-import { waitingTasks } from "../src/tasks";
+import { queries } from "../src/queries";
 import { useAction } from "../src/use-action";
 import { useLoad } from "../src/use-load";
-import { showWaitingCount } from "../src/waiting-count";
+import { usePull } from "../src/use-pull";
 
 /** The name over one kind of what waits, on the line the rows' words start on. */
 function Kind({ children }: { children: string }) {
@@ -99,46 +91,18 @@ export default function ApprovalsScreen() {
       )
       .finally(() => setTurningOn(false));
   }
-  const load = useCallback(() => loadApprovalInbox(), []);
-  const inbox = useLoad(load, Boolean(session));
-  // What the Bots' check-ins found, and the tasks: every page, since the count is of all of them.
+  // The same reads as the tab's badge (../src/waiting-count.ts), so the two always agree: read again when the
+  // socket says what waits on the person changed, and on a pull.
+  const inbox = useLoad(queries.approvalInbox(), Boolean(session));
   const action = useAction();
-  const loadItems = useCallback(
-    () =>
-      everyPage(
-        (page) => listCheckInItems(ORGANIZATION_ID, page),
-        (page) => page.checkInItems,
-      ),
-    [],
-  );
-  const items = useLoad(loadItems, Boolean(session));
-  const loadTasks = useCallback(
-    () =>
-      everyPage(
-        (page) => listTasks(ORGANIZATION_ID, page),
-        (page) => page.tasks,
-      ),
-    [],
-  );
-  const tasks = useLoad(loadTasks, Boolean(session));
+  const items = useLoad(queries.checkIns(), Boolean(session));
+  const tasks = useLoad(queries.waitingTasks(), Boolean(session));
+  const pull = usePull(inbox.refresh, items.refresh, tasks.refresh);
   // Each Bot by its name: the list carries only its id.
-  const loadBots = useCallback(() => everyBot(), []);
-  const bots = useLoad(loadBots, Boolean(session));
+  const bots = useLoad(queries.bots(), Boolean(session));
   const botName = (id: string) => bots.data?.find((bot) => bot.id === id)?.name;
   const botSeed = (id: string) =>
     bots.data?.find((bot) => bot.id === id)?.avatarSeed || id;
-  // The tab's badge follows what this screen lists, once every part of it has been read.
-  const listed =
-    inbox.data && items.data && tasks.data
-      ? inbox.data.requests.filter((request) => request.status === "pending")
-          .length +
-        inbox.data.questions.length +
-        items.data.length +
-        waitingTasks(tasks.data).length
-      : undefined;
-  useEffect(() => {
-    if (listed !== undefined) showWaitingCount(listed);
-  }, [listed]);
   if (!session && !isPending) return <Redirect href="/" />;
   async function decide(id: string, decision: PhoneDecision) {
     setBusy(id);
@@ -179,7 +143,7 @@ export default function ApprovalsScreen() {
   );
   const questions = inbox.data?.questions ?? [];
   const found = items.data ?? [];
-  const waiting = waitingTasks(tasks.data ?? []);
+  const waiting = tasks.data ?? [];
   const asked = (pending?.length ?? 0) + questions.length;
   const read = Boolean(inbox.data && items.data && tasks.data);
   const empty = read && !asked && !found.length && !waiting.length;
@@ -194,12 +158,8 @@ export default function ApprovalsScreen() {
     // Rows run the width of the screen, as the Chats and Bots lists do.
     <ScrollScreen
       className="gap-0 px-0 pt-2"
-      refreshing={inbox.pending || items.pending || tasks.pending}
-      onRefresh={() => {
-        void inbox.refresh();
-        void items.refresh();
-        void tasks.refresh();
-      }}
+      refreshing={pull.refreshing}
+      onRefresh={pull.onRefresh}
     >
       {problem ? (
         <View className="px-4 pb-2">

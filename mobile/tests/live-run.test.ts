@@ -9,6 +9,7 @@ import {
   arriving,
   asMessages,
   caughtUp,
+  idle,
   type LiveRuns,
   liveAnswers,
   liveStep,
@@ -67,6 +68,74 @@ test("a reply's words add up as they come, even from events that name no run", (
       status: "running",
     }),
   ]);
+});
+
+test("a reply is drawn as it comes even when the run's start never reached the phone", () => {
+  // The phone joins a moment after it sends, and the gateway may not replay the start of the run under way.
+  const runs = play([
+    { type: "TEXT_MESSAGE_START", messageId: "m1", role: "assistant" },
+    words("m1", "Here are "),
+    words("m1", "today's headlines"),
+  ]);
+  expect(asMessages(runs, [])).toEqual([
+    expect.objectContaining({
+      id: "m1",
+      text: "Here are today's headlines",
+      status: "running",
+    }),
+  ]);
+  const over = play([finished("r9")], runs);
+  expect(over.map((run) => run.ended)).toEqual([true]);
+});
+
+test("a run an event names is taken up even if its start never came", () => {
+  const runs = play([start("r2", "m2"), words("m2", "Hi")]);
+  expect(runs.map((run) => run.id)).toEqual(["r2"]);
+  expect(play([finished("r2")], runs)[0]?.ended).toBe(true);
+});
+
+test("a step from a run whose start never came is drawn as it goes", () => {
+  const runs = play([
+    {
+      type: "TOOL_CALL_START",
+      toolCallId: "t1",
+      toolCallName: "web_search",
+      parentMessageId: "m1",
+    },
+  ]);
+  const [step] = asMessages(runs, []);
+  expect(step).toMatchObject({ role: "tool", status: "running" });
+});
+
+test("words after a run ended start a new one instead of joining the old", () => {
+  const before = play([
+    started("r1"),
+    start("r1", "m1"),
+    words("m1", "Done."),
+    finished("r1"),
+  ]);
+  const after = play([words("m2", "Next reply")], before);
+  expect(after).toHaveLength(2);
+  expect(after[0]?.messages.map((item) => item.text)).toEqual(["Done."]);
+  expect(after[1]).toMatchObject({ ended: false });
+});
+
+test("the run the join token named is drawn once the replay is over, and takes what it says next", () => {
+  const joined = caughtUp([], "r5");
+  expect(joined.map((run) => run.id)).toEqual(["r5"]);
+  const saying = play([words("m5", "Working on it")], joined);
+  expect(saying).toHaveLength(1);
+  expect(saying[0]?.messages.map((item) => item.text)).toEqual([
+    "Working on it",
+  ]);
+  expect(caughtUp(saying, "r5")).toHaveLength(1);
+});
+
+test("when the gateway says nothing is running, every run drawn as live is over", () => {
+  const runs = play([started("r1"), start("r1", "m1"), words("m1", "Half")]);
+  expect(idle(runs).map((run) => run.ended)).toEqual([true]);
+  const ended = idle(runs);
+  expect(idle(ended)).toBe(ended);
 });
 
 test("reasoning and events of a type it doesn't know change nothing", () => {

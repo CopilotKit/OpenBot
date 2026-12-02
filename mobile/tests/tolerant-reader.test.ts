@@ -102,6 +102,7 @@ mock.module("../src/auth", () => ({
   organizationStore: {
     read: async () => null,
     write: async () => {},
+    forget: async () => {},
   },
 }));
 mock.module("expo-crypto", () => ({

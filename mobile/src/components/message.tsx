@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { View } from "react-native";
 import type { TablerIcon } from "../icons";
 import { BotMarkdown } from "./bot-markdown";
@@ -8,9 +9,11 @@ import { Text } from "./text";
 
 /**
  * A message in a conversation, as the web app draws one: what the person said sits on the right
- * in a quiet bubble; Bot replies render Markdown across the page.
+ * in a quiet bubble; Bot replies render Markdown across the page. A reply still being written
+ * (`streaming`) fades in what arrives, and shows a table or a code block as its rows and its
+ * closing fence come. Drawn again only when what it shows changes.
  */
-export function Message({
+export const Message = memo(function Message({
   from,
   text,
   pending,
@@ -39,13 +42,13 @@ export function Message({
       <BotMarkdown text={text} streaming={streaming} />
     </View>
   );
-}
+});
 
 /**
  * A line between messages that says what happened rather than what was said: "You approved
  * computer use.", or a Bot using a tool. Quiet, and set in from the left with its icon.
  */
-export function MessageEvent({
+export const MessageEvent = memo(function MessageEvent({
   icon,
   text,
   tone = "muted",
@@ -69,10 +72,14 @@ export function MessageEvent({
       </Text>
     </View>
   );
-}
+});
 
 /** The day and time over the messages sent after a pause: "Today, 11:45 AM". */
-export function MessageDay({ label }: { label: string }) {
+export const MessageDay = memo(function MessageDay({
+  label,
+}: {
+  label: string;
+}) {
   return (
     <Text
       variant="caption"
@@ -83,13 +90,13 @@ export function MessageDay({ label }: { label: string }) {
       {label}
     </Text>
   );
-}
+});
 
 /**
  * A Bot's reply that hasn't been written yet: its orb breathing, and what it is doing. Takes the
  * reply's place until the words arrive.
  */
-export function MessageWorking({
+export const MessageWorking = memo(function MessageWorking({
   seed,
   name,
   label,
@@ -110,4 +117,4 @@ export function MessageWorking({
       </Text>
     </View>
   );
-}
+});

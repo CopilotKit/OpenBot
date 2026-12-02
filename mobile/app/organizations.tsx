@@ -2,12 +2,7 @@ import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Alert, View } from "react-native";
 import { useCSSVariable } from "uniwind";
-import {
-  chooseOrganization,
-  ME,
-  organizationChoices,
-  rereadOrganizations,
-} from "../src/api";
+import { chooseOrganization, ME, rereadOrganizations } from "../src/api";
 import { removeOrganizationMember } from "../src/api/generated/organizations/organizations";
 import { authClient } from "../src/auth";
 import {
@@ -21,6 +16,7 @@ import {
 } from "../src/components";
 import { IconCheck, IconLogout, IconTrash } from "../src/icons";
 import { type ListedOrganization, wayOut } from "../src/organization";
+import { queries } from "../src/queries";
 import { useLoad } from "../src/use-load";
 
 /**
@@ -33,9 +29,8 @@ export default function Organizations() {
   const muted = useCSSVariable("--color-muted") as string | undefined;
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const load = useCallback(() => organizationChoices(), []);
-  // The person's own list, whichever organization they work in: it stays on screen while it is read again.
-  const organizations = useLoad(load, Boolean(session), { keep: true });
+  // The person's own list, whichever organization they work in.
+  const organizations = useLoad(queries.organizations(), Boolean(session));
   // Read again each time the screen comes back: an organization deleted in the sheet over it is gone.
   const reread = organizations.refresh;
   useFocusEffect(

@@ -1,6 +1,6 @@
 /**
  * The pick of another organization, said to every screen (src/organization-chosen.ts), and the two places that
- * depend on it: the request that makes the pick, and the hook every screen reads with.
+ * depend on it: the request that makes the pick, and the cache every screen reads through.
  */
 
 import { expect, test } from "bun:test";
@@ -52,7 +52,12 @@ test("picking an organization says so, once the pick is kept", () => {
 });
 
 test("every screen's read starts again on a pick, and an answer from before it is dropped", () => {
-  const hook = source("src/use-load.ts");
-  expect(hook).toContain("onOrganizationChosen");
-  expect(hook).toContain("if (asked !== organizationChosenTimes()) return;");
+  // Every screen reads through the one cache (src/query-client.ts): a pick drops what it holds, and cancels a read
+  // still on its way, so no answer from the organization before is kept, and each screen reads again.
+  const live = source("src/live-updates.ts");
+  expect(live).toContain("onOrganizationMoved(() => {");
+  expect(live).toContain("void forgetOrganization();");
+  const cache = source("src/query-client.ts");
+  expect(cache).toContain("await queryClient.cancelQueries();");
+  expect(cache).toContain("await queryClient.resetQueries();");
 });

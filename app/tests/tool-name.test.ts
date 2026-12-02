@@ -20,6 +20,16 @@ describe("naming a tool call", () => {
     }
   });
 
+  test("a connected Bot's call of a tool it found is put in words, when it is drawn at all", () => {
+    expect(readToolName("call_found_tool")).toEqual({
+      label: "Used a tool it found",
+    });
+    expect(readToolName("call_found_tool", true)).toEqual({
+      label: "Using a tool it found",
+    });
+    expect(answersTheModel("call_found_tool")).toBe(true);
+  });
+
   test("a research call says what it did and not which provider did it", () => {
     for (const name of [
       "mcp__exa__web_search_exa",

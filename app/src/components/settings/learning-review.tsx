@@ -1,7 +1,7 @@
 import type { LearningProposal } from "@openbot/shared/learning";
-import { IconChevronRight, IconSparkles } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
+import { IconChevronRight, IconSparkles } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -14,7 +14,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -370,9 +369,6 @@ export function LearningReview({
                     }
                     size="sm"
                   >
-                    <ItemMedia variant="icon">
-                      <IconSparkles />
-                    </ItemMedia>
                     <ItemContent>
                       <ItemTitle>
                         {skillTitle(proposal.title, proposal.description)}
