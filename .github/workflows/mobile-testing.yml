@@ -1,0 +1,76 @@
+name: OpenBot Mobile testing build
+
+# On every merge that changes OpenBot Mobile (mobile/), builds both apps for the stores and hands
+# them to the team's testers: TestFlight on iOS, Google Play's internal testing track on Android.
+# Nobody outside the team gets the app from there. A release to the public stays a person's
+# choice: start a production build by hand (mobile-build.yml), and release it in App Store Connect
+# and the Play Console.
+#
+# The build runs on Expo's machines (EAS Build); this job only starts it and ends. Each build takes
+# the next build number (`autoIncrement`, kept on Expo), so a tester always gets the newest. A merge
+# that changes only the app's tests or its docs starts nothing.
+#
+# It runs in the `mobile-preview` environment, which no reviewer gates, so a merge reaches testers
+# without a click. That environment's EXPO_TOKEN belongs to the same robot user of the Expo
+# organization as the release one. The stores' upload keys stay on Expo's side.
+#
+# Android's upload needs a Google service account key on Expo (mobile/README.md, "Builds for the
+# stores"). Until the repository variable MOBILE_ANDROID_UPLOAD is `true`, the Android build is
+# made and listed on expo.dev, and uploaded to the Play Console by hand.
+on:
+  push:
+    branches: [mobile, main]
+    paths:
+      - 'mobile/**'
+      - '!mobile/tests/**'
+      - '!mobile/**/*.md'
+      - '.github/workflows/mobile-testing.yml'
+
+permissions: {}
+
+# Merges close together build once each, in order: a build is never cancelled half started, since
+# Expo charges for it either way.
+concurrency:
+  group: mobile-testing-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build for testers
+    if: github.repository == 'CopilotKit/OpenBot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: mobile-preview
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No cache, here or for the EAS CLI below: this job starts a build people install, so it
+      # reads nothing another run could have written.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      # The EAS CLI reads mobile/app.config.ts, which needs the app's own packages.
+      - run: npm ci --prefix mobile --ignore-scripts
+      - uses: expo/expo-github-action@5273c2136bd09c2a341fe3340d3e767ce5a13015 # 9.0.2
+        with:
+          eas-version: 27.11.0
+          eas-cache: false
+          packager: npm
+          token: ${{ secrets.EXPO_TOKEN }}
+      - name: Start the builds
+        working-directory: mobile
+        env:
+          ANDROID_UPLOAD: ${{ vars.MOBILE_ANDROID_UPLOAD }}
+        # --auto-submit queues the upload on Expo's side: it starts when the build is done, so this
+        # job still ends as soon as the builds have started.
+        run: |
+          common=(--profile production --non-interactive --no-wait)
+          if [ "$ANDROID_UPLOAD" = "true" ]; then
+            eas build "${common[@]}" --platform all --auto-submit
+          else
+            eas build "${common[@]}" --platform ios --auto-submit
+            eas build "${common[@]}" --platform android
+          fi
