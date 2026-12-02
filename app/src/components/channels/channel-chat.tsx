@@ -56,7 +56,11 @@ import {
   answerPersonQuestionMutationOptions,
   approvalInboxOptions,
   carryingOnAfterApproval,
+  type LeftCall,
   leftAnswers,
+  leftInConversation,
+  stoppedOnLeft,
+  withLeftAnswers,
 } from "@/lib/approvals";
 import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
 import { attachmentUrl } from "@/lib/channels/attachments";
@@ -215,6 +219,11 @@ const CUT_OFF = new Set([
   RUN_UNREACHABLE,
   STREAM_BROKE,
 ]);
+
+/** A turn the server gave up carrying on after a decision: said as a turn interrupted part way. */
+const LEFT_STOPPED = { message: TURN_INTERRUPTED } as const;
+/** No calls, kept as one array so an empty answer never draws the conversation again. */
+const NO_CALLS: LeftCall[] = [];
 
 /** What Carry on sends, as the person. */
 const CARRY_ON = "Please carry on where you stopped.";
@@ -1832,6 +1841,18 @@ export function ChannelChat({
     if (wasCarryingOn.current && !carryingOn) pullHistoryRef.current?.();
     wasCarryingOn.current = carryingOn;
   }, [carryingOn]);
+  /*
+   * THE SERVER GAVE THE TURN UP. It did what the person decided, and could not carry the
+   * conversation on after it (the conversation's lock held by another run, or the platform down, for
+   * longer than it waits), so it ended the request as `left`. The step says what came of the action;
+   * the turn itself stopped part way, so it is said as a turn cut off part way is, with Carry on.
+   * Found in the nightly soak: it read "Send direct message" turning under "Allowed once" for good.
+   */
+  const leftCalls =
+    useQuery({
+      ...approvalInboxOptions(),
+      select: (inbox) => leftInConversation(inbox, channel.threadId),
+    }).data ?? NO_CALLS;
 
   /*
    * THE FOURTH: THE SERVER IS CARRYING THE PERSON'S TURN ON, between one run and the next too. It
@@ -2957,7 +2978,8 @@ export function ChannelChat({
     carryingOn ||
     carriedByServer;
   const refused = withRefusedTurns(
-    transcriptMessages(shown.messages, seed),
+    // A step the server could not carry on from is drawn with the answer it got (`withLeftAnswers`).
+    transcriptMessages(withLeftAnswers(shown.messages, leftCalls), seed),
     storedRefusals ?? [],
   );
   for (const [messageId, sentence] of refusals)
@@ -2971,6 +2993,15 @@ export function ChannelChat({
     channel.id,
     lastAsk(shown.messages),
   );
+  /*
+   * Why the last turn stopped: what ended a run of it, or, with nothing going and nothing said since,
+   * the server having given up carrying it on after a decision (`leftCalls`).
+   */
+  const stoppedTurn =
+    runError ??
+    (!workingRef.current && stoppedOnLeft(shown.messages, leftCalls)
+      ? LEFT_STOPPED
+      : null);
 
   return (
     // Activity renderers resolve their agent through this SDK context. It must match useAgent's
@@ -3240,7 +3271,7 @@ export function ChannelChat({
              * streaming says so, because the deployment's stall watchdog writes that sentence into the
              * run before closing it; see server/src/channels/stall-guard.ts.
              */
-            stopped={runError ?? undefined}
+            stopped={stoppedTurn ?? undefined}
             // Each turn the server refused, under its own message, kept as later turns are sent.
             refusals={refused.refusals}
             /*
@@ -3282,7 +3313,7 @@ export function ChannelChat({
              * front of it.
              */
             onCarryOn={
-              runError !== null && carriesOn(runError.message)
+              stoppedTurn !== null && carriesOn(stoppedTurn.message)
                 ? () => askFromComponent(CARRY_ON)
                 : undefined
             }
