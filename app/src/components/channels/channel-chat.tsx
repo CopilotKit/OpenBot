@@ -131,6 +131,7 @@ import {
   UNANSWERED_TRIES,
   watchQuietRun,
 } from "@/lib/copilot/quiet-run";
+import { realtimeTrouble } from "@/lib/copilot/realtime-trouble";
 import {
   repairUnansweredToolCalls,
   unansweredToolCalls,
@@ -1058,6 +1059,8 @@ export function ChannelChat({
               quietMs: quietRunPeriod.ms,
               // Going on the server with nothing heard here: followed by a join of its own below.
               silentAfter: SILENT_AFTER_ASKS,
+              // Its socket gone, which can't come back on its spent token: the same, at once.
+              realtime: realtimeTrouble(agent),
             });
             const hearing = agent.subscribe({
               onEvent: ({ event }) => {
@@ -2163,6 +2166,8 @@ export function ChannelChat({
           quietMs: quietRunPeriod.ms,
           // This run going on the server with nothing of it heard here: joined again below.
           silentAfter: SILENT_AFTER_ASKS,
+          // And at once when its socket is gone, which can't come back on the token it spent.
+          realtime: realtimeTrouble(target),
         });
         const hearing = target.subscribe({
           /*

@@ -20,8 +20,16 @@ import {
  * at the pane's left edge, lined up with the table's first column rather than centred above a table
  * that is not, and the children fill what is left, so the table can be the one thing that scrolls.
  * It is not a licence for anything else to be wide. It is no column, so `PageShell` draws it itself.
+ *
+ * `wide` is `max-w-4xl`, 896px, for a gallery of cards that a person picks out by how they look
+ * (Artifacts). In the prose column such a gallery holds two cards a row with empty space beside
+ * them; this column holds three on a desktop window. It is for a grid of cards, not for rows or
+ * forms, which keep `prose`. `PageShell` widens the column with its class (`WIDE_COLUMN`).
  */
-export type ShellWidth = "prose" | "full";
+export type ShellWidth = "prose" | "wide" | "full";
+
+/** The `wide` column's measure, over the column's own `max-w-3xl`. */
+export const WIDE_COLUMN = "max-w-4xl";
 
 /**
  * The scroller and the centred `prose` column every configuration screen sits in, without the bar. The
@@ -82,21 +90,34 @@ export function PageColumn({
 export function PageHeader({
   action,
   description,
+  media,
   title,
 }: {
   action?: React.ReactNode;
   description?: React.ReactNode;
+  /** A mark before the title, such as an app's logo tile. */
+  media?: React.ReactNode;
   title: string;
 }) {
+  const heading = (
+    <h1
+      className="font-semibold text-2xl tracking-tight"
+      data-slot="page-title"
+    >
+      {title}
+    </h1>
+  );
   return (
     <header className="flex flex-col gap-2" data-slot="page-header">
       <div className="flex flex-row items-center justify-between gap-4">
-        <h1
-          className="font-semibold text-2xl tracking-tight"
-          data-slot="page-title"
-        >
-          {title}
-        </h1>
+        {media ? (
+          <div className="flex min-w-0 items-center gap-3">
+            {media}
+            {heading}
+          </div>
+        ) : (
+          heading
+        )}
         {action}
       </div>
       {description ? (
@@ -119,6 +140,7 @@ export function PageSection({
   action,
   children,
   className,
+  count,
   description,
   id,
   title,
@@ -126,6 +148,8 @@ export function PageSection({
   action?: React.ReactNode;
   children?: React.ReactNode;
   className?: string;
+  /** How many things the section lists, said beside its title ("Skills 22"). */
+  count?: number;
   description?: React.ReactNode;
   /** For an address that opens the page at this section, as its hash. */
   id?: string;
@@ -139,7 +163,14 @@ export function PageSection({
            * Close to body size and lighter than the page title, so the sections read as parts of
            * the page rather than as a second row of titles competing with it.
            */}
-          <h2 className="font-semibold text-base">{title}</h2>
+          <h2 className="font-semibold text-base">
+            {title}
+            {count === undefined ? null : (
+              <span className="ml-2 font-normal text-muted-foreground tabular-nums">
+                {count}
+              </span>
+            )}
+          </h2>
           {action}
         </div>
       ) : null}
@@ -173,8 +204,8 @@ export function PageRows({
      * inside a card of divided rows painted a hover as a floating pill: a middle row has no corners,
      * and the first and last cannot be concentric with the card while sitting a border inside it.
      *
-     * Every row is at least 56px, whatever it holds. A title over a description is 65px; a lone
-     * line would be 48px and look stunted beside it, so it is held up to the floor. A description
+     * Every row is at least 56px, whatever it holds. A title over a description is 71px; a lone
+     * line would be 47px and look stunted beside it, so it is held up to the floor. A description
      * that wraps to a second line still grows the row rather than being clipped.
      */
     <div

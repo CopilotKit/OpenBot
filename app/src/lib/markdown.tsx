@@ -24,6 +24,7 @@ import {
 } from "streamdown";
 import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import { attachmentAddress } from "@/lib/channels/attachments";
+import { apiUrl } from "@/lib/embed/config";
 import { MarkdownTable, TABLE_EXPORT_SKIP } from "@/lib/markdown-table";
 import { hasMaths, withMathDelimiters } from "@/lib/maths";
 import {
@@ -178,7 +179,7 @@ function AppLink({
 export function fileAddress(path: string): string | null {
   if (path.startsWith(storedAttachmentUrl(""))) return attachmentAddress(path);
   return /^\/api\/v2\/organizations\/[^/]+\/attachments\/[^/?#]+/.test(path)
-    ? path
+    ? apiUrl(path)
     : null;
 }
 

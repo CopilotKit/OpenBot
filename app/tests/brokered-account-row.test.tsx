@@ -29,6 +29,7 @@ import {
   BrokeredAccountRow,
   useBrokeredAccount,
 } from "@/components/plugins/brokered-account-row";
+import { askWhetherOpenBotAnswers } from "@/lib/deployment/queries";
 import type { BrokerField } from "@/lib/plugins/mutations";
 import { Route as ConnectedAccountRoute } from "@/routes/_authed/_app/connections.$key";
 import { Route as AdminAppRoute } from "@/routes/_authed/admin/plugins/$key";
@@ -2364,6 +2365,12 @@ test("a key nothing was tried on offers Re-check once the app has something to t
     verifiedAt: null,
     probe: null,
   });
+  /*
+   * The row above was drawn with no OpenBot behind it, so its reads got no answer, and a page whose
+   * requests get none waits for OpenBot under the connection line (lib/desktop/connection-lost.ts).
+   * OpenBot answers now, before the screen opens, as it would on a page just loaded.
+   */
+  await askWhetherOpenBotAnswers();
 
   const view = renderAccountScreen(queryClient());
 

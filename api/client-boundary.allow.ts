@@ -209,6 +209,24 @@ export const ALLOWED: Allowed[] = [
     why: "Better Auth's client sends sign-in's own requests (sign-in, SSO, sign-out) through the page's fetch",
   },
   {
+    file: "app/src/lib/auth/client.ts",
+    what: "/api/",
+    rule: "transport",
+    why: "points Better Auth's page-origin addresses at the configured API address",
+  },
+  {
+    file: "app/src/lib/embed/session.ts",
+    what: "fetch()",
+    rule: "sign-in-protocol",
+    why: "trades the host app's assertion for a session, on Better Auth's own address",
+  },
+  {
+    file: "app/src/lib/embed/session.ts",
+    what: "/api/auth/embed/session",
+    rule: "sign-in-protocol",
+    why: "where the host app's assertion is traded for a session",
+  },
+  {
     file: "app/src/lib/organizations/queries.ts",
     what: "/api/auth/organization/set-active",
     rule: "sign-in-protocol",
@@ -431,6 +449,12 @@ export const ALLOWED: Allowed[] = [
     what: "/api/copilotkit/info",
     rule: "runtime",
     why: "whether the OpenBot serves its runtime to an app's sign-in, asked once after signing in",
+  },
+  {
+    file: "desktop/src-tauri/src/connected/sign_in.rs",
+    what: "/api/auth/signed-out",
+    rule: "sign-in-protocol",
+    why: "where the person's browser lands after Desktop's sign-out ends that browser's session at the OpenBot: OpenBot's own page saying they are signed out",
   },
   {
     file: "desktop/src-tauri/src/connected/relay.rs",

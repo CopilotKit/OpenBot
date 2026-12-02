@@ -116,13 +116,20 @@ function ConversationRow({ index }: { index: number }) {
  *
  * Nothing for somebody who may not be signed in (they may be on their way to the sign-in screen),
  * under a skin that draws its own frame, or on a page `_app` doesn't frame.
+ *
+ * `line` is the connection line (`ConnectionBanner`), drawn where `AppFrame` draws it, at the top of
+ * the page's panel, while the checks wait for OpenBot. With no frame to draw it is drawn alone.
  */
-export function AppFrameSkeleton(): JSX.Element | null {
+export function AppFrameSkeleton({
+  line = null,
+}: {
+  line?: JSX.Element | null;
+} = {}): JSX.Element | null {
   const ownFrame = skinDrawsOwnFrame(useSkinId());
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
-  if (!wasSignedIn() || ownFrame || outsideTheFrame(pathname)) return null;
+  if (!wasSignedIn() || ownFrame || outsideTheFrame(pathname)) return line;
 
   // A page no section owns opens on Conversations, as `SectionProvider` does on a first page.
   const section = sectionForPath(pathname, SECTION_ROUTES) ?? CONVERSATIONS;
@@ -170,7 +177,9 @@ export function AppFrameSkeleton(): JSX.Element | null {
           ) : null}
         </div>
       </Sidebar>
-      <SidebarInset aria-busy="true" className="min-h-0 overflow-hidden" />
+      <SidebarInset aria-busy="true" className="min-h-0 overflow-hidden">
+        {line}
+      </SidebarInset>
     </SidebarShell>
   );
 }
