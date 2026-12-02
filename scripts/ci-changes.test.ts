@@ -148,6 +148,7 @@ function actionsDecision(options: {
   commits?: Record<string, string>[];
   base?: string;
   expectFailure?: boolean;
+  grepExit?: number;
 }) {
   const directory = mkdtempSync(join(tmpdir(), "openbot-ci-changes-test-"));
   try {
@@ -221,6 +222,26 @@ if (args[0] === "run" && args[1] === "download") {
 `,
     );
     chmodSync(gh, 0o755);
+    if (options.grepExit !== undefined) {
+      const realGit = Bun.which("git");
+      if (!realGit) throw new Error("git is not installed");
+      const wrappedGit = join(directory, "git");
+      writeFileSync(
+        wrappedGit,
+        `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args[0] === "grep") {
+  if (${options.grepExit} !== 1) console.error("fatal: failed to read test file");
+  process.exit(${options.grepExit});
+}
+const result = Bun.spawnSync([${JSON.stringify(realGit)}, ...args]);
+process.stdout.write(result.stdout);
+process.stderr.write(result.stderr);
+process.exit(result.exitCode);
+`,
+      );
+      chmodSync(wrappedGit, 0o755);
+    }
     const event = join(directory, "event.json");
     writeFileSync(
       event,
@@ -1118,6 +1139,41 @@ describe("CHANGELOG.md", () => {
 
 describe("a merge group", () => {
   const everyJob = [...CI_RULES.map((rule) => rule.output), "suite"].sort();
+
+  test("dependency discovery accepts grep's no-match status but fails on unreadable tests", () => {
+    for (const grepExit of [undefined, 1, 128]) {
+      const result = actionsDecision({
+        event: "merge_group",
+        commits: [
+          {
+            "README.md": "changed docs",
+            "app/tests/unlisted.test.ts":
+              grepExit === 1
+                ? "OPENBOT_APP_BROWSER"
+                : "README.md OPENBOT_APP_BROWSER",
+          },
+        ],
+        grepExit,
+        expectFailure: grepExit === 128,
+        responses: (sha, commits) => ({
+          [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
+            files: [{ filename: "README.md" }],
+          },
+          "repos/CopilotKit/OpenBot/pulls/7": {
+            labels: [],
+            head: { sha, repo: { full_name: "someone/OpenBot" } },
+          },
+        }),
+      });
+      if (grepExit !== 128) {
+        expect(result.suite).toBe("false");
+        expect(result.partial).toBe(String(grepExit === undefined));
+        expect(JSON.parse(result.browser_tests)).toEqual(
+          grepExit === undefined ? ["app/tests/unlisted.test.ts"] : [],
+        );
+      }
+    }
+  });
 
   test("a source file renamed to a document cannot use the docs-only shortcut", () => {
     const result = actionsDecision({

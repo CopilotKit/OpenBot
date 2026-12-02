@@ -1114,9 +1114,9 @@ function describe(changes: Change[]): string {
 // ---------------------------------------------------------------------------------------------
 // Running it in Actions.
 
-function exec(cmd: string[], allowFailure = false): string {
+function exec(cmd: string[], allowedExitCode?: number): string {
   const result = Bun.spawnSync(cmd, { stdout: "pipe", stderr: "pipe" });
-  if (result.exitCode !== 0 && !allowFailure) {
+  if (result.exitCode !== 0 && result.exitCode !== allowedExitCode) {
     throw new Error(`${cmd.join(" ")}: ${result.stderr.toString().trim()}`);
   }
   return result.stdout.toString();
@@ -1333,7 +1333,7 @@ function liveDeps(
           "*.test.ts",
           "*.test.tsx",
         ],
-        true,
+        1,
       )
         .split("\0")
         .filter((file) => file && isBunTest(file));
