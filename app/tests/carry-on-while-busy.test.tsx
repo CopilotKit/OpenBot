@@ -80,6 +80,11 @@ let stored: Message[];
 let lastRunEnded: "dropped" | "finished";
 /** Every run this page asked the runtime for. */
 let runs: RunAgentInput[] = [];
+/**
+ * Set, the next run is cut off part way ("Runner connection dropped") and its stream stays open
+ * until this settles, as a stream can for a moment after its RUN_ERROR.
+ */
+let cutOffHeldOpen: Promise<void> | null = null;
 let originalFetch: typeof fetch;
 
 function inbox(): ApprovalQueueData & Partial<ApprovalSettingsData> {
@@ -193,6 +198,41 @@ beforeAll(() => {
       if (url.pathname.endsWith("/run")) {
         const body = (await request.json()) as RunAgentInput;
         runs.push(body);
+        if (cutOffHeldOpen) {
+          const held = cutOffHeldOpen;
+          cutOffHeldOpen = null;
+          const said = [
+            { type: "RUN_STARTED", threadId: body.threadId, runId: body.runId },
+            {
+              type: "TEXT_MESSAGE_START",
+              messageId: `reply-${body.runId}`,
+              role: "assistant",
+            },
+            {
+              type: "TEXT_MESSAGE_CONTENT",
+              messageId: `reply-${body.runId}`,
+              delta: "Reading the second transcript now.",
+            },
+            { type: "TEXT_MESSAGE_END", messageId: `reply-${body.runId}` },
+            { type: "RUN_ERROR", message: "Runner connection dropped" },
+          ];
+          return new NativeResponse(
+            new ReadableStream({
+              async start(controller) {
+                controller.enqueue(
+                  new TextEncoder().encode(
+                    said
+                      .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+                      .join(""),
+                  ),
+                );
+                await held;
+                controller.close();
+              },
+            }),
+            { headers: { "content-type": "text/event-stream" } },
+          );
+        }
         return sse([
           {
             type: "RUN_STARTED",
@@ -284,12 +324,14 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-function mounting() {
-  status = "pending";
-  decidedAt = null;
-  stored = [ask, send];
-  lastRunEnded = "dropped";
+/** `idle`: the DM was sent and the thread's last run finished, so nothing waits and nothing stopped. */
+function mounting(idle = false) {
+  status = idle ? "completed" : "pending";
+  decidedAt = idle ? "2026-12-02T05:16:00.000Z" : null;
+  stored = idle ? [ask, send, sent] : [ask, send];
+  lastRunEnded = idle ? "finished" : "dropped";
   runs = [];
+  cutOffHeldOpen = null;
   queryClient.setQueryData(channelKeys.list(), {
     pages: [
       {
@@ -378,4 +420,44 @@ test("Carry on pressed while the server still has the turn waits as a queued mes
   );
   await act(() => Bun.sleep(1_000));
   expect(runs).toHaveLength(1);
+}, 30_000);
+
+/*
+ * FOUND IN CI, on this change before it was merged: Carry on was hidden for as long as any send from
+ * this screen was going, so a turn the person typed that was cut off said it stopped with no Carry
+ * on until its stream had closed. On a busy machine WebKit read the notice in that gap. Carry on is
+ * held back only while the send a press of it started is going.
+ */
+test("a typed turn cut off part way says so with its Carry on at once, while its stream is still closing", async () => {
+  const view = mounting(true);
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await view.findByText(ask.content, {}, { timeout: 10_000 });
+  await waitFor(() =>
+    expect(view.queryByTestId("transcript-stopped")).toBeNull(),
+  );
+
+  const closing = Promise.withResolvers<void>();
+  cutOffHeldOpen = closing.promise;
+  try {
+    await user.type(
+      await view.findByRole("textbox", { name: "Message" }),
+      "Now the second transcript, please.",
+    );
+    await user.click(view.getByRole("button", { name: "Send message" }));
+
+    const stopped = await view.findByTestId(
+      "transcript-stopped",
+      {},
+      { timeout: 10_000 },
+    );
+    expect(stopped.textContent).toContain(TURN_INTERRUPTED);
+    // Its run's stream is still open here, so this screen's send has not settled.
+    expect(runs).toHaveLength(1);
+    expect(
+      within(stopped).queryByRole("button", { name: "Carry on" }),
+    ).not.toBeNull();
+  } finally {
+    closing.resolve();
+  }
+  await act(() => settleReactWork());
 }, 30_000);

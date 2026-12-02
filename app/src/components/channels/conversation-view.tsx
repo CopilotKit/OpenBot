@@ -497,13 +497,16 @@ export function ConversationView({
    * the same way (`StillWorkingError`), and goes again as soon as the Bot is free. Any other failure
    * is put back as a failed drain is, and the turn says what went wrong under it.
    *
-   * Offered once: not while its words are already waiting, nor while this screen's own send is
-   * starting, so two presses never become two turns.
+   * Offered once: not while its words are already waiting, nor while the send a press started is
+   * going, so two presses never become two turns. Only that send: a turn the person typed that is
+   * cut off says so with its Carry on at once, while its stream is still closing, as it always has.
+   * Pressed then, it waits as queued like anything sent while a turn is in flight.
    */
+  const [carryOnSending, setCarryOnSending] = useState(false);
   const carryOnWaits =
     carryOn !== undefined && queued.some((message) => message.text === carryOn);
   const pressCarryOn =
-    carryOn === undefined || carryOnWaits || running
+    carryOn === undefined || carryOnWaits || carryOnSending
       ? undefined
       : () => {
           if (stopIfNeedsCard()) return;
@@ -517,12 +520,23 @@ export function ConversationView({
             },
             inFlight,
           );
-          void started?.catch((error: unknown) => {
-            restoreFailedRun(
-              [{ attachments: [], commandIds: [], id: newId(), text: carryOn }],
-              error,
-            );
-          });
+          if (!started) return;
+          setCarryOnSending(true);
+          void started
+            .catch((error: unknown) => {
+              restoreFailedRun(
+                [
+                  {
+                    attachments: [],
+                    commandIds: [],
+                    id: newId(),
+                    text: carryOn,
+                  },
+                ],
+                error,
+              );
+            })
+            .finally(() => setCarryOnSending(false));
         };
 
   /**
