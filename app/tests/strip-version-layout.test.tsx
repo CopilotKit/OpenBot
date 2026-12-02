@@ -209,7 +209,7 @@ describe.skipIf(!asked)("the version on the strip", () => {
               cut: false,
               inside: true,
               underAvatar: true,
-              fontSize: "10px",
+              fontSize: "12px",
             });
             if (!("lines" in sits)) throw new Error("no version on the strip");
             expect(sits.centred).toBeLessThanOrEqual(1);

@@ -17,7 +17,7 @@ import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { cn } from "@/lib/utils";
 import { OpenBotVersion } from "../layout/openbot-version";
 
-/** The version's type under the strip's avatar: tiny and quiet. */
+/** The version's type under the strip's avatar: small and quiet. */
 const versionClassName = "text-xs text-muted-foreground";
 
 function UserAvatar() {
