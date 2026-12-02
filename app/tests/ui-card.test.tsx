@@ -8,7 +8,8 @@ import { settleReactWork } from "./settle-react-work";
 
 /*
  * Cards and rows in the web app's look (docs/app-guidelines.md, "The look"): a card is flat with a
- * hairline border in both themes, and a row's icon sits on a small tile.
+ * hairline border in both themes, a list of rows has no card at all, and a row's icon, where it has
+ * one, sits on a small tile.
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -60,19 +61,21 @@ test("a row's icon sits on a tile", () => {
   );
 });
 
-test("rows and cards keep their border in dark", () => {
+test("a form's card keeps its border in dark", () => {
+  const view = render(<PageCard>A form</PageCard>);
+  const classes = classesOf(view.container.firstElementChild);
+  expect(classes).toContain("border-border");
+  expect(classes.filter((name) => name.startsWith("dark:"))).toEqual([]);
+});
+
+test("a list of rows is flat: no border, no fill and no corners of its own", () => {
   const view = render(
-    <>
-      <PageRows>
-        <div>A row</div>
-      </PageRows>
-      <PageCard>A form</PageCard>
-    </>,
+    <PageRows>
+      <div>A row</div>
+    </PageRows>,
   );
-  const [rows, card] = [...view.container.children];
-  for (const element of [rows, card]) {
-    const classes = classesOf(element);
-    expect(classes).toContain("border-border");
-    expect(classes.filter((name) => name.startsWith("dark:"))).toEqual([]);
-  }
+  const classes = classesOf(view.container.firstElementChild);
+  for (const card of ["border", "border-border", "bg-card", "rounded-lg"])
+    expect(classes).not.toContain(card);
+  expect(classes.filter((name) => name.startsWith("dark:"))).toEqual([]);
 });

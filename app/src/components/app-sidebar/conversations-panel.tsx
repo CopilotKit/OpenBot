@@ -180,7 +180,7 @@ export function ChannelRow({
   emphasis: MessageListEmphasis;
   view: ConversationView;
   delegating: readonly string[];
-  /** In the sidebar, or a row of the Conversations page's card (see `Channel`). */
+  /** In the sidebar, or a row of the Conversations page's list (see `Channel`). */
   layout?: "sidebar" | "page";
   /** On the page, a divider above every row but the first, inside the row so it moves with it. */
   divided?: boolean;

@@ -1,14 +1,12 @@
-import {
-  IconAlertTriangle,
-  IconChevronRight,
-  IconPlugConnectedX,
-  IconSparkles,
-  IconStar,
-} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ComponentProps, Fragment, useState } from "react";
 import { CONNECT_YOUR_AI_PATH } from "@/components/channels/add-model-key-link";
+import {
+  IconAlertTriangle,
+  IconChevronRight,
+  IconSparkles,
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -22,7 +20,6 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -317,9 +314,6 @@ function ProviderDetails({
          */
         <PageRows>
           <Item role="alert" size="sm">
-            <ItemMedia variant="icon">
-              <IconAlertTriangle className="text-destructive" />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>{GOOGLE_SIGN_IN_ENDED.title}</ItemTitle>
               <ItemDescription className="line-clamp-none">
@@ -347,9 +341,6 @@ function ProviderDetails({
          */
         <PageRows>
           <Item role="alert" size="sm">
-            <ItemMedia variant="icon">
-              <IconAlertTriangle className="text-destructive" />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>{PROVIDER_RETIRED.title}</ItemTitle>
               <ItemDescription className="line-clamp-none">
@@ -439,9 +430,6 @@ function ProviderDetails({
         <PageSection title="Default">
           <PageRows>
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconStar />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Make it the default</ItemTitle>
                 <ItemDescription>
@@ -475,9 +463,6 @@ function ProviderDetails({
         <PageSection title="Disconnect">
           <PageRows>
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconPlugConnectedX />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Disconnect {name}</ItemTitle>
                 <ItemDescription className="line-clamp-none">

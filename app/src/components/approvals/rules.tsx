@@ -1,12 +1,7 @@
 import { ruleTitle } from "@openbot/shared/tool-name";
-import {
-  IconChevronRight,
-  IconLock,
-  IconPlus,
-  IconShieldCheck,
-} from "@/components/icons";
 import { type UseMutationResult, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
+import { IconChevronRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,7 +19,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -194,9 +188,6 @@ export function RuleRow({
     .join(" ");
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        {locked ? <IconLock /> : <IconShieldCheck />}
-      </ItemMedia>
       <ItemContent>
         <ItemTitle>{title}</ItemTitle>
         {match ? (
@@ -298,9 +289,6 @@ export function RuleForm({
   return (
     <>
       <Item render={<button onClick={show} type="button" />} size="sm">
-        <ItemMedia variant="icon">
-          <IconPlus />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>{label}</ItemTitle>
           <ItemDescription>

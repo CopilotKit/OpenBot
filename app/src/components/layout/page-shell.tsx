@@ -55,6 +55,7 @@ export function PageShell({
   children,
   className: given,
   description,
+  learnMore,
   media,
   title,
   width = "prose",
@@ -66,7 +67,10 @@ export function PageShell({
   media?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
+  /** One short sentence under the title. */
   description?: React.ReactNode;
+  /** The longer explanation, behind "Learn more" after the description. */
+  learnMore?: React.ReactNode;
   title: string;
   width?: ShellWidth;
   backButton?: PageBack;
@@ -121,6 +125,7 @@ export function PageShell({
       title={title}
       action={action}
       description={description}
+      learnMore={learnMore}
       media={media}
     />
   );
@@ -219,4 +224,10 @@ export function PageAddButton({
   );
 }
 
-export { PageCard, PageEmpty, PageRows, PageSection } from "./page-parts";
+export {
+  PageCard,
+  PageEmpty,
+  PageIntro,
+  PageRows,
+  PageSection,
+} from "./page-parts";

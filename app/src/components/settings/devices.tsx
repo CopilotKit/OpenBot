@@ -1,6 +1,6 @@
-import { IconDeviceMobile, IconDevices, IconSend } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
+import { IconDevices, IconSend } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -12,7 +12,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -126,9 +125,6 @@ export function NativeDevices() {
             <Fragment key={device.id}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconDeviceMobile />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{PLATFORM[device.platform]}</ItemTitle>
                 </ItemContent>
@@ -173,9 +169,6 @@ export function RecentDeliveries() {
             <Fragment key={delivery.id}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconSend />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{KIND[delivery.kind]}</ItemTitle>
                   <ItemDescription>{deliveryLine(delivery)}</ItemDescription>

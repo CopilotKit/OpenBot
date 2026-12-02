@@ -1,3 +1,6 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment } from "react";
 import {
   IconApps,
   IconBox,
@@ -5,9 +8,6 @@ import {
   IconPlug,
   IconPlus,
 } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Fragment } from "react";
 import {
   PageEmpty,
   PageRows,
@@ -328,9 +328,6 @@ function YourSkills({ agentId }: { agentId: string }) {
             <Fragment key={skill.slug}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconBox />
-                </ItemMedia>
                 {/* By its title, as What it can use names it below; the section says how to run it. */}
                 <ItemContent>
                   <ItemTitle>{skill.title}</ItemTitle>
@@ -597,9 +594,6 @@ function Granted({
             <Fragment key={key}>
               {shownStates.length + index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconApps />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{connectorName(key)}</ItemTitle>
                   <ItemDescription>{toolList(labels)}</ItemDescription>
@@ -623,9 +617,6 @@ function Granted({
                 <Separator />
               ) : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconBox />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{skill.title}</ItemTitle>
                   <ItemDescription>{skill.summary}</ItemDescription>

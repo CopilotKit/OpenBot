@@ -3,7 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { z } from "zod";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
 import { BotRoster } from "@/components/bots/bot-roster";
-import { IconBook, IconBrain, IconChevronRight } from "@/components/icons";
+import { IconChevronRight } from "@/components/icons";
 import { ShellAccountMenu } from "@/components/layout/native-shell-account";
 import { ShellBots } from "@/components/layout/native-shell-panels";
 import {
@@ -17,7 +17,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -163,9 +162,6 @@ function WhatYourBotsLearn() {
         {memory ? (
           <>
             <Item render={<Link to="/memory" />} size="sm">
-              <ItemMedia variant="icon">
-                <IconBrain />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Memory</ItemTitle>
                 <ItemDescription>
@@ -180,9 +176,6 @@ function WhatYourBotsLearn() {
           </>
         ) : null}
         <Item render={<Link to="/skills" />} size="sm">
-          <ItemMedia variant="icon">
-            <IconBook />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Skills</ItemTitle>
             <ItemDescription>

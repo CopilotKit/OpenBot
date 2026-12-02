@@ -70,8 +70,8 @@ export const Channel = memo(function Channel({
   /** False under its Bot in the Bots panel: see `ChannelItemContent`. */
   avatar?: boolean;
   /**
-   * `sidebar`: a rounded row in a panel. `page`: a full-width row of a card of rows (`PageRows`), as
-   * on the Conversations page, which squares it off and divides it from the next.
+   * `sidebar`: a rounded row in a panel. `page`: a row of a flat list (`PageRows`), as on the
+   * Conversations page: taller, on the column's edge, with a divider between it and the next.
    */
   layout?: "sidebar" | "page";
   /** Names the row's link for tests, as under its Bot in the Bots panel. Draws nothing. */
@@ -120,7 +120,9 @@ export const Channel = memo(function Channel({
               // `group/row`: with a mouse, the row's age shows while the pointer or the keyboard is on it.
               "group/row flex flex-row gap-2 items-center w-full hover:bg-foreground/5 [content-visibility:auto]",
               layout === "page"
-                ? "min-h-14 px-4 py-3 [contain-intrinsic-size:auto_3.5rem]"
+                ? // In `PageRows`, which reaches 8px past the column: 8px back in puts the row on
+                  // the column's edge, under the title, with a rounded hover like its other rows.
+                  "min-h-14 rounded-md px-2 py-3 [contain-intrinsic-size:auto_3.5rem]"
                 : view === "compact"
                   ? "px-2.5 rounded-lg py-1.5 [contain-intrinsic-size:auto_2rem]"
                   : "px-2.5 rounded-lg py-2 [contain-intrinsic-size:auto_3.25rem]",

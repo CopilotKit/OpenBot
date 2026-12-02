@@ -1,18 +1,14 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
+import { Fragment, useState } from "react";
 import {
   IconCalendarTime,
   IconChevronRight,
   IconClock,
   IconHistory,
-  IconMessage,
-  IconMessageOff,
   IconPencil,
-  IconPlayerPlay,
-  IconRobot,
   IconWorld,
 } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
-import { Fragment, useState } from "react";
 import { LoadingRows } from "@/components/layout/loading-rows";
 import {
   PageCard,
@@ -43,14 +39,13 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
 import { deleteQuestion } from "@/lib/delete-question";
-import { loadFailure, failureSaid } from "@/lib/load-failure";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { relativeTime } from "@/lib/relative-time";
 import { routineDoes } from "@/lib/routines/merged";
@@ -66,12 +61,12 @@ import {
   routinesQueryOptions,
 } from "@/lib/routines/queries";
 import { runSourceLabel } from "@/lib/routines/run-source";
-import { cn } from "@/lib/utils";
 import {
   lastRunLabel,
   scheduleWords,
   viewerTimeZone,
 } from "@/lib/routines/words";
+import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
 export {
@@ -150,9 +145,6 @@ function RoutineRuns({ routine }: { routine: RoutineRecord }) {
               <Fragment key={run.id}>
                 {index > 0 ? <Separator /> : null}
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <IconHistory />
-                  </ItemMedia>
                   <ItemContent>
                     {status ? (
                       <ItemTitle className={status.className}>
@@ -383,9 +375,6 @@ export function RoutinePage({
             }
             size="sm"
           >
-            <ItemMedia variant="icon">
-              <IconPlayerPlay />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>
                 {runNow.isPending ? "Starting…" : "Run now"}
@@ -400,9 +389,6 @@ export function RoutinePage({
           <Separator />
           {routine.conversation.gone ? (
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconMessageOff />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle className="text-destructive">
                   Conversation deleted
@@ -422,9 +408,6 @@ export function RoutinePage({
               }
               size="sm"
             >
-              <ItemMedia variant="icon">
-                <IconMessage />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Open conversation</ItemTitle>
                 <ItemDescription>
@@ -448,9 +431,6 @@ export function RoutinePage({
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconRobot />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{bot.name}</ItemTitle>
                   <ItemDescription>
@@ -493,13 +473,10 @@ export function RoutinePage({
 
       <PageSection title="Details">
         <PageRows>
-          {facts.map(({ key, icon: Icon, label, value, className }, index) => (
+          {facts.map(({ key, label, value, className }, index) => (
             <Fragment key={key}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <Icon />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{label}</ItemTitle>
                 </ItemContent>

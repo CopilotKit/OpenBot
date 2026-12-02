@@ -1,12 +1,7 @@
-import {
-  IconClock,
-  IconPlayerPlay,
-  IconRadar,
-  IconRepeat,
-} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type LinkProps, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
+import { IconRadar } from "@/components/icons";
 import {
   PageRows,
   PageSection,
@@ -33,7 +28,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -46,6 +40,8 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
+import { failureSaid } from "@/lib/load-failure";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
   changeProactiveSettingMutationKey,
   changeProactiveSettingMutationOptions,
@@ -53,7 +49,6 @@ import {
   type ProactiveSetting,
   proactiveSettingsQueryOptions,
 } from "@/lib/proactive";
-import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import {
@@ -63,7 +58,6 @@ import {
   lastCheckInLine,
   useCheckInsBlocked,
 } from "./proactive-panel";
-import { failureSaid } from "@/lib/load-failure";
 
 /**
  * A check-in's page at `/routines/check-ins/$checkInId`, reached from its row on a Routines list,
@@ -198,9 +192,6 @@ export function CheckInPage({
       <PageSection>
         <PageRows>
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconClock />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>{checkInStatus(setting, blocked)}</ItemTitle>
               {onItsWay ? (
@@ -234,9 +225,6 @@ export function CheckInPage({
             }
             size="sm"
           >
-            <ItemMedia variant="icon">
-              <IconPlayerPlay />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>
                 {change.isPending && change.variables.change.kind === "run"
@@ -252,9 +240,6 @@ export function CheckInPage({
           </Item>
           <Separator />
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconRepeat />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>
                 <label htmlFor={`${id}-interval`}>How often</label>
