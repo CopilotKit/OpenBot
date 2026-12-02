@@ -1,8 +1,11 @@
 import { useEffect } from "react";
 import { toast } from "@/components/ui/toast";
+import { restoreTyping, watchTyping } from "@/lib/auth/kept-typing";
 import {
   finishRenewal,
+  keepTypingForTrip,
   onRenewalNeedsClick,
+  renewalDeps,
   takePendingWrite,
 } from "@/lib/auth/renewal";
 import {
@@ -72,13 +75,17 @@ function offerInWindow() {
 /**
  * What a hosted OpenBot's sign-in renewal does on the page (lib/auth/renewal.ts). Back from a round
  * trip, the write the renewal interrupted is sent again, once, with its own Idempotency-Key, and the
- * page says how it went; where it couldn't renew by itself, it offers "Sign in again". Inside
- * OpenBot Desktop's window the renewal is in the person's browser, and the page offers "Try again"
- * (`offerInWindow`). Draws nothing of its own: the toasts do.
+ * page says how it went; what the person had typed and not saved is put back in its fields
+ * (lib/auth/kept-typing.ts); where it couldn't renew by itself, it offers "Sign in again". Inside
+ * OpenBot Desktop's window the renewal is in the person's browser, the page never leaves, and it
+ * offers "Try again" (`offerInWindow`). Draws nothing of its own: the toasts do.
  */
 export function RenewalNotices() {
   useEffect(() => {
+    // What the person types from now on, so a round trip can take it along.
+    const stopWatching = watchTyping();
     if (finishRenewal()) {
+      restoreTyping(renewalDeps.storage());
       const write = takePendingWrite();
       if (!write) sayRenewed(null);
       else
@@ -86,7 +93,7 @@ export function RenewalNotices() {
           sayRenewed(outcome),
         );
     }
-    return onRenewalNeedsClick((address) => {
+    const stopHearing = onRenewalNeedsClick((address) => {
       // In place of "signed in again", which this answers.
       toast.close(RENEWAL_TOAST);
       if (inDesktopCookieMode()) {
@@ -100,10 +107,17 @@ export function RenewalNotices() {
         title: NEEDS_RENEWING,
         actionProps: {
           children: "Sign in again",
-          onClick: () => window.location.assign(address),
+          onClick: () => {
+            keepTypingForTrip();
+            window.location.assign(address);
+          },
         },
       });
     });
+    return () => {
+      stopWatching();
+      stopHearing();
+    };
   }, []);
   return null;
 }
