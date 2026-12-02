@@ -55,14 +55,6 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   API key, with the scope and organization it has on the artifact's REST operations. A credential
   that isn't good there opens what nobody signed in opens, as before.
 
-**Routines.**
-
-- **Routines shows what is on and what is paused.** Each row has its own on/off switch and says
-  when it runs next, or "Paused" and when it would run. A Bot's group heads with its name and "3
-  routines". A routine's page puts the switch and Edit beside its title, shows what it does first,
-  and moves Delete to the bottom of the page. Every switch says On or Paused. New routine fits on one screen: When is one line, and Done when, Posts in and Name are
-  under Advanced settings. Time zones show only when they differ from yours.
-
 **Smaller addresses.**
 
 - **Lists travel in a body, not the address.** Reading an app for the actions a Bot needs, and the
