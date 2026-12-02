@@ -93,6 +93,8 @@ function renderSidebar(
   me?: Record<string, unknown>,
   /** OpenBot Cloud: people sign in with their OpenBot by CopilotKit account (`hostedSignIn`). */
   hostedSignIn = false,
+  /** Who the person is, in place of Maya Chen. */
+  who?: { name: string; email: string; needsName?: boolean },
 ) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -111,6 +113,7 @@ function renderSidebar(
     email: "maya@example.com",
     role,
     onboarding: null,
+    ...who,
   };
   if (me) {
     globalThis.fetch = Object.assign(
@@ -567,6 +570,115 @@ test("a single-person install has no Sign out, because nobody signed in", async 
   const menu = await view.findByRole("menu");
   expect(within(menu).queryByRole("menuitem", { name: "Sign out" })).toBeNull();
   expect(within(menu).getAllByRole("menuitem").length).toBeGreaterThan(0);
+});
+
+/*
+ * Reported from OpenBot Desktop with OpenBot on this computer: the account menu said
+ * "dev@openbot.local" under the person's name, read as the account she was signed in with, and she
+ * looked for Sign out to sign in with another. Nobody signs in there: the email is the server's
+ * stand-in for the one person. The row says where OpenBot runs instead, and where Sign out would be,
+ * Connect to an OpenBot opens Settings → Computer at its connection choices.
+ */
+const STAND_IN = "dev@openbot.local";
+
+/** OpenBot Desktop as the page meets it, with OpenBot on this computer and a build that can connect. */
+function insideDesktop(connection: Record<string, unknown>) {
+  const shell = window as { __TAURI_INTERNALS__?: unknown };
+  shell.__TAURI_INTERNALS__ = {
+    invoke: async (command: string) => {
+      if (command === "plugin:openbot-desktop|connection") return connection;
+      throw `Command ${command} not found`;
+    },
+    transformCallback: () => 0,
+  };
+  return () => {
+    delete shell.__TAURI_INTERNALS__;
+  };
+}
+
+test("with OpenBot on this computer, the account menu says so in place of the stand-in email, and offers Connect to an OpenBot", async () => {
+  const leave = insideDesktop({ mode: "local", address: null });
+  try {
+    const { view, user } = renderSidebar(
+      "admin",
+      "personal",
+      undefined,
+      false,
+      {
+        name: "Sofía",
+        email: STAND_IN,
+      },
+    );
+    await user.click(await view.findByRole("button", { name: /Sofía/ }));
+    const menu = await view.findByRole("menu");
+    const row = menu.querySelector('[data-slot="account-row"]');
+    expect(row?.textContent).toContain("Sofía");
+    expect(row?.textContent).toContain("OpenBot runs on this computer");
+    expect(menu.textContent).not.toContain(STAND_IN);
+    const connect = await within(menu).findByRole("menuitem", {
+      name: "Connect to an OpenBot",
+    });
+    expect(connect.getAttribute("href")).toBe("/settings/computer#connection");
+    // Last, where Sign out is when there is a sign-in, and there is none here.
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items.at(-1)).toBe(connect);
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Sign out" }),
+    ).toBeNull();
+  } finally {
+    leave();
+  }
+});
+
+test("with OpenBot on this computer and no name given yet, the menu never names the person by the stand-in email", async () => {
+  // Until a name is given, the server's name for the person is the stand-in email too.
+  const { view, user } = renderSidebar("admin", "personal", undefined, false, {
+    name: STAND_IN,
+    email: STAND_IN,
+    needsName: true,
+  });
+  const account = await view.findByRole("button", { name: /You/ });
+  expect(account.textContent).not.toContain(STAND_IN);
+  expect(account.textContent).not.toContain("DE");
+  await user.click(account);
+  const menu = await view.findByRole("menu");
+  const row = menu.querySelector('[data-slot="account-row"]');
+  expect(row?.textContent).toContain("You");
+  expect(row?.textContent).toContain("OpenBot runs on this computer");
+  expect(menu.textContent).not.toContain(STAND_IN);
+});
+
+test("OpenBot on this computer in a plain browser, or a desktop app that can't connect, offers no Connect to an OpenBot", async () => {
+  const { view, user } = renderSidebar("admin", "personal");
+  await user.click(await view.findByRole("button", { name: /Maya Chen/ }));
+  const menu = await view.findByRole("menu");
+  expect(menu.textContent).toContain("OpenBot runs on this computer");
+  expect(
+    within(menu).queryByRole("menuitem", { name: "Connect to an OpenBot" }),
+  ).toBeNull();
+});
+
+test("OpenBot Desktop connected to an OpenBot elsewhere keeps the email and Sign out, with no Connect to an OpenBot", async () => {
+  const leave = insideDesktop({
+    mode: "connected",
+    address: "https://openbot.example.com",
+  });
+  try {
+    const { view, user } = renderSidebar("user", "team", undefined, true);
+    await user.click(await view.findByRole("button", { name: /Maya Chen/ }));
+    const menu = await view.findByRole("menu");
+    const row = menu.querySelector('[data-slot="account-row"]');
+    expect(row?.textContent).toContain("maya@example.com");
+    expect(row?.textContent).not.toContain("OpenBot runs on this computer");
+    expect(
+      within(menu).getByRole("menuitem", { name: "Sign out" }),
+    ).toBeTruthy();
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Connect to an OpenBot" }),
+    ).toBeNull();
+  } finally {
+    leave();
+  }
 });
 
 test("the sidebar has no command palette row: Cmd/Ctrl+K opens it", async () => {

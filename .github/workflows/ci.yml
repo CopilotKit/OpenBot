@@ -587,7 +587,9 @@ jobs:
   # And Audit's "Try a change" handing its action to What would happen by an all-digit handle: the
   # link, the page, a reload, and the bare address an older tab kept.
   # And Report a bug, Your bug reports and Admin's Bug reports, wide and on a phone, light and dark,
-  # held against Add credential and the Vault: a file taken, one refused, the report saved. In the image, as above:
+  # held against Add credential and the Vault: a file taken, one refused, the report saved.
+  # And the account menu with OpenBot on this computer saying so in place of the stand-in email,
+  # and its Connect to an OpenBot opening Settings → Computer at Connection. In the image, as above:
   # WebKit's system packages are about 94 MB, which took nine minutes from the mirror on a slow day.
   #
   # The files run side by side, like the Chromium list's, but eight at a time rather than a worker
@@ -724,6 +726,7 @@ jobs:
             app/tests/run-ended-unheard-layout.test.tsx
             app/tests/section-strip-routines.test.tsx
             app/tests/select-scrolls-layout.test.tsx
+            app/tests/self-contained-account-menu.test.tsx
             app/tests/service-terms.test.tsx
             app/tests/settings-tool-cards-admin-layout.test.tsx
             app/tests/settings-tool-cards-core.test.tsx
