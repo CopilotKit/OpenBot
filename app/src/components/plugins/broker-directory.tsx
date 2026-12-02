@@ -374,6 +374,7 @@ export function BrokerDirectory({
         </>
       )}
       <PageSection
+        className={discover ? "mt-4" : undefined}
         action={
           discover ? (
             <div className="flex items-center gap-3">

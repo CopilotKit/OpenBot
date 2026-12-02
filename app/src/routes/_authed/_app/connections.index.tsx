@@ -575,7 +575,7 @@ function RouteComponent() {
       ) : null}
       {/* What a move to OpenBot Cloud left to connect again, and the way to the list of it. */}
       <MovedAppsNotice />
-      <PageSection>
+      <PageSection className="mt-4">
         {/*
          * BOTH APP READS DECIDE THIS. Apps that loaded (listApps, the catalogue, getAppSetup) beside a
          * listConnections that failed would leave the `connected` set empty and every row
@@ -737,7 +737,7 @@ function ConnectionGrid({
    */
   const appPage = useOpenAppPage();
   return (
-    <div className="mt-4 grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">
+    <div className="grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">
       {rows.map((row) => {
         // An app of the person's own to reconnect; a linked account (GitHub, Slack) opens its page.
         const reconnects =
