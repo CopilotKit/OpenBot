@@ -331,6 +331,12 @@ beforeEach(() => {
   queryClient.clear();
 });
 afterEach(() => {
+  // A case that failed mid-turn leaves its run's stream open: end it here, or it ends inside the next case.
+  try {
+    finishRun?.();
+  } catch {
+    // Its reader had already let it go.
+  }
   cleanup();
   queryClient.clear();
   open = true;
@@ -410,8 +416,9 @@ test("while the Bot waits on one question the box asks for the answer, and goes 
   );
   await view.findByRole("textbox", { name: "Message" });
   expect(view.queryByRole("textbox", { name: "Type your answer" })).toBeNull();
-  // The Bot's turn on the answer ends, and the empty box says "Ask anything" again.
-  await view.findByText(WORKING);
+  // The Bot's turn on the answer ends, and the empty box says "Ask anything" again. The first case
+  // in the file starts the conversation cold, which on a CI runner took longer than a second.
+  await view.findByText(WORKING, {}, { timeout: 5_000 });
   finishRun?.();
   await waitFor(() =>
     expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
