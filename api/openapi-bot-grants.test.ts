@@ -68,7 +68,12 @@ test("each operation asks for its area's permission, read to look and write to c
     "App access requests": "app-access-requests",
   };
   // Describing a change and testing one save nothing, as network-policies' translate and replay.
-  const readsToo = new Set(["translateBotGrants", "replayBotGrants"]);
+  // Reading an app for actions named in a body is getBotApp with its list moved out of the address.
+  const readsToo = new Set([
+    "translateBotGrants",
+    "replayBotGrants",
+    "readBotApp",
+  ]);
   const checked = operations().filter(({ operation }) =>
     operation.tags?.some((tag) => tag in areas),
   );
@@ -89,6 +94,7 @@ test("each operation asks for its area's permission, read to look and write to c
       "listBotApps",
       "listBotGrants",
       "listGiveableApps",
+      "readBotApp",
       "replaceAppTeamGrants",
       "replaceBotGrant",
       "replayBotGrants",

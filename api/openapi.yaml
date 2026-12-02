@@ -8503,7 +8503,10 @@ paths:
       parameters:
         - name: actions
           in: query
-          description: Actions of the app the Bot needs, written <app id>/<action name>, at most 50. One the app doesn't offer is left out.
+          deprecated: true
+          x-deprecation-date: '2026-12-01'
+          x-sunset: '2027-12-01'
+          description: 'Deprecated: send the actions in a body with readBotApp (POST /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/read) instead. Fifty actions of 300 characters make an address longer than proxies carry. Actions of the app the Bot needs, written <app id>/<action name>, at most 50. One the app doesn''t offer is left out.'
           style: form
           explode: false
           schema:
@@ -8536,6 +8539,64 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/BotOrAppNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/read:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+      - $ref: '#/components/parameters/AppId'
+    post:
+      tags:
+        - Bot grants
+      operationId: readBotApp
+      summary: Read one app as a Bot has it, for the actions named in the body
+      description: 'Return one app as it stands for the person asking on this Bot, read for the actions named, as getBotApp does with its actions, but with the actions in the body rather than the address: a Bot that was given the app but not every one of them reads as not_granted, or owner_grantable where the person asking may give them, and requestKind is grant. The app''s name is read too, as well as its id. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the app again. Anybody who can use the Bot may read it.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - bot-grants:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotAppActionsRead'
+            examples:
+              request:
+                value:
+                  actions:
+                    - composio-googlecalendar/GOOGLECALENDAR_PATCH_EVENT
+      responses:
+        '200':
+          description: The app, for the person asking on this Bot.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotApp'
+              examples:
+                notConnected:
+                  $ref: '#/components/examples/BotAppExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/BotOrAppNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -22948,8 +23009,11 @@ paths:
       tags:
         - Learning
       operationId: getRecordingTitles
-      summary: Read the titles of a person's recordings
-      description: Return the title of each recording named, by the id the backend gives it, so a proposal's evidence can name the recordings it was learned from. A recording that isn't the person's is left out. The person themselves or an administrator may read them.
+      summary: Read the titles of a person's recordings (deprecated)
+      deprecated: true
+      x-deprecation-date: '2026-12-01'
+      x-sunset: '2027-12-01'
+      description: 'Deprecated: send the ids in a body with readRecordingTitles (POST /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read) instead, so no list of ids rides in the address. Return the title of each recording named, by the id the backend gives it, so a proposal''s evidence can name the recordings it was learned from. A recording that isn''t the person''s is left out. The person themselves or an administrator may read them.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -22996,6 +23060,68 @@ paths:
           $ref: '#/components/responses/PersonForbidden'
         '404':
           $ref: '#/components/responses/PersonNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    post:
+      tags:
+        - Learning
+      operationId: readRecordingTitles
+      summary: Read the titles of a person's recordings, named in the body
+      description: 'Return the title of each recording named, by the id the backend gives it, so a proposal''s evidence can name the recordings it was learned from. The ids travel in the body, never the address. A recording that isn''t the person''s is left out. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the titles again. The person themselves or an administrator may read them.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - learning:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordingTitlesRequest'
+            examples:
+              request:
+                value:
+                  ids:
+                    - 4b6f0a3e-2c1d-4e5f-8a9b-0c1d2e3f4a5b
+      responses:
+        '200':
+          description: The titles of the person's recordings among those named.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordingTitles'
+              examples:
+                titled:
+                  value:
+                    recordings:
+                      - id: 4b6f0a3e-2c1d-4e5f-8a9b-0c1d2e3f4a5b
+                        title: File an expense report
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/PersonForbidden'
+        '404':
+          $ref: '#/components/responses/PersonNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -29908,10 +30034,12 @@ components:
         maxLength: 128
       example: req_5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
     PrivateRevalidate:
-      description: The page is the caller's alone, and may be kept by the caller's own browser only to ask with its ETag whether it changed.
+      description: 'The page is the caller''s alone. private, no-cache when the request sent If-None-Match or named a view: the caller''s own browser may keep the page only to ask with its ETag whether it changed. private, no-store otherwise, as every release before the ETag answered. The ETag, and the 304 to a request naming it, are the same either way, so a client sends If-None-Match itself from the ETag it holds rather than relying on the browser''s cache.'
       schema:
         type: string
-        const: private, no-cache
+        enum:
+          - private, no-store
+          - private, no-cache
     ComponentPageETag:
       description: Names this page as the caller sees it. Sent back in If-None-Match, it is answered 304 with no body while the page is unchanged.
       schema:
@@ -36749,6 +36877,22 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    BotAppActionsRead:
+      type: object
+      additionalProperties: false
+      required:
+        - actions
+      properties:
+        actions:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: Actions of the app the Bot needs, written <app id>/<action name>, at most 50. One the app doesn't offer is left out.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 300
+            pattern: \S
     BotAppActionsInput:
       type: object
       additionalProperties: false
@@ -46566,6 +46710,20 @@ components:
                 type:
                   - string
                   - 'null'
+    RecordingTitlesRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - ids
+      properties:
+        ids:
+          type: array
+          description: The recordings, by the backend's id, at most 50.
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
+            format: uuid
     UpdateLearnedSkillRequest:
       type: object
       additionalProperties: false

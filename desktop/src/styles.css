@@ -623,6 +623,116 @@ button.text-link:hover:not(:disabled) {
   background: var(--muted);
 }
 
+/*
+ * The app's `InputGroup`, for the API key fields (`KeyInput`): the group draws the field's border,
+ * ground and focus ring, as `.field input` does, and the input inside it is bare, its end padding
+ * InputGroup's `pr-1.5` before the addon. The addon at the inline end holds the app's ghost
+ * `icon-xs` `InputGroupButton`, which shows and hides the key.
+ */
+.field .input-group {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  border-radius: var(--r-card);
+  border: 1px solid var(--input);
+  background: var(--card);
+  transition:
+    border-color 150ms ease-out,
+    box-shadow 150ms ease-out;
+}
+
+.field .input-group:has(> input:focus-visible) {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px var(--lilac-30);
+}
+
+.field .input-group:has(> input:disabled) {
+  opacity: 0.5;
+  background: var(--muted);
+}
+
+.field .input-group > input {
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.field .input-group > input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.field .input-group > input:disabled {
+  opacity: 1;
+  background: transparent;
+}
+
+.field .input-group:has(> .input-group-addon[data-align="inline-end"]) > input {
+  padding-right: 0.375rem;
+}
+
+/* WebView2 draws Edge's own eye inside a password field: one eye only, the addon's. */
+.field .input-group > input::-ms-reveal {
+  display: none;
+}
+
+.input-group-addon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding-block: 0.375rem;
+  color: var(--muted-foreground);
+  user-select: none;
+}
+
+.input-group-addon[data-align="inline-end"] {
+  order: 1;
+  padding-right: 0.5rem;
+}
+
+/*
+ * InputGroup's `pr-2` and `mr-[-0.3rem]` for an addon holding a button, as one padding: the button
+ * lands where InputGroup puts it, and the addon's box stays inside the field. As a negative margin
+ * it stuck out past the field's edge and gave the step's body a sideways scroll.
+ */
+.input-group-addon[data-align="inline-end"]:has(> button) {
+  padding-right: calc(0.5rem - 0.3rem);
+}
+
+/* The app's `ghost` button at InputGroupButton's `icon-xs`: 24px, its icon 16px. */
+button.input-group-button {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+button.input-group-button:hover:not(:disabled) {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.input-group-button svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+
 /* The list of choices. Rows, not a grid of same-size cards. */
 fieldset.picker {
   border: 0;
@@ -2444,7 +2554,8 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
     background: color-mix(in srgb, var(--input) 50%, transparent);
   }
 
-  .field input {
+  .field input,
+  .field .input-group {
     background: color-mix(in srgb, var(--input) 30%, transparent);
   }
 

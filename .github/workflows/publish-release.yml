@@ -265,8 +265,9 @@ jobs:
     needs: [metadata, verify]
     if: needs.metadata.outputs.is_release == 'true'
     runs-on: ubuntu-latest
-    # The decision waits up to 40 minutes for main's CI on the parent while it is still running.
-    timeout-minutes: 50
+    # The decision waits up to 10 minutes for main's CI on the parent while it is still running
+    # (MAX_WAIT_SECONDS in the script), then the release-file checks below run.
+    timeout-minutes: 20
     permissions:
       contents: read
       # To read main's CI runs.
@@ -325,9 +326,14 @@ jobs:
     uses: $/.github/workflows/ci.yml
     permissions:
       contents: read
-      # CI's `changes` job asks for it, and a called job cannot have more than its caller grants. On
-      # this push event it reads nothing and runs every check.
-      actions: read
+      # CI's jobs ask for it, and a called job cannot have more than its caller grants: one that asked
+      # for more would stop this call from starting. They use it on a pull request only, to cancel
+      # their run at its first failure (.github/actions/stop-on-failure). On this push event `changes`
+      # reads nothing and runs every check, and nothing is cancelled.
+      actions: write
+      # CI's `release note` asks for it, to read a pull request's description. It runs on a pull
+      # request only, so on this push it is skipped and reads nothing.
+      pull-requests: read
 
   # The images, built once from the commit that passed the checks above, and tagged with this
   # release's version and `latest`, with the server, computer and supervisor pinned at the tag this

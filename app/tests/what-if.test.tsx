@@ -6,6 +6,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  defaultStringifySearch,
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
@@ -71,7 +72,7 @@ function client() {
   return queryClient;
 }
 
-function renderWhatIf() {
+function renderWhatIf(entry = "/admin/what-if") {
   /*
    * The page reads its search through its own route, `/_authed/admin/what-if`, so it is mounted at
    * that id, under the same layout routes the app has. Mounted at `/admin/what-if`, its
@@ -113,7 +114,7 @@ function renderWhatIf() {
     routeTree: root.addChildren([
       authed.addChildren([admin.addChildren([page, ...pages])]),
     ]),
-    history: createMemoryHistory({ initialEntries: ["/admin/what-if"] }),
+    history: createMemoryHistory({ initialEntries: [entry] }),
   });
   return render(
     <QueryClientProvider client={client()}>
@@ -253,6 +254,69 @@ test("an Audit row a control decided carries Why?, which explains it from the ro
         `/api/v2/organizations/default/what-if/explanations/${answers.event.id}`,
     ),
   ).toBe(true);
+});
+
+/*
+ * "Try a change" hands the row's action to the what-if page. The action is JSON with free text in it
+ * (a command, a file's path), any length; it went in the address, where it stayed in the browser's
+ * history and grew past what a proxy carries. Here the file is 6,000 characters of Cyrillic, 36,000
+ * once encoded: the link carries a short handle, and the page starts from the whole action.
+ */
+test("Try a change hands a long action to the what-if page by a short handle, not in the address", async () => {
+  const file = `/srv/отчёты/${"квартальный-отчёт-".repeat(400)}`.slice(0, 6000);
+  const action = { ...answers.explained.action, file };
+  serve({
+    [AUDIT_PATH]: auditPageBody([answers.event]),
+    [`/api/v2/organizations/default/what-if/explanations/${answers.event.id}`]:
+      { ...answers.explained, action },
+  });
+  const audit = createRouter({
+    routeTree: createRootRoute({ component: () => <AuditPage ask /> }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  const view = render(
+    <QueryClientProvider client={client()}>
+      <RouterProvider router={audit} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup({ document });
+  await user.click(await view.findByRole("button", { name: "Why?" }));
+  const dialog = await view.findByRole("dialog");
+  await within(dialog).findByText("Try a change");
+  const href =
+    dialog.querySelector('a[href^="/admin/what-if"]')?.getAttribute("href") ??
+    "";
+  expect(href).toMatch(/^\/admin\/what-if\?from=[0-9a-f]{12}$/);
+  expect(href).not.toContain("action=");
+  cleanup();
+
+  const checked = serve({
+    "/api/v2/organizations/default/what-if/vocabulary": answers.vocabulary,
+    "/api/v2/organizations/default/what-if/check": answers.checked,
+  });
+  const page = renderWhatIf(href);
+  await user.click(await page.findByRole("button", { name: "Check" }));
+  await page.findByText("What happens");
+  expect(checked.find((call) => call.path.endsWith("/check"))?.body).toEqual({
+    action,
+  });
+});
+
+test("a what-if link from before the hand-over, with the action in the address, still starts from it", async () => {
+  const checked = serve({
+    "/api/v2/organizations/default/what-if/vocabulary": answers.vocabulary,
+    "/api/v2/organizations/default/what-if/check": answers.checked,
+  });
+  // The address as the link wrote it before: the router's own writing of the action's JSON.
+  const view = renderWhatIf(
+    `/admin/what-if${defaultStringifySearch({ action: JSON.stringify(answers.explained.action) })}`,
+  );
+  const user = userEvent.setup({ document });
+  await user.click(await view.findByRole("button", { name: "Check" }));
+  await view.findByText("What happens");
+  expect(checked.find((call) => call.path.endsWith("/check"))?.body).toEqual({
+    action: answers.explained.action,
+  });
 });
 
 test("a row no control decides has no Why?", async () => {

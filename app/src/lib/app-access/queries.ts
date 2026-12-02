@@ -1,17 +1,19 @@
 import { queryOptions } from "@tanstack/react-query";
+import { olderOpenBot } from "@/lib/account-deletion/queries";
 import { everyPage } from "@/lib/api/every-page";
 import { listAppAccessRequests } from "@/lib/api/generated/app-access-requests/app-access-requests";
 import {
   getBotApp,
   listBotApps,
   listGiveableApps,
+  readBotApp,
 } from "@/lib/api/generated/bot-grants/bot-grants";
 import type {
   AppAccessRequest as ApiAppAccessRequest,
   AppRestriction,
   BotApp,
 } from "@/lib/api/generated/model";
-import { organizationId } from "@/lib/api/request";
+import { idempotencyKey, organizationId } from "@/lib/api/request";
 
 /**
  * What each work app is for the person looking, on one Bot, and the requests they file when only an
@@ -296,19 +298,44 @@ export function botAppQueryOptions(
     queryKey: named
       ? ([...appAccessKeys.app(agentId, app), { actions: named }] as const)
       : appAccessKeys.app(agentId, app),
-    queryFn: async ({ signal }): Promise<AppAccess> =>
-      appAccessOf(
-        await getBotApp(
-          organizationId(),
-          agentId,
-          app,
-          named ? { actions: named } : undefined,
-          {
-            signal,
-            fallback: `What ${app} is for this Bot could not be loaded.`,
-          },
-        ),
-      ),
+    queryFn: async ({ signal }): Promise<AppAccess> => {
+      const options = {
+        signal,
+        fallback: `What ${app} is for this Bot could not be loaded.`,
+      };
+      if (!named)
+        return appAccessOf(
+          await getBotApp(organizationId(), agentId, app, undefined, options),
+        );
+      /*
+       * The actions in a body (readBotApp): fifty of them of 300 characters each made an address
+       * past the 8 KB proxies carry. An OpenBot from before readBotApp doesn't serve it, and is asked
+       * the old way, with the actions in the address.
+       */
+      try {
+        return appAccessOf(
+          await readBotApp(
+            organizationId(),
+            agentId,
+            app,
+            { actions: named },
+            { "Idempotency-Key": idempotencyKey() },
+            options,
+          ),
+        );
+      } catch (error) {
+        if (!olderOpenBot(error)) throw error;
+        return appAccessOf(
+          await getBotApp(
+            organizationId(),
+            agentId,
+            app,
+            { actions: named },
+            options,
+          ),
+        );
+      }
+    },
   });
 }
 
