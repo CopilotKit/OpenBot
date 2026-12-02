@@ -198,8 +198,9 @@ describe.skipIf(!asked)("Run now on a routine's page", () => {
           expect(await sideways(page)).toBe(false);
 
           await page.getByRole("button", { name: RUN_BUTTON }).click();
-          // The run the server started shows in Runs, with or without the page saying so.
-          await page.getByText("Running", { exact: true }).waitFor();
+          // The run the server started shows in Runs, with or without the page saying so, as
+          // "Running now" (#2704).
+          await page.getByText("Running now", { exact: true }).waitFor();
           if (!before)
             await page
               .getByRole("status")

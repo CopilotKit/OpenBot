@@ -972,14 +972,16 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
         () => new URL(location.href).searchParams.get("artifact") === null,
       );
       expect(await scroller()).toBe(scrolled);
-      expect(
-        await page.evaluate(
-          () =>
-            document.activeElement
-              ?.closest("[data-slot=artifact-tile]")
-              ?.textContent?.includes("Launch countdown") ?? false,
-        ),
-      ).toBe(true);
+      // Focus moves once the list is drawn again, a moment after the address changes: read the
+      // moment the address changed, it was still on Back.
+      await page.waitForFunction(
+        () =>
+          document.activeElement
+            ?.closest("[data-slot=artifact-tile]")
+            ?.textContent?.includes("Launch countdown") ?? false,
+        undefined,
+        { timeout: 5_000 },
+      );
       expect(await unanswered(page)).toEqual([]);
     } finally {
       await page.close();
