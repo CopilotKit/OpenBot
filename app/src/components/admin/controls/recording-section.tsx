@@ -89,7 +89,7 @@ function RecordedActions() {
           {index > 0 ? <Separator /> : null}
           <Item size="sm">
             <ItemContent>
-              <ItemTitle className="font-mono text-xs">
+              <ItemTitle className="line-clamp-none font-mono text-xs [overflow-wrap:anywhere]">
                 {action.command}
               </ItemTitle>
               <ItemDescription>

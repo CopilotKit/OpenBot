@@ -203,7 +203,7 @@ export function ToolLine({
   const text = (
     <span
       className={`inline-flex min-w-0 max-w-full items-baseline gap-1.5 text-sm ${tone} ${
-        running ? "tool-line-running" : ""
+        running ? "tool-line-running tabular-nums" : ""
       } ${saysWhy ? "flex-wrap" : ""}`}
     >
       {icon ? <span className="shrink-0 self-center">{icon}</span> : null}

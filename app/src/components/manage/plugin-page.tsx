@@ -1588,7 +1588,7 @@ export function PluginPage({
                         <ToolInWords serverId={key} tool={tool} />
                       ) : (
                         <>
-                          <ItemTitle className="font-mono text-xs">
+                          <ItemTitle className="line-clamp-none font-mono text-xs [overflow-wrap:anywhere]">
                             {tool.name}
                           </ItemTitle>
                           <ItemDescription>{tool.description}</ItemDescription>
@@ -1707,7 +1707,7 @@ export function PluginPage({
               <React.Fragment key={held.ref}>
                 <Item size="sm">
                   <ItemContent>
-                    <ItemTitle className="font-mono text-xs">
+                    <ItemTitle className="line-clamp-none font-mono text-xs [overflow-wrap:anywhere]">
                       {held.name}
                     </ItemTitle>
                     <ItemDescription>
@@ -1940,7 +1940,7 @@ export function PluginPage({
                             }
                           />
                           <label
-                            className="font-mono text-xs"
+                            className="min-w-0 font-mono text-xs [overflow-wrap:anywhere]"
                             htmlFor={`grant-tool-${tool.ref}`}
                           >
                             {tool.name}
@@ -1990,7 +1990,7 @@ export function PluginPage({
                             }
                           />
                           <label
-                            className="font-mono text-xs"
+                            className="min-w-0 font-mono text-xs [overflow-wrap:anywhere]"
                             htmlFor={`grant-tool-${tool.ref}`}
                           >
                             {tool.name}

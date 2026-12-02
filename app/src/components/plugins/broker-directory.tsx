@@ -381,7 +381,7 @@ export function BrokerDirectory({
                     : "All apps")}
             </h2>
             {!showFeatured && (
-              <span className="mr-auto text-sm text-muted-foreground">
+              <span className="mr-auto text-sm text-muted-foreground tabular-nums">
                 {total !== null && !pending
                   ? `${total.toLocaleString()} ${query ? (total === 1 ? "match" : "matches") : "apps"}`
                   : null}

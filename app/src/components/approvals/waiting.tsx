@@ -454,11 +454,11 @@ function AnswerDialog({
             <span aria-hidden>·</span>
             <span>asked {relativeTime(question.createdAt)}</span>
           </div>
-          <DialogTitle className="whitespace-pre-wrap font-medium text-base leading-snug">
+          <DialogTitle className="whitespace-pre-wrap text-pretty font-medium text-base leading-normal [overflow-wrap:anywhere]">
             {question.question}
           </DialogTitle>
           {question.why ? (
-            <DialogDescription className="whitespace-pre-wrap">
+            <DialogDescription className="whitespace-pre-wrap [overflow-wrap:anywhere]">
               {question.why}
             </DialogDescription>
           ) : (

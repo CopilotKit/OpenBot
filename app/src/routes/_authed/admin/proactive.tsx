@@ -466,7 +466,7 @@ function BotDialog({
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
-      <p className="truncate text-muted-foreground text-xs">{label}</p>
+      <p className="text-pretty text-muted-foreground text-xs">{label}</p>
       <p className="mt-0.5 font-semibold text-xl tabular-nums">{value}</p>
     </div>
   );

@@ -1101,7 +1101,7 @@ function RoutineFiring({
         <span className="font-medium">
           {refused ? "Routine didn't run." : "Routine ran."}
         </span>{" "}
-        <span className="whitespace-pre-wrap">{instruction}</span>
+        <span className="whitespace-pre-wrap break-words">{instruction}</span>
       </span>
     </div>
   );
@@ -1138,7 +1138,7 @@ function ResponsibilityFiring({
           <span className="font-medium">Worked on a goal.</span> Trigger:{" "}
           {describeTrigger(turn.trigger)}
         </p>
-        <p className="whitespace-pre-wrap">{turn.instruction}</p>
+        <p className="whitespace-pre-wrap break-words">{turn.instruction}</p>
         <details className="group mt-1">
           <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-sm text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
             Details
@@ -1634,11 +1634,13 @@ function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
        * name — is what says the file is gone when the reader reaches it.
        */
       <div
-        className="flex h-32 w-44 flex-col justify-center gap-2 rounded-xl border border-destructive border-dashed p-3 text-destructive"
+        className="flex min-h-32 w-44 flex-col justify-center gap-2 rounded-xl border border-destructive border-dashed p-3 text-destructive"
         role="note"
       >
         <IconAlertTriangle className="size-6" />
-        <p className="text-sm">{unavailableSentence(filename)}</p>
+        <p className="text-sm [overflow-wrap:anywhere]">
+          {unavailableSentence(filename)}
+        </p>
       </div>
     );
   }

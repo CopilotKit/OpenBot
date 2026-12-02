@@ -250,8 +250,10 @@ function SentInvitationRow({
     <>
       <Item size="sm">
         <ItemContent className="min-w-0">
-          <ItemTitle>
-            <span className="truncate">{invitation.email}</span>
+          <ItemTitle className="line-clamp-none">
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              {invitation.email}
+            </span>
           </ItemTitle>
           <ItemDescription>{sentInvitationLine(invitation)}</ItemDescription>
         </ItemContent>

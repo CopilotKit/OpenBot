@@ -269,11 +269,11 @@ export function QuestionNotice({
           <span className="font-medium text-foreground">{botName}</span> is
           waiting on your answer
         </p>
-        <p className="whitespace-pre-wrap text-sm leading-snug">
+        <p className="whitespace-pre-wrap text-sm leading-snug [overflow-wrap:anywhere]">
           {question.question}
         </p>
         {question.why ? (
-          <p className="whitespace-pre-wrap text-muted-foreground text-sm">
+          <p className="whitespace-pre-wrap text-muted-foreground text-sm [overflow-wrap:anywhere]">
             {question.why}
           </p>
         ) : null}

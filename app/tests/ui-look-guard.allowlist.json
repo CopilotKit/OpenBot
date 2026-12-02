@@ -144,7 +144,6 @@
     "text": 3
   },
   "components/needs-you/board.tsx": {
-    "text": 2,
     "card": 1
   },
   "components/onboarding/booking-calendar.tsx": {

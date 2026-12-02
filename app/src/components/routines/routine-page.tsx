@@ -315,6 +315,12 @@ export function RoutinePage({
     <PageShell
       action={
         <div className="flex shrink-0 items-center gap-2">
+          <span
+            aria-hidden="true"
+            className="w-12 text-end text-muted-foreground text-sm"
+          >
+            {routine.enabled ? "On" : "Paused"}
+          </span>
           {/* Binary and immediate: it takes effect when switched, there is no save. */}
           <Switch
             aria-label={`Enable the routine scheduled ${routine.schedule}`}
@@ -324,12 +330,6 @@ export function RoutinePage({
               setEnabled.mutate({ id: routine.id, enabled })
             }
           />
-          <span
-            aria-hidden="true"
-            className="-order-1 w-12 text-right text-muted-foreground text-sm"
-          >
-            {routine.enabled ? "On" : "Paused"}
-          </span>
           {/* More than one value, so a dialog: the same fields New routine asks for. */}
           <Button
             aria-label="Edit routine"
@@ -355,7 +355,9 @@ export function RoutinePage({
       {/* What it does, word for word: New routine's What to do. */}
       <PageSection title="What it does">
         <PageCard className="mt-4">
-          <p className="whitespace-pre-wrap text-sm leading-relaxed">{does}</p>
+          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
+            {does}
+          </p>
         </PageCard>
       </PageSection>
 

@@ -137,7 +137,7 @@ function ActionRows<T extends ChangedAction>({
           <React.Fragment key={action.ref}>
             <Item size="sm">
               <ItemContent className="min-w-0">
-                <ItemTitle className="font-mono text-xs">
+                <ItemTitle className="line-clamp-none font-mono text-xs [overflow-wrap:anywhere]">
                   {action.name}
                 </ItemTitle>
                 <ItemDescription

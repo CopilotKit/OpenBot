@@ -243,7 +243,9 @@ export function WindowsAllowlistSection() {
                 <Separator />
                 <Item size="sm">
                   <ItemContent>
-                    <ItemTitle className="font-mono">{program}</ItemTitle>
+                    <ItemTitle className="line-clamp-none font-mono [overflow-wrap:anywhere]">
+                      {program}
+                    </ItemTitle>
                   </ItemContent>
                   <ItemActions>
                     <Button
