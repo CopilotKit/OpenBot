@@ -9,8 +9,10 @@ import {
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { RenewalNotices } from "@/components/auth/renewal-notices";
+import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/toast";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
 import { clientRequest } from "@/lib/client";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -51,6 +53,10 @@ const authedRoute = createRoute({
       ) => Promise<void>
     )(options);
   },
+  // The gate's own pending state, which draws the connection line while its checks wait for OpenBot.
+  pendingComponent: AuthedRoute.options.pendingComponent as never,
+  pendingMs: 0,
+  pendingMinMs: 0,
   component: () => <Outlet />,
 });
 
@@ -101,10 +107,14 @@ const router = createRouter({
       createRoute({
         getParentRoute: () => authedRoute,
         path: "/channel/$id",
+        // With the connection line at its top, as the app's frame draws it.
         component: () => (
-          <main className="flex h-dvh items-center justify-center">
-            <h1 className="font-medium text-2xl">Conversation</h1>
-          </main>
+          <div className="flex h-dvh flex-col">
+            <ConnectionBanner />
+            <main className="flex flex-1 items-center justify-center">
+              <h1 className="font-medium text-2xl">Conversation</h1>
+            </main>
+          </div>
         ),
       }),
       createRoute({
@@ -132,7 +142,9 @@ if (root)
   createRoot(root).render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <RouterProvider router={router as never} />
+        <TooltipProvider>
+          <RouterProvider router={router as never} />
+        </TooltipProvider>
       </ThemeProvider>
     </QueryClientProvider>,
   );

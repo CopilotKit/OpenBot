@@ -1,4 +1,8 @@
-import { invokeDesktop } from "./queries";
+import {
+  desktopLacksCommand,
+  desktopRefusalSaid,
+  invokeDesktop,
+} from "./queries";
 import { desktopShell } from "./shell";
 
 /**
@@ -34,26 +38,6 @@ function onThisComputer(hostname: string): boolean {
 export function inDesktopCookieMode(): boolean {
   if (desktopShell() === null) return false;
   return !onThisComputer(window.location.hostname);
-}
-
-/** What a refusal from the desktop app says: its string, an error's message, or nothing. */
-function refusalText(refusal: unknown): string {
-  if (typeof refusal === "string") return refusal;
-  if (refusal instanceof Error) return refusal.message;
-  return "";
-}
-
-/**
- * Whether a refusal is Tauri's own for a command this window can't call: one the desktop app doesn't
- * have, or one its capabilities don't allow this page (tauri/src/ipc/authority.rs). That is a
- * desktop app from before the command; an answer from the command itself never says so.
- */
-export function olderDesktop(refusal: unknown): boolean {
-  const said = refusalText(refusal);
-  return (
-    /\b(command|plugin)\b[^.]*\bnot found\b/i.test(said) ||
-    /^\s*(command\s+\S+|[\w-]+\.[\w-]+)\s+not allowed\b/i.test(said)
-  );
 }
 
 /** Where OpenBot Desktop's sign-in starts in the person's browser, on the OpenBot's own address. */
@@ -108,7 +92,7 @@ export async function signInWithBrowser(
     await invokeDesktop("sign_in_with_browser", next ? { next } : {});
     return "browser";
   } catch (refusal) {
-    if (olderDesktop(refusal)) return "here";
+    if (desktopLacksCommand(refusal)) return "here";
     throw new Error(desktopSaid(refusal));
   }
 }
@@ -119,7 +103,7 @@ export async function signInWithBrowser(
  * caller's own sentence shows instead.
  */
 export function desktopSaid(refusal: unknown): string {
-  const said = refusalText(refusal).trim();
+  const said = desktopRefusalSaid(refusal).trim();
   const kinded = /^[a-z][a-z-]*:\s+([\s\S]+)$/.exec(said);
   return (kinded?.[1] ?? said).trim();
 }
@@ -135,7 +119,7 @@ export async function openInPersonsBrowser(address: string): Promise<boolean> {
     await invokeDesktop("open_in_browser", { url });
     return true;
   } catch (refusal) {
-    if (olderDesktop(refusal)) return false;
+    if (desktopLacksCommand(refusal)) return false;
     throw refusal;
   }
 }

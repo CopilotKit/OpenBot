@@ -67,6 +67,7 @@ const NEW_DESKTOP = [
   "sign_in_with_browser",
   "window_sign_in_failed",
   "open_in_browser",
+  "sign_in_refused",
 ];
 /** A Desktop from before cookie mode. */
 const OLDER_DESKTOP = ["connection", "sign_out"];
@@ -374,6 +375,8 @@ async function inWindow(
     refusals?: Record<string, string>;
     signedIn?: boolean;
     prepare?: (openbot: FakeOpenBot) => void;
+    /** Something answering in OpenBot's place before the window opens, a captive portal say. */
+    between?: (page: Page) => Promise<unknown>;
   },
   run: (
     page: Page,
@@ -456,6 +459,8 @@ async function inWindow(
   page.setDefaultTimeout(90_000);
   page.on("pageerror", (error) => console.error(error));
   await page.route(`${origin}/**`, (route) => openbot.handle(route, page));
+  // Routed after OpenBot, so it answers first: what stands between the window and OpenBot.
+  await options.between?.(page);
   try {
     // Not waiting for `load`: a case holds the page's own request for the code while it looks.
     await page.goto(`${origin}${options.path}`, { waitUntil: "commit" });
@@ -827,16 +832,49 @@ describe.skipIf(!asked)("OpenBot ending the window's session", () => {
       );
     }, 240_000);
 
-    test(`on the relay a 401 still asks Desktop to end the sign-in, as before, in ${engine}`, async () => {
+    test(`on the relay a 401 still asks Desktop about the refused sign-in, as before, in ${engine}`, async () => {
       await inWindow(
         { engine, origin: RELAY, path: "/channel/c_1" },
         async (page, _openbot, calls) => {
           await page.waitForURL(`${RELAY}/sign?next=%2Fchannel%2Fc_1`);
-          const ended = [
-            ...named(calls, "sign_out"),
-            ...named(calls, "sign_in_refused"),
-          ];
-          expect(ended.length).toBeGreaterThan(0);
+          // Desktop holds the relay's sign-in, so it is the one asked (`sign_in_refused`), which ended it.
+          expect(named(calls, "sign_in_refused")).toHaveLength(1);
+        },
+      );
+    }, 240_000);
+
+    test(`a captive portal in OpenBot's place shows the connection line and never signs out, in ${engine}`, async () => {
+      let portal = true;
+      await inWindow(
+        {
+          engine,
+          path: "/channel/c_1",
+          signedIn: true,
+          between: (page) =>
+            page.route(`${ORIGIN}/api/**`, (route) =>
+              portal
+                ? route.fulfill({
+                    status: 200,
+                    contentType: "text/html",
+                    body: "<!doctype html><title>Wi-Fi</title><h1>Accept the terms to connect</h1>",
+                  })
+                : route.fallback(),
+            ),
+        },
+        async (page, _openbot, calls) => {
+          await page
+            .getByRole("complementary", { name: "Connection" })
+            .waitFor();
+          await shoot(page, `desktop-window-captive-portal-${engine}`);
+          // Never the sign-in screen, and Desktop is never asked to end anything.
+          expect(landed(page)).toBe("/channel/c_1");
+          expect(named(calls, "sign_out")).toEqual([]);
+          expect(named(calls, "sign_in_refused")).toEqual([]);
+
+          // OpenBot answers again: in by itself, still signed in.
+          portal = false;
+          await conversation(page);
+          expect(landed(page)).toBe("/channel/c_1");
         },
       );
     }, 240_000);

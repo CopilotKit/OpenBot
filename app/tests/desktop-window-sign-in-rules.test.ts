@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { desktopLacksCommand } from "@/lib/desktop/queries";
 import {
   desktopSaid,
   inDesktopCookieMode,
-  olderDesktop,
   startsWindowSignIn,
 } from "@/lib/desktop/window-sign-in";
 
@@ -123,7 +123,7 @@ describe("a desktop app from before the command", () => {
       "openbot-desktop.sign_in_with_browser not allowed. Permissions associated with this command: openbot-desktop:allow-sign-in-with-browser",
       new Error("Command sign_in_with_browser not found"),
     ])
-      expect(olderDesktop(said)).toBe(true);
+      expect(desktopLacksCommand(said)).toBe(true);
   });
 
   test("never by the command's own answer", () => {
@@ -135,6 +135,6 @@ describe("a desktop app from before the command", () => {
       undefined,
       {},
     ])
-      expect(olderDesktop(said)).toBe(false);
+      expect(desktopLacksCommand(said)).toBe(false);
   });
 });
