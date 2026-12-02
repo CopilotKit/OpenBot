@@ -4160,11 +4160,13 @@ describe.skipIf(!asked)(
             (globalThis as unknown as { __fake: { up: boolean } }).__fake.up =
               true;
           });
+          // The window's own reading comes every 30 seconds (READ_EVERY_MS), so waiting for it
+          // needs longer than Playwright's own 30-second wait, which it raced and sometimes lost.
           await page
             .locator('section[aria-label="App"] .status-state', {
               hasText: "Running",
             })
-            .waitFor();
+            .waitFor({ timeout: 45_000 });
           await page.waitForTimeout(400);
           // Told the Start finished, as the native side tells it.
           await page.evaluate(() =>
@@ -4184,7 +4186,7 @@ describe.skipIf(!asked)(
         } finally {
           await page.close();
         }
-      }, 40_000);
+      }, 60_000);
     }
   },
 );
