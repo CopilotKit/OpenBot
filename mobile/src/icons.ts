@@ -17,6 +17,7 @@ export { default as IconBrandGoogle } from "@tabler/icons-react-native/IconBrand
 export { default as IconBrandSlack } from "@tabler/icons-react-native/IconBrandSlack";
 export { default as IconBrandTeams } from "@tabler/icons-react-native/IconBrandTeams";
 export { default as IconBrandWindows } from "@tabler/icons-react-native/IconBrandWindows";
+export { default as IconBug } from "@tabler/icons-react-native/IconBug";
 export { default as IconBuilding } from "@tabler/icons-react-native/IconBuilding";
 export { default as IconCheck } from "@tabler/icons-react-native/IconCheck";
 export { default as IconChecks } from "@tabler/icons-react-native/IconChecks";

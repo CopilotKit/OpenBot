@@ -16,6 +16,7 @@ import {
   IconBell,
   IconBook,
   IconBrain,
+  IconBug,
   IconBuilding,
   IconChecks,
   IconClock,
@@ -27,6 +28,7 @@ import {
   type TablerIcon,
 } from "../../../src/icons";
 import { unregisterPush } from "../../../src/notifications";
+import { useShareDetails } from "../../../src/share-details";
 import { useLoad } from "../../../src/use-load";
 
 /** A part of Account's list: its glyph, its name, and the screen it opens over the tabs. */
@@ -61,6 +63,7 @@ const EVERY_BOT: Part[] = [
 export default function Account() {
   const { data: session } = authClient.useSession();
   const [busy, setBusy] = useState(false);
+  const shareDetails = useShareDetails();
   const [error, setError] = useState("");
   const loadOrganizations = useCallback(() => organizationChoices(), []);
   // The organization worked in, said on its row; it stays on screen while it is read again.
@@ -141,6 +144,14 @@ export default function Account() {
       <ListHeading>Every Bot</ListHeading>
       {EVERY_BOT.map(row)}
       <View className="pt-7">
+        {/* A problem that showed no error: the app and the phone, to paste into a bug report. */}
+        <SettingRow
+          icon={IconBug}
+          title="Report a problem"
+          value="Share this app's details with your report"
+          chevron={false}
+          onPress={() => shareDetails()}
+        />
         <SettingRow
           icon={IconLogout}
           title={busy ? "Signing out…" : "Sign out"}
