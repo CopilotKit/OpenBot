@@ -15,6 +15,7 @@ import {
   IconBell,
   IconBook,
   IconBrain,
+  IconBug,
   IconBuilding,
   IconChecks,
   IconClock,
@@ -27,6 +28,7 @@ import {
 } from "../../../src/icons";
 import { unregisterPush } from "../../../src/notifications";
 import { queries } from "../../../src/queries";
+import { useShareDetails } from "../../../src/share-details";
 import { useFocusRefresh } from "../../../src/use-focus-refresh";
 import { useLoad } from "../../../src/use-load";
 
@@ -62,6 +64,7 @@ const EVERY_BOT: Part[] = [
 export default function Account() {
   const { data: session } = authClient.useSession();
   const [busy, setBusy] = useState(false);
+  const shareDetails = useShareDetails();
   const [error, setError] = useState("");
   // The organization worked in, said on its row.
   const organizations = useLoad(queries.organizations(), Boolean(session));
@@ -136,6 +139,14 @@ export default function Account() {
       <ListHeading>Every Bot</ListHeading>
       {EVERY_BOT.map(row)}
       <View className="pt-7">
+        {/* A problem that showed no error: the app and the phone, to paste into a bug report. */}
+        <SettingRow
+          icon={IconBug}
+          title="Report a problem"
+          value="Share this app's details with your report"
+          chevron={false}
+          onPress={() => shareDetails()}
+        />
         <SettingRow
           icon={IconLogout}
           title={busy ? "Signing out…" : "Sign out"}

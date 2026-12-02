@@ -143,6 +143,7 @@ import {
   stepLines,
 } from "../src/run-steps";
 import { connectAiRouteFor } from "../src/setup";
+import { useShareDetails } from "../src/share-details";
 import { shownMessages } from "../src/shown-messages";
 import { useLoad } from "../src/use-load";
 import { watchConversationLive } from "../src/watch-conversation";
@@ -1699,6 +1700,7 @@ const MessageLine = memo(function MessageLine({
             text="This reply stopped before it finished."
           />
           <ConnectAi reasons={[message.text, message.reason]} />
+          <FailedReplyDetails message={message} />
         </View>
       );
     if (message.declined && message.text)
@@ -1827,6 +1829,33 @@ const ApprovalHere = memo(function ApprovalHere({
     </DecisionCard>
   );
 });
+
+/**
+ * "Share details" under a reply that stopped: why it stopped, and the run or the message the server finds it by. A failure the run said live is drawn as `error:<run>` (../src/live-run.ts).
+ */
+function FailedReplyDetails({ message }: { message: ConversationMessage }) {
+  const share = useShareDetails();
+  const runId = message.id.startsWith("error:")
+    ? message.id.slice("error:".length)
+    : undefined;
+  // A failure the run said live is its error. A failed reply the server keeps may hold the start of what the Bot
+  // wrote, so only its reason goes: what anybody wrote stays out of a report (../src/error-details.ts).
+  const why = (runId ? message.text : message.reason)?.trim();
+  return (
+    <Text
+      accessibilityRole="button"
+      onPress={() =>
+        share(why || "This reply stopped before it finished.", {
+          ...(runId ? { runId } : { messageId: message.id }),
+        })
+      }
+      variant="caption"
+      className="self-start pl-[22px] font-medium text-foreground underline"
+    >
+      Share details
+    </Text>
+  );
+}
 
 /**
  * "Connect your AI", under a reply that failed because no AI is connected (the server's own sentence, ../src/setup.ts),
