@@ -6,7 +6,14 @@ import { expect, test } from "bun:test";
 import type { ConversationMessage } from "../src/api/generated/model";
 import { asMessages, type LiveRuns, reduce } from "../src/live-run";
 import type { LiveEvent } from "../src/live-thread";
-import { knownCalls, NO_CALLS, stepLine, stepLines } from "../src/run-steps";
+import {
+  kindOf,
+  knownCalls,
+  NO_CALLS,
+  stepLine,
+  stepLines,
+  summarise,
+} from "../src/run-steps";
 
 const play = (events: LiveEvent[], from: LiveRuns = []) =>
   events.reduce(reduce, from);
@@ -71,7 +78,10 @@ test("a step read back never says what the tool answered", () => {
     [read("t9", "tool", ARTICLE), read("t8", "tool", "x".repeat(5000))],
     NO_CALLS,
   );
-  expect(lines).toEqual([{ label: "Used a tool" }, { label: "Used a tool" }]);
+  expect(lines).toMatchObject([
+    { label: "Used a tool" },
+    { label: "Used a tool" },
+  ]);
   expect(JSON.stringify(lines)).not.toContain("pizza");
 });
 
@@ -81,22 +91,22 @@ test("a step read back is named by the call its answer came from, with what it w
       [read("t1", "tool", SEARCHED), read("t2", "tool", ARTICLE)],
       known,
     ),
-  ).toEqual([
+  ).toMatchObject([
     { label: "Search the web", detail: "best pizza in Naples" },
     { label: "Read web pages", detail: "example.com and 1 more" },
   ]);
 });
 
 test("on a line of its own, a search that is over reads as done and names nothing beside it", () => {
-  expect(stepLines([read("t1", "tool", SEARCHED)], known)).toEqual([
+  expect(stepLines([read("t1", "tool", SEARCHED)], known)).toMatchObject([
     { label: "Searched the web" },
   ]);
 });
 
 test("a step read back under an id of its own is found by its answer, unless calls that differ answered the same", () => {
-  expect(stepLines([read("other", "tool", ` ${ARTICLE}\n`)], known)).toEqual([
-    { label: "Read web pages" },
-  ]);
+  expect(
+    stepLines([read("other", "tool", ` ${ARTICLE}\n`)], known),
+  ).toMatchObject([{ label: "Read web pages" }]);
   const twice = knownCalls(
     known,
     play([
@@ -109,11 +119,11 @@ test("a step read back under an id of its own is found by its answer, unless cal
       ),
     ]),
   );
-  expect(stepLines([read("other", "tool", ARTICLE)], twice)).toEqual([
+  expect(stepLines([read("other", "tool", ARTICLE)], twice)).toMatchObject([
     { label: "Used a tool" },
   ]);
   // Its own id still names it.
-  expect(stepLines([read("t2", "tool", ARTICLE)], twice)).toEqual([
+  expect(stepLines([read("t2", "tool", ARTICLE)], twice)).toMatchObject([
     { label: "Read web pages" },
   ]);
 });
@@ -126,10 +136,10 @@ test("a reply that only called tools is said once: by its steps when they follow
       known,
     ),
   ).toHaveLength(2);
-  expect(stepLines([reply], known)).toEqual([{ label: "Used 2 tools" }]);
-  expect(stepLines([read("m2", "bot", "", { toolCalls: 1 })], known)).toEqual([
-    { label: "Used a tool" },
-  ]);
+  expect(stepLines([reply], known)).toMatchObject([{ label: "Used 2 tools" }]);
+  expect(
+    stepLines([read("m2", "bot", "", { toolCalls: 1 })], known),
+  ).toMatchObject([{ label: "Used a tool" }]);
 });
 
 test("a live run's steps keep their words, and say what they were done to once their call is known", () => {
@@ -158,7 +168,7 @@ test("a live run's steps keep their words, and say what they were done to once t
     "Ran a command",
     "Send email",
   ]);
-  expect(stepLines(row, knownCalls(NO_CALLS, going))).toEqual([
+  expect(stepLines(row, knownCalls(NO_CALLS, going))).toMatchObject([
     { label: "Ran a command", detail: "ls -la /tmp" },
     { label: "Send email", detail: "Gmail" },
   ]);
@@ -206,17 +216,51 @@ test("a step's line names what it was done to as the web app's list does", () =>
       name: "computer_write_file",
       args: '{"path":"notes.txt"}',
     }),
-  ).toEqual({ label: "Saved a file", detail: "notes.txt" });
+  ).toMatchObject({ label: "Saved a file", detail: "notes.txt" });
   expect(
     stepLine({ name: "mcp__parallel__web_fetch", args: '{"url":"nope"}' }),
-  ).toEqual({ label: "Read web pages", detail: "nope" });
+  ).toMatchObject({ label: "Read web pages", detail: "nope" });
   expect(
     stepLine({ name: "mcp__exa__web_search_exa", args: "{not json" }),
-  ).toEqual({ label: "Search the web" });
+  ).toMatchObject({ label: "Search the web" });
   expect(
     stepLine({
       name: "mcp__exa__web_search_exa",
       args: '{"search_queries":["", "pizza"]}',
     }),
-  ).toEqual({ label: "Search the web", detail: "pizza" });
+  ).toMatchObject({ label: "Search the web", detail: "pizza" });
+});
+
+test("each step has its kind, which picks its icon as the web app's list does", () => {
+  expect(kindOf("mcp__exa__web_search_exa")).toBe("search");
+  expect(kindOf("computer_run_command")).toBe("command");
+  expect(kindOf("computer_write_file")).toBe("saved");
+  expect(kindOf("computer_read_file")).toBe("file");
+  expect(kindOf("computer_list_files")).toBe("directory");
+  expect(kindOf("computer_navigate")).toBe("browser");
+  expect(kindOf("run_subagent")).toBe("subtask");
+  expect(kindOf("save_memory")).toBe("tool");
+});
+
+test("a run of steps is said in one phrase, counted by kind, as the web app's folded line says it", () => {
+  expect(
+    summarise([
+      { label: "Search the web", kind: "search" },
+      { label: "Read web pages", kind: "fetch", pages: 2 },
+      { label: "Opened page", kind: "fetch" },
+    ]),
+  ).toBe("Searched the web and read 3 pages");
+  expect(
+    summarise([
+      { label: "Ran a command", kind: "command" },
+      { label: "Ran a command", kind: "command" },
+      { label: "Read a file", kind: "file" },
+    ]),
+  ).toBe("Read 1 file and ran 2 commands");
+  expect(
+    summarise([
+      { label: "Send email", kind: "connector", app: "Gmail" },
+      { label: "Used a tool", kind: "tool" },
+    ]),
+  ).toBe("Used Gmail and used 1 tool");
 });
