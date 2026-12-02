@@ -259,6 +259,12 @@ export function watchRequest(
     rejected(error) {
       settle();
       if (!(error instanceof TypeError)) return;
+      noteFailure({
+        at: clock.now(),
+        method: request.method,
+        path: request.path,
+        status: 0,
+      });
       recordProblem({
         ...request,
         outcome: "no-answer",

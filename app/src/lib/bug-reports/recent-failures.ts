@@ -10,8 +10,8 @@
  * and nothing survives a reload.
  *
  * ONLY WHAT SUPPORT NEEDS. When it failed, the method, the path without its query or fragment, the
- * status, the server's request id and the problem's `code`. Never a body, a query string, a header, a
- * cookie or a token.
+ * status (0 for a request that got no answer), the server's request id and the problem's `code`.
+ * Never a body, a query string, a header, a cookie or a token.
  *
  * No imports, so the transport can record here without a cycle.
  */
@@ -27,7 +27,7 @@ export type RecentFailure = {
   method: string;
   /** The pathname only, never the query or the fragment. */
   path: string;
-  /** The status it was answered with, 400 or more. */
+  /** The status it was answered with, 400 or more, or 0 when it got no answer. */
   status: number;
   /** The server's id for the request (`X-Request-Id`, or a problem's `requestId`), when it gave one. */
   requestId?: string;
@@ -35,9 +35,10 @@ export type RecentFailure = {
   code?: string;
 };
 
-const MAX_PATH = 300;
-const MAX_ID = 200;
-const MAX_CODE = 100;
+/* The most the API takes of each (BugReportClientFailure in api/openapi/bug-reports.yaml). */
+const MAX_PATH = 2048;
+const MAX_ID = 128;
+const MAX_CODE = 128;
 
 let ring: RecentFailure[] = [];
 
@@ -66,23 +67,28 @@ export function noteFailure(failure: {
   requestId?: string;
   code?: string;
 }): void {
-  if (!Number.isInteger(failure.status) || failure.status < 400) return;
+  const { status } = failure;
+  if (
+    !Number.isInteger(status) ||
+    (status !== 0 && (status < 400 || status > 599))
+  )
+    return;
   const requestId = token(failure.requestId, MAX_ID);
   const code = token(failure.code, MAX_CODE);
   const kept: RecentFailure = {
     at: new Date(failure.at).toISOString(),
-    method: failure.method.toUpperCase().slice(0, 10),
+    method: failure.method.toUpperCase().slice(0, 16),
     path: pathOnly(failure.path).slice(0, MAX_PATH),
-    status: failure.status,
+    status,
     ...(requestId ? { requestId } : {}),
     ...(code ? { code } : {}),
   };
   ring = [...ring, kept].slice(-RECENT_FAILURES);
 }
 
-/** The failed requests kept, oldest first. */
+/** The failed requests kept, newest first, as the API takes them. */
 export function recentFailures(): RecentFailure[] {
-  return ring.map((failure) => ({ ...failure }));
+  return ring.map((failure) => ({ ...failure })).reverse();
 }
 
 /** For a test: forget every failed request kept. */

@@ -1,9 +1,13 @@
 import { queryOptions } from "@tanstack/react-query";
 import { everyPage } from "@/lib/api/every-page";
+import {
+  getBugReport,
+  listBugReports,
+} from "@/lib/api/generated/bug-reports/bug-reports";
+import type { BugReport } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
-import { type BugReport, getBugReport, listBugReports } from "./api-shim";
 
-/** One report, as the server answers it. */
+/** One report, as the server answers it to the person who made it and to the organization's admins. */
 export type BugReportRecord = BugReport;
 
 /** Whose reports a list holds: the person's own, or, for an admin, everyone's in the organization. */
@@ -38,11 +42,9 @@ export function bugReportListQueryOptions(scope: BugReportScope = "mine") {
 export function bugReportQueryOptions(reportId: string) {
   return queryOptions({
     queryKey: bugReportKeys.detail(reportId),
-    queryFn: async (): Promise<BugReportRecord> =>
-      (
-        await getBugReport(organizationId(), reportId, {
-          fallback: "Couldn't load this bug report.",
-        })
-      ).bugReport,
+    queryFn: (): Promise<BugReportRecord> =>
+      getBugReport(organizationId(), reportId, {
+        fallback: "Couldn't load this bug report.",
+      }),
   });
 }

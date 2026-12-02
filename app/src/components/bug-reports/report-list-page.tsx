@@ -118,7 +118,10 @@ function ReportRow({
       size="sm"
     >
       <ItemContent>
-        <ItemTitle>{firstLine(report.whatHappened)}</ItemTitle>
+        {/* One line, cut short: `line-clamp-1` gives way to the title's own `flex` and wraps. */}
+        <ItemTitle className="block truncate">
+          {firstLine(report.whatHappened)}
+        </ItemTitle>
         <ItemDescription>
           {[reportName(report.number), who, reportDate(report.createdAt)]
             .filter(Boolean)

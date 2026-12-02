@@ -11,7 +11,14 @@
  * The screens, the client and the router are the app's own; the server is a stand-in `fetch` at the
  * API's addresses.
  */
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -26,6 +33,7 @@ import userEvent from "@testing-library/user-event";
 import { ReportBugPage } from "@/components/bug-reports/report-bug-page";
 import { ReportDetailPage } from "@/components/bug-reports/report-detail-page";
 import { ReportListPage } from "@/components/bug-reports/report-list-page";
+import type { BugReport, BugReportPage } from "@/lib/api/generated/model";
 import { client } from "@/lib/client";
 import { forgetRecentFailures } from "@/lib/bug-reports/recent-failures";
 import { setProblemClock } from "@/lib/desktop/problems";
@@ -41,17 +49,28 @@ const originalFetch = globalThis.fetch;
 type Sent = { form: FormData; idempotencyKey: string | null };
 let sent: Sent[] = [];
 let listed: URL[] = [];
+/** How the next sends are answered, before the server takes one. */
+let postAnswers: Response[] = [];
 
-const REPORT = {
+/** A report as the API answers it (BugReport in api/openapi/bug-reports.yaml). */
+const REPORT: BugReport = {
   id: "bug_1",
   number: 12,
   status: "looked-at",
   createdAt: "2026-12-02T10:30:00.000Z",
-  whatHappened: "My Bot stopped halfway through the email.\nIt said nothing after that.",
+  updatedAt: "2026-12-02T12:00:00.000Z",
+  whatHappened:
+    "My Bot stopped halfway through the email.\nIt said nothing after that.",
   expected: "The whole email.",
   pageUrl: "/channel/abc",
   attachments: [
-    { id: "file_1", name: "screen.png", contentType: "image/png", size: 204800 },
+    {
+      id: "file_1",
+      name: "screen.png",
+      contentType: "image/png",
+      bytes: 204800,
+      url: `${REPORTS}/bug_1/attachments/file_1`,
+    },
   ],
   reporter: { id: "person_1", name: "Maya Chen", email: "maya@example.com" },
 };
@@ -60,6 +79,7 @@ beforeAll(() => GlobalRegistrator.register({ url: "https://my.open.bot/" }));
 beforeEach(() => {
   sent = [];
   listed = [];
+  postAnswers = [];
   setProblemClock();
   forgetRecentFailures();
   setCurrentOrganization(ORGANIZATION);
@@ -71,22 +91,27 @@ beforeEach(() => {
           form: init.body as FormData,
           idempotencyKey: new Headers(init.headers).get("idempotency-key"),
         });
+        const answer = postAnswers.shift();
+        if (answer) return answer;
         return Response.json(
           {
+            ...REPORT,
             id: "bug_2",
             number: 13,
             status: "received",
-            createdAt: "2026-12-02T11:00:00.000Z",
-          },
+            attachments: [],
+          } satisfies BugReport,
           { status: 201 },
         );
       }
       if (url.pathname === REPORTS) {
         listed.push(url);
-        return Response.json({ bugReports: [REPORT], nextCursor: null });
+        return Response.json({
+          bugReports: [REPORT],
+          nextCursor: null,
+        } satisfies BugReportPage);
       }
-      if (url.pathname === `${REPORTS}/bug_1`)
-        return Response.json({ bugReport: REPORT });
+      if (url.pathname === `${REPORTS}/bug_1`) return Response.json(REPORT);
       // Anything else fails, as a server would answer a request it can't serve.
       return Response.json(
         {
@@ -168,7 +193,9 @@ test("a report with no file sends what the person wrote, where they were, and th
   await somethingFailed();
   const { view, user } = draw("/report-a-bug");
 
-  expect(await view.findByRole("heading", { name: "Report a bug" })).toBeTruthy();
+  expect(
+    await view.findByRole("heading", { name: "Report a bug" }),
+  ).toBeTruthy();
   expect(
     view.getByText(
       "OpenBot adds the technical details itself, such as its version and recent errors. None of your messages are sent.",
@@ -184,7 +211,10 @@ test("a report with no file sends what the person wrote, where they were, and th
     view.getByLabelText("What went wrong"),
     "My Bot stopped halfway through the email.",
   );
-  await user.type(view.getByLabelText("What did you expect"), "The whole email.");
+  await user.type(
+    view.getByLabelText("What did you expect"),
+    "The whole email.",
+  );
   await user.click(view.getByRole("button", { name: "Send report" }));
 
   await waitFor(() => expect(sent).toHaveLength(1));
@@ -226,7 +256,9 @@ test("a report with no file sends what the person wrote, where they were, and th
   ).toBeTruthy();
   expect(view.queryByLabelText("What went wrong")).toBeNull();
   expect(view.getByRole("link", { name: /Your bug reports/ })).toBeTruthy();
-  expect(view.getByRole("link", { name: "See the report" })).toBeTruthy();
+  expect(
+    view.getByRole("button", { name: "See the report" }).getAttribute("href"),
+  ).toBe("/bug-reports/bug_2");
 });
 
 test("a screenshot is sent with the report, and can be taken off before sending", async () => {
@@ -244,7 +276,10 @@ test("a screenshot is sent with the report, and can be taken off before sending"
   await user.click(view.getByRole("button", { name: "Remove app.log" }));
   expect(view.queryByText("app.log")).toBeNull();
 
-  await user.type(view.getByLabelText("What went wrong"), "The page went blank.");
+  await user.type(
+    view.getByLabelText("What went wrong"),
+    "The page went blank.",
+  );
   await user.click(view.getByRole("button", { name: "Send report" }));
 
   await waitFor(() => expect(sent).toHaveLength(1));
@@ -265,7 +300,10 @@ test("a file over 10 MB, a kind the server won't take, and a fourth file are ref
   expect(picker.accept).toContain("image/png");
   expect(picker.accept).toContain(".log");
 
-  await user.upload(picker, file("huge.png", "image/png", 10 * 1024 * 1024 + 1));
+  await user.upload(
+    picker,
+    file("huge.png", "image/png", 10 * 1024 * 1024 + 1),
+  );
   expect(await view.findByText("huge.png is over 10 MB.")).toBeTruthy();
 
   // `upload` honours `accept`, as a browser's picker does; a file dropped or forced past it is
@@ -311,7 +349,7 @@ test("Your bug reports lists the person's own, each with its number, date, first
 
   await user.click(row);
   expect(await view.findByRole("heading", { name: "Report #12" })).toBeTruthy();
-  expect(view.getByText("Sent Dec 2, 2026.")).toBeTruthy();
+  expect(view.getByText("Reported Dec 2, 2026.")).toBeTruthy();
   expect(view.getByText("Looked at")).toBeTruthy();
   expect(view.getByText("/channel/abc")).toBeTruthy();
   expect(view.getByText("The whole email.")).toBeTruthy();
@@ -323,7 +361,9 @@ test("Your bug reports lists the person's own, each with its number, date, first
 test("an admin's Bug reports lists everyone's in the organization, with who reported each", async () => {
   const { view, user } = draw("/admin/bug-reports");
 
-  expect(await view.findByRole("heading", { name: "Bug reports" })).toBeTruthy();
+  expect(
+    await view.findByRole("heading", { name: "Bug reports" }),
+  ).toBeTruthy();
   const row = await view.findByRole("link", {
     name: /My Bot stopped halfway through the email\./,
   });
@@ -340,5 +380,82 @@ test("an admin's Bug reports lists everyone's in the organization, with who repo
   expect(await view.findByRole("heading", { name: "Report #12" })).toBeTruthy();
   expect(view.getByText("Reported by")).toBeTruthy();
   expect(view.getByText("Maya Chen")).toBeTruthy();
-  expect(view.getByRole("link", { name: "Bug reports" })).toBeTruthy();
+  // Back to Admin's list, not to the person's own.
+  expect(
+    view.getByRole("button", { name: "Bug reports" }).getAttribute("href"),
+  ).toBe("/admin/bug-reports");
+});
+
+test("Send again after a send that failed is the same report, and the server's refusal is said in its words", async () => {
+  /*
+   * A send that got no answer at all waits for OpenBot to answer again before it goes, as every write
+   * does (lib/desktop/connection-lost.ts); one the server failed on is pressed again by the person.
+   */
+  postAnswers = [
+    Response.json(
+      {
+        type: "https://open.bot/errors/internal",
+        title: "Internal error",
+        status: 500,
+        detail: "OpenBot couldn't save the report. Try again.",
+      },
+      {
+        status: 500,
+        headers: { "content-type": "application/problem+json" },
+      },
+    ),
+    Response.json(
+      {
+        type: "https://open.bot/errors/payload-too-large",
+        title: "Payload too large",
+        status: 413,
+        detail: "screen.png is over 10 MB.",
+        code: "PAYLOAD_TOO_LARGE",
+      },
+      {
+        status: 413,
+        headers: { "content-type": "application/problem+json" },
+      },
+    ),
+  ];
+  const { view, user } = draw("/report-a-bug");
+  await user.type(
+    await view.findByLabelText("What went wrong"),
+    "The page went blank.",
+  );
+
+  await user.click(view.getByRole("button", { name: "Send report" }));
+  expect(
+    await view.findByText("OpenBot couldn't save the report. Try again."),
+  ).toBeTruthy();
+  await user.click(view.getByRole("button", { name: "Send report" }));
+  expect(await view.findByText("screen.png is over 10 MB.")).toBeTruthy();
+  // Nothing changed between the two, so the server is asked to make it once.
+  expect(sent).toHaveLength(2);
+  expect(sent[1]?.idempotencyKey).toBe(sent[0]?.idempotencyKey);
+
+  // A change makes it another report, with a key of its own.
+  await user.type(view.getByLabelText("What went wrong"), " Again.");
+  await user.click(view.getByRole("button", { name: "Send report" }));
+  expect(await view.findByText("Report #13 is saved")).toBeTruthy();
+  expect(sent[2]?.idempotencyKey).not.toBe(sent[0]?.idempotencyKey);
+});
+
+test("a status this app doesn't know yet reads as received", async () => {
+  const { view } = draw("/bug-reports");
+  const row = await view.findByRole("link", { name: /My Bot stopped/ });
+  expect(within(row).getByText("Looked at")).toBeTruthy();
+  cleanup();
+  const later = { ...REPORT, status: "waiting-on-vendor" };
+  const answer = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) =>
+      new URL(String(input), location.href).pathname === REPORTS
+        ? Response.json({ bugReports: [later], nextCursor: null })
+        : answer(input, init),
+    { preconnect: originalFetch.preconnect },
+  );
+  const again = draw("/bug-reports").view;
+  const one = await again.findByRole("link", { name: /My Bot stopped/ });
+  expect(within(one).getByText("Received")).toBeTruthy();
 });

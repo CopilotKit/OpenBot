@@ -45,7 +45,7 @@ export function ReportDetailPage({
           : { label: "Your bug reports", linkProps: { to: "/bug-reports" } }
       }
       description={
-        report.data ? `Sent ${reportDate(report.data.createdAt)}.` : undefined
+        report.data ? `Reported ${reportDate(report.data.createdAt)}.` : undefined
       }
       title={report.data ? reportName(report.data.number) : "Bug report"}
     >
@@ -124,7 +124,7 @@ function ReportDetail({
                   </ItemMedia>
                   <ItemContent>
                     <ItemTitle className="break-all">{file.name}</ItemTitle>
-                    <ItemDescription>{fileSize(file.size)}</ItemDescription>
+                    <ItemDescription>{fileSize(file.bytes)}</ItemDescription>
                   </ItemContent>
                 </Item>
               </Fragment>

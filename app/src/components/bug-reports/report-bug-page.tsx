@@ -10,7 +10,6 @@ import {
 } from "@/components/icons";
 import {
   PageCard,
-  PageEmpty,
   PageRows,
   PageSection,
   PageShell,
@@ -40,7 +39,11 @@ import {
   fileSize,
   MAX_ATTACHMENTS,
 } from "@/lib/bug-reports/attachments";
-import { createBugReportMutationOptions } from "@/lib/bug-reports/mutations";
+import { idempotencyKey } from "@/lib/api/request";
+import {
+  type BugReportInput,
+  createBugReportMutationOptions,
+} from "@/lib/bug-reports/mutations";
 import { reportName } from "@/lib/bug-reports/words";
 import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
@@ -65,28 +68,40 @@ export function ReportBugPage({ from }: { from?: string }) {
       title="Report a bug"
     >
       {sent ? (
-        <PageEmpty
-          action={
-            <Button
-              render={(props) => (
-                <Link
-                  {...props}
-                  params={{ reportId: sent.id }}
-                  to="/bug-reports/$reportId"
-                />
-              )}
-              size="sm"
-              variant="outline"
-            >
-              See the report
-            </Button>
+        /* In the card the form was in, so the answer reads as the form's own. */
+        <PageCard
+          footer={
+            <>
+              <Button onClick={() => create.reset()} variant="outline">
+                Report another bug
+              </Button>
+              <Button
+                render={(props) => (
+                  <Link
+                    {...props}
+                    params={{ reportId: sent.id }}
+                    to="/bug-reports/$reportId"
+                  />
+                )}
+              >
+                See the report
+              </Button>
+            </>
           }
-          icon={IconCircleCheck}
-          title={`${reportName(sent.number)} is saved`}
         >
-          The OpenBot team will look at it. You can see where it stands in Your
-          bug reports.
-        </PageEmpty>
+          <div className="flex items-start gap-3" role="status">
+            <IconCircleCheck className="mt-0.5 size-4 shrink-0 text-success" />
+            <div className="flex flex-col gap-1">
+              <h2 className="font-medium text-sm">
+                {`${reportName(sent.number)} is saved`}
+              </h2>
+              <p className="text-muted-foreground text-sm">
+                The OpenBot team will look at it. You can see where it stands in
+                Your bug reports.
+              </p>
+            </div>
+          </div>
+        </PageCard>
       ) : (
         <ReportForm
           from={from}
@@ -122,12 +137,7 @@ function ReportForm({
 }: {
   error: Error | null;
   from: string | undefined;
-  onSend: (input: {
-    whatHappened: string;
-    expected: string;
-    pageUrl: string | undefined;
-    attachments: File[];
-  }) => void;
+  onSend: (input: BugReportInput) => void;
   sending: boolean;
 }) {
   const ids = useId();
@@ -136,6 +146,12 @@ function ReportForm({
   const [files, setFiles] = useState<File[]>([]);
   const [refused, setRefused] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
+  /*
+   * One key for the report as it stands: pressing Send again after a send that got no answer sends
+   * the same key, so the server makes the report once. Any change makes it another report.
+   */
+  const [key, setKey] = useState(idempotencyKey);
+  const changed = () => setKey(idempotencyKey());
   const picker = useRef<HTMLInputElement>(null);
 
   return (
@@ -147,7 +163,13 @@ function ReportForm({
           setMissing(true);
           return;
         }
-        onSend({ whatHappened, expected, pageUrl: from, attachments: files });
+        onSend({
+          whatHappened,
+          expected,
+          pageUrl: from,
+          attachments: files,
+          idempotencyKey: key,
+        });
       }}
     >
       <PageCard
@@ -167,6 +189,7 @@ function ReportForm({
               name="whatHappened"
               onChange={(event) => {
                 setWhatHappened(event.target.value);
+                changed();
                 if (event.target.value.trim()) setMissing(false);
               }}
               placeholder="I asked my Bot to draft an email and it stopped halfway."
@@ -184,13 +207,20 @@ function ReportForm({
               id={`${ids}-expected`}
               maxLength={MAX_TEXT}
               name="expected"
-              onChange={(event) => setExpected(event.target.value)}
+              onChange={(event) => {
+                setExpected(event.target.value);
+                changed();
+              }}
               placeholder="Optional"
               rows={3}
               value={expected}
             />
           </Field>
-          <Field data-invalid={refused ? true : undefined}>
+          {/*
+           * Not marked invalid when a file is refused: that turns the whole field red, the files
+           * already added with it. The refusal says itself, under the button.
+           */}
+          <Field>
             <FieldLabel htmlFor={`${ids}-files`}>
               Add a screenshot or file
             </FieldLabel>
@@ -207,6 +237,7 @@ function ReportForm({
                 const next = addAttachments(files, picked);
                 setFiles(next.files);
                 setRefused(next.refused);
+                changed();
               }}
               ref={picker}
               tabIndex={-1}
@@ -235,6 +266,7 @@ function ReportForm({
                           onClick={() => {
                             setFiles(files.filter((one) => one !== file));
                             setRefused(null);
+                            changed();
                           }}
                           size="icon-sm"
                           type="button"

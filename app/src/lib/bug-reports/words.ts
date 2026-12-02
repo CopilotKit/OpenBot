@@ -11,11 +11,11 @@ const STATUS_WORDS: Record<string, string> = {
 };
 
 /**
- * A status in plain words. The list can grow: one this app doesn't know reads as still open, and is
- * never sent back.
+ * A status in plain words. The list can grow: one this app doesn't know reads as received, as the
+ * API says to read it, and is never sent back.
  */
 export function statusWords(status: string): string {
-  return STATUS_WORDS[status] ?? "Open";
+  return STATUS_WORDS[status] ?? "Received";
 }
 
 /** "Report #12". */
