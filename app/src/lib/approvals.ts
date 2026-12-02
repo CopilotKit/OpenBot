@@ -458,6 +458,105 @@ export function useCarryingOnAfterApproval(threadId: string): boolean {
   );
 }
 
+/** A call whose decision the server could not carry the conversation on from, with its answer. */
+export type LeftCall = { toolCallId: string; answer: string };
+
+/**
+ * The calls in this conversation whose decision the server could not carry the conversation on
+ * from (`left`): it did what the person decided, or said it could not, and the turn went no further.
+ * With the answer each call got, which the thread never received.
+ */
+export function leftInConversation(
+  inbox: Pick<ApprovalQueueData, "requests"> | undefined,
+  threadId: string,
+): LeftCall[] {
+  return (inbox?.requests ?? []).flatMap((request) =>
+    request.left &&
+    request.action.threadId === threadId &&
+    request.action.toolCallId
+      ? [{ toolCallId: request.action.toolCallId, answer: request.left.answer }]
+      : [],
+  );
+}
+
+/** A transcript message, as far as these read one. */
+type TranscriptLine = {
+  id: string;
+  role: string;
+  toolCalls?: readonly { id: string }[];
+  toolCallId?: string;
+};
+
+/**
+ * The transcript with each `left` call's answer drawn under it, where the thread holds none.
+ *
+ * The thread never received it: the turn that would have stored it is the one the server could not
+ * carry on. Without it the step was drawn as still running, for good ("Send direct message" turning
+ * under "Allowed once", found in the nightly soak). Only what is drawn: the next message sends the
+ * Bot the same answer (`leftAnswers`).
+ */
+export function withLeftAnswers<Line extends TranscriptLine>(
+  messages: readonly Line[],
+  left: readonly LeftCall[],
+): Line[] {
+  if (left.length === 0) return messages as Line[];
+  const answered = new Set(
+    messages.flatMap((message) =>
+      message.role === "tool" && message.toolCallId ? [message.toolCallId] : [],
+    ),
+  );
+  const answers = new Map(
+    left
+      .filter((call) => !answered.has(call.toolCallId))
+      .map((call) => [call.toolCallId, call.answer]),
+  );
+  if (answers.size === 0) return messages as Line[];
+  return messages.flatMap((message) => {
+    const calls = (message.toolCalls ?? []).filter((call) =>
+      answers.has(call.id),
+    );
+    return [
+      message,
+      ...calls.map(
+        (call) =>
+          ({
+            id: `left:${call.id}`,
+            role: "tool",
+            toolCallId: call.id,
+            content: answers.get(call.id) ?? "",
+          }) as unknown as Line,
+      ),
+    ];
+  });
+}
+
+/**
+ * Whether the conversation stopped on a call the server could not carry on from: one of `left` is
+ * in it, and the person has said nothing since. Once they have (Carry on, or anything else), the
+ * conversation has moved on and the turn is no longer the one that stopped.
+ */
+export function stoppedOnLeft(
+  messages: readonly {
+    role: string;
+    toolCalls?: readonly { id: string }[];
+    toolCallId?: string;
+  }[],
+  left: readonly LeftCall[],
+): boolean {
+  if (left.length === 0) return false;
+  const ids = new Set(left.map((call) => call.toolCallId));
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (!message || message.role === "user") return false;
+    if (
+      (message.toolCallId !== undefined && ids.has(message.toolCallId)) ||
+      message.toolCalls?.some((call) => ids.has(call.id))
+    )
+      return true;
+  }
+  return false;
+}
+
 /** Whether a conversation asks before every step, by its thread. Its own root: see below. */
 export const approvalThreadKeys = {
   all: ["approval-thread"] as const,

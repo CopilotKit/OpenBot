@@ -257,6 +257,18 @@ export const ALLOWED: Allowed[] = [
     why: "a hosted OpenBot's sign-out, opened as a page that leaves for OpenBot by CopilotKit's own sign-out and comes back to the sign-in screen",
   },
   {
+    file: "app/src/lib/auth/window-session.ts",
+    what: "/api/auth/window/session",
+    rule: "sign-in-protocol",
+    why: "OpenBot Desktop's window swaps the one-time code its person's browser sign-in handed Desktop for its own session cookie",
+  },
+  {
+    file: "app/src/lib/desktop/window-sign-in.ts",
+    what: "/api/auth/window/sign-in",
+    rule: "sign-in-protocol",
+    why: "where OpenBot Desktop's sign-in starts in the person's browser, which the sign-in screen opens as a page once they are signed in",
+  },
+  {
     file: "app/src/lib/auth/resume.ts",
     what: "/api/plugins/arcade/verify",
     rule: "sign-in-protocol",
@@ -421,6 +433,18 @@ export const ALLOWED: Allowed[] = [
   },
   // Desktop connecting to an OpenBot that runs somewhere else.
   {
+    file: "desktop/src-tauri/src/connected/sign_in.rs",
+    what: "/api/auth/signed-out",
+    rule: "sign-in-protocol",
+    why: "the page OpenBot's backend serves to a browser coming back from ending its session, which Desktop's sign-out names as where to come back to",
+  },
+  {
+    file: "desktop/src-tauri/src/connected/window.rs",
+    what: "/api/auth/sign-out",
+    rule: "sign-in-protocol",
+    why: "Better Auth's own sign-out, which Desktop asks with the window's session cookie when the person signs out from the menu, not from the page",
+  },
+  {
     file: "desktop/src-tauri/src/connected/address.rs",
     what: "/api/v2/organizations/default/deployment",
     rule: "hand-built-v2",
@@ -449,12 +473,6 @@ export const ALLOWED: Allowed[] = [
     what: "/api/copilotkit/info",
     rule: "runtime",
     why: "whether the OpenBot serves its runtime to an app's sign-in, asked once after signing in",
-  },
-  {
-    file: "desktop/src-tauri/src/connected/sign_in.rs",
-    what: "/api/auth/signed-out",
-    rule: "sign-in-protocol",
-    why: "where the person's browser lands after Desktop's sign-out ends that browser's session at the OpenBot: OpenBot's own page saying they are signed out",
   },
   {
     file: "desktop/src-tauri/src/connected/relay.rs",

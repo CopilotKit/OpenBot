@@ -36,6 +36,15 @@ export async function replayPendingWrite(
       said: error instanceof Error ? error.message : FAILED,
     };
   } finally {
-    await queryClient.invalidateQueries();
+    await readEverythingAgain(queryClient);
   }
+}
+
+/**
+ * After a sign-in was renewed, everything the page holds is read again: what it read before may
+ * have been refused for want of the renewal. The one blanket read in the app, kept here with the
+ * replay (tests/narrow-invalidations.test.tsx).
+ */
+export function readEverythingAgain(queryClient: QueryClient): Promise<void> {
+  return queryClient.invalidateQueries();
 }

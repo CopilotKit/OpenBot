@@ -11,6 +11,7 @@ import {
   invokeDesktop,
 } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
+import { inDesktopCookieMode } from "@/lib/desktop/window-sign-in";
 import { embedConfig } from "@/lib/embed/config";
 import {
   clearEmbeddedSignedOut,
@@ -62,7 +63,11 @@ async function signOut() {
 export async function connectedThroughDesktop(
   queryClient: QueryClient,
 ): Promise<boolean> {
-  if (desktopShell() === null) return false;
+  /*
+   * Not a window on the OpenBot's own address, which holds its own session cookie as a browser does
+   * (`lib/desktop/window-sign-in.ts`): there OpenBot refusing it sends it to the sign-in screen.
+   */
+  if (desktopShell() === null || inDesktopCookieMode()) return false;
   const connection = await queryClient.ensureQueryData(
     desktopConnectionQueryOptions(),
   );
@@ -188,6 +193,15 @@ export function signOutMutationOptions(queryClient: QueryClient) {
       await signOut();
       // Forgotten again: a gate that passed while the request was out has remembered them since.
       forgetSignedIn();
+      /*
+       * OpenBot Desktop's window on this OpenBot's own address: signed out here as a browser is,
+       * then the desktop app forgets this address's cookies and shows its setup. The hosted sign-out
+       * is the person's own browser's to do, never this window's.
+       */
+      if (inDesktopCookieMode()) {
+        await signOutThroughDesktop();
+        return { leaving: true };
+      }
       if (!hosted) return { leaving: false };
       window.location.assign(
         hostedSignOutAddress(`${window.location.origin}/sign`),

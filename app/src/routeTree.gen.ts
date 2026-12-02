@@ -20,6 +20,7 @@ import { Route as AuthedAdminRouteRouteImport } from './routes/_authed/admin/rou
 import { Route as AuthedOnboardingRouteImport } from './routes/_authed/onboarding'
 import { Route as AuthedSettingsRouteRouteImport } from './routes/_authed/settings/route'
 import { Route as AuthedTermsRouteImport } from './routes/_authed/terms'
+import { Route as DesktopSignedInRouteImport } from './routes/desktop.signed-in'
 import { Route as AuthedAppIndexRouteImport } from './routes/_authed/_app/index'
 import { Route as AuthedAppApprovalsRouteImport } from './routes/_authed/_app/approvals'
 import { Route as AuthedAppArtifactsRouteImport } from './routes/_authed/_app/artifacts'
@@ -205,6 +206,11 @@ const AuthedTermsRoute = AuthedTermsRouteImport.update({
   id: '/terms',
   path: '/terms',
   getParentRoute: () => AuthedRoute,
+} as any)
+const DesktopSignedInRoute = DesktopSignedInRouteImport.update({
+  id: '/desktop/signed-in',
+  path: '/desktop/signed-in',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AuthedAppIndexRoute = AuthedAppIndexRouteImport.update({
   id: '/',
@@ -942,6 +948,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AuthedSettingsRouteRouteWithChildren
   '/onboarding': typeof AuthedOnboardingRoute
   '/terms': typeof AuthedTermsRoute
+  '/desktop/signed-in': typeof DesktopSignedInRoute
   '/approvals': typeof AuthedAppApprovalsRoute
   '/artifacts': typeof AuthedAppArtifactsRoute
   '/bot': typeof AuthedAppBotRoute
@@ -1082,6 +1089,7 @@ export interface FileRoutesByTo {
   '/sign': typeof SignRoute
   '/onboarding': typeof AuthedOnboardingRoute
   '/terms': typeof AuthedTermsRoute
+  '/desktop/signed-in': typeof DesktopSignedInRoute
   '/approvals': typeof AuthedAppApprovalsRoute
   '/artifacts': typeof AuthedAppArtifactsRoute
   '/bot': typeof AuthedAppBotRoute
@@ -1226,6 +1234,7 @@ export interface FileRoutesById {
   '/_authed/_app': typeof AuthedAppRouteWithChildren
   '/_authed/onboarding': typeof AuthedOnboardingRoute
   '/_authed/terms': typeof AuthedTermsRoute
+  '/desktop/signed-in': typeof DesktopSignedInRoute
   '/_authed/_app/approvals': typeof AuthedAppApprovalsRoute
   '/_authed/_app/artifacts': typeof AuthedAppArtifactsRoute
   '/_authed/_app/bot': typeof AuthedAppBotRoute
@@ -1372,6 +1381,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/onboarding'
     | '/terms'
+    | '/desktop/signed-in'
     | '/approvals'
     | '/artifacts'
     | '/bot'
@@ -1512,6 +1522,7 @@ export interface FileRouteTypes {
     | '/sign'
     | '/onboarding'
     | '/terms'
+    | '/desktop/signed-in'
     | '/approvals'
     | '/artifacts'
     | '/bot'
@@ -1655,6 +1666,7 @@ export interface FileRouteTypes {
     | '/_authed/_app'
     | '/_authed/onboarding'
     | '/_authed/terms'
+    | '/desktop/signed-in'
     | '/_authed/_app/approvals'
     | '/_authed/_app/artifacts'
     | '/_authed/_app/bot'
@@ -1796,6 +1808,7 @@ export interface RootRouteChildren {
   DesktopReturnRoute: typeof DesktopReturnRoute
   EmbedRefusedRoute: typeof EmbedRefusedRoute
   SignRoute: typeof SignRoute
+  DesktopSignedInRoute: typeof DesktopSignedInRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1876,6 +1889,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/terms'
       preLoaderRoute: typeof AuthedTermsRouteImport
       parentRoute: typeof AuthedRoute
+    }
+    '/desktop/signed-in': {
+      id: '/desktop/signed-in'
+      path: '/desktop/signed-in'
+      fullPath: '/desktop/signed-in'
+      preLoaderRoute: typeof DesktopSignedInRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_authed/_app/': {
       id: '/_authed/_app/'
@@ -3147,6 +3167,7 @@ const rootRouteChildren: RootRouteChildren = {
   DesktopReturnRoute: DesktopReturnRoute,
   EmbedRefusedRoute: EmbedRefusedRoute,
   SignRoute: SignRoute,
+  DesktopSignedInRoute: DesktopSignedInRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

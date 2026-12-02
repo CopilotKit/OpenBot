@@ -14,6 +14,8 @@ installation is started, read or written while the app is connected.
 - `sign_in`: the browser sign-in, the token exchange, refresh and sign-out.
 - `credentials`: the refresh token, in Keychain, Credential Manager or the Secret Service.
 - `relay`: the loopback HTTP server the window loads.
+- `window`: an OpenBot that supports it signs the window itself in, with its own session cookie on
+  its own origin, and the window loads that origin with no relay and no token of this app's.
 */
 
 pub mod about;
@@ -23,6 +25,7 @@ pub mod cloud;
 pub mod credentials;
 pub mod relay;
 pub mod sign_in;
+pub mod window;
 
 // The file's name ends in `_tests.rs` so the repository's scan of hand-written server addresses
 // (api/client-boundary.test.ts) reads it as the test stand-in it is.
@@ -32,6 +35,10 @@ pub(crate) mod fake_openbot;
 
 #[cfg(test)]
 mod stay_signed_in_tests;
+
+#[cfg(test)]
+#[path = "window_e2e_tests.rs"]
+mod window_e2e;
 
 use crate::problem::Problem;
 
@@ -56,6 +63,9 @@ pub enum Kind {
     AppTooOldSecurity,
     SignInCancelled,
     SignInFailed,
+    /// The window's page could not trade the browser's one-time code for its session: the code was
+    /// past its time, used, or not this sign-in's (`window`). Signing in again gets a new one.
+    SignInExpired,
     /// Signed in, and then the OpenBot refused the new sign-in on the app's screens (401 or 403).
     AccessRefused,
     SessionEnded,
@@ -75,6 +85,7 @@ impl Kind {
             Kind::AppTooOldSecurity => crate::client_version::APP_TOO_OLD_SECURITY,
             Kind::SignInCancelled => "sign-in-cancelled",
             Kind::SignInFailed => "sign-in-failed",
+            Kind::SignInExpired => "sign-in-expired",
             Kind::AccessRefused => "access-refused",
             Kind::SessionEnded => "session-ended",
             Kind::CredentialStore => "credential-store",
@@ -114,6 +125,9 @@ impl Kind {
             Kind::SignInFailed => format!(
                 "OpenBot couldn't sign you in at {host}. Try again, or ask whoever runs your OpenBot."
             ),
+            Kind::SignInExpired => {
+                format!("Your sign-in at {host} didn't go through. Sign in again to keep going.")
+            }
             Kind::AccessRefused => format!(
                 "You signed in, but the OpenBot at {host} didn't let this app in. Ask whoever runs \
                  it to give you access, then sign in again."
@@ -158,6 +172,7 @@ pub fn kind_of(problem: &Problem) -> Option<Kind> {
         Kind::AppTooOldSecurity,
         Kind::SignInCancelled,
         Kind::SignInFailed,
+        Kind::SignInExpired,
         Kind::AccessRefused,
         Kind::SessionEnded,
         Kind::CredentialStore,
