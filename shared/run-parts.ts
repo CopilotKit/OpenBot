@@ -6,7 +6,7 @@
  * interface's design guide) and the generative UI catalog (about 100 KB, in
  * `forwardedProps.copilotkit.ui`). They are the same from one run to the next, yet they went with
  * every message and with every step of a turn, about 145 KB each time, and the conversation itself
- * was a few hundred bytes of that.
+ * was a few hundred bytes of that. Joining a conversation (`agent/<id>/connect`) sent them too.
  *
  * HOW. Where the server says it takes them this way (`runPartsByReference` on `deployment`), the
  * browser names each part by the SHA-256 of its JSON, and carries the part itself only until the
