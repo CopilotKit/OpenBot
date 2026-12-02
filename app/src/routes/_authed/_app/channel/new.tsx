@@ -1,4 +1,6 @@
 import type { Message } from "@ag-ui/core";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { SharedPeopleField } from "@/components/channels/shared-people-field";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useRef, useState } from "react";
@@ -9,6 +11,8 @@ import {
   canSend,
   type Recipient,
   startsGroup,
+  startsShared,
+  type PersonRecipient,
   toFieldChange,
 } from "@/components/channels/compose-state";
 import {
@@ -151,7 +155,7 @@ function NewConversation({ composition }: { composition: string }) {
   const [draftKey] = useState(
     () => sendingDraftLeftBehind(SENDING_FROM) ?? `new:${composition}`,
   );
-  const { startChosen, startGroup, startPicked, pending } =
+  const { startChosen, startGroup, startShared, startPicked, pending } =
     useStartChannel(draftKey);
   const {
     data: profiles,
@@ -231,6 +235,12 @@ function NewConversation({ composition }: { composition: string }) {
     name: profile.name,
   }));
   const group = startsGroup(recipients);
+  /** People picked to start with, which makes it a shared conversation where that is offered. */
+  const [people, setPeople] = useState<PersonRecipient[]>([]);
+  const offersShared =
+    useQuery(deploymentCapabilitiesQueryOptions()).data?.sharedConversations ===
+    true;
+  const shared = offersShared && startsShared(recipients, people);
   /*
    * A model can be picked before the first message when the conversation is with one Bot that runs
    * on OpenBot's own model. The pick is saved with the conversation, before the message runs.
@@ -315,6 +325,33 @@ function NewConversation({ composition }: { composition: string }) {
       return;
     }
     if (!canSend(recipients, draft.text, draft.attachments.length)) return;
+    if (shared) {
+      // A shared conversation's messages carry words only, as a group's do.
+      if (draft.attachments.length > 0) {
+        setError({ message: GROUP_TAKES_NO_FILES });
+        throw new Error(GROUP_TAKES_NO_FILES);
+      }
+      setError(null);
+      setSent(seedMessage(draft.text, newId()));
+      try {
+        await startShared(
+          recipients.map((entry) => entry.id),
+          people.map((person) => person.email),
+          draft.text,
+          draft.agentIds ?? [],
+        );
+      } catch (caught) {
+        setSent(null);
+        setError(
+          failureOf(
+            caught,
+            "Couldn't start the shared conversation. Try again.",
+          ),
+        );
+        throw caught;
+      }
+      return;
+    }
     if (group) {
       // A group's messages carry words only, in this first message as in every later one. Files
       // held before a second Bot was added are refused out loud and stay on the strip.
@@ -462,6 +499,9 @@ function NewConversation({ composition }: { composition: string }) {
           </ComboboxContent>
         </Combobox>
       </div>
+      {offersShared && selected.length > 0 ? (
+        <SharedPeopleField onChange={setPeople} people={people} />
+      ) : null}
       <NewBotSheet
         open={creatingBot}
         onClose={() => setCreatingBot(false)}

@@ -46,6 +46,20 @@ export function canSend(
   );
 }
 
+/** A person picked to start a shared conversation with, by their email. */
+export type PersonRecipient = { email: string; name: string | null };
+
+/** The most people one start may add, as the API takes them. */
+export const MAX_PEOPLE = 50;
+
+/** People make a conversation shared, whatever its number of Bots. */
+export function startsShared(
+  recipients: readonly Recipient[],
+  people: readonly PersonRecipient[],
+): boolean {
+  return recipients.length >= 1 && people.length >= 1;
+}
+
 /** Whether these recipients make a group rather than a conversation with one Bot. */
 export function startsGroup(recipients: readonly Recipient[]): boolean {
   return recipients.length > 1;

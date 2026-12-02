@@ -5,6 +5,7 @@ import {
   MAX_RECIPIENTS,
   removeRecipient,
   startsGroup,
+  startsShared,
   toFieldChange,
 } from "../src/components/channels/compose-state";
 
@@ -92,5 +93,27 @@ describe("toFieldChange", () => {
       KNOWLEDGE,
       RISK,
     ]);
+  });
+});
+
+describe("people make a conversation shared", () => {
+  test("one Bot and one person start a shared conversation", () => {
+    expect(
+      startsShared(
+        [{ id: "ada", name: "Ada" }],
+        [{ email: "ben@example.test", name: "Ben" }],
+      ),
+    ).toBe(true);
+  });
+  test("Bots alone do not", () => {
+    expect(
+      startsShared(
+        [
+          { id: "ada", name: "Ada" },
+          { id: "grace", name: "Grace" },
+        ],
+        [],
+      ),
+    ).toBe(false);
   });
 });
