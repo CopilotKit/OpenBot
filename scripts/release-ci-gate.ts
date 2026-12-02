@@ -19,8 +19,8 @@
  *
  *   bun scripts/release-ci-gate.ts <release commit>
  *
- * Env: GITHUB_REPOSITORY and GH_TOKEN, for `gh`; CI_WAIT_SECONDS (default 2400), how long to wait
- * for a run still in progress on the parent; CI_POLL_SECONDS (default 30). Writes `full_checks`
+ * Env: GITHUB_REPOSITORY and GH_TOKEN, for `gh`; CI_WAIT_SECONDS (default and most MAX_WAIT_SECONDS),
+ * how long to wait for a run still in progress on the parent; CI_POLL_SECONDS (default 30). Writes `full_checks`
  * (`true` or `false`) and `parent` to $GITHUB_OUTPUT, and why to $GITHUB_STEP_SUMMARY, when set.
  */
 import { appendFileSync } from "node:fs";
@@ -170,13 +170,23 @@ export type GateDeps = {
   log: (line: string) => void;
 };
 
-/** Decides, waiting while main's CI on the parent is still running. */
+/**
+ * The longest the gate waits for main's CI on the parent, which is also the default. Past it the full
+ * suite runs on the release commit, rather than a hotfix waiting on main's slowest run.
+ */
+export const MAX_WAIT_SECONDS = 600;
+
+/** Decides, waiting while main's CI on the parent is still running, MAX_WAIT_SECONDS at most. */
 export function decide(
   sha: string,
   repository: string,
   deps: GateDeps,
-  { waitSeconds = 2400, pollSeconds = 30 } = {},
+  { waitSeconds: asked = MAX_WAIT_SECONDS, pollSeconds = 30 } = {},
 ): Decision {
+  const waitSeconds = Math.min(
+    Number.isFinite(asked) && asked >= 0 ? asked : MAX_WAIT_SECONDS,
+    MAX_WAIT_SECONDS,
+  );
   const parent = deps.parent(sha);
   const violations = releaseFileViolations(deps.changes(parent, sha));
   if (violations.length > 0) {
@@ -266,7 +276,7 @@ if (import.meta.main) {
         log: (line) => console.log(line),
       },
       {
-        waitSeconds: Number(process.env.CI_WAIT_SECONDS ?? 2400),
+        waitSeconds: Number(process.env.CI_WAIT_SECONDS ?? MAX_WAIT_SECONDS),
         pollSeconds: Number(process.env.CI_POLL_SECONDS ?? 30),
       },
     );

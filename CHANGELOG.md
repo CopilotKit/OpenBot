@@ -21,6 +21,12 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 **OpenBot Desktop.**
 
+- **Desktop's backend log no longer holds your email address.** Signing in wrote the signed-in
+  person's email in plain text into `~/.copilotkit/cli.log`, the log of the tool Desktop sets up
+  the backend with. It now writes the account's ids instead, and every line it writes has email
+  addresses, tokens, keys and the user name in a home folder path taken out. A `cli.log` written
+  before this update keeps what it already holds.
+
 - **Desktop's sign-in address stays short, and a sign-in gets new features without signing in
   again.** Desktop asked for every permission the server listed, more than ninety, by name in the
   address it sends the browser to. That address grew past 2,048 characters, which broke sign-in to
@@ -41,14 +47,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   Desktop signed in before `openbot` holds the list of scopes there were then, and a refresh can't
   widen it, so each new scope refused it. Now it reaches every scope, new ones included. A token of
   any other app is allowed exactly the scopes it was granted.
-
-**Routines.**
-
-- **Routines shows what is on and what is paused.** Each row has its own on/off switch and says
-  when it runs next, or "Paused" and when it would run. A Bot's group heads with its name and "3
-  routines". A routine's page puts the switch and Edit beside its title, shows what it does first,
-  and moves Delete to the bottom of the page. Every switch says On or Paused. New routine fits on one screen: When is one line, and Done when, Posts in and Name are
-  under Advanced settings. Time zones show only when they differ from yours.
+- **Fixed: an open artifact hears who may see it in OpenBot Desktop connected to an OpenBot that
+  runs elsewhere.** The artifact's socket (`artifactEvents`) took only the web app's session, an
+  invitation's cookie, or nobody. Desktop's window signs in with an app's access token, so its
+  socket was refused as not found on a private artifact that the same token could read, and Desktop
+  missed every change to who could see it. The socket now also takes an app's access token or an
+  API key, with the scope and organization it has on the artifact's REST operations. A credential
+  that isn't good there opens what nobody signed in opens, as before.
 
 **Smaller addresses.**
 
@@ -57,14 +62,14 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   long list never meets a proxy's limit on an address. The web app uses the new operations, and
   falls back to the old ones on a server from before them.
 
-**Bot pages.**
+**Conversations.**
 
-- **A Bot's pages say what it is doing, and its setup is edited in place.** A Bot's page lists its
-  routines with an on/off switch each, paused ones included. Setup edits the name, title and what
-  the Bot does in place, with one Save. On Activity a routine says Running now, or On and when it
-  runs ("Every weekday at 9:00") in place of "due · 2 weeks ago", and a task's buttons sit on the
-  right. The Computer page starts with whether the Bot's computer is asleep or awake, and Skills
-  counts what it lists. No API or database change.
+- **A long conversation opened again comes to rest at its newest message.** When it was laid out
+  shorter for a moment as it opened (its rows drawn again as the Bot's last turn was replayed), the
+  browser pulled the view up to fit, and the view took that for the person scrolling up and stopped
+  following. It came to rest partway up the history with the scroll-to-end button showing, seen most
+  in WebKit: OpenBot Desktop on a Mac, and Safari. Now only the person (a wheel, keys, a touch, the
+  scrollbar) stops it following.
 
 ## 1.2.7
 

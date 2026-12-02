@@ -320,7 +320,7 @@ async function streamStep(
         continue;
       }
       slot.args += piece.args ?? "";
-      if (slot.id && slot.name) start(slot);
+      if (slot.id && slot.name?.trim()) start(slot);
     }
     // Gemini's OpenAI-compatible API puts the call's thought signature on its streamed delta,
     // which @langchain/openai keeps only in the raw calls (thought-signatures.ts).
@@ -340,9 +340,22 @@ async function streamStep(
 
   const ordered = [...slots.values()].sort((a, b) => a.index - b.index);
   const parsed = whole.tool_calls ?? [];
-  const calls = ordered.map((slot, position) => {
+  /*
+   * A CALL WITH NO NAME IS NO CALL. FOUND LIVE ON OPENBOT CLOUD, 1 December 2026: a call this engine
+   * started with the name `""` was kept in the conversation, and every later turn in it was refused,
+   * by Claude (`tool_use.name: String should have at least 1 character`) and by Gemini
+   * (`function_response.name: Name cannot be empty`). No provider takes a call without a name and no
+   * tool answers to one, so it is left out: never started, never run, never sent back to the model.
+   * The server drops one too (openbot-backend `toolkit/src/nameless-calls.ts`), for every Bot.
+   */
+  const nameless = new Set<string>();
+  const calls = ordered.flatMap((slot, position) => {
     slot.id ??= parsed[position]?.id ?? randomUUID();
     slot.name ??= parsed[position]?.name ?? "";
+    if (!slot.name.trim()) {
+      nameless.add(slot.id);
+      return [];
+    }
     if (!slot.started) start(slot);
     run.emit({ type: "TOOL_CALL_END", toolCallId: slot.id } as BaseEvent);
     const sealed = signatureOf(parsed[position]) ?? slot.signature;
@@ -363,27 +376,53 @@ async function streamStep(
         (parsed[position]?.args as Record<string, unknown> | undefined) ?? {};
     }
     // What else the provider put on the call (Gemini's thought signature) stays with it.
-    return {
-      ...(parsed[position] ?? {}),
-      id: slot.id,
-      name: slot.name,
-      args,
-      type: "tool_call" as const,
-      ...(sealed ? { thoughtSignature: sealed } : {}),
-    };
+    return [
+      {
+        ...(parsed[position] ?? {}),
+        id: slot.id,
+        name: slot.name,
+        args,
+        type: "tool_call" as const,
+        ...(sealed ? { thoughtSignature: sealed } : {}),
+      },
+    ];
   });
+  if (nameless.size > 0)
+    console.warn(
+      JSON.stringify({
+        type: "nameless-tool-call-dropped",
+        where: "engine",
+        count: nameless.size,
+      }),
+    );
 
   // The provider's own content is kept for the rest of this run (Anthropic's thinking and tool_use
   // blocks, progress updates among them, signed and unchanged; the Responses API's reasoning
-  // items), so a tool step continues the way it began.
+  // items), so a tool step continues the way it began. All but a nameless call's own block, which
+  // the provider would refuse on the next step of this run.
   return new AIMessage({
     id: messageId,
-    content: whole.content as never,
+    content: withoutNamelessBlocks(whole.content, nameless) as never,
     tool_calls: calls,
     additional_kwargs: whole.additional_kwargs,
     response_metadata: whole.response_metadata,
     ...(whole.usage_metadata ? { usage_metadata: whole.usage_metadata } : {}),
   });
+}
+
+/** A step's content without the `tool_use` blocks of calls left out for having no name. */
+function withoutNamelessBlocks(
+  content: AIMessageChunk["content"],
+  nameless: ReadonlySet<string>,
+): AIMessageChunk["content"] {
+  if (!Array.isArray(content)) return content;
+  const kept = content.filter((block) => {
+    const part = block as { type?: unknown; id?: unknown; name?: unknown };
+    if (part.type !== "tool_use") return true;
+    if (typeof part.id === "string" && nameless.has(part.id)) return false;
+    return typeof part.name === "string" && part.name.trim().length > 0;
+  });
+  return kept.length === content.length ? content : kept;
 }
 
 /** Whether a step said a line to the person: its words, Claude's progress updates included. */

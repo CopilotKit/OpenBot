@@ -200,12 +200,14 @@ fill a gap. Three rules hold that boundary:
   and comes up over every window. Raised on a timer after a line on OpenBot's window, it came up over
   the browser's sign-in page on the 1.2.0 Mac run while that line sat behind the browser. The
   prompt says why in OpenBot's words (`do shell script ... with prompt`). Closing it without a
-  password is said plainly, with Try again, and Install asks again by itself after a short wait
-  (`ASK_AGAIN_AFTER`). Windows installs Podman for the person's own account with no prompt. When
-  WSL is missing, the Windows blocker says what Windows will ask and starts the change by itself;
-  a declined administrator prompt is asked again the same way. The restart after it is the one
-  step that waits for the person's click: OpenBot never restarts the computer on its own, because
-  the person may have unsaved work open.
+  password is said plainly, with Try again, and Install waits for it: a closed prompt is the
+  person's answer, and nothing raises it again by itself (1.2.7 did every 15 s, forever). Docker
+  Desktop's update does the same, and starts the old Docker Desktop again while it waits, so the
+  person is never left without Docker. Windows installs Podman for the person's own account with no
+  prompt. When WSL is missing, the Windows blocker says what Windows will ask and starts the change
+  by itself; a declined administrator prompt waits for Try again the same way. The restart after
+  it is the one step that waits for the person's click: OpenBot never restarts the computer on its
+  own, because the person may have unsaved work open.
 - **On Windows, the engine's disk follows the install folder.** OpenBot's Podman machine is a WSL
   disk of about 40 GB. By default, Podman puts that disk in the user profile, usually on C:, for
   every install folder.

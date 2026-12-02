@@ -4,18 +4,25 @@
  * workflow reads it; main's CI runs are the Actions API's shape, standing in for the API.
  */
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { allowedDiff, changedFiles } from "./release-candidate-check";
 import {
   CI_WORKFLOW,
   type CiRun,
   ciOnParent,
   decide,
   type GateDeps,
+  MAX_WAIT_SECONDS,
   releaseFileViolations,
 } from "./release-ci-gate";
-import { allowedDiff, changedFiles } from "./release-candidate-check";
 
 const REPOSITORY = "CopilotKit/OpenBot";
 const repos: string[] = [];
@@ -439,4 +446,54 @@ test("a merge-queue run counts only for main's queue, at the parent, in this rep
       REPOSITORY,
     ).state,
   ).toBe("passed");
+});
+
+// A hotfix release used to sit up to 40 minutes polling for main's CI. Past ten minutes the full
+// suite runs instead, whatever CI_WAIT_SECONDS asks for.
+test("the wait for main's CI on the parent is capped at ten minutes, by default and when asked for more", () => {
+  expect(MAX_WAIT_SECONDS).toBe(600);
+  const { repo, parent } = mainAt();
+  release(repo);
+  const sha = run(repo, "rev-parse", "HEAD");
+  const running = ciRun({
+    head_sha: parent,
+    status: "in_progress",
+    conclusion: null,
+  });
+  for (const options of [undefined, { waitSeconds: 2400 }]) {
+    let clock = 0;
+    const slept: number[] = [];
+    const decision = decide(
+      sha,
+      REPOSITORY,
+      {
+        parent: (commit) => run(repo, "rev-parse", `${commit}^1`),
+        changes: changesIn(repo),
+        runs: () => [running],
+        sleep: (seconds) => {
+          slept.push(seconds);
+          clock += seconds * 1000;
+        },
+        now: () => clock,
+        log: () => {},
+      },
+      options,
+    );
+    expect(decision.fullChecks).toBe(true);
+    expect(decision.reason).toContain("still running after 600 seconds");
+    expect(clock).toBe(600_000);
+    expect(slept.length).toBe(20);
+  }
+});
+
+test("publish-release's gate job stops soon after the capped wait", () => {
+  const workflow = Bun.YAML.parse(
+    readFileSync(
+      join(import.meta.dir, "../.github/workflows/publish-release.yml"),
+      "utf8",
+    ),
+  ) as { jobs: { gate: { "timeout-minutes": number } } };
+  const limit = workflow.jobs.gate["timeout-minutes"];
+  expect(limit * 60).toBeGreaterThan(MAX_WAIT_SECONDS);
+  expect(limit).toBeLessThanOrEqual(20);
 });
