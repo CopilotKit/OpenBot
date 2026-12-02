@@ -115,14 +115,24 @@ class RunModelKey:
     Reads a POST's JSON body whole, takes `SERVER_PROPS` out of its `forwardedProps`, and hands the
     app the body without them. The token is kept in a context variable for as long as the app
     answers, which every task the app starts inherits.
+
+    `skip_paths` are path prefixes whose requests are no run and are passed on untouched, their
+    body unread: a harness that takes its framework's own model calls back in (agent-claude-sdk's
+    `/_run-model/`) gets the whole conversation in each, megabytes a step, with nothing in it for
+    this to take out.
     """
 
-    def __init__(self, app):
+    def __init__(self, app, skip_paths: tuple[str, ...] = ()):
         self.app = app
+        self.skip_paths = tuple(skip_paths)
         install()
 
     async def __call__(self, scope, receive, send):
-        if scope.get("type") != "http" or scope.get("method") != "POST":
+        if (
+            scope.get("type") != "http"
+            or scope.get("method") != "POST"
+            or (self.skip_paths and str(scope.get("path", "")).startswith(self.skip_paths))
+        ):
             await self.app(scope, receive, send)
             return
         chunks = []
