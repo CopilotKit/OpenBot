@@ -10,7 +10,6 @@ import {
 } from "../../../src/components";
 import { IconBell } from "../../../src/icons";
 import { queries } from "../../../src/queries";
-import { waitingTasks } from "../../../src/tasks";
 import { useAction } from "../../../src/use-action";
 import { useLoad } from "../../../src/use-load";
 import { usePull } from "../../../src/use-pull";
@@ -25,10 +24,10 @@ export default function NeedsYouScreen() {
   const action = useAction();
   // The same reads as the tab's badge (src/needs-you-count.ts), so the two always agree.
   const items = useLoad(queries.checkIns(), Boolean(session));
-  const tasks = useLoad(queries.tasks(), Boolean(session));
+  const tasks = useLoad(queries.waitingTasks(), Boolean(session));
   const bots = useLoad(queries.bots(), Boolean(session));
   const pull = usePull(items.refresh, tasks.refresh);
-  const waiting = waitingTasks(tasks.data ?? []);
+  const waiting = tasks.data ?? [];
   const found = items.data ?? [];
   if (!session && !isPending) return <Redirect href="/" />;
   const botOf = (agentId: string) => {

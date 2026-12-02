@@ -65,8 +65,11 @@ export default function RoutineForm() {
   const { data: session } = authClient.useSession();
   const { theme } = useUniwind();
   const bots = useLoad(queries.bots(), Boolean(session));
-  const routines = useLoad(queries.routines(), Boolean(session) && editing);
-  const routine = routines.data?.find((item) => item.id === routineId);
+  const routines = useLoad(
+    queries.routine(routineId ?? ""),
+    Boolean(session) && editing,
+  );
+  const routine = routines.data ?? undefined;
   const [botId, setBotId] = useState(askedBot ?? "");
   const [title, setTitle] = useState("");
   const [instruction, setInstruction] = useState("");

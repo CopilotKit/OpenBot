@@ -6,8 +6,10 @@
  * "Check again" reads the floor once more, so a floor corrected after it was published lifts the
  * notice without a restart.
  *
- * Checked at launch, when the app comes back to the front, and every six hours while it stays open.
- * The decision itself is in security-floor-check.ts.
+ * The app opens on the floor kept from last time and reads the published one behind it. Read again
+ * at launch, when the app comes back to the front and the last read is 15 minutes old
+ * (./kept-checks.ts), and every six hours while it stays open. The decision itself is in
+ * security-floor-check.ts.
  */
 import Constants from "expo-constants";
 import * as SecureStore from "expo-secure-store";
@@ -23,6 +25,7 @@ import { ActivityIndicator, AppState, View } from "react-native";
 import { useCSSVariable } from "uniwind";
 import { serverUrl } from "./auth";
 import { Text } from "./components";
+import { recheckDue } from "./kept-checks";
 import { useLaunchSettled } from "./launch";
 import {
   type FloorStore,
@@ -66,8 +69,10 @@ export function useSecurityFloor() {
   );
   const [checking, setChecking] = useState(false);
   const running = useRef<Promise<void> | null>(null);
+  const lastAt = useRef(0);
   const check = useCallback(() => {
     running.current ??= (async () => {
+      lastAt.current = Date.now();
       setChecking(true);
       try {
         setDecision(await refreshedFloorDecision(place));
@@ -93,7 +98,8 @@ export function useSecurityFloor() {
     });
     const every = setInterval(() => void check(), EVERY_MS);
     const front = AppState.addEventListener("change", (state) => {
-      if (state === "active") void check();
+      if (state === "active" && recheckDue(lastAt.current, Date.now()))
+        void check();
     });
     return () => {
       live = false;

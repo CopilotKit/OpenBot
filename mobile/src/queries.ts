@@ -7,6 +7,7 @@
  * (`["bots", botId, "grants"]`), so it is read again with its kind.
  */
 import {
+  ApiError,
   everyBot,
   everyPage,
   loadApprovalInbox,
@@ -27,9 +28,10 @@ import {
 } from "./api/generated/conversations/conversations";
 import { getModelCatalogue } from "./api/generated/models/models";
 import { getPerson } from "./api/generated/people/people";
-import { listRoutines } from "./api/generated/routines/routines";
+import { getRoutine, listRoutines } from "./api/generated/routines/routines";
 import { listTasks } from "./api/generated/tasks/tasks";
 import { everyTeam, loadDestinations, loadPublished } from "./bot-context";
+import { WAITS_ON_YOU, waitingTasks } from "./tasks";
 
 /** The kinds of data the socket names, and the first part of every key that holds one. */
 export const KINDS = {
@@ -41,6 +43,9 @@ export const KINDS = {
   computers: ["computers"],
   conversations: ["conversations"],
 } as const;
+
+/** How long the Bots' list is shown as it is when a screen opens on it: the socket says when it changes. */
+const BOTS_FRESH_MS = 10 * 60_000;
 
 /** Each one is the options `useLoad` and TanStack Query take: a key, and how to read it. */
 export const queries = {
@@ -59,8 +64,15 @@ export const queries = {
     queryKey: ["me"],
     queryFn: () => getPerson(ORGANIZATION_ID, ME),
   }),
-  /** Every Bot the person can reach. */
-  bots: () => ({ queryKey: [...KINDS.bots, "all"], queryFn: everyBot }),
+  /**
+   * Every Bot the person can reach, for their names and orbs on every screen. One copy for all of them, kept fresh for
+   * {@link BOTS_FRESH_MS}: the socket says when a Bot changes, so opening a screen doesn't read them again.
+   */
+  bots: () => ({
+    queryKey: [...KINDS.bots, "all"],
+    queryFn: everyBot,
+    staleTime: BOTS_FRESH_MS,
+  }),
   bot: (botId: string) => ({
     queryKey: [...KINDS.bots, botId],
     queryFn: () => getBot(ORGANIZATION_ID, botId),
@@ -111,7 +123,25 @@ export const queries = {
         (page) => page.checkInItems,
       ),
   }),
-  /** The person's tasks, every page: what waits on them is counted over all of them. */
+  /**
+   * The tasks that wait on the person, in Needs you's order, for Needs you and its badge. Asked of the server by status;
+   * an OpenBot older than the filter answers every task, so they are kept to those here too.
+   */
+  waitingTasks: () => ({
+    queryKey: [...KINDS.needsYou, "tasks", "waiting"],
+    queryFn: async () =>
+      waitingTasks(
+        await everyPage(
+          (page) =>
+            listTasks(ORGANIZATION_ID, { ...page, status: [...WAITS_ON_YOU] }),
+          (page) => page.tasks,
+        ),
+      ),
+  }),
+  /**
+   * The person's tasks, every page, for a Bot's activity, which shows them all (working, waiting, done). The server
+   * lists the open ones and those done in the last 7 days, so it doesn't grow with time.
+   */
   tasks: () => ({
     queryKey: [...KINDS.needsYou, "tasks"],
     queryFn: () =>
@@ -120,6 +150,48 @@ export const queries = {
         (page) => page.tasks,
       ),
   }),
+  /** One Bot's check-in items: asked of the server by Bot, and kept to it here for an OpenBot older than the filter. */
+  botCheckIns: (botId: string) => ({
+    queryKey: [...KINDS.needsYou, "checkIns", botId],
+    queryFn: async () =>
+      (
+        await everyPage(
+          (page) => listCheckInItems(ORGANIZATION_ID, { ...page, botId }),
+          (page) => page.checkInItems,
+        )
+      ).filter((item) => item.botId === botId),
+  }),
+  /** One Bot's routines: asked of the server by Bot, and kept to it here for an OpenBot older than the filter. */
+  botRoutines: (botId: string) => ({
+    queryKey: [...KINDS.routines, "bot", botId],
+    queryFn: async () =>
+      (
+        await everyPage(
+          (page) => listRoutines(ORGANIZATION_ID, { ...page, botId }),
+          (page) => page.routines,
+        )
+      ).filter((routine) => routine.botId === botId),
+  }),
+  /**
+   * One routine, or null when there is none. An OpenBot older than getRoutine answers not found for the address, so it
+   * is looked for in the list there.
+   */
+  routine: (routineId: string) => ({
+    queryKey: [...KINDS.routines, "one", routineId],
+    queryFn: async () => {
+      try {
+        return (await getRoutine(ORGANIZATION_ID, routineId)).routine;
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 404) throw error;
+        const all = await everyPage(
+          (page) => listRoutines(ORGANIZATION_ID, page),
+          (page) => page.routines,
+        );
+        return all.find((routine) => routine.id === routineId) ?? null;
+      }
+    },
+  }),
+  /** Every routine, for the Routines list. */
   routines: () => ({
     queryKey: [...KINDS.routines, "all"],
     queryFn: () =>

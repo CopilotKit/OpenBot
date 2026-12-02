@@ -96,9 +96,9 @@ export default function BotScreen() {
   const lifecycle = useLoad(queries.botLifecycle(botId), signedIn);
   // This Bot's newest conversations, asked of the server; kept to this Bot below too, for an OpenBot older than the filter.
   const conversations = useLoad(queries.conversations(botId), signedIn);
-  // The whole lists, shared with Routines and Needs you: kept to this Bot below.
-  const routines = useLoad(queries.routines(), signedIn);
-  const items = useLoad(queries.checkIns(), signedIn);
+  // This Bot's routines and check-in items, asked of the server by Bot.
+  const routines = useLoad(queries.botRoutines(botId), signedIn);
+  const items = useLoad(queries.botCheckIns(botId), signedIn);
   const activity = useBotActivity(botId, signedIn);
   const context = useBotContext(signedIn);
   const published = useLoad(
@@ -133,8 +133,8 @@ export default function BotScreen() {
     return [...grouped.entries()];
   }, [conversations.data, botId]);
   if (!session && !isPending) return <Redirect href="/" />;
-  const mine = routines.data?.filter((routine) => routine.botId === botId);
-  const found = items.data?.filter((item) => item.botId === botId);
+  const mine = routines.data;
+  const found = items.data;
   const paused = lifecycle.data?.paused;
   const notify = lifecycle.data?.notify;
   const name = bot.data?.bot.name ?? "";

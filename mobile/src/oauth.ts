@@ -25,6 +25,13 @@ export const METADATA_PATH = "/.well-known/oauth-authorization-server/api/auth";
 /** The scope that gives a refresh token. Without it the person would sign in again every hour. */
 export const OFFLINE_ACCESS = "offline_access";
 
+/**
+ * The scope for OpenBot's own apps: every other scope, decided as each request is made, so a sign-in also gets scopes
+ * added after it, and the address the browser opens stays short. A server that doesn't list it is asked for every
+ * scope it lists instead.
+ */
+export const OPENBOT_SCOPE = "openbot";
+
 /** What the app needs from the metadata. */
 export type Metadata = {
   authorizationEndpoint: string;
@@ -33,7 +40,7 @@ export type Metadata = {
   /** A hosted OpenBot's sign-out page, which signs the browser out of OpenBot by CopilotKit too. */
   endSessionEndpoint?: string;
   issuer?: string;
-  /** Every scope the server lists: the app's screens use the whole API, so all of them are asked for. */
+  /** Every scope the server lists. */
   scopes: string[];
 };
 
@@ -125,6 +132,16 @@ export function base64ToBase64Url(base64: string): string {
   return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+/**
+ * What the app asks for: `openbot` and `offline_access` where the server offers `openbot`, else every scope it lists,
+ * since the app's screens use the whole API.
+ */
+export function scopesToAsk(listed: readonly string[]): string[] {
+  return listed.includes(OPENBOT_SCOPE)
+    ? [OPENBOT_SCOPE, OFFLINE_ACCESS]
+    : [...listed];
+}
+
 /** The address the browser opens to sign in. */
 export function authorizationUrl(
   metadata: Metadata,
@@ -134,7 +151,7 @@ export function authorizationUrl(
   url.searchParams.set("response_type", "code");
   url.searchParams.set("client_id", CLIENT_ID);
   url.searchParams.set("redirect_uri", REDIRECT_URI);
-  url.searchParams.set("scope", metadata.scopes.join(" "));
+  url.searchParams.set("scope", scopesToAsk(metadata.scopes).join(" "));
   url.searchParams.set("state", state);
   url.searchParams.set("code_challenge", challenge);
   url.searchParams.set("code_challenge_method", "S256");

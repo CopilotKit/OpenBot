@@ -12,12 +12,18 @@
 import { type QueryKey, useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
 
-export type Load<T> = { queryKey: QueryKey; queryFn: () => Promise<T> };
+export type Load<T> = {
+  queryKey: QueryKey;
+  queryFn: () => Promise<T>;
+  /** How long an answer is shown as it is when a screen opens on it; ./query-client.ts says the usual. */
+  staleTime?: number;
+};
 
 export function useLoad<T>(load: Load<T>, enabled = true) {
   const query = useQuery({
     queryKey: load.queryKey,
     queryFn: load.queryFn,
+    ...(load.staleTime !== undefined ? { staleTime: load.staleTime } : {}),
     enabled,
   });
   const { refetch } = query;

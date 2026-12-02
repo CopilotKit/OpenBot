@@ -1153,6 +1153,49 @@ describe("renewing a hosted OpenBot's sign-in", () => {
     expect(hosted.invitations).toEqual(["kit@example.com"]);
   });
 
+  test("two writes refused together open the in-app browser once, and both land", async () => {
+    setSignedInPerson("fay");
+    token = "oba_signed-in-fay-4";
+    hosted.proofValid = false;
+    const [first, second] = await Promise.all([
+      createOrganizationInvitation(ORGANIZATION_ID, {
+        email: "kit@example.com",
+        role: "member",
+      }),
+      createOrganizationInvitation(ORGANIZATION_ID, {
+        email: "lou@example.com",
+        role: "member",
+      }),
+    ]);
+    expect(first.invitation.email).toBe("kit@example.com");
+    expect(second.invitation.email).toBe("lou@example.com");
+    expect(renewed).toEqual(["/api/auth/hosted/sign-in"]);
+  });
+
+  test("a read refused for renewal never opens the browser by itself: it offers Sign in again", async () => {
+    setSignedInPerson("fay");
+    token = "oba_signed-in-fay-5";
+    const offered: string[] = [];
+    const stop = onRenewalNeedsClick((signIn) => offered.push(signIn));
+    try {
+      const refused = await Promise.all([
+        getBot(ORGANIZATION_ID, "proof-expired").catch((error: unknown) => error),
+        getBot(ORGANIZATION_ID, "proof-expired").catch((error: unknown) => error),
+      ]);
+      expect(refused[0]).toMatchObject({
+        status: 401,
+        code: "HOSTED_SIGN_IN_RENEWAL_REQUIRED",
+      });
+      expect(renewed).toEqual([]);
+      expect(offered).toEqual([
+        "/api/auth/hosted/sign-in",
+        "/api/auth/hosted/sign-in",
+      ]);
+    } finally {
+      stop();
+    }
+  });
+
   test("a renewal that doesn't take offers Sign in again, renewing once and never in a loop", async () => {
     setSignedInPerson("fay");
     token = "oba_signed-in-fay-3";

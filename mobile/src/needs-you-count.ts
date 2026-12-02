@@ -1,5 +1,4 @@
 import { queries } from "./queries";
-import { waitingTasks } from "./tasks";
 import { useLoad } from "./use-load";
 
 /**
@@ -11,7 +10,7 @@ import { useLoad } from "./use-load";
  */
 export function useNeedsYouCount(enabled: boolean): number {
   const items = useLoad(queries.checkIns(), enabled);
-  const tasks = useLoad(queries.tasks(), enabled);
+  const tasks = useLoad(queries.waitingTasks(), enabled);
   if (!enabled) return 0;
-  return (items.data?.length ?? 0) + waitingTasks(tasks.data ?? []).length;
+  return (items.data?.length ?? 0) + (tasks.data?.length ?? 0);
 }

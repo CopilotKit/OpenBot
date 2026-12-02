@@ -1,6 +1,5 @@
 import { Redirect, router, Stack } from "expo-router";
-import { useCallback } from "react";
-import { everyPage, ORGANIZATION_ID } from "../src/api";
+import { ORGANIZATION_ID } from "../src/api";
 import { listSkills } from "../src/api/generated/skills/skills";
 import { authClient } from "../src/auth";
 import {
@@ -10,12 +9,14 @@ import {
   Rows,
   ScrollScreen,
   Section,
+  LoadMore,
 } from "../src/components";
 import { headerActions } from "../src/header";
 import { IconBook, IconPlus } from "../src/icons";
 import { mayChange } from "../src/skill-form";
 import { useFocusRefresh } from "../src/use-focus-refresh";
 import { useLoad } from "../src/use-load";
+import { useLoadPages } from "../src/use-load-pages";
 import { usePull } from "../src/use-pull";
 import { whoChangesSkills } from "../src/your-skills";
 
@@ -26,27 +27,31 @@ import { whoChangesSkills } from "../src/your-skills";
 export default function Skills() {
   const { data: session, isPending } = authClient.useSession();
   const sessionId = session?.user.id;
-  const load = useCallback(async () => {
-    const [skills, who] = await Promise.all([
-      everyPage(
-        (page) => listSkills(ORGANIZATION_ID, page),
-        (page) => page.skills,
-      ),
-      whoChangesSkills(sessionId),
-    ]);
-    return { skills, who };
-  }, [sessionId]);
-  const skills = useLoad(
-    { queryKey: ["skills", "all", sessionId], queryFn: load },
+  // A page at a time: the organization's skills can run long.
+  const skills = useLoadPages(
+    {
+      queryKey: ["skills", "all"],
+      readPage: async (page) => {
+        const answer = await listSkills(ORGANIZATION_ID, page);
+        return { items: answer.skills, nextCursor: answer.nextCursor };
+      },
+    },
+    Boolean(session),
+  );
+  // Whose skills this person may change: read once per person.
+  const whoChanges = useLoad(
+    {
+      queryKey: ["skills", "who", sessionId],
+      queryFn: () => whoChangesSkills(sessionId),
+    },
     Boolean(session),
   );
   // Back from writing or deleting a skill, or from the web app: the list shows it.
-  const { refresh } = skills;
-  useFocusRefresh(refresh);
-  const pull = usePull(refresh);
+  useFocusRefresh(skills.refresh);
+  const pull = usePull(skills.refresh, whoChanges.refresh);
   if (!session && !isPending) return <Redirect href="/" />;
-  const all = skills.data?.skills ?? [];
-  const who = skills.data?.who ?? {
+  const all = skills.data ?? [];
+  const who = whoChanges.data ?? {
     personId: undefined,
     edition: undefined,
   };
@@ -69,7 +74,7 @@ export default function Skills() {
           },
         ])}
       />
-      <Notice message={skills.error} />
+      <Notice message={skills.error ?? whoChanges.error} />
       {yours.length ? (
         <Section title="Your skills">
           <Rows>
@@ -100,6 +105,11 @@ export default function Skills() {
           </Rows>
         </Section>
       ) : null}
+      <LoadMore
+        more={skills.more}
+        loading={skills.loadingMore}
+        onPress={() => void skills.loadMore()}
+      />
       {skills.data && !yours.length && !organization.length ? (
         <EmptyState
           icon={IconBook}

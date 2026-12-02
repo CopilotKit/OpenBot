@@ -26,7 +26,12 @@ import { IconBuilding, IconEdit, IconMessages } from "../../../src/icons";
 import { linkCompanyAccount, onCompanyLinked } from "../../../src/link-company";
 import { onOrganizationGone } from "../../../src/organization-gone";
 import { queries } from "../../../src/queries";
-import { onRenewalNeedsClick } from "../../../src/renewal";
+import { readAllAgain } from "../../../src/query-client";
+import {
+  onRenewalNeedsClick,
+  onRenewed,
+  renewOnce,
+} from "../../../src/renewal";
 import { useLoad } from "../../../src/use-load";
 import { usePull } from "../../../src/use-pull";
 import { shortWhen } from "../../../src/when";
@@ -82,6 +87,15 @@ export default function Conversations() {
   // A hosted OpenBot's sign-in the phone couldn't renew by itself: "Sign in again" opens it.
   const [renewal, setRenewal] = useState<string | null>(null);
   useEffect(() => onRenewalNeedsClick(setRenewal), []);
+  // Renewed under something the person did: the offer goes, and what was refused meanwhile is read again.
+  useEffect(
+    () =>
+      onRenewed(() => {
+        setRenewal(null);
+        readAllAgain();
+      }),
+    [],
+  );
   // Back from linking the company account by OpenBot's deep link: the company sign-in is read again.
   const { refresh: refreshCompanySignIn } = companySignIn;
   useEffect(
@@ -257,10 +271,10 @@ export default function Conversations() {
                       className="self-start"
                       onPress={() => {
                         void act(async () => {
-                          await renewHostedSignIn(renewal);
+                          await renewOnce(() => renewHostedSignIn(renewal));
                           setRenewal(null);
-                          await refreshOrganizations();
-                          await conversations.refresh();
+                          // Everything a read was refused meanwhile; refused again, it offers this again.
+                          readAllAgain();
                         });
                       }}
                     >
