@@ -127,10 +127,10 @@ function OpenBotSection({
                           ? null
                           : memory !== null
                             ? `${formatBytes(memory)} in use`
-                            : "Memory could not be measured.",
+                            : "Couldn't measure memory use.",
                       // Restart is the desktop app's supervisor bringing its own processes back.
                       status.openbotRunning && !status.openbotHeld
-                        ? "Started before the desktop app last opened; Stop it and start again to restart."
+                        ? "Started before OpenBot Desktop last opened. Stop it, then start it again to restart."
                         : null,
                     ]
                       .filter(Boolean)
@@ -205,7 +205,7 @@ function IntelligenceSection({
                       ? null
                       : memory !== null
                         ? `${formatBytes(memory)} in use`
-                        : "Memory could not be measured."}
+                        : "Couldn't measure memory use."}
             </ItemDescription>
           </ItemContent>
           <ItemActions>

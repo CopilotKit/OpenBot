@@ -3337,7 +3337,7 @@ export function ChannelChat({
                   <p className="pb-2 text-sm text-destructive" role="alert">
                     {loadFailure(
                       voiceArchive.error,
-                      "Couldn’t load voice chats. Try again in a moment.",
+                      "Couldn’t load voice calls. Try again in a moment.",
                     )}
                   </p>
                 )}
