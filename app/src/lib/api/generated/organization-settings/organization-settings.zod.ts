@@ -81,7 +81,7 @@ export const GetDeploymentResponse = zod
       .boolean()
       .describe("Whether conversations are kept between restarts."),
     authProviders: zod
-      .array(zod.enum(["google", "microsoft", "okta"]))
+      .array(zod.enum(["google", "microsoft", "okta", "apple"]))
       .describe("The social sign-ins offered, by id."),
     hostedSignIn: zod
       .boolean()
@@ -113,6 +113,12 @@ export const GetDeploymentResponse = zod
       .boolean()
       .describe(
         "Whether this OpenBot has computers for Bots at all. False, a Bot has no computer, browser or sign-in to a website, and the computers answer 503 to every call. Not isolatedBots: an OpenBot whose Bots share one computer has computers (true) and cannot give a Bot one of its own (isolatedBots false).",
+      ),
+    computerStepsByReference: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a computer step (runComputerStep) may be sent by reference: its run, its call and the call's arguments, without the conversation, which the server reads from what it kept of the run. Absent or false, send the whole conversation, as an OpenBot from before this answers any other body with VALIDATION_ERROR.",
       ),
     attachmentLimits: zod
       .object({
@@ -206,6 +212,12 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "The version of what the OpenBot Recorder and this OpenBot exchange.",
+      ),
+    dataChanged: zod
+      .array(zod.string())
+      .optional()
+      .describe(
+        "The kinds of change this OpenBot sends as a hint on the conversation events socket (dataChanged in api/asyncapi.yaml), to a socket opened with the capability data-changed. A client may stop polling a list whose kind is named here and read it again on the hint instead; a list whose kind is missing is polled as before, slowly. Absent from a release before it was published: a client then takes none as sent.",
       ),
   })
   .describe("What this OpenBot offers and how people sign in to it.");
@@ -812,6 +824,113 @@ export const UpdateAppsSettingResponse = zod
   );
 
 /**
+ * Return the organization's list of the programs Bots may use on its Windows computers, and whether this OpenBot has Windows computers at all (WindowsAllowlist). Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only an administrator of the organization may read it.
+ * @summary Read the programs Bots may use on Windows computers
+ */
+
+export const GetWindowsAllowlistParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const getWindowsAllowlistResponseAppsItemRegExp = new RegExp(
+  '^[^\\\\/:*?"<>|\\x00-\\x1fA-Z]{1,250}\\.exe$',
+);
+export const getWindowsAllowlistResponseAppsMax = 200;
+
+export const GetWindowsAllowlistResponse = zod
+  .object({
+    enabled: zod.boolean().describe("Whether OpenBot's list is used."),
+    apps: zod
+      .array(zod.string().regex(getWindowsAllowlistResponseAppsItemRegExp))
+      .max(getWindowsAllowlistResponseAppsMax)
+      .describe(
+        "The programs, by executable file name, lower case, such as notepad.exe: a file name Windows allows, with no folder. Name the executable that owns the window, not a launcher.",
+      ),
+    available: zod
+      .boolean()
+      .describe(
+        "Whether this OpenBot has Windows computers. False, the list is kept but reaches nothing.",
+      ),
+  })
+  .describe(
+    "The programs Bots may use on Windows computers. Off, the default, each Windows computer keeps the list it was installed with. On, this list replaces every computer's own, even when empty.",
+  );
+
+/**
+ * Turn OpenBot's list of the programs Bots may use on Windows computers on or off, and set what is on it (WindowsAllowlist). On, it replaces every Windows computer's own list, even when empty, and reaches each computer at once and whenever its link opens. Off, each computer goes back to the list it was installed with. Each name is sent lower case, as the computer compares it, and is saved trimmed and once. The change is recorded on the audit trail. Only an administrator of the organization may change it, and the personal edition keeps it off.
+ * @summary Choose the programs Bots may use on Windows computers
+ */
+
+export const UpdateWindowsAllowlistParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const updateWindowsAllowlistHeaderIdempotencyKeyMax = 128;
+
+export const UpdateWindowsAllowlistHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(updateWindowsAllowlistHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const updateWindowsAllowlistBodyAppsItemRegExp = new RegExp(
+  '^[^\\\\/:*?"<>|\\x00-\\x1fA-Z]{1,250}\\.exe$',
+);
+export const updateWindowsAllowlistBodyAppsMax = 200;
+
+export const UpdateWindowsAllowlistBody = zod.object({
+  enabled: zod
+    .boolean()
+    .describe(
+      "True uses OpenBot's list, false hands each computer back its own.",
+    ),
+  apps: zod
+    .array(zod.string().regex(updateWindowsAllowlistBodyAppsItemRegExp))
+    .max(updateWindowsAllowlistBodyAppsMax)
+    .describe(
+      "The programs, by executable file name, lower case, such as notepad.exe: a file name Windows allows, with no folder. Name the executable that owns the window, not a launcher.",
+    ),
+});
+
+export const updateWindowsAllowlistResponseAppsItemRegExp = new RegExp(
+  '^[^\\\\/:*?"<>|\\x00-\\x1fA-Z]{1,250}\\.exe$',
+);
+export const updateWindowsAllowlistResponseAppsMax = 200;
+
+export const UpdateWindowsAllowlistResponse = zod
+  .object({
+    enabled: zod.boolean().describe("Whether OpenBot's list is used."),
+    apps: zod
+      .array(zod.string().regex(updateWindowsAllowlistResponseAppsItemRegExp))
+      .max(updateWindowsAllowlistResponseAppsMax)
+      .describe(
+        "The programs, by executable file name, lower case, such as notepad.exe: a file name Windows allows, with no folder. Name the executable that owns the window, not a launcher.",
+      ),
+    available: zod
+      .boolean()
+      .describe(
+        "Whether this OpenBot has Windows computers. False, the list is kept but reaches nothing.",
+      ),
+  })
+  .describe(
+    "The programs Bots may use on Windows computers. Off, the default, each Windows computer keeps the list it was installed with. On, this list replaces every computer's own, even when empty.",
+  );
+
+/**
  * Return which models the organization's Bots ran on over the last days, with how many runs, refusals and people each had, and the newest 50 runs. Only an administrator of the organization may read it.
  * @summary Read which models Bots ran on
  */
@@ -1047,4 +1166,71 @@ export const CheckSetupResponse = zod.object({
       ]),
     }),
   ),
+});
+
+/**
+ * Return whether people see who else has an artifact open (presence), and whether pages in artifacts may use the viewer's connected apps (appsInPages). Both are on by default. Every member may read them, so the viewer knows what to offer. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields.
+ * @summary Read the organization's artifact collaboration switches
+ */
+
+export const GetArtifactCollaborationSettingParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const GetArtifactCollaborationSettingResponse = zod.object({
+  presence: zod
+    .boolean()
+    .describe("Whether people see who else has an artifact open."),
+  appsInPages: zod
+    .boolean()
+    .describe(
+      "Whether pages in artifacts may use the viewer's connected apps, with the viewer's consent. The same switch as the artifact policy's connected apps (Connected apps in artifacts): changing either changes both.",
+    ),
+});
+
+/**
+ * Turn presence, or pages' use of connected apps, on or off for the organization. Turning presence off clears who has what open at once; turning apps off refuses every page's app call from then on. The change is recorded on the audit trail. Only an administrator of the organization may change them.
+ * @summary Turn artifact presence or connected apps in pages on or off
+ */
+
+export const UpdateArtifactCollaborationSettingParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const updateArtifactCollaborationSettingHeaderIdempotencyKeyMax = 128;
+
+export const UpdateArtifactCollaborationSettingHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(updateArtifactCollaborationSettingHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const UpdateArtifactCollaborationSettingBody = zod.object({
+  presence: zod.boolean().optional(),
+  appsInPages: zod.boolean().optional(),
+});
+
+export const UpdateArtifactCollaborationSettingResponse = zod.object({
+  presence: zod
+    .boolean()
+    .describe("Whether people see who else has an artifact open."),
+  appsInPages: zod
+    .boolean()
+    .describe(
+      "Whether pages in artifacts may use the viewer's connected apps, with the viewer's consent. The same switch as the artifact policy's connected apps (Connected apps in artifacts): changing either changes both.",
+    ),
 });

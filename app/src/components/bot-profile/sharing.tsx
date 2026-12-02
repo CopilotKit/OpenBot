@@ -1,14 +1,11 @@
-import {
-  IconChevronRight,
-  IconLink,
-  IconPlus,
-  IconShare,
-  IconUsers,
-  IconUsersGroup,
-  IconX,
-} from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useId, useState } from "react";
+import {
+  IconChevronRight,
+  IconShare,
+  IconUsersGroup,
+  IconX,
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -38,7 +35,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -54,6 +50,7 @@ import { publicSharingWords } from "@/lib/agents/public-words";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { failureSaid } from "@/lib/load-failure";
 import { useOrganizationAudience } from "@/lib/organizations/queries";
 import {
   assignTeamBotMutationOptions,
@@ -70,7 +67,6 @@ import {
   teamValue,
 } from "@/lib/teams/queries";
 import { queryClient } from "@/query-client";
-import { failureSaid } from "@/lib/load-failure";
 
 /** Everybody in the organization, as an assignment carries it. */
 const EVERYONE = "*";
@@ -118,9 +114,6 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
         {published ? (
           <PageRows>
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconUsersGroup />
-              </ItemMedia>
               <ItemContent className="min-w-0">
                 {/*
                  * Every name is read, so the line wraps instead of being cut at one. An address
@@ -151,9 +144,6 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
             </Item>
             <Separator />
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconLink />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Link</ItemTitle>
                 <ItemDescription>
@@ -205,9 +195,6 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
               }
               size="sm"
             >
-              <ItemMedia variant="icon">
-                <IconUsersGroup />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Audience</ItemTitle>
                 <ItemDescription>
@@ -587,9 +574,6 @@ function Assignments({
           return (
             <Fragment key={value}>
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  {value === EVERYONE ? <IconUsers /> : <IconUsersGroup />}
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{name}</ItemTitle>
                 </ItemContent>
@@ -619,9 +603,6 @@ function Assignments({
           render={<button onClick={() => setAssigning(true)} type="button" />}
           size="sm"
         >
-          <ItemMedia variant="icon">
-            <IconPlus />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Assign to a team or everyone</ItemTitle>
           </ItemContent>

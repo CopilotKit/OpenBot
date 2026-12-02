@@ -26,4 +26,11 @@ export interface AppAccessRequestInput {
    * @items.pattern \S
    */
   actions?: string[];
+  /**
+   * What the person needs the app for, in their words, for the administrator who answers. Left out or blank, the request has no note. Asking again while the request waits replaces its note.
+   * @maxLength 500
+   */
+  note?: string;
+  /** The person needs it soon. Left out, the request is not urgent. Asking again while the request waits sets it again. */
+  urgent?: boolean;
 }

@@ -20,6 +20,7 @@ import {
   fireEvent,
   render,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
@@ -183,7 +184,10 @@ function channel(id: string): ChannelSummary {
   };
 }
 
-function renderSidebar() {
+function renderSidebar(
+  channels: ChannelSummary[] = [channel("Recent conversation")],
+  nextCursor: string | null = "older/page",
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -233,9 +237,7 @@ function renderSidebar() {
     tabs: [],
   });
   queryClient.setQueryData(channelKeys.list(), {
-    pages: [
-      { channels: [channel("Recent conversation")], nextCursor: "older/page" },
-    ],
+    pages: [{ channels, nextCursor }],
     pageParams: [""],
   });
   const routeTree = createRootRoute({
@@ -265,7 +267,9 @@ function activeObserver() {
 test("message emphasis updates mounted rows from the account preferences cache", async () => {
   const view = renderSidebar();
   const agent = await view.findByText("Recent conversation");
-  const thread = view.getByText("New conversation");
+  const row = agent.closest("a");
+  if (!row) throw new Error("The conversation's row is not a link");
+  const thread = within(row).getByText("New conversation");
   expect(thread.className).toContain("text-sm");
   act(() =>
     clients[0]?.setQueryData(userPreferencesQueryOptions("user").queryKey, {
@@ -344,7 +348,80 @@ test("a failed page preserves rows and waits for an explicit retry", async () =>
   expect(requests.at(-1)).toBe(`${CONVERSATIONS_PATH}?cursor=last-page`);
 });
 
-/** The request a sidebar search makes: the server's search, never the roster's pages. */
+test("New conversation is a header action and Artifacts precedes inline search", async () => {
+  const view = renderSidebar();
+  const action = await view.findByRole("button", { name: "New conversation" });
+  expect(action.getAttribute("href")).toBe("/channel/new");
+  expect(action.getAttribute("aria-keyshortcuts")).toBe("Shift+N");
+  const artifacts = view.getByRole("link", { name: "Artifacts" });
+  const search = view.getByRole("textbox", { name: "Search conversations" });
+  expect(
+    artifacts.compareDocumentPosition(search) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
+test("pinned conversations sit under Pinned, the rest under Recents", async () => {
+  const view = renderSidebar(
+    [
+      { ...channel("Pinned conversation"), pinned: true },
+      channel("Recent conversation"),
+    ],
+    null,
+  );
+  await view.findByText("Recent conversation");
+  const labels = [
+    ...view.container.querySelectorAll('[data-sidebar="group-label"]'),
+  ];
+  expect(labels.map((label) => label.textContent)).toEqual([
+    "Pinned",
+    "Recents",
+  ]);
+  const [pinned, recents] = labels.map((label) => label.parentElement);
+  expect(pinned?.textContent).toContain("Pinned conversation");
+  expect(pinned?.textContent).not.toContain("Recent conversation");
+  expect(recents?.textContent).toContain("Recent conversation");
+  expect(recents?.textContent).not.toContain("Pinned conversation");
+});
+
+test("with nothing pinned there is no Pinned label, only Recents", async () => {
+  const view = renderSidebar([channel("Recent conversation")], null);
+  await view.findByText("Recent conversation");
+  const labels = [
+    ...view.container.querySelectorAll('[data-sidebar="group-label"]'),
+  ];
+  expect(labels.map((label) => label.textContent)).toEqual(["Recents"]);
+});
+
+test("a working conversation says what its Bot is doing where its age goes", async () => {
+  const view = renderSidebar(
+    [
+      { ...channel("Busy conversation"), busy: true },
+      {
+        ...channel("Waiting conversation"),
+        work: [
+          {
+            kind: "handoff",
+            key: "hop",
+            botId: "research",
+            botName: "Research Bot",
+            since: "2026-09-15T00:00:00Z",
+          },
+        ],
+      },
+      channel("Idle conversation"),
+    ],
+    null,
+  );
+  const status = (name: string) =>
+    view.getByText(name).closest("a")?.querySelector('[data-slot="status"]')
+      ?.textContent ?? null;
+  await view.findByText("Idle conversation");
+  expect(status("Busy conversation")).toBe("Working");
+  expect(status("Waiting conversation")).toBe("Waiting on Research Bot");
+  expect(status("Idle conversation")).toBeNull();
+});
+
 function searchUrl(q: string, cursor?: string) {
   const params = new URLSearchParams({ q, limit: "20" });
   if (cursor) params.set("cursor", cursor);

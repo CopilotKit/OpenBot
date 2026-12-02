@@ -14,10 +14,17 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
-import type { TranscriptItem } from "@/components/channels/tool-activity";
+import {
+  stepsUnderWay,
+  type TranscriptItem,
+  WorkAppIcons,
+  WorkingNow,
+} from "@/components/channels/tool-activity";
 import { ToolLine } from "@/components/channels/tool-line";
-import { type ApprovalInboxData, approvalInboxOptions } from "@/lib/approvals";
+import { type ApprovalQueueData, approvalQueueOptions } from "@/lib/approvals";
 import { briefDuration, useSecondsSince } from "@/lib/elapsed";
+import { FolderNamesContext } from "@/lib/folders/folder-steps";
+import { researchRoleOfCall } from "@/lib/plugins/research-results";
 import { subscribeToQueryCache } from "@/lib/query-cache-store";
 import {
   type BotTask,
@@ -49,7 +56,7 @@ const NOTHING_TO_LEAVE = () => undefined;
 export function useWaitingToolCalls(
   client: QueryClient | undefined,
 ): ReadonlySet<string> {
-  const key = approvalInboxOptions().queryKey;
+  const key = approvalQueueOptions().queryKey;
   // Told after a render that changed the cache, not during it: see `subscribeToQueryCache`.
   const subscribe = useCallback(
     (change: () => void) =>
@@ -57,7 +64,7 @@ export function useWaitingToolCalls(
     [client],
   );
   const inbox = useSyncExternalStore(subscribe, () =>
-    client?.getQueryData<ApprovalInboxData>(key),
+    client?.getQueryData<ApprovalQueueData>(key),
   );
   return useMemo(() => {
     const ids = (inbox?.requests ?? []).flatMap((request) =>
@@ -134,6 +141,7 @@ export function WorkedFor({
   ) : (
     <WorkLine
       text={label(work, work.running, undefined, undefined)}
+      work={work}
       running={work.running}
     >
       {children}
@@ -190,6 +198,7 @@ function TimedWork({
         since === undefined ? undefined : seconds,
         turn,
       )}
+      work={work}
       running={running}
     >
       {children}
@@ -199,16 +208,56 @@ function TimedWork({
 
 function WorkLine({
   text,
+  work,
   running,
   children,
 }: {
   text: string;
+  work: TurnWork;
   running: boolean;
   children: ReactNode;
 }) {
+  /*
+   * WHAT IS UNDER WAY, BENEATH THE FOLDED ROW. FOUND ON OPENBOT CLOUD, in a phone's browser: a Bot
+   * gave each row of a table to a subtask, and for minutes the conversation showed "Working" and
+   * nothing moving, which reads the same as a Bot that has stopped. While the turn runs, each step
+   * under way shows beneath the folded row: the Bot's own, and each subtask with what it was asked,
+   * the step it is on and how many it has taken. Opened, the rows inside say the same and more.
+   */
+  const folders = useContext(FolderNamesContext);
+  const underWay = running
+    ? stepsUnderWay(
+        work.rows.map((row) => row.item),
+        folders,
+      )
+    : [];
+  const apps = work.rows.flatMap(({ item }) => {
+    const tools =
+      item.kind === "tools" ? item.steps : item.kind === "tool" ? [item] : [];
+    return tools.flatMap(({ toolCall }) => {
+      const name = toolCall.function.name;
+      const [namespace, appId, action] = name.split("__");
+      return namespace === "mcp" && appId && action && !researchRoleOfCall(name)
+        ? [appId]
+        : [];
+    });
+  });
   return (
     <div data-slot="worked-for" data-running={running || undefined}>
-      <ToolLine bare label={text} running={running}>
+      <ToolLine
+        bare
+        /*
+         * A finished turn's rows are drawn once it is opened: a long turn's run to thousands of
+         * steps (`useDrawnOnceOpened`). Not while it runs: a step under way reports to the computer
+         * panel from its row (`useReportsDesktopActivity`), folded or not.
+         */
+        drawnWhenOpened={!running}
+        icon={apps.length ? <WorkAppIcons names={apps} /> : undefined}
+        label={text}
+        running={running}
+        openKey={work.id}
+        live={underWay.length ? <WorkingNow steps={underWay} /> : undefined}
+      >
         <div className="space-y-3 py-1 text-sm">{children}</div>
       </ToolLine>
     </div>

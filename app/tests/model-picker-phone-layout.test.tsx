@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { still } from "./page-still";
 
 /**
  * The composer's model picker names every model whole, on a phone as on a laptop.
@@ -130,7 +131,7 @@ async function restyle(page: Page) {
     ]),
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await page.waitForTimeout(400);
+  await still(page);
 }
 
 const browsers = new Map<string, Browser>();
@@ -231,8 +232,8 @@ describe.skipIf(!asked)("the composer's model picker", () => {
               reducedMotion: "reduce",
             });
             page.on("pageerror", (error) => console.error(error));
-            const inter = join(
-              packageDir("@fontsource-variable/inter"),
+            const figtree = join(
+              packageDir("@fontsource-variable/figtree"),
               "files",
             );
             await page.route(`${ORIGIN}/**`, (route) => {
@@ -242,7 +243,7 @@ describe.skipIf(!asked)("the composer's model picker", () => {
                   contentType: "text/javascript",
                   body: script,
                 });
-              const font = join(inter, path.split("/").pop() ?? "");
+              const font = join(figtree, path.split("/").pop() ?? "");
               if (path.startsWith("/files/") && existsSync(font))
                 return route.fulfill({ path: font });
               return route.fulfill({

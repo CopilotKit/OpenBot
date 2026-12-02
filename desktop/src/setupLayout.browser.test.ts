@@ -33,7 +33,10 @@ type Box = { x: number; y: number; width: number; height: number } | null;
 type Locator = {
   click(): Promise<void>;
   fill(value: string): Promise<void>;
-  waitFor(options?: { state?: "hidden" | "visible" }): Promise<void>;
+  waitFor(options?: {
+    state?: "hidden" | "visible";
+    timeout?: number;
+  }): Promise<void>;
   boundingBox(): Promise<Box>;
   textContent(): Promise<string | null>;
   count(): Promise<number>;
@@ -65,7 +68,10 @@ type Page = {
   evaluate<T, A = undefined>(run: (arg: A) => T, arg?: A): Promise<T>;
   waitForTimeout(ms: number): Promise<void>;
   screenshot(options: { path: string }): Promise<unknown>;
-  keyboard: { press(key: string): Promise<void> };
+  keyboard: {
+    press(key: string): Promise<void>;
+    type(text: string): Promise<void>;
+  };
   mouse: {
     click(x: number, y: number): Promise<void>;
     move(x: number, y: number): Promise<void>;
@@ -85,6 +91,7 @@ type Chromium = {
   launch(options: {
     channel: string;
     ignoreDefaultArgs?: string[];
+    args?: string[];
   }): Promise<Browser>;
 };
 
@@ -890,8 +897,8 @@ describe.skipIf(!asked)("the first screen at the window's default size", () => {
         await page
           .getByRole("button", { name: "Sign in to OpenBot Cloud" })
           .waitFor();
-        // Measured in the window's own face, at rest: a line set in the fallback, before Inter has
-        // loaded, can wrap where Inter's doesn't, and the card's entrance moves every box.
+        // Measured in the window's own face, at rest: a line set in the fallback, before Figtree
+        // has loaded, can wrap where Figtree's doesn't, and the card's entrance moves every box.
         await settled(page);
         const shape = await page.evaluate(() => {
           const rail = document.querySelector("main > .rail") as HTMLElement;
@@ -1943,8 +1950,8 @@ const PROVIDERS = [
   "Anthropic",
   "Google Gemini",
   "xAI",
-  "Unbiased AI",
   "TrustedRouter",
+  "Privatemode",
   "Any OpenAI-compatible endpoint",
 ];
 
@@ -2121,6 +2128,295 @@ describe.skipIf(!asked)("Connect your AI on a ChatGPT plan", () => {
 });
 
 /*
+ * Seen on Windows in release gate D, on "Connect your AI" with Anthropic chosen:
+ *
+ * - The tab row ("Sign in with my plan", "Use an API key") sat 27px lower on the API key tab than on
+ *   the plan tab. The chosen provider's body centred its panel, and the panel is a different height
+ *   on each tab, while a sign-in waits and when one fails, so the row moved with it. The body reads
+ *   from the top now, as the catalogue does.
+ * - The key's dots ran under the eye WebView2 draws inside a password field, which the field had
+ *   left no room for. The key fields are the app's `InputGroup` now: the text stops short of one
+ *   show/hide button of OpenBot's own at the field's end, and WebView2's eye is hidden.
+ *
+ * Chromium draws Edge's eye with `--enable-blink-features=PasswordReveal`, so the field is measured
+ * with it there. Run with `OPENBOT_APP_ENGINE=webkit` too, the engine the Mac window draws with: CI
+ * does. `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each tab, light and dark.
+ */
+describe.skipIf(!asked)(
+  "Connect your AI: the key field and the tab row",
+  () => {
+    const engine = process.env.OPENBOT_APP_ENGINE ?? "chromium";
+    const KEY = `sk-ant-api03-${"x".repeat(96)}`;
+    const FAILED =
+      "OpenBot could not finish signing in. Check your connection and try again.";
+
+    /** Anthropic chosen, on its plan tab with the plan's caution under it, its sign-in held open. */
+    async function toAnthropic(page: Page) {
+      await open(page);
+      await page.getByRole("heading", { name: "Set up OpenBot" }).waitFor();
+      await page.evaluate(async () => {
+        const catalogue = (await globalThis.__workbench!.call("providers")) as {
+          id: string;
+          caution: unknown;
+        }[];
+        globalThis.__workbench!.setAnswer("providers", {
+          mode: "value",
+          value: catalogue.map((row) =>
+            row.id === "anthropic"
+              ? {
+                  ...row,
+                  caution: {
+                    says: "A Claude plan carries a separate monthly pool of Agent SDK credits. When that pool is empty, Bots stop until it renews or you add API credits.",
+                    reads_more_at: "https://openbot.test/plan-credits",
+                  },
+                }
+              : row,
+          ),
+        });
+        globalThis.__workbench!.setAnswer("begin_claude_sign_in", {
+          mode: "value",
+          value: "https://openbot.test/approve",
+        });
+        globalThis.__workbench!.setAnswer("finish_claude_sign_in", {
+          mode: "never",
+        });
+      });
+      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await page.getByRole("heading", { name: "Connect your AI" }).waitFor();
+      await page.getByText("Anthropic", { exact: true }).click();
+      await settled(page);
+    }
+
+    for (const [width, height] of [
+      [1000, 800],
+      [720, 560],
+    ] as const) {
+      for (const colorScheme of ["light", "dark"] as const) {
+        test(`${width}x${height} ${colorScheme}: the tab row holds its place on either tab, with a key typed, while a sign-in waits and when it fails`, async () => {
+          const page = await browser.newPage({
+            viewport: { width, height },
+            colorScheme,
+          });
+          const shot = async (state: string) => {
+            const shots = process.env.OPENBOT_APP_SHOTS;
+            if (shots)
+              await page.screenshot({
+                path: `${shots}/connect-your-ai-${state}-${width}x${height}-${colorScheme}-${engine}.png`,
+              });
+          };
+          const row = async () => {
+            await settled(page);
+            return page.locator(".chosen-provider > .segmented").boundingBox();
+          };
+          try {
+            await toAnthropic(page);
+            const plan = await row();
+            expect(plan).not.toBeNull();
+            await shot("plan-tab");
+            const seen: Record<string, Box> = {};
+            await page
+              .getByRole("tab", { name: "Use an API key", exact: true })
+              .click();
+            seen["the API key tab"] = await row();
+            await shot("api-key-tab-empty");
+            await page
+              .getByLabel("Anthropic API key", { exact: true })
+              .fill(KEY);
+            seen["a key typed"] = await row();
+            await shot("api-key-tab-filled");
+            await page
+              .getByRole("tab", { name: "Sign in with my plan", exact: true })
+              .click();
+            seen["the plan tab again"] = await row();
+            await page
+              .getByRole("button", {
+                name: "Sign in with Anthropic",
+                exact: true,
+              })
+              .click();
+            await page
+              .getByText("Waiting for you to approve it…", { exact: true })
+              .waitFor();
+            seen["a sign-in waiting"] = await row();
+            await page.evaluate(
+              (said) =>
+                globalThis.__workbench!.setAnswer("finish_claude_sign_in", {
+                  mode: "fail",
+                  problem: {
+                    said,
+                    detail:
+                      "The sign-in service could not be reached. Try signing in again after the connection is restored.",
+                  },
+                }),
+              FAILED,
+            );
+            await page.getByText(FAILED, { exact: true }).waitFor();
+            seen["the sign-in failed"] = await row();
+            expect(seen).toEqual(
+              Object.fromEntries(
+                Object.keys(seen).map((state) => [state, plan]),
+              ),
+            );
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+      }
+    }
+
+    for (const colorScheme of ["light", "dark"] as const) {
+      test(`1000x800 ${colorScheme}: a key's text stops short of the field's one show/hide button, which shows and hides it`, async () => {
+        // WebView2 draws Edge's eye inside a password field on Windows. Chromium draws it with this.
+        const drawn =
+          engine === "webkit"
+            ? browser
+            : await sharedChromium(
+                () =>
+                  chromium.launch({
+                    channel: "chromium",
+                    args: ["--enable-blink-features=PasswordReveal"],
+                  }),
+                "chromium-password-reveal",
+              );
+        const page = await drawn.newPage({
+          viewport: { width: 1000, height: 800 },
+          colorScheme,
+        });
+        const shot = async (state: string) => {
+          const shots = process.env.OPENBOT_APP_SHOTS;
+          if (shots)
+            await page.screenshot({
+              path: `${shots}/key-field-${state}-1000x800-${colorScheme}-${engine === "webkit" ? "webkit" : "chromium-edge-eye"}.png`,
+            });
+        };
+        /** The field's own box, its text's end, and the buttons and eyes inside it. */
+        const look = (id: string) =>
+          page.evaluate((id) => {
+            const input = document.getElementById(id) as HTMLInputElement;
+            const field = input.closest(".field")!;
+            const toggles = [...field.querySelectorAll("button")].filter(
+              (button) =>
+                /^(Show|Hide) API key$/.test(
+                  button.getAttribute("aria-label") ?? "",
+                ),
+            );
+            const style = getComputedStyle(input);
+            const box = input.getBoundingClientRect();
+            const textEnds =
+              box.right -
+              Number.parseFloat(style.paddingRight) -
+              Number.parseFloat(style.borderRightWidth);
+            const frame = input.parentElement!.getBoundingClientRect();
+            const toggle = toggles[0]?.getBoundingClientRect();
+            const hit =
+              toggle &&
+              document.elementFromPoint(
+                toggle.x + toggle.width / 2,
+                toggle.y + toggle.height / 2,
+              );
+            return {
+              toggles: toggles.length,
+              eyes: field.querySelectorAll("svg.icon-eye, svg.icon-eye-off")
+                .length,
+              // The input's box holds its text, and Edge's eye wherever one is drawn.
+              inputEndsBeforeToggle: !!toggle && box.right <= toggle.left,
+              textEndsBeforeToggle: !!toggle && textEnds <= toggle.left,
+              toggleInsideField:
+                !!toggle &&
+                toggle.left >= frame.left &&
+                toggle.right <= frame.right &&
+                toggle.top >= frame.top &&
+                toggle.bottom <= frame.bottom,
+              toggleReached: !!hit && toggles[0]!.contains(hit),
+              // Nothing of the field sticks out past it, giving the step a sideways scroll.
+              sideways: (() => {
+                const body = input.closest<HTMLElement>(".setup-body")!;
+                return body.scrollWidth > body.clientWidth;
+              })(),
+            };
+          }, id);
+        const whole = {
+          toggles: 1,
+          eyes: 1,
+          inputEndsBeforeToggle: true,
+          textEndsBeforeToggle: true,
+          toggleInsideField: true,
+          toggleReached: true,
+          sideways: false,
+        };
+        try {
+          await toAnthropic(page);
+          await page
+            .getByRole("tab", { name: "Use an API key", exact: true })
+            .click();
+          const field = page.getByLabel("Anthropic API key", { exact: true });
+          // Typed key by key: Edge shows its eye only once something is typed into an empty field.
+          await field.click();
+          await page.keyboard.type(KEY);
+          await settled(page);
+          await shot("typed");
+          expect(await look("key")).toEqual(whole);
+          // WebView2 hides its own eye for a field the page hides it on. Chromium and WebKit don't
+          // read that rule, so it is read from the window's stylesheet, as WebView2 gets it.
+          expect(built.style).toMatch(
+            /\.input-group>input::-ms-reveal\{display:none\}|\.input-group > input::-ms-reveal\s*\{\s*display:\s*none;?\s*\}/,
+          );
+
+          // Reached from the field with Tab, and pressed with the keyboard: the key shows, then hides.
+          // On a Mac, Tab reaches buttons only with Keyboard navigation turned on, and Option-Tab always.
+          await page.keyboard.press(
+            engine === "webkit" && process.platform === "darwin"
+              ? "Alt+Tab"
+              : "Tab",
+          );
+          expect(
+            await page.evaluate(() =>
+              document.activeElement?.getAttribute("aria-label"),
+            ),
+          ).toBe("Show API key");
+          await page.keyboard.press("Enter");
+          const shown = page.getByRole("button", {
+            name: "Hide API key",
+            exact: true,
+          });
+          await shown.waitFor();
+          expect(
+            await page.evaluate(() => {
+              const input = document.getElementById("key") as HTMLInputElement;
+              return { type: input.type, value: input.value };
+            }),
+          ).toEqual({ type: "text", value: KEY });
+          await settled(page);
+          await shot("shown");
+          expect(await look("key")).toEqual(whole);
+          await page.keyboard.press(" ");
+          await page
+            .getByRole("button", { name: "Show API key", exact: true })
+            .waitFor();
+          expect(
+            await page.evaluate(
+              () => (document.getElementById("key") as HTMLInputElement).type,
+            ),
+          ).toBe("password");
+
+          // A provider whose key goes with its endpoint has the same field.
+          await page
+            .getByRole("button", { name: "Choose a different provider" })
+            .click();
+          await page.getByText("xAI", { exact: true }).click();
+          await page.getByLabel("xAI API key", { exact: true }).click();
+          await page.keyboard.type(KEY);
+          await settled(page);
+          expect(await look("ekey")).toEqual(whole);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+    }
+  },
+);
+
+/*
  * Seen on Windows G: the background row read "Installing OpenBot in the backgr..." beside its
  * "Step 3 of 4 · 4m 18s elapsed" badge. Its name is whole now, the badge on a line of its own, and
  * the row fits the height the sidebar's foot holds in every state, the foot where it was.
@@ -2254,6 +2550,7 @@ describe.skipIf(!asked)(
               tile: tile && { left: tile.left, width: tile.width },
             };
           });
+        await settled(page);
         const listing = await where();
         expect(listing.scrolls).toBe(true);
         expect(listing.scrollbar).toBe(true);
@@ -2263,7 +2560,7 @@ describe.skipIf(!asked)(
         await page
           .getByRole("button", { name: "Choose a different provider" })
           .waitFor();
-        await page.waitForTimeout(400);
+        await settled(page);
         const chosen = await where();
         expect(chosen.scrolls).toBe(false);
         expect(chosen.row).toEqual(listing.row);
@@ -2593,16 +2890,17 @@ describe.skipIf(!asked)("an update this computer has no room for", () => {
             const retry = [...document.querySelectorAll("main button")].filter(
               (button) => button.textContent === "Retry",
             );
-            const failed = [...document.querySelectorAll("main li")].filter(
-              (row) => row.textContent?.includes("Failed"),
-            );
+            // The page, not the sidebar, whose stages name the failed one without its reason.
+            const failed = [
+              ...document.querySelectorAll("main > .sheet li"),
+            ].filter((row) => row.textContent?.includes("Failed"));
             const named = (label: string) =>
               [...document.querySelectorAll("main button")].filter(
                 (button) => button.textContent === label,
               ).length;
             const ledeBox = box(lede);
             const retryBox = box(retry[0]);
-            const rowsBox = box(document.querySelector("main li"));
+            const rowsBox = box(document.querySelector("main > .sheet li"));
             const text = document.querySelector("main")?.textContent ?? "";
             return {
               heading: document.querySelector("main h1")?.textContent,
@@ -3103,7 +3401,7 @@ describe.skipIf(!asked)("approved layout: shutdown Progress rail", () => {
           expect(seen.buttons).toBe(0);
           expect(seen.activeDetailVisible).toBe(false);
           expect(seen.explanation).toBe(
-            "OpenBot is stopping what it started on this computer, then it closes.",
+            "OpenBot is stopping everything it runs on this computer. Then it closes.",
           );
         };
         try {
@@ -3182,7 +3480,7 @@ describe.skipIf(!asked)("approved layout: shutdown Progress rail", () => {
           expect(
             await page
               .getByText(
-                "Part of it could not be stopped. OpenBot says what happened the next time it opens.",
+                "Part of it couldn't be stopped. OpenBot will tell you what happened the next time it opens.",
                 { exact: true },
               )
               .count(),
@@ -3524,8 +3822,36 @@ describe.skipIf(!asked)("an OpenBot this app is too old for", () => {
     {
       name: "existing-session-ended",
       at: "#connect-session-ended",
-      said: "Your sign-in to openbot.example.com has ended.",
+      said: "The OpenBot at openbot.example.com ended your sign-in.",
       way: { role: "button", name: "Sign in again" },
+    },
+    // A launch offline with a saved sign-in: still opening, saying why, and reconnecting by
+    // itself, with the way to the first screen in view.
+    {
+      name: "connected-offline-reconnecting",
+      at: "#connect-offline",
+      said: "You're offline, or openbot.example.com isn't answering.",
+      way: { role: "button", name: "Stop reconnecting" },
+    },
+    // The window signed in at OpenBot's own address, and its page couldn't trade the browser's
+    // code for its session: the connect screen says which, with the way on.
+    {
+      name: "window-sign-in-expired",
+      at: "#connect-window-expired",
+      said: "Your sign-in at openbot.example.com didn't go through.",
+      way: { role: "button", name: "Sign in again" },
+    },
+    {
+      name: "window-sign-in-refused",
+      at: "#connect-window-refused",
+      said: "OpenBot couldn't sign you in at openbot.example.com.",
+      way: { role: "button", name: "Sign in again" },
+    },
+    {
+      name: "window-sign-in-unreachable",
+      at: "#connect-window-unreachable",
+      said: "OpenBot couldn't reach openbot.example.com.",
+      way: { role: "button", name: "Try again" },
     },
   ];
   for (const state of states) {
@@ -3832,16 +4158,29 @@ describe.skipIf(!asked)(
           await open(page, "?started#status");
           await page.getByRole("region", { name: "App" }).waitFor();
           await page.waitForTimeout(400);
-          // The main window's Start brings everything up; the window's own reading sees the parts.
+          // The main window's Start brings everything up, and the shell tells this window so
+          // (`status_changed`). The window reads every 30 s now, so it is the shell's word that
+          // brings the parts in, not a timer: waiting on the timer took the locator's whole 30 s
+          // and failed on a slow run.
           await page.evaluate(() => {
-            (globalThis as unknown as { __fake: { up: boolean } }).__fake.up =
-              true;
+            const fake = (
+              globalThis as unknown as {
+                __fake: {
+                  up: boolean;
+                  emit: (name: string, payload: unknown) => void;
+                };
+              }
+            ).__fake;
+            fake.up = true;
+            fake.emit("status:refresh", null);
           });
+          // The window's own reading comes every 30 seconds (READ_EVERY_MS), so waiting for it
+          // needs longer than Playwright's own 30-second wait, which it raced and sometimes lost.
           await page
             .locator('section[aria-label="App"] .status-state', {
               hasText: "Running",
             })
-            .waitFor();
+            .waitFor({ timeout: 45_000 });
           await page.waitForTimeout(400);
           // Told the Start finished, as the native side tells it.
           await page.evaluate(() =>
@@ -3861,7 +4200,7 @@ describe.skipIf(!asked)(
         } finally {
           await page.close();
         }
-      }, 40_000);
+      }, 60_000);
     }
   },
 );
@@ -5454,7 +5793,6 @@ describe.skipIf(!asked)("approved layout: provider", () => {
               bodyOverflow: body.scrollWidth > body.clientWidth,
               panelWidth: p.width,
               leftOffset: p.left - b.left,
-              centerY: (p.top + p.bottom - b.top - b.bottom) / 2,
               topOffset:
                 p.top -
                 b.top -
@@ -5562,9 +5900,8 @@ describe.skipIf(!asked)("approved layout: provider", () => {
             )!.scrollTop = 0;
           });
           const waiting = await check();
-          if (width === 1000)
-            expect(Math.abs(waiting.centerY)).toBeLessThanOrEqual(1);
-          else expect(Math.abs(waiting.topOffset)).toBeLessThanOrEqual(1);
+          // Read from the top at every size, so the tab row stays where it is as the panel changes.
+          expect(Math.abs(waiting.topOffset)).toBeLessThanOrEqual(1);
           await shot("waiting");
           // The initial narrow view must say what is happening before the fallback link.
           const waitingStatus = await page
@@ -6413,6 +6750,162 @@ describe.skipIf(!asked)("approved layout: finishing", () => {
           ).toBe(false);
           await check(false, "consent-changed");
           expect(logActions).toEqual(["Copy logs", "Save to a file"]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+});
+
+/*
+ * Seen on a Mac with a 1024x768 screen: Start failed, and the window showed "Failed · OpenBot did
+ * not start." at the top while what went wrong, its logs and Retry sat below the fold, with nothing
+ * to say the window scrolls. The tester found them only with Page Down. What went wrong and Retry
+ * are in view as the failure arrives, at every size the window can be.
+ */
+describe.skipIf(!asked)("approved layout: failed start", () => {
+  for (const [width, height] of [
+    [1000, 800],
+    [1024, 768],
+    // The setup window on that 1024x768 screen, under the menu bar and above the Dock.
+    [990, 620],
+    [720, 560],
+  ] as const)
+    for (const colorScheme of ["light", "dark"] as const)
+      test(`${width}x${height} ${colorScheme}: what went wrong and Retry are in view without scrolling`, async () => {
+        const page = await browser.newPage({
+          viewport: { width, height },
+          colorScheme,
+        });
+        try {
+          await toTheAiStep(page);
+          await page.evaluate(() => {
+            globalThis.__workbench!.setAnswer("connect_local_eval", {
+              mode: "value",
+              value: {
+                outcome: "completed",
+                stack: { id: "local-abc123" },
+                reason: null,
+                conflicted: false,
+              },
+            });
+            globalThis.__workbench!.setAnswer("run_local_eval", {
+              mode: "value",
+              value: {
+                outcome: "completed",
+                stack: {
+                  id: "local-abc123",
+                  installedRelease: "0.16.0-rc.10",
+                  step: "ready",
+                  urls: {
+                    api: "http://127.0.0.1:64770",
+                    dashboard: "http://127.0.0.1:64771",
+                    gateway: "ws://127.0.0.1:64772",
+                  },
+                  hasFailedStep: false,
+                  updateInProgress: false,
+                  unfinishedUpdate: null,
+                  observed: null,
+                },
+                reason: null,
+                readiness: "ready",
+                licence: "valid",
+                licenceExpiresAt: null,
+                checksPassed: false,
+              },
+            });
+            // The longest way forward Start says today, with the output behind it.
+            globalThis.__workbench!.setAnswer("start_stack", {
+              mode: "fail",
+              problem: {
+                said: "Docker Desktop isn't sharing your OpenBot folder, so OpenBot can't start. In Docker Desktop's Settings, open File sharing, add /Users/someone/OpenBot, and apply the change. Then try again.",
+                detail:
+                  "Error response from daemon: mounts denied: The path /Users/someone/OpenBot is not shared from the host and is not known to Docker.",
+              },
+            });
+          });
+          await page.getByText("Anthropic", { exact: true }).click();
+          await page
+            .getByRole("tab", { name: "Use an API key", exact: true })
+            .click();
+          await page
+            .getByLabel("Anthropic API key", { exact: true })
+            .fill("a-key-for-this-test");
+          await page
+            .getByRole("button", { name: "Continue", exact: true })
+            .click();
+          await page
+            .getByRole("heading", { name: "Finishing setup" })
+            .waitFor();
+          await page.evaluate(() =>
+            (globalThis.__fake!.finishSetUp as () => void)(),
+          );
+          await page
+            .locator(".finishing-layout")
+            .getByRole("button", { name: "Retry", exact: true })
+            .waitFor();
+          await settled(page);
+          // Measured as the failure arrived: nothing here scrolls the window.
+          const seen = await page.evaluate(() => {
+            const sheet =
+              document.querySelector<HTMLElement>(".finishing-layout")!;
+            const body = sheet.querySelector<HTMLElement>(".setup-body")!;
+            const card = sheet.querySelector<HTMLElement>(
+              '.blocker[role="alert"]',
+            )!;
+            const retry = [
+              ...sheet.querySelectorAll<HTMLButtonElement>("button"),
+            ].find((button) => button.textContent?.trim() === "Retry")!;
+            const view = body.getBoundingClientRect();
+            const inView = (element: Element) => {
+              const box = element.getBoundingClientRect();
+              const hit = document.elementFromPoint(
+                box.x + box.width / 2,
+                box.y + box.height / 2,
+              );
+              return (
+                box.height > 0 &&
+                box.top >= Math.max(0, view.top) - 1 &&
+                box.bottom <= Math.min(innerHeight, view.bottom) + 1 &&
+                hit !== null &&
+                element.contains(hit)
+              );
+            };
+            return {
+              heading: inView(card.querySelector("h2")!),
+              said: inView(card.querySelector("p")!),
+              retry: inView(retry),
+              retries: [
+                ...sheet.querySelectorAll<HTMLButtonElement>("button"),
+              ].filter((button) => button.textContent?.trim() === "Retry")
+                .length,
+              pageWidth: document.documentElement.scrollWidth,
+              pageHeight: document.documentElement.scrollHeight,
+              horizontalOverflow: body.scrollWidth > body.clientWidth,
+            };
+          });
+          if (process.env.OPENBOT_APP_SHOTS)
+            await page.screenshot({
+              path: `${process.env.OPENBOT_APP_SHOTS}/failed-start-${width}x${height}-${colorScheme}.png`,
+            });
+          expect(seen).toEqual({
+            heading: true,
+            said: true,
+            retry: true,
+            retries: 1,
+            pageWidth: seen.pageWidth,
+            pageHeight: seen.pageHeight,
+            horizontalOverflow: false,
+          });
+          expect(seen.pageWidth).toBeLessThanOrEqual(width);
+          expect(seen.pageHeight).toBeLessThanOrEqual(height);
+          // Everything else the failure offers is still there, under it.
+          for (const name of ["Copy logs", "Save to a file", "Back"])
+            expect(
+              await page
+                .locator(".finishing-layout")
+                .getByRole("button", { name, exact: true })
+                .count(),
+            ).toBe(1);
         } finally {
           await page.close();
         }

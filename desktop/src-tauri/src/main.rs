@@ -9,6 +9,7 @@ mod desktop_connected;
 mod desktop_connection;
 mod desktop_host_access;
 mod desktop_move;
+mod desktop_onepassword;
 mod desktop_page;
 mod desktop_reload;
 mod desktop_stall;
@@ -52,6 +53,8 @@ struct Shell {
     /// the supervisor.
     updating: std::sync::atomic::AtomicBool,
     update_cancelled: std::sync::atomic::AtomicBool,
+    /// What the status reads know of the engine between them, and whether the Status window shows.
+    status_reads: desktop_status::StatusReads,
     /// Session-only local folder authority; shutdown retires it before stopping the API server.
     host_access: Mutex<Option<host_access::HostAccess>>,
     /// Native Linux engine API owned by this desktop session, kept through Stop/Start.
@@ -135,6 +138,9 @@ struct Shell {
     page_problems: openbot_desktop_lib::page_problems::Recorder,
     /// The move from OpenBot (Self-Contained) to OpenBot Cloud. See `desktop_move`.
     moving: desktop_move::State,
+    /// 1Password fills: the prompt limits (the gate), the picker window's state and the bundled
+    /// helper. See `desktop_onepassword`.
+    onepassword: desktop_onepassword::State,
     /// The last security floor this app verified (`security_floor`).
     security_floor: security_floor::Known,
     /// This run already stopped OpenBot here for the security floor and showed its notice.
@@ -659,10 +665,12 @@ fn network_then_back_end(
     Ok(())
 }
 
-/// How often, and how many times, Start asks whether the back end is ready again after OpenBot's
-/// machine restarted under it: five minutes, as the window waits for it.
-const BACK_END_AGAIN_EVERY: std::time::Duration = std::time::Duration::from_secs(3);
-const BACK_END_AGAIN_POLLS: usize = 100;
+/// How long Start asks whether the back end is ready again after OpenBot's machine restarted under
+/// it: five minutes, as the window waits for it. Each ask starts the bundled CLI, so the asks
+/// start about 3 s apart and spread out to 15-30 s: a few dozen at most, not a hundred.
+const BACK_END_AGAIN_FOR: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+const BACK_END_AGAIN_FIRST: std::time::Duration = std::time::Duration::from_secs(3);
+const BACK_END_AGAIN_CAP: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The back end OpenBot set up, started again and waited for. Nothing for a back end that is not
 /// OpenBot's: OpenBot never starts one it didn't set up.
@@ -678,15 +686,15 @@ fn back_end_after_machine_restart(root: &Path) -> Result<(), Problem> {
             let attempt = format!("after-machine-restart-{:016x}", rand::random::<u64>());
             local_eval::run_installed(&attempt, action, &stack)
         },
-        &mut || std::thread::sleep(BACK_END_AGAIN_EVERY),
-        BACK_END_AGAIN_POLLS,
+        &mut std::thread::sleep,
+        BACK_END_AGAIN_FOR,
     )
 }
 
 fn back_end_started_again(
     mut call: impl FnMut(local_eval::Action) -> Result<local_eval::Report, local_eval::Failure>,
-    pause: &mut dyn FnMut(),
-    polls: usize,
+    pause: &mut dyn FnMut(std::time::Duration),
+    for_at_most: std::time::Duration,
 ) -> Result<(), Problem> {
     let failed = |detail: String| {
         Problem::with(
@@ -702,8 +710,11 @@ fn back_end_started_again(
             started.outcome, started.reason
         )));
     }
-    let mut last = String::from("no status yet");
-    for _ in 0..polls {
+    let mut last: String;
+    let mut backoff =
+        openbot_desktop_lib::backoff::Backoff::new(BACK_END_AGAIN_FIRST, BACK_END_AGAIN_CAP);
+    let mut waited = std::time::Duration::ZERO;
+    loop {
         match call(local_eval::Action::Status) {
             Ok(report)
                 if report.readiness == local_eval::Readiness::Ready
@@ -715,7 +726,12 @@ fn back_end_started_again(
             Ok(report) => last = format!("{:?}", report.readiness),
             Err(failure) => last = format!("{failure:?}"),
         }
-        pause();
+        if waited >= for_at_most {
+            break;
+        }
+        let wait = backoff.next_wait();
+        pause(wait);
+        waited += wait;
     }
     Err(failed(format!("local status: not ready, last {last}")))
 }
@@ -1036,7 +1052,8 @@ const PAGE_ERROR_STACK: usize = 6_000;
 An error in the setup window's page, for the Desktop log: a screen that failed to draw (caught by
 the page's error boundary, which shows "OpenBot hit a problem" in its place), an uncaught error, or
 a promise rejected with nothing to catch it. Before this, a page that broke left a plain window and
-nothing in the log. `kind` is which of the three; the log's own scrub takes out keys and the like.
+nothing in the log. `kind` is which of the three, or a command a window asked for that failed
+(`failed command`); the log's own scrub takes out keys and the like.
 */
 #[tauri::command]
 async fn page_error(kind: String, message: String, stack: Option<String>) {
@@ -1677,7 +1694,7 @@ fn on_podman_at_stop(shell: &Shell, root: &Path) -> bool {
 }
 
 /// The person chose Continue before the password prompt, which lets it come up, or Try again after
-/// closing it, so Install asks again now rather than after its short wait. See `install::GoAhead`.
+/// closing it, the only thing that asks again. See `install::GoAhead`.
 /// False when nothing was waiting for it.
 #[tauri::command]
 fn allow_podman_install() -> bool {
@@ -1929,7 +1946,14 @@ fn record_setup_event<R: tauri::Runtime>(app: tauri::AppHandle<R>, event: serde_
         | telemetry::EventData::HarnessChosen { .. }
         | telemetry::EventData::ModelChosen { .. }
         | telemetry::EventData::BusinessOpened { .. }
-        | telemetry::EventData::BusinessBooked { .. }),
+        | telemetry::EventData::BusinessBooked { .. }
+        // `completed` is the desktop's own to say (`desktop_connected::connect_to_openbot`).
+        | telemetry::EventData::OpenbotConnect {
+            outcome: telemetry::ConnectOutcome::Started
+                | telemetry::ConnectOutcome::Failed
+                | telemetry::ConnectOutcome::Cancelled,
+            ..
+        }),
     ) = serde_json::from_value(event)
     {
         desktop_telemetry::record(&app, event);
@@ -2793,14 +2817,17 @@ fn read_security_floor<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 
 /**
 Get the newer version the feed names ready while this one runs (`update_ready`), on a thread of its
-own: a try as soon as the feed names one, and every `app_update::TICK` after, until it is ready. A
-try waits while OpenBot is not running, or while something the person started needs the engine
-(`update_ready_paused`), so the first one after a launch comes once Start is done. Once ready, each
-try only checks that it still is. A build that is offered no updates makes no such try.
+own: a try as soon as the feed names one, unless this person said Not now to it and has not asked
+about updates since (`app_update::Known::to_get_ready`). A try waits while OpenBot is not running,
+or while something the person started needs the engine (`update_ready_paused`), so the first one
+after a launch comes once Start is done. Once ready, nothing is tried for it again; a try that did
+not get it ready is tried again later each time, up to an hour apart (`update_ready::Pacer`). A
+check for updates somebody asks for tries at once. A build that is offered no updates makes no such
+try.
 
 The same thread gets this app's own release ready for an installation behind it
-(`update_ready::behind`), which any build can have, first, and every `BEHIND_TICK` while that
-release is due and not ready, so it starts soon after the engine answers.
+(`update_ready::behind`), which any build can have, first, every `update_ready::BEHIND_TICK` while
+its engine does not answer or is busy, so it starts soon after the engine answers.
 */
 fn get_updates_ready<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     // An internal build pointed at a test feed reads its list from there.
@@ -2814,8 +2841,14 @@ fn get_updates_ready<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             let mut own: Option<(semver::Version, update_ready::Announced)> = None;
             let mut said: Option<String> = None;
             let mut own_said: Option<String> = None;
+            let mut pacer = update_ready::Pacer::new(app_update::TICK, app_update::TICK);
+            let mut own_pacer =
+                update_ready::Pacer::new(update_ready::BEHIND_RETRY, update_ready::BEHIND_TICK);
+            let disk = update_ready::DiskMeasure::default();
+            let own_disk = update_ready::DiskMeasure::default();
+            let mut asks = handle.state::<Shell>().app_update.asks();
             // The first try once launch has remembered the installation's folder.
-            let mut next = BEHIND_TICK;
+            let mut next = update_ready::BEHIND_TICK;
             loop {
                 handle.state::<Shell>().update_ready.wait(next);
                 // Connected to an OpenBot that runs elsewhere: nothing is downloaded for an
@@ -2824,11 +2857,37 @@ fn get_updates_ready<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
                     next = app_update::TICK;
                     continue;
                 }
-                let behind = try_getting_own_release_ready(&handle, &mut own, &mut own_said);
-                if fed {
-                    try_getting_update_ready(&handle, test.as_deref(), &mut lists, &mut said);
+                // Somebody checked for updates: the newer version is tried at once.
+                let asked = handle.state::<Shell>().app_update.asks();
+                if asked != asks {
+                    asks = asked;
+                    pacer.hurry();
                 }
-                next = behind.unwrap_or(app_update::TICK);
+                let behind = try_getting_own_release_ready(
+                    &handle,
+                    &mut own,
+                    &mut own_said,
+                    &mut own_pacer,
+                    &own_disk,
+                );
+                let newer = if fed {
+                    try_getting_update_ready(
+                        &handle,
+                        test.as_deref(),
+                        &mut lists,
+                        &mut said,
+                        &mut pacer,
+                        &disk,
+                    )
+                } else {
+                    None
+                };
+                next = [behind, newer]
+                    .into_iter()
+                    .flatten()
+                    .min()
+                    .unwrap_or(app_update::TICK)
+                    .min(app_update::TICK);
             }
         });
     if let Err(error) = getting {
@@ -2849,15 +2908,6 @@ fn update_ready_paused<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
         || shell.containers.lock().unwrap().is_none()
 }
 
-/// How soon the next try at getting this app's own release ready comes while it is due and its
-/// engine does not answer yet, or is busy: it may answer at any moment of sign-in or the back
-/// end's setup.
-const BEHIND_TICK: std::time::Duration = std::time::Duration::from_secs(15);
-
-/// How soon the next try comes after one that measured the engine short of room, or could not
-/// download: each measures the disk with a container and reads the images' sizes.
-const BEHIND_RETRY: std::time::Duration = std::time::Duration::from_secs(60);
-
 /// Whether a try at getting this app's own release ready waits, or stops before its next image:
 /// OpenBot is starting, updating (the update pulls the rest itself), or quitting, or the app is
 /// installing its own update. Unlike `update_ready_paused`, it goes on while OpenBot is not
@@ -2876,13 +2926,16 @@ One try at getting this app's own release ready for the installation in the sele
 is behind the app (`update_ready::behind`): OpenBot's images for it, into the engine the
 installation was set up on, once that engine answers, so the Start that moves it finds them there.
 Never started by itself: an engine that does not answer is left alone. The download keeps the back
-end's 40 GiB free (`update_ready::keeps_free`). Said in the log once per change of outcome. When the
-release is due and not ready yet, how soon the next try comes.
+end's 40 GiB free (`update_ready::keeps_free`). Said in the log once per change of outcome. Tried
+when `pacer` says a try is due; when the release is due and not ready yet, how soon the next try
+comes.
 */
 fn try_getting_own_release_ready<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     lists: &mut Option<(semver::Version, update_ready::Announced)>,
     said: &mut Option<String>,
+    pacer: &mut update_ready::Pacer<(semver::Version, PathBuf)>,
+    disk: &update_ready::DiskMeasure,
 ) -> Option<std::time::Duration> {
     let mut say = |line: String, warn: bool| {
         if said.as_deref() != Some(line.as_str()) {
@@ -2902,88 +2955,95 @@ fn try_getting_own_release_ready<R: tauri::Runtime>(
     if installed.is_empty() {
         return None;
     }
-    if own_release_paused(app) {
-        return Some(BEHIND_TICK);
-    }
-    let status = engine::detect_saved(preparation::saved_engine(&root));
-    let Some(address) = status
-        .address
-        .filter(|_| status.responding)
-        .and_then(|address| address.pin().ok())
-    else {
-        return Some(BEHIND_TICK);
-    };
-    let list = match lists.as_ref().filter(|(listed, _)| *listed == version) {
-        Some((_, list)) => list.clone(),
-        None => {
-            let repository = deployment_release::distribution(&root)
-                .map(|policy| policy.repository)
-                .unwrap_or_else(|_| "CopilotKit/OpenBot".into());
-            match deployment::get(&update_ready::list_url(&repository, &version))
-                .and_then(|body| update_ready::read_list(&body, &version))
-            {
-                Ok(list) => {
-                    *lists = Some((version.clone(), list.clone()));
-                    list
-                }
-                Err(error) => {
-                    say(
-                        format!("[update ready] could not read what v{version} downloads: {error}"),
-                        true,
-                    );
-                    return Some(BEHIND_RETRY);
+    let target = (version.clone(), root.clone());
+    update_ready::wake(pacer, Some(target), std::time::Instant::now(), |_| {
+        if own_release_paused(app) {
+            return Err(update_ready::BEHIND_TICK);
+        }
+        let status = engine::detect_saved(preparation::saved_engine(&root));
+        let Some(address) = status
+            .address
+            .filter(|_| status.responding)
+            .and_then(|address| address.pin().ok())
+        else {
+            return Err(update_ready::BEHIND_TICK);
+        };
+        let list = match lists.as_ref().filter(|(listed, _)| *listed == version) {
+            Some((_, list)) => list.clone(),
+            None => {
+                let repository = deployment_release::distribution(&root)
+                    .map(|policy| policy.repository)
+                    .unwrap_or_else(|_| "CopilotKit/OpenBot".into());
+                match deployment::get(&update_ready::list_url(&repository, &version))
+                    .and_then(|body| update_ready::read_list(&body, &version))
+                {
+                    Ok(list) => {
+                        *lists = Some((version.clone(), list.clone()));
+                        list
+                    }
+                    Err(error) => {
+                        say(
+                            format!(
+                                "[update ready] could not read what v{version} downloads: {error}"
+                            ),
+                            true,
+                        );
+                        return Ok(update_ready::Outcome::NotYet(error));
+                    }
                 }
             }
-        }
-    };
-    let ahead = update_ready::Ahead {
-        version: &version,
-        list: &list,
-        engine: &address,
-        installed: &installed,
-        // The back end's setup or update pulls its own.
-        back_end: None,
-        disk: &|| local_eval::engine_disk(&address),
-        computer_free: &|| update_ready::computer_free(&address),
-        limits: openbot_desktop_lib::local_images::Limits::standard(),
-        keep_free: local_eval::MIN_ENGINE_FREE_DISK_BYTES,
-    };
-    let stop = || own_release_paused(app);
-    match update_ready::get_ready(&ahead, &stop, &mut |_, _| {}) {
-        update_ready::Outcome::Ready => {
-            say(
+        };
+        let ahead = update_ready::Ahead {
+            version: &version,
+            list: &list,
+            engine: &address,
+            installed: &installed,
+            // The back end's setup or update pulls its own.
+            back_end: None,
+            // A container measures it: kept while what the engine holds stays the same.
+            disk: &|| {
+                disk.of(
+                    || update_ready::engine_contents(&address),
+                    || local_eval::engine_disk(&address),
+                )
+            },
+            computer_free: &|| update_ready::computer_free(&address),
+            limits: openbot_desktop_lib::local_images::Limits::standard(),
+            keep_free: local_eval::MIN_ENGINE_FREE_DISK_BYTES,
+        };
+        let stop = || own_release_paused(app);
+        let outcome = update_ready::get_ready(&ahead, &stop, &mut |_, _| {});
+        match &outcome {
+            update_ready::Outcome::Ready => say(
                 format!("[update ready] v{version}'s images are here for the update to it"),
                 false,
-            );
-            None
-        }
-        update_ready::Outcome::Skipped(why) => {
-            say(
+            ),
+            update_ready::Outcome::Skipped(why) => say(
                 format!(
                     "[update ready] not downloading v{version} before the update to it: {why}; the update downloads it"
                 ),
                 true,
-            );
-            Some(BEHIND_RETRY)
-        }
-        update_ready::Outcome::Stopped => Some(BEHIND_TICK),
-        update_ready::Outcome::NotYet(why) => {
-            say(
-                format!("[update ready] v{version} is not ready yet: {why}; trying again"),
+            ),
+            update_ready::Outcome::Stopped => {}
+            update_ready::Outcome::NotYet(why) => say(
+                format!("[update ready] v{version} is not ready yet: {why}; trying again later"),
                 true,
-            );
-            Some(BEHIND_RETRY)
+            ),
         }
-    }
+        Ok(outcome)
+    })
 }
 
-/// One try at getting the newer version ready, said in the log once per change of outcome.
+/// One try at getting the newer version ready when `pacer` says one is due, said in the log once
+/// per change of outcome. How soon the next try comes, when one is due.
 fn try_getting_update_ready<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     test: Option<&Path>,
     lists: &mut Option<(semver::Version, update_ready::Announced)>,
     said: &mut Option<String>,
-) {
+    pacer: &mut update_ready::Pacer<(semver::Version, PathBuf)>,
+    disk: &update_ready::DiskMeasure,
+) -> Option<std::time::Duration> {
     let mut say = |line: String, warn: bool| {
         if said.as_deref() != Some(line.as_str()) {
             if warn {
@@ -2995,103 +3055,117 @@ fn try_getting_update_ready<R: tauri::Runtime>(
         }
     };
     let shell = app.state::<Shell>();
-    let Some(version) = shell.app_update.newer() else {
+    if shell.app_update.newer().is_none() {
         shell.app_update.not_ready();
-        return;
-    };
-    if update_ready_paused(app) {
-        return;
+        return None;
     }
-    let Some((root, address)) = shell
+    // Not the version this person said Not now to, unless they asked about updates since.
+    let config = app.path().app_config_dir().ok();
+    let wanted = || shell.app_update.to_get_ready(config.as_deref());
+    let version = wanted()?;
+    if update_ready_paused(app) {
+        return None;
+    }
+    let (root, address) = shell
         .containers
         .lock()
         .unwrap()
         .as_ref()
-        .map(|running| (running.root.clone(), running.address.clone()))
-    else {
-        return;
-    };
-    let list = match lists.as_ref().filter(|(listed, _)| *listed == version) {
-        Some((_, list)) => list.clone(),
-        None => {
-            let repository = deployment_release::distribution(&root)
-                .map(|policy| policy.repository)
-                .unwrap_or_else(|_| "CopilotKit/OpenBot".into());
-            let read = match test {
-                Some(folder) => update_ready::read_test_list(folder),
-                None => deployment::get(&update_ready::list_url(&repository, &version))
-                    .and_then(|body| update_ready::read_list(&body, &version)),
-            };
-            match read {
-                Ok(list) => {
-                    *lists = Some((version.clone(), list.clone()));
-                    list
-                }
-                Err(error) => {
-                    say(
-                        format!("[update ready] could not read what {version} downloads: {error}"),
-                        true,
-                    );
-                    return;
+        .map(|running| (running.root.clone(), running.address.clone()))?;
+    let target = (version.clone(), root.clone());
+    update_ready::wake(pacer, Some(target), std::time::Instant::now(), |_| {
+        let list = match lists.as_ref().filter(|(listed, _)| *listed == version) {
+            Some((_, list)) => list.clone(),
+            None => {
+                let repository = deployment_release::distribution(&root)
+                    .map(|policy| policy.repository)
+                    .unwrap_or_else(|_| "CopilotKit/OpenBot".into());
+                let read = match test {
+                    Some(folder) => update_ready::read_test_list(folder),
+                    None => deployment::get(&update_ready::list_url(&repository, &version))
+                        .and_then(|body| update_ready::read_list(&body, &version)),
+                };
+                match read {
+                    Ok(list) => {
+                        *lists = Some((version.clone(), list.clone()));
+                        list
+                    }
+                    Err(error) => {
+                        say(
+                            format!(
+                                "[update ready] could not read what {version} downloads: {error}"
+                            ),
+                            true,
+                        );
+                        return Ok(update_ready::Outcome::NotYet(error));
+                    }
                 }
             }
-        }
-    };
-    let installed = preparation::images_it_runs(&root).unwrap_or_default();
-    let engine = local_eval::node_engine();
-    let node = local_eval_state::read(&root, None)
-        .map(|state| openbot_desktop_lib::local_images::Node::for_stack(&engine, &state.stack));
-    let current = local_eval::bundled_cli_images();
-    let ahead = update_ready::Ahead {
-        version: &version,
-        list: &list,
-        engine: &address,
-        installed: &installed,
-        back_end: node.as_ref().zip(current.as_ref()),
-        disk: &|| local_eval::engine_disk(&address),
-        computer_free: &|| update_ready::computer_free(&address),
-        limits: openbot_desktop_lib::local_images::Limits::standard(),
-        // OpenBot runs, so its back end is set up already.
-        keep_free: 0,
-    };
-    // Stopped when OpenBot needs the engine, or the feed names another version meanwhile.
-    let stop = || update_ready_paused(app) || shell.app_update.newer().as_ref() != Some(&version);
-    let outcome = update_ready::get_ready(&ahead, &stop, &mut |done, total| {
-        shell
-            .app_update
-            .readying(&version, app_update::Readiness::Preparing { done, total })
-    });
-    match outcome {
-        update_ready::Outcome::Ready => {
+        };
+        let installed = preparation::images_it_runs(&root).unwrap_or_default();
+        let engine = local_eval::node_engine();
+        let node = local_eval_state::read(&root, None)
+            .map(|state| openbot_desktop_lib::local_images::Node::for_stack(&engine, &state.stack));
+        let current = local_eval::bundled_cli_images();
+        let ahead = update_ready::Ahead {
+            version: &version,
+            list: &list,
+            engine: &address,
+            installed: &installed,
+            back_end: node.as_ref().zip(current.as_ref()),
+            // A container measures it: kept while what the engine holds stays the same.
+            disk: &|| {
+                disk.of(
+                    || update_ready::engine_contents(&address),
+                    || local_eval::engine_disk(&address),
+                )
+            },
+            computer_free: &|| update_ready::computer_free(&address),
+            limits: openbot_desktop_lib::local_images::Limits::standard(),
+            // OpenBot runs, so its back end is set up already.
+            keep_free: 0,
+        };
+        // Stopped when OpenBot needs the engine, when the feed names another version meanwhile, or
+        // when this person says Not now to it.
+        let stop = || update_ready_paused(app) || wanted().as_ref() != Some(&version);
+        let outcome = update_ready::get_ready(&ahead, &stop, &mut |done, total| {
             shell
                 .app_update
-                .readying(&version, app_update::Readiness::Ready);
-            say(
-                format!("[update ready] {version} is ready to install"),
-                false,
-            );
+                .readying(&version, app_update::Readiness::Preparing { done, total })
+        });
+        match &outcome {
+            update_ready::Outcome::Ready => {
+                shell
+                    .app_update
+                    .readying(&version, app_update::Readiness::Ready);
+                say(
+                    format!("[update ready] {version} is ready to install"),
+                    false,
+                );
+            }
+            update_ready::Outcome::Skipped(why) => {
+                shell.app_update.not_ready();
+                say(
+                    format!(
+                        "[update ready] not downloading {version} ahead of the update: {why}; the update downloads it"
+                    ),
+                    true,
+                );
+            }
+            update_ready::Outcome::Stopped => {
+                shell.app_update.not_ready();
+                log::info!("[update ready] stopped getting {version} ready; it goes on later");
+            }
+            update_ready::Outcome::NotYet(why) => {
+                shell.app_update.not_ready();
+                say(
+                    format!("[update ready] {version} is not ready yet: {why}; trying again later"),
+                    true,
+                );
+            }
         }
-        update_ready::Outcome::Skipped(why) => {
-            shell.app_update.not_ready();
-            say(
-                format!(
-                    "[update ready] not downloading {version} ahead of the update: {why}; the update downloads it"
-                ),
-                true,
-            );
-        }
-        update_ready::Outcome::Stopped => {
-            shell.app_update.not_ready();
-            log::info!("[update ready] stopped getting {version} ready; it goes on later");
-        }
-        update_ready::Outcome::NotYet(why) => {
-            shell.app_update.not_ready();
-            say(
-                format!("[update ready] {version} is not ready yet: {why}; trying again later"),
-                true,
-            );
-        }
-    }
+        Ok(outcome)
+    })
 }
 
 /// The test feed an internal build was pointed at (`app_update::TEST_FEED`), from the environment
@@ -3299,7 +3373,9 @@ fn dismiss_app_update_for<R: tauri::Runtime>(
         .path()
         .app_config_dir()
         .map_err(|e| Problem::from(e.to_string()))?;
-    app_update::dismiss(&config, &version)
+    app.state::<Shell>()
+        .app_update
+        .close(&config, &version)
         .map_err(|e| Problem::from(format!("OpenBot couldn't remember that: {e}")))
 }
 
@@ -5415,7 +5491,7 @@ async fn start_stack_inner<R: tauri::Runtime>(
 
         setup_phase("env");
         let api_key = intelligence_key_for_start(&root, saved_secret)?;
-        let existing_secrets = openbot_desktop_lib::vault::already_given_no_ui(
+        let mut existing_secrets = openbot_desktop_lib::vault::already_given_no_ui(
             &root,
             &root.join(".env"),
             &openbot_env::MINTED[..],
@@ -5475,6 +5551,12 @@ async fn start_stack_inner<R: tauri::Runtime>(
             })?;
 
         setup_phase("env");
+        // An install token that may have been put in an address is replaced, once: a new one is
+        // minted below and the old one, in a window's or a browser's history, lets nobody in
+        // (`install_token::kept_for_start`).
+        if openbot_desktop_lib::install_token::kept_for_start(&root, &mut existing_secrets) {
+            log::info!("[install-token] this Start replaces the install token, which may have been put in an address");
+        }
         let mut settings = openbot_env::compose(
             &openbot_env::Intelligence {
                 api_url,
@@ -5545,6 +5627,10 @@ async fn start_stack_inner<R: tauri::Runtime>(
             );
         }
         let (settings, credentials) = persist_start_environment(&root, settings, &credential)?;
+        // The install token just stored has never been put in an address (`install_token::MARK`).
+        if let Err(error) = openbot_desktop_lib::install_token::mark_kept_out_of_addresses(&root) {
+            log::warn!("[install-token] could not note the install token is new; the next Start replaces it again: {error}");
+        }
         // The picked harness as the server reads it per run, from what was just written.
         stack::make_sign_in_folder(&root)?;
         openbot_desktop_lib::ai_connection::write_picked_harness_file(&root, &settings)?;
@@ -8099,6 +8185,12 @@ enum WindowPage {
     Other,
 }
 
+/// Whether a page gets the quit and zoom shortcut scripts: not one outside the app's own pages,
+/// and not the 1Password window, which may ask neither command (it has no capability).
+fn takes_shortcut_scripts(label: &str, page: WindowPage) -> bool {
+    page != WindowPage::Other && label != desktop_onepassword::PICKER
+}
+
 /// The main window's guard: from OpenBot's own pages, a site outside OpenBot opens in the person's
 /// default browser and the window stays where it is. The booking calendar a page embeds loads in
 /// its frame. See `outside_links`.
@@ -8260,6 +8352,9 @@ fn build_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Res
             building.elapsed().as_secs_f64()
         );
     }
+    // Before the window enters OpenBot: an entry address with the install token in it, which a
+    // Desktop from before the codes left in its history, goes (`install_token::forget_window_history`).
+    openbot_desktop_lib::install_token::forget_window_history(&window);
     // At the level kept from the last launch before anything paints (`zoom`).
     let _ = window.set_zoom(saved_zoom(app));
     fit_main_window_to_screen(app);
@@ -8962,6 +9057,37 @@ fn trust_owned_app<R: tauri::Runtime>(app: &tauri::AppHandle<R>, address: &str) 
     intelligence_bridge::allow(app, address);
 }
 
+/**
+Record `origin` as the OpenBot the window shows at its own origin, signed in there with OpenBot's
+own session cookie (`desktop_connected::show_window_at`), and grant its pages exactly what the
+relay's pages are granted (`allow_app_page`), before the window goes there. That exact origin and
+nothing else: the address metadata named it, and only as the address itself or a sibling of it
+(`connected::window`). Not the Intelligence row: there is no backend on this computer to ask.
+*/
+fn trust_window_origin<R: tauri::Runtime>(app: &tauri::AppHandle<R>, origin: &str) {
+    let Ok(url) = origin.parse::<tauri::Url>() else {
+        return;
+    };
+    if !matches!(url.scheme(), "https" | "http") {
+        return;
+    }
+    let origin = url.origin().ascii_serialization();
+    {
+        let shell = app.state::<Shell>();
+        let mut trusted = shell.owned_app_origins.lock().unwrap();
+        if !trusted.contains(&origin) {
+            trusted.push(origin);
+        }
+    }
+    let known = app
+        .state::<Shell>()
+        .app_page_grants_known
+        .load(std::sync::atomic::Ordering::SeqCst);
+    if known {
+        allow_app_page(app, &url);
+    }
+}
+
 /// Lets `trust_owned_app` grant OpenBot's page its permissions before the page loads. Only for an
 /// app built by `generate_context!`, which compiles them in.
 fn know_app_page_grants<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
@@ -9160,7 +9286,7 @@ mod app_page_tests {
         // Read as text, as the outside-links test does: the real webview cannot be built here.
         let main = include_str!("main.rs");
         assert!(main.contains(
-            "if cfg!(target_os = \"windows\") && page != WindowPage::Other {\n                let _ = window.eval(desktop_page::QUIT_SHORTCUT_PAGE);"
+            "if cfg!(target_os = \"windows\") && takes_shortcuts {\n                let _ = window.eval(desktop_page::QUIT_SHORTCUT_PAGE);"
         ));
         assert!(desktop_page::QUIT_SHORTCUT_PAGE.contains("\"plugin:openbot-desktop|quit\""));
     }
@@ -9289,7 +9415,7 @@ mod app_page_tests {
             "if let Some(step) = zoom::Step::of_menu(other) {\n                zoom_windows(app, step);"
         ));
         assert!(main.contains(
-            "if cfg!(any(target_os = \"windows\", target_os = \"macos\")) && page != WindowPage::Other {\n                let _ = window.eval(zoom::shortcut_page());"
+            "if cfg!(any(target_os = \"windows\", target_os = \"macos\")) && takes_shortcuts {\n                let _ = window.eval(zoom::shortcut_page());"
         ));
         assert_eq!(
             zoom::shortcut_page().starts_with("window.__openbotZoomMenu = true;"),
@@ -9799,7 +9925,10 @@ fn show_status_window(app: &tauri::AppHandle) {
         focus(&window, "the Status window");
         // Shown again, it reads everything afresh. On Windows the page is not told it is visible
         // again, and a window reopened from the tray showed what it read before it was closed.
-        status_changed(app);
+        // Already showing, it reads afresh too: the person asked.
+        if !status_window_shows(app, true) {
+            ask_status_window_to_read(app);
+        }
         return;
     }
     let Ok(mut url) = setup_destination(app) else {
@@ -9819,6 +9948,7 @@ fn show_status_window(app: &tauri::AppHandle) {
     match built {
         // At the level the main window has (`zoom`).
         Ok(window) => {
+            status_window_shows(app, true);
             let _ = window.set_zoom(saved_zoom(app));
             #[cfg(windows)]
             if let Ok(hwnd) = window.hwnd() {
@@ -9935,17 +10065,30 @@ impl DesktopStatus {
     }
 }
 
+/// The Status window's page and the setup page ask this. A Status window that is not on screen is
+/// answered from what is known, and nothing is started for it (`desktop_status::Ask::quiet`).
 #[tauri::command]
 async fn desktop_status<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
+    window: tauri::Window<R>,
     memory: Option<bool>,
+) -> Result<DesktopStatus, String> {
+    let hidden = window.label() == "status" && !window_shows(&window);
+    desktop_status_for(app, memory, hidden).await
+}
+
+/// [`desktop_status`] for a caller that is not a window of the shell's: OpenBot's own page.
+async fn desktop_status_for<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    memory: Option<bool>,
+    quiet: bool,
 ) -> Result<DesktopStatus, String> {
     let memory = memory.unwrap_or(true);
     // Connected to an OpenBot that runs elsewhere: the app's own facts, and no engine asked.
     if desktop_connected::is_connected(&app) {
         return Ok(desktop_connected::status(&app));
     }
-    tauri::async_runtime::spawn_blocking(move || read_desktop_status(&app, memory))
+    tauri::async_runtime::spawn_blocking(move || read_desktop_status_as(&app, memory, quiet))
         .await
         .map_err(|error| format!("the status could not be read: {error}"))
 }
@@ -9955,59 +10098,61 @@ async fn desktop_status<R: tauri::Runtime>(
 about two seconds to sample, which left the page blank that long. The page asks without it first, so
 its rows appear at once, and with it after, filling the figures in.
 */
+#[cfg(test)]
 fn read_desktop_status<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     memory: bool,
+) -> DesktopStatus {
+    read_desktop_status_as(app, memory, false)
+}
+
+/// [`read_desktop_status`], answered from what is known with nothing started when `quiet`. What
+/// the engine runs is learned between reads, not on each (`desktop_status::Reads`).
+fn read_desktop_status_as<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    memory: bool,
+    quiet: bool,
 ) -> DesktopStatus {
     let shell = app.state::<Shell>();
     let root = cleanup_root(&shell, &stack::default_root());
     let held = shell.root.lock().unwrap().is_some() && shell.containers.lock().unwrap().is_some();
     let stack_id =
         local_eval_state::read(&root, None).map(|state| state.stack_id().as_str().to_owned());
-    let found = engine::detect();
-    let running = found.engine.filter(|_| found.responding);
-    let (containers, intelligence_containers) = match running {
-        Some(running) => {
-            let mut stats = quiet::command(
-                engine::program(running).unwrap_or_else(|| PathBuf::from(running.binary())),
-            );
-            if memory {
-                stats.args([
-                    "stats",
-                    "--no-stream",
-                    "--format",
-                    "{{.Name}}\t{{.MemUsage}}",
-                ]);
-            } else {
-                // The same two columns, the second empty, so one parser reads both.
-                stats.args(["ps", "--format", "{{.Names}}\t"]);
-            }
-            if let Some(path) = engine::path_with_docker() {
-                stats.env("PATH", path);
-            }
-            let stats = stats
-                .output()
-                .ok()
-                .filter(|output| output.status.success())
-                .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
-                .unwrap_or_default();
-            // This installation's own, by their Compose project label, never by a name prefix
-            // another project can share. See `stack::running_containers_of`.
-            let owned = found
-                .address
-                .as_ref()
-                .map(|address| stack::running_containers_of(address, &root))
-                .unwrap_or_default();
-            desktop_status::containers(&stats, &owned, stack_id.as_deref())
-        }
-        None => (Vec::new(), Vec::new()),
-    };
     let ports = ports_for_shell(app).ok();
+    let held_address = held_engine(&shell, &root);
+    let mut calls = desktop_status::EngineReads {
+        root: &root,
+        ports: ports.as_ref().map(|ports| [ports.server, ports.app]),
+    };
+    let mut reads = shell
+        .status_reads
+        .reads
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let seen = reads.read(
+        &mut calls,
+        std::time::Instant::now(),
+        desktop_status::Ask {
+            memory,
+            held: held_address.as_ref(),
+            quiet,
+        },
+    );
+    // This installation's own, by their Compose project label, never by a name prefix another
+    // project can share. See `stack::running_containers_of`.
+    let (containers, intelligence_containers) =
+        desktop_status::containers(&seen.listing, &seen.owned, stack_id.as_deref());
     // Whether this installation's OpenBot answers, shown in the window or not: one behind this app
-    // that waits for Start to upgrade it is still running.
+    // that waits for Start to upgrade it is still running. Its server publishing the ports is
+    // asked of the engine only once it answers on them, and kept while nothing changes.
     let answering = ports.as_ref().is_some_and(|ports| {
-        app_url_published_by(held_engine(&shell, &root).as_ref(), &root, ports).is_some()
+        !upgrade::interrupted(&root)
+            && already_running_on(&root, ports.server, |_, _| {
+                Ok(reads.publishes(&mut calls, quiet))
+            })
+            && stack::app_url(ports.app).is_some()
     });
+    drop(reads);
     DesktopStatus {
         openbot_running: held || answering,
         openbot_held: held,
@@ -10015,7 +10160,7 @@ fn read_desktop_status<R: tauri::Runtime>(
         containers,
         intelligence_stack: stack_id,
         intelligence_containers,
-        engine: running.map(|engine| engine.binary()),
+        engine: seen.address.map(|address| address.engine.binary()),
         root: root.display().to_string(),
         app_port: ports.map(|ports| ports.app),
         version: desktop_version(app),
@@ -10032,16 +10177,60 @@ fn read_desktop_status<R: tauri::Runtime>(
 }
 
 /// Said to the Status window when it should read everything afresh: a start, a stop or an update
-/// finished, or the window was shown again.
+/// finished, or the window was asked for while it showed.
 const STATUS_REFRESH_EVENT: &str = "status:refresh";
+
+/// Said to the Status window's page when the window comes on screen (`true`) and when it leaves it,
+/// closed to the tray or minimized (`false`). It reads only while it shows. On Windows the page is
+/// not told by the webview itself (Page Visibility) that a window shown again is visible.
+const STATUS_SHOWN_EVENT: &str = "status:shown";
 
 /**
 A start, a stop or an update has finished: the Status window, if there is one, reads everything
 again. Its services' readiness is the CLI's, which it asks only when told, since the main window's
 own CLI calls take the same lock. Seen on a Mac and on Windows: after the App row's Start brought
 everything up, the services row still said Stopped, with Start, until Refresh.
+
+What the engine runs changed, so what the status reads know of it is learned again.
 */
 fn status_changed<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    if let Some(shell) = app.try_state::<Shell>() {
+        shell
+            .status_reads
+            .reads
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .changed();
+    }
+    ask_status_window_to_read(app);
+}
+
+/// Whether a window is on screen: shown and not minimized.
+fn window_shows<R: tauri::Runtime>(window: &tauri::Window<R>) -> bool {
+    window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false)
+}
+
+/**
+The Status window came on screen (`shows`) or left it: its page is told, when that is news to it, so
+it reads at once and every so often while it shows and never while it does not. True when it was
+told. Called where the shell shows and hides it, and on the window's own focus and size changes,
+which are how a minimize and a restore arrive.
+*/
+fn status_window_shows<R: tauri::Runtime>(app: &tauri::AppHandle<R>, shows: bool) -> bool {
+    let Some(news) = app
+        .try_state::<Shell>()
+        .and_then(|shell| shell.status_reads.told(shows))
+    else {
+        return false;
+    };
+    if let Err(error) = app.emit_to("status", STATUS_SHOWN_EVENT, news) {
+        log::warn!("[status] could not tell the Status window it is shown or hidden: {error}");
+    }
+    true
+}
+
+/// The Status window, if there is one, reads everything again.
+fn ask_status_window_to_read<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if app.get_webview_window("status").is_some() {
         if let Err(error) = app.emit_to("status", STATUS_REFRESH_EVENT, ()) {
             log::warn!("[status] could not ask the Status window to read again: {error}");
@@ -10713,10 +10902,15 @@ fn owned_app_entry(
     address: &engine::Address,
     page: &tauri::Url,
 ) -> tauri::Url {
-    openbot_desktop_lib::install_token::entry(
+    let entered = openbot_desktop_lib::install_token::entry(
         page,
         install_token_for(shell, root, address).as_deref(),
-    )
+    );
+    // A server from before the codes is entered with the token itself: the next Start replaces it.
+    if openbot_desktop_lib::install_token::carries_token(&entered) {
+        openbot_desktop_lib::install_token::note_put_in_address(root);
+    }
+    entered
 }
 
 /**
@@ -10734,16 +10928,6 @@ const FROM_SETUP: &str = "from-setup";
 fn opened_by_setup(mut page: tauri::Url) -> tauri::Url {
     page.set_fragment(Some(FROM_SETUP));
     page
-}
-
-/// [`owned_app_url`] without a window: the Recorder's native host is a process of its own, started
-/// by the browser, so it holds no engine and asks whichever one answers.
-fn app_url_published_by(
-    owned: Option<&engine::Address>,
-    root: &Path,
-    ports: &openbot_env::Ports,
-) -> Option<String> {
-    app_published_by(owned, root, ports).map(|(url, _)| url)
 }
 
 /// The app's address, with the engine whose `server` container publishes it and the API.
@@ -10898,11 +11082,14 @@ fn recorder_host_environment() -> recorder_host::HostEnvironment {
                     .ok()
                     .filter(|token| !token.is_empty())
             }),
+            // The test's own OpenBot is not one Start mints for.
+            token_put_in_address: Box::new(|| {}),
         };
     }
     let installed = root.is_some();
     let ping_root = root.clone();
     let token_root = root.clone();
+    let mark_root = root.clone();
     // The engine whose `server` container `app_url` proved publishes the app, which the install's
     // token is then read from: the host is a process of its own and holds no engine.
     let publisher: std::sync::Arc<Mutex<Option<engine::Address>>> = Default::default();
@@ -10930,6 +11117,11 @@ fn recorder_host_environment() -> recorder_host::HostEnvironment {
                 eprintln!("[recorder-host] could not read the install's token: {error}");
                 None
             })
+        }),
+        token_put_in_address: Box::new(move || {
+            if let Some(root) = mark_root.as_deref() {
+                openbot_desktop_lib::install_token::note_put_in_address(root);
+            }
         }),
     }
 }
@@ -11276,10 +11468,9 @@ async fn begin_model_oauth(
     .map_err(|e| e.to_string())?
 }
 
-/// Nothing for a provider whose session stays in the native credential file; the minted API key
-/// for one whose sign-in produces a key (Unbiased), which the window carries on as a typed one.
+/// Finish xAI sign-in and keep the session in the native credential file.
 #[tauri::command]
-async fn finish_model_oauth(attempt_id: String) -> Result<Option<String>, String> {
+async fn finish_model_oauth(attempt_id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         openbot_desktop_lib::provider_oauth::finish(&attempt_id)
     })
@@ -11935,19 +12126,23 @@ async fn local_eval_terms(
     attempt: String,
 ) -> Result<local_eval::Terms, local_eval::Failure> {
     let root = selected_root_or_default(&app);
+    let measuring = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let asked = std::time::Instant::now();
         // The CLI checks its engine before it answers. See `know_cli_engine`.
         know_cli_engine(&root);
-        // An engine too small for local setup is said here, before Start fails on it.
-        let terms =
-            account_terms(
-                own_machine_on_its_way(&root),
-                || match local_eval::engine_size_terms() {
-                    Some(too_small) => Ok(too_small),
-                    None => local_eval::terms_installed(&attempt),
-                },
-            );
+        // An engine too small for local setup is said here, before Start fails on it. What was
+        // measured of it, too small or not, goes in usage data.
+        let terms = account_terms(own_machine_on_its_way(&root), || {
+            let measured = local_eval::engine_size_terms_measured();
+            if let Some((measure, _)) = &measured {
+                desktop_telemetry::engine_measured(&measuring, measure);
+            }
+            match measured.and_then(|(_, terms)| terms) {
+                Some(too_small) => Ok(too_small),
+                None => local_eval::terms_installed(&attempt),
+            }
+        });
         // What the step waits on, said in the log when it changes. See `AccountWait`.
         let step = RUNNING_LOGGED
             .lock()
@@ -12913,6 +13108,10 @@ fn publish_connection_failure<R: tauri::Runtime>(
 /// up. Longer than the server takes to come back after its restart policy restarts it.
 const SERVER_GONE_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// How long the watcher waits before its first ask, and between looks while setup is shown for a
+/// refused connection (it asks nothing then). Its asks are paced by `desktop_connection::Watch`.
+const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
+
 /**
 Watch a running OpenBot for a connection it reports refused, and send the window back to setup to
 refresh it.
@@ -12937,6 +13136,8 @@ fn watch_connections<R: tauri::Runtime>(
         }) else {
             return;
         };
+        // Each ask held by the server until there is news (`long_poll`), so about two a minute.
+        let mut watch = desktop_connection::Watch::new(client, server_port, token);
         let mut notice_sent = false;
         let mut poll_failed = false;
         // Since when the server has not answered, and whether setup has been shown for it.
@@ -12944,9 +13145,13 @@ fn watch_connections<R: tauri::Runtime>(
         let mut setup_shown = false;
         // Whether the log has said, for this silence, that the server is up and left to finish.
         let mut busy_said = false;
+        // How long until the next ask: none after a held answer, longer after an empty one at
+        // once or a failure, and no shorter than a server over its limit said.
+        let mut next_ask_after = WATCH_EVERY;
 
         loop {
-            std::thread::sleep(std::time::Duration::from_secs(2));
+            std::thread::sleep(next_ask_after);
+            next_ask_after = WATCH_EVERY;
             let shell = app.state::<Shell>();
             // Not this run's any more, or no run at all.
             if shell.generation.load(std::sync::atomic::Ordering::SeqCst) != generation
@@ -12961,8 +13166,10 @@ fn watch_connections<R: tauri::Runtime>(
             if notice_sent {
                 continue;
             }
-            let polled = desktop_connection::poll(&client, server_port, &token);
-            if polled.is_ok() {
+            let (polled, wait) = watch.ask();
+            next_ask_after = wait;
+            // A 429 is the server answering, over its limit: not a silence.
+            if !matches!(polled, Err(desktop_connection::PollFailure::Failed(_))) {
                 if busy_said {
                     log::info!("[watch] OpenBot is answering again");
                 }
@@ -12981,14 +13188,31 @@ fn watch_connections<R: tauri::Runtime>(
                     }
                 }
                 Ok(None) => {}
+                // Asked again only after the wait it gave (`next_ask_after`, from the watch).
+                Err(desktop_connection::PollFailure::Busy(wait)) => {
+                    log::info!(
+                        "[watch] OpenBot is over its limit; asking again in {}s",
+                        wait.as_secs()
+                    );
+                }
                 Err(error) => {
                     if !poll_failed {
                         log::warn!("[watch] {error}");
                     }
                     poll_failed = true;
                     let since = *unanswered_since.get_or_insert_with(std::time::Instant::now);
-                    if setup_shown || since.elapsed() < SERVER_GONE_AFTER {
+                    if setup_shown {
                         continue;
+                    }
+                    if let Some(left) = SERVER_GONE_AFTER.checked_sub(since.elapsed()) {
+                        // Asked again as the silence reaches `SERVER_GONE_AFTER`, not a backoff
+                        // later: on Windows an ask to a port nobody listens on takes about 2 s to
+                        // fail, and with the backoff on top the window went to setup only after
+                        // about 19 s.
+                        if !left.is_zero() {
+                            next_ask_after = next_ask_after.min(left);
+                            continue;
+                        }
                     }
                     match show_setup_when_stopped(&app, &root, generation) {
                         Ok(Unanswered::Stopped) => setup_shown = true,
@@ -13717,7 +13941,7 @@ pub(crate) async fn cancel_plan_sign_in_now(
     }
 }
 
-/// Start an xAI or Unbiased AI sign-in, sending the browser to it. Google's is refused.
+/// Start an xAI sign-in, sending the browser to it.
 pub(crate) async fn begin_provider_sign_in_now(
     app: tauri::AppHandle,
     provider: String,
@@ -13729,12 +13953,16 @@ pub(crate) async fn begin_provider_sign_in_now(
 }
 
 /// Run the plan's engine the connection needs, alone. See `ai_connection::prepare`.
+///
+/// A failure keeps both registers: `said` for the person and `detail` for whoever is debugging.
+/// The page draws them together (`InlineFailure`); collapsing to `said` alone left the setup
+/// sentence promising "details below" with nothing under it.
 pub(crate) async fn prepare_ai_connection_now(
     app: tauri::AppHandle,
     provider: String,
     login: String,
-) -> Result<(), String> {
-    let (root, address) = running_installation(&app)?;
+) -> Result<(), Problem> {
+    let (root, address) = running_installation(&app).map_err(Problem::plain)?;
     tauri::async_runtime::spawn_blocking(move || {
         // Not while a Start or a Stop is under way: they own the whole stack.
         let shell = app.state::<Shell>();
@@ -13748,10 +13976,10 @@ pub(crate) async fn prepare_ai_connection_now(
                 problem.detail.as_deref().unwrap_or(&problem.said)
             );
         }
-        prepared.map_err(|problem| problem.said)
+        prepared
     })
     .await
-    .map_err(|error| error.to_string())?
+    .map_err(|error| Problem::plain(error.to_string()))?
 }
 
 /// Settle on the connection now in use. See `ai_connection::settle`.
@@ -13877,6 +14105,10 @@ fn chose(app: &tauri::AppHandle, item: &str) {
         // connected to (`gather_connected_troubleshooting_logs`).
         "logs" => save_troubleshooting_logs_from_menu(app.clone()),
         app_update::MENU_ID => check_for_updates_from_menu(app.clone()),
+        // Only here, the person's own choice, lifts a pause on 1Password fills: no page command
+        // can. Chosen from a stale menu after the pause ended, it lifts nothing, and only rebuilds
+        // the menus without the item.
+        desktop_onepassword::RESUME_FILLS => resume_onepassword_fills(app),
         // Exit rather than hide: quitting is a decision to stop, and the exit handler is what stops
         // the processes with it.
         "quit" => {
@@ -13891,6 +14123,18 @@ fn chose(app: &tauri::AppHandle, item: &str) {
             }
         }
     }
+}
+
+/// Allow 1Password Fills Again, chosen from a menu: lift the pause on the gate the page's fills
+/// enter, and rebuild the menus without the item. Its own function, over any runtime, so a test can
+/// run what `chose` runs: `chose` itself takes the app's own runtime.
+fn resume_onepassword_fills<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    // Nothing of 1Password is offered while fills are turned off, so a stale menu lifts nothing.
+    if !desktop_onepassword::enabled(app) {
+        return;
+    }
+    desktop_onepassword::gate(app).resume();
+    desktop_onepassword::menu_refresh(app).now();
 }
 
 /// Whether Get Troubleshooting Logs… chosen from a menu is still gathering. See
@@ -14192,10 +14436,15 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
         )
         .map(MenuEntry::Plain)
     };
+    // Allow 1Password Fills Again, from `desktop_onepassword::fill_menu_entry`.
+    let resume_fills = |(id, label): (&str, &str)| {
+        MenuItem::with_id(app, id, label, true, None::<&str>).map(MenuEntry::Plain)
+    };
 
     /*
      * The menu bar's menu, laid out as Mac menu bar apps have theirs: what is running, with a
-     * status dot, then the things to do, each with an icon, then About, then Quit.
+     * status dot, then the things to do, each with an icon, then About and the app's own items
+     * (Check for Updates…, Allow 1Password Fills Again), then Quit.
      *
      * No line carries the app's name. The icon it opens from already says whose menu it is, the
      * name is a brand that builds change (OpenBot, Soar, a company's own), and a verb in front of
@@ -14204,6 +14453,8 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
      */
     let tray_entries = || -> tauri::Result<Vec<MenuEntry<R>>> {
         let icon = |name: &str| menu_icon(name, dark);
+        // Only while 1Password fills are paused, in both branches below.
+        let resume = desktop_onepassword::resume_menu_entry(app);
         if connected {
             let mut entries = vec![
                 MenuEntry::Icon(IconMenuItem::with_id(
@@ -14244,6 +14495,7 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
             ];
             // The app itself still updates.
             entries.extend(updates.then(check_for_updates).transpose()?);
+            entries.extend(resume.map(resume_fills).transpose()?);
             entries.push(MenuEntry::Native(PredefinedMenuItem::separator(app)?));
             entries.push(MenuEntry::Icon(IconMenuItem::with_id(
                 app,
@@ -14302,6 +14554,7 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
         if updates {
             entries.push(check_for_updates()?);
         }
+        entries.extend(resume.map(resume_fills).transpose()?);
         entries.push(MenuEntry::Native(PredefinedMenuItem::separator(app)?));
         entries.push(MenuEntry::Icon(IconMenuItem::with_id(
             app,
@@ -14336,6 +14589,12 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
             true,
             None::<&str>,
         )?));
+        // Only while 1Password fills are paused, connected or not.
+        entries.extend(
+            desktop_onepassword::resume_menu_entry(app)
+                .map(resume_fills)
+                .transpose()?,
+        );
         if connected {
             entries.push(MenuEntry::Plain(MenuItem::with_id(
                 app,
@@ -15002,6 +15261,11 @@ fn main() {
             open_log_folder,
             troubleshooting_logs,
             save_troubleshooting_logs,
+            // The 1Password picker window's own. See `desktop_onepassword`.
+            desktop_onepassword::onepassword_session,
+            desktop_onepassword::onepassword_begin_answer,
+            desktop_onepassword::onepassword_pick_answer,
+            desktop_onepassword::onepassword_forget,
             // The app connected to an OpenBot that runs elsewhere. See `desktop_connected`.
             desktop_connected::connection,
             desktop_connected::check_openbot_address,
@@ -15032,6 +15296,13 @@ fn main() {
             // A new page in the main window is not taking progress until it sends a heartbeat. The
             // setup page has to send one, or it is reloaded once (`desktop_stall`).
             if window.label() == "main" {
+                // A load on the window's own origin that never shows a page is never left on the
+                // webview's error page (`desktop_connected::watch_window_load`).
+                desktop_connected::watch_window_load(
+                    window.app_handle(),
+                    payload.url(),
+                    payload.event() == tauri::webview::PageLoadEvent::Finished,
+                );
                 match payload.event() {
                     tauri::webview::PageLoadEvent::Started => {
                         desktop_stall::page_loaded(window, page == WindowPage::Setup);
@@ -15084,13 +15355,14 @@ fn main() {
                 // What View → Reload would lose, and the reload (`desktop_reload`).
                 let _ = window.eval(desktop_reload::PAGE);
             }
+            let takes_shortcuts = takes_shortcut_scripts(window.label(), page);
             // Ctrl+Q quits, as the tray says. Windows only: no menu there carries the shortcut.
-            if cfg!(target_os = "windows") && page != WindowPage::Other {
+            if cfg!(target_os = "windows") && takes_shortcuts {
                 let _ = window.eval(desktop_page::QUIT_SHORTCUT_PAGE);
             }
             // A browser's zoom keys: all of them on Windows, and on macOS the one the View menu
             // never receives, Command and +.
-            if cfg!(any(target_os = "windows", target_os = "macos")) && page != WindowPage::Other {
+            if cfg!(any(target_os = "windows", target_os = "macos")) && takes_shortcuts {
                 let _ = window.eval(zoom::shortcut_page());
             }
             if matches!(page, WindowPage::OwnedApp | WindowPage::LocalApp)
@@ -15115,6 +15387,15 @@ fn main() {
             tauri::WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = window.hide();
+                if window.label() == "status" {
+                    status_window_shows(window.app_handle(), false);
+                }
+            }
+            // A minimize and a restore arrive as these. The Status window reads only on screen.
+            tauri::WindowEvent::Focused(_) | tauri::WindowEvent::Resized(_)
+                if window.label() == "status" =>
+            {
+                status_window_shows(window.app_handle(), window_shows(window));
             }
             // The setup screens follow the system's light and dark, and so does their title bar.
             tauri::WindowEvent::ThemeChanged(_) => {
@@ -15138,6 +15419,7 @@ fn main() {
         .setup(move |app| {
             build_main_window(app.handle())?;
             log_launch(app.handle(), local_offset);
+            desktop_onepassword::start(app.handle());
             // The window is built visible, so this is its first show: a launch the installer
             // started comes forward now, while Starting OpenBot is what it shows.
             forward_at_first_show(from_installer, |why| bring_to_front(app.handle(), why));
@@ -15251,6 +15533,13 @@ fn main() {
             macos_quit::install(app.handle());
             if let Some(address) = desktop_test_app_url() {
                 show_test_app(app.handle(), &address);
+            }
+            #[cfg(debug_assertions)]
+            if let Some(address) = std::env::var("OPENBOT_DESKTOP_TEST_CONNECT")
+                .ok()
+                .filter(|address| !address.is_empty())
+            {
+                desktop_connected::connect_at_launch_for_test(app.handle(), address);
             }
             Ok(())
         })
@@ -15603,6 +15892,43 @@ mod check_for_updates_tests {
         ] {
             assert!(main.contains(asked), "{asked}");
         }
+    }
+
+    /// The install token a Desktop from before the codes put in its window's address: the window's
+    /// history is cleared as the window is built, before it enters OpenBot; Start replaces a token
+    /// that may have been in an address before it composes the server's settings, and notes the new
+    /// one only once it is stored; and every entry that puts the token in an address says so. The
+    /// rules themselves are tested in `install_token` and `env`.
+    #[test]
+    fn a_token_from_an_address_is_cleared_from_history_and_replaced_at_start() {
+        let main = include_str!("main.rs");
+        let built = &main[main.find("\nfn build_main_window<").unwrap()..];
+        let built = &built[..built.find("\n}\n").unwrap()];
+        let cleared = built
+            .find("install_token::forget_window_history(&window);")
+            .expect("the window's history is cleared as it is built");
+        assert!(cleared > built.find(".build()?;").unwrap());
+
+        let start = &main[main.find("setup_phase(\"env\");").unwrap()..];
+        let replaced = start
+            .find("install_token::kept_for_start(&root, &mut existing_secrets)")
+            .expect("Start replaces a token that may have been in an address");
+        let composed = start.find("openbot_env::compose(").unwrap();
+        let stored = start
+            .find("persist_start_environment(&root, settings, &credential)?;")
+            .unwrap();
+        let marked = start
+            .find("install_token::mark_kept_out_of_addresses(&root)")
+            .expect("the new token is marked once stored");
+        assert!(replaced < composed && composed < stored && stored < marked);
+
+        let entry = &main[main.find("\nfn owned_app_entry(").unwrap()..];
+        let entry = &entry[..entry.find("\n}\n").unwrap()];
+        assert!(entry.contains("install_token::carries_token(&entered)"));
+        assert!(entry.contains("install_token::note_put_in_address(root)"));
+        let host = &main[main.find("\nfn recorder_host_environment(").unwrap()..];
+        let host = &host[..host.find("\n}\n").unwrap()];
+        assert!(host.contains("install_token::note_put_in_address(root)"));
     }
 }
 
@@ -16345,6 +16671,7 @@ mod tests {
     include!("logging_file_tests.rs");
     include!("connected_ipc_tests.rs");
     include!("security_floor_ipc_tests.rs");
+    include!("onepassword_ipc_tests.rs");
 
     // The release half (it starts the install thread) is the app's own launch; a test runs a debug build.
     #[cfg(debug_assertions)]
@@ -17081,7 +17408,8 @@ mod tests {
         let home = "http://127.0.0.1:3010/";
         window.navigate(home.parse().unwrap()).unwrap();
 
-        // The server answers "nothing refused" to the watcher's first few asks, then goes away.
+        // The server answers "nothing refused" to the watcher's first few asks, each held a while
+        // as a server that knows the long poll holds it (`long_poll`), then goes away.
         let answered = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let server = {
             let answered = answered.clone();
@@ -17096,7 +17424,8 @@ mod tests {
                             break;
                         }
                     }
-                    write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnull").unwrap();
+                    std::thread::sleep(std::time::Duration::from_millis(1_100));
+                    write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nOpenBot-Long-Poll: 25\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnull").unwrap();
                     answered.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 }
             })
@@ -19682,8 +20011,8 @@ mod tests {
                             _ => back_end_report(Outcome::Completed, statuses.next().unwrap()),
                         })
                     },
-                    &mut || pauses += 1,
-                    BACK_END_AGAIN_POLLS,
+                    &mut |_| pauses += 1,
+                    BACK_END_AGAIN_FOR,
                 )
             },
         );
@@ -19722,14 +20051,47 @@ mod tests {
                     _ => back_end_report(Outcome::Completed, Readiness::Starting),
                 })
             },
-            &mut || {},
-            3,
+            &mut |_| {},
+            std::time::Duration::from_secs(9),
         )
         .unwrap_err();
         assert_eq!(
             error.said,
             "OpenBot couldn't start again after reconnecting to the internet. Try Start again."
         );
+    }
+
+    /// A back end that stays starting after the machine restarted was asked every 3 s for five
+    /// minutes, a hundred starts of the bundled CLI. The asks now spread out from 3 s to 15-30 s,
+    /// over the same five minutes.
+    #[test]
+    fn a_back_end_that_stays_starting_is_asked_a_few_times_over_five_minutes() {
+        use local_eval::{Action, Outcome, Readiness};
+        let mut statuses = 0;
+        let mut waits = Vec::new();
+        let result = back_end_started_again(
+            |action| {
+                if action == Action::Status {
+                    statuses += 1;
+                }
+                Ok(back_end_report(Outcome::Completed, Readiness::Starting))
+            },
+            &mut |wait| waits.push(wait),
+            BACK_END_AGAIN_FOR,
+        );
+        assert!(result.is_err());
+        assert!(statuses <= 25, "{statuses} CLI starts in five minutes");
+        let waited: std::time::Duration = waits.iter().sum();
+        assert!(
+            waited >= BACK_END_AGAIN_FOR && waited < BACK_END_AGAIN_FOR + BACK_END_AGAIN_CAP,
+            "waited {waited:?}"
+        );
+        assert!(waits[0] <= BACK_END_AGAIN_FIRST);
+        assert!(waits
+            .iter()
+            .rev()
+            .take(5)
+            .all(|wait| *wait >= BACK_END_AGAIN_CAP / 2));
     }
 
     /// Box I: OpenBot's machine made again, the backend's cluster gone with the old one, and every
@@ -21609,6 +21971,7 @@ mod tests {
                 mode: choice::Mode::Connected,
                 address: Some("https://api.open.bot".into()),
                 organization_id: Some("org_mine".into()),
+                window: None,
             },
         )
         .unwrap();
@@ -21641,6 +22004,30 @@ mod tests {
         );
         assert!(!said(&app).contains("sam@example.com"));
 
+        // OpenBot Cloud's staging copy: said to be staging, with its account.
+        choice::write(
+            &config,
+            &choice::Choice {
+                mode: choice::Mode::Connected,
+                address: Some("https://api-staging.open.bot".into()),
+                organization_id: Some("org_mine".into()),
+                window: None,
+            },
+        )
+        .unwrap();
+        let app = launched_at(&root, &config, "1.2.0");
+        desktop_connected::remember_account(
+            app.handle(),
+            "https://api-staging.open.bot",
+            "sam@copilotkit.ai",
+        );
+        let credits = said(&app);
+        assert!(
+            credits
+                .starts_with("OpenBot Cloud (staging)\nSigned in as sam@copilotkit.ai\n\nBuilt "),
+            "{credits}"
+        );
+
         // Back on this computer: OpenBot (Self-Contained) again.
         choice::write(
             &config,
@@ -21648,6 +22035,7 @@ mod tests {
                 mode: choice::Mode::Local,
                 address: Some("https://api.open.bot".into()),
                 organization_id: None,
+                window: None,
             },
         )
         .unwrap();
@@ -27833,7 +28221,9 @@ fn serve(listener: TcpListener) {
 // What the server answers the desktop's folder access and connection watcher: only with the host
 // token it was started with (`server-host-token`), and each request recorded as one or the other.
 fn desktop_answer(request: &str) -> Option<(&'static str, String)> {
-    let path = request.split_whitespace().nth(1)?;
+    // Without the query: the desktop asks these two to hold the ask (`long_poll`), and this server,
+    // like one older than that, answers at once.
+    let path = request.split_whitespace().nth(1)?.split('?').next()?;
     // Which app asked for what, as the OpenBot-Client header named it.
     let named = request.lines().filter_map(|line| line.split_once(':')).find_map(|(name, value)| {
         name.eq_ignore_ascii_case("openbot-client").then(|| value.trim().to_owned())
@@ -28694,15 +29084,38 @@ fn main() {
     /// without it, so the page knows to fade up from the ground setup faded out to.
     #[test]
     fn the_address_setup_opens_openbot_at_carries_the_mark_through_the_entry_address() {
-        let page: tauri::Url = "http://127.0.0.1:3010/".parse().unwrap();
+        use std::io::{BufRead, BufReader, Write};
+        // The owned OpenBot's server, which hands the window a one-use code to enter with.
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let origin = format!("http://{}/", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap() > 0 && line != "\r\n" {
+                line.clear();
+            }
+            let body = r#"{"code":"c1","expiresAt":"2026-12-01T12:01:00.000Z"}"#;
+            write!(
+                stream,
+                "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+        let page: tauri::Url = origin.parse().unwrap();
         let marked = opened_by_setup(page.clone());
-        assert_eq!(marked.as_str(), "http://127.0.0.1:3010/#from-setup");
+        assert_eq!(marked.as_str(), format!("{origin}#from-setup"));
         assert_eq!(page.fragment(), None);
         let entered = openbot_desktop_lib::install_token::entry(&marked, Some("t"));
+        server.join().unwrap();
         assert_eq!(entered.fragment(), None);
         assert!(entered
             .query_pairs()
             .any(|(key, value)| key == "to" && value == "/#from-setup"));
+        assert!(entered
+            .query_pairs()
+            .any(|(key, value)| key == "code" && value == "c1"));
     }
 
     #[test]
@@ -28837,6 +29250,7 @@ fn main() {
                 mode: choice::Mode::Connected,
                 address: Some("https://cloud.openbot.example".into()),
                 organization_id: None,
+                window: None,
             },
         )
         .unwrap();

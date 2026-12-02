@@ -24,7 +24,8 @@ from langchain.chat_models import init_chat_model
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import START, MessagesState, StateGraph
 
-from . import chatgpt_models
+from . import chatgpt_images, chatgpt_models, progress_updates, prompt_cache
+from .thought_signatures import SignedChatOpenAI, is_gemini, signed
 from .tool_runtime import (
     ToolAwareAgent,
     billing_refusal,
@@ -146,7 +147,9 @@ def _provider_kwargs(provider: str, model: str, effort: str):
     are not supported for gpt-5.6-terra in /v1/chat/completions." The built-in Bots decide the
     same way (`chooseOpenAIApi` on the server). An operator who set `COPILOTKIT_OPENAI_API=chat`
     has decided, as there.
-    - Anthropic: `output_config.effort`, through langchain-anthropic's `effort`.
+    - Anthropic: `output_config.effort`, through langchain-anthropic's `effort`. And on a model that
+      writes progress updates, `thinking: {"type": "adaptive", "display": "updates"}` with its beta
+      header (progress_updates.py).
     - Google: `thinkingConfig.thinkingLevel`, through langchain-google-genai's `thinking_level`.
     """
     if provider == "openai":
@@ -157,8 +160,13 @@ def _provider_kwargs(provider: str, model: str, effort: str):
                 **({"reasoning": {"effort": effort}} if effort else {}),
             }
         return {"reasoning_effort": effort} if effort else {}
-    if provider == "anthropic" and effort in ANTHROPIC_EFFORTS:
-        return {"effort": effort}
+    if provider == "anthropic":
+        # A model that writes progress updates is asked for them (progress_updates.py), beside the
+        # run's effort.
+        return {
+            **({"effort": effort} if effort in ANTHROPIC_EFFORTS else {}),
+            **progress_updates.anthropic_kwargs(model),
+        }
     if provider == "google_genai" and effort in GOOGLE_EFFORTS:
         return {"thinking_level": effort}
     return {}
@@ -257,19 +265,25 @@ def _model(plan_models=None):
     model = run.model or settings.model
     prefix, separator, named = model.partition(":")
     if separator and prefix in MODEL_PROVIDERS:
-        return init_chat_model(
-            model,
-            **_google_genai_kwargs(prefix),
-            **_provider_kwargs(prefix, named, run.effort),
-            **_retries(run),
-        )
-    return init_chat_model(
+        provider, model = prefix, named
+    return _chat_model(
         model,
-        model_provider=provider,
+        provider,
         **_google_genai_kwargs(provider),
         **_provider_kwargs(provider, model, run.effort),
         **_retries(run),
     )
+
+
+def _chat_model(model: str, provider: str, **kwargs):
+    """`init_chat_model`, except that OpenAI-compatible models keep Gemini's thought signatures.
+
+    `init_chat_model` makes an `openai` model as `ChatOpenAI(model=..., **kwargs)`; this makes the
+    same, as `SignedChatOpenAI`, which differs only for a Gemini model (thought_signatures.py).
+    """
+    if provider == "openai":
+        return SignedChatOpenAI(model=model, **kwargs)
+    return init_chat_model(model, model_provider=provider, **kwargs)
 
 
 async def _plan_model():
@@ -329,12 +343,53 @@ async def answer(state: MessagesState):
     from openai import AuthenticationError, PermissionDeniedError
     from langchain_openai.chatgpt_oauth import _ChatGPTOAuthRefreshError
 
+    # Here rather than at the top, like the imports above: it needs langchain-core, and this
+    # module is also imported to read a deployment's provider configuration without it.
+    from . import progress_reminder
+
     try:
         model = await _plan_model()
+        if progress_updates.asks_for_updates(model):
+            current_tools().progress.asked = True
+        # Read from the graph's own thread: where a silent stretch ends, the model is reminded to
+        # say a line (progress_reminder.py).
+        places = progress_reminder.reminder_places(
+            state["messages"], current_tools().progress.asked
+        )
+        form = progress_reminder.reminder_form(model)
         messages = model_messages(state["messages"])
+        if is_gemini(model):
+            # Only Gemini can read one: no other provider is sent a call's sealed value.
+            messages = signed(messages, current_tools().signatures)
         if _wants_system_turns_first(model):
             messages = _system_turns_first(messages)
-        return {"messages": [await bind_tools(model).ainvoke(messages)]}
+        # Put in after the system turns are moved up, so a reminder stays where it was put.
+        if form == progress_reminder.SYSTEM and places:
+            model = progress_reminder.in_place(model)
+        for _ in range(3):
+            # On Claude, the tools, the instructions and the conversation so far are marked for
+            # Anthropic's prompt cache, so each step reads what the step before it wrote.
+            cache = prompt_cache.caches_prompt(model)
+            asked = prompt_cache.with_cached_instructions(messages) if cache else messages
+            try:
+                sent = progress_reminder.with_reminders(asked, places, form)
+                return {"messages": [await bind_tools(model, cache).ainvoke(sent)]}
+            except Exception as error:
+                # A proxy that takes no cache mark: asked again unmarked, for good.
+                if cache and prompt_cache.refuses_prompt_cache(error):
+                    prompt_cache.stop_prompt_cache(model)
+                    continue
+                # A proxy that takes no system message mid-thread: reminded in the person's turn.
+                if (
+                    form == progress_reminder.SYSTEM
+                    and places
+                    and progress_reminder.refuses_system_reminder(error)
+                ):
+                    progress_reminder.stop_system_reminders(model)
+                    form = progress_reminder.TURN
+                    continue
+                raise
+        raise RuntimeError("The model refused every way this Bot knows to ask it.")
     except (AuthenticationError, PermissionDeniedError, _ChatGPTOAuthRefreshError) as error:
         # Typed provider boundary only. A callback or harness 401 is a different credential. A
         # 403 for an account out of credit (xAI answers so) is not a sign-in problem at all.
@@ -408,6 +463,73 @@ async def plan_models():
             {"error": "The ChatGPT plan's model list could not be read."}, status_code=502
         )
     return {"object": "list", "data": [model.as_entry() for model in models]}
+
+
+def _plan_token_provider():
+    """The signed-in plan's token store and None, or None and a JSONResponse saying why not."""
+    store = (os.environ.get("CHATGPT_AUTH_FILE") or "").strip()
+    if not store:
+        return None, JSONResponse(
+            {"error": "This Bot is not signed in to a ChatGPT plan."}, status_code=404
+        )
+    from .chatgpt_store import ChatGptTokenStore
+
+    try:
+        return ChatGptTokenStore(path=_chatgpt_auth_file(store)), None
+    except OSError:
+        return None, JSONResponse(
+            {"error": "This Bot's ChatGPT sign-in could not be read."}, status_code=502
+        )
+
+
+@app.get("/images")
+async def plan_images():
+    """The image model the signed-in ChatGPT plan makes pictures with, for the server's catalog.
+
+    `{"object": "list", "data": [{"id", "label", "vendor", "edits"}]}`, or an empty `data` with
+    `unavailable: {reason, planType?}` when the plan makes none: `not_included` for a plan that
+    never has pictures (Free), `refused` once the backend said this plan doesn't include them. The
+    plan's token never leaves this engine. See `chatgpt_images`.
+    """
+    from langchain_openai.chatgpt_oauth import _ChatGPTOAuthRefreshError
+
+    provider, refusal = _plan_token_provider()
+    if refusal:
+        return refusal
+    try:
+        return await chatgpt_images.availability(provider)
+    except _ChatGPTOAuthRefreshError:
+        return JSONResponse(
+            {"error": "This Bot's ChatGPT sign-in has to be done again."}, status_code=502
+        )
+
+
+@app.post("/images")
+async def plan_image(request: Request):
+    """One picture made on the signed-in ChatGPT plan.
+
+    Takes `{prompt, aspect?: square|portrait|landscape, inputImages?: [{data, mimeType}]}`, where
+    `data` is base64 and any input image makes it an edit. Answers 200 with
+    `{image: {data, mimeType, width?, height?}, model: {id, label, vendor, edits}, generationId?}`,
+    400 for a body it can't send on, and 502 with `{error: {reason, message?, resetsAt?, fixUrl?,
+    status?}}` when the plan made no picture (the reasons are `chatgpt_images.ImageFailure`'s).
+    """
+    provider, refusal = _plan_token_provider()
+    if refusal:
+        return refusal
+    try:
+        body = await request.json()
+    except ValueError:
+        return JSONResponse({"error": "The body must be JSON."}, status_code=400)
+    try:
+        image_request = chatgpt_images.parse_request(body)
+    except chatgpt_images.ImageRequestError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+    try:
+        made = await chatgpt_images.make_image(provider, image_request)
+    except chatgpt_images.ImageFailure as failure:
+        return JSONResponse(failure.as_entry(), status_code=502)
+    return made.as_entry()
 
 
 # No count ends a run. A call the caller owns ends the run on its own, so there a run is one model

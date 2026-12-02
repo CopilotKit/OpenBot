@@ -1,6 +1,6 @@
-import { IconChevronRight, IconClock } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { IconChevronRight } from "@/components/icons";
 import {
   PageRows,
   PageSection,
@@ -11,7 +11,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { routinesQueryOptions } from "@/lib/routines/queries";
@@ -42,7 +41,7 @@ export function RoutinesConnectionPage() {
   return (
     <PageShell
       action={<NewRoutineButton />}
-      backButton={{ label: "Connections", linkProps: { to: "/connections" } }}
+      backButton={{ label: "Apps", linkProps: { to: "/connections" } }}
       description="Routines are work your Bots do on a schedule. Every Bot can set one up for you."
       title="Routines"
     >
@@ -50,9 +49,6 @@ export function RoutinesConnectionPage() {
       <PageSection>
         <PageRows className="mt-0">
           <Item render={<Link to="/routines" />} size="sm">
-            <ItemMedia variant="icon">
-              <IconClock />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Your routines</ItemTitle>
               <ItemDescription>

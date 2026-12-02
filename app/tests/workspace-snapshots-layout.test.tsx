@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { still } from "./page-still";
 
 /**
  * A Bot's saved copies hold their layout, drawn by a real Chromium with the app's stylesheet: the
@@ -100,12 +101,7 @@ async function style(page: Page) {
   );
   await page.addStyleTag({ content: await stylesheet(classes) });
   await page.evaluate(() => document.fonts.ready);
-  await page.waitForTimeout(400);
-  await page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((running) => !(running instanceof CSSTransition)),
-  );
+  await still(page);
 }
 
 async function open(
@@ -119,7 +115,7 @@ async function open(
     colorScheme: theme,
   });
   page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/")
@@ -129,7 +125,7 @@ async function open(
       });
     if (path === "/copies.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, path.split("/").pop() ?? "");
+    const font = join(figtree, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     return route.fulfill({ status: 404 });

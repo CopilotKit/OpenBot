@@ -160,8 +160,11 @@ type Launch =
    * Settings to choose where OpenBot runs, so the first screen shows before anything starts.
    */
   | { at: "local"; address: string; choose: boolean }
-  /** Signed in to an OpenBot that runs elsewhere, which the shell is opening. */
-  | { at: "opening" }
+  /**
+   * Signed in to an OpenBot that runs elsewhere, which the shell is opening. `offline`: that
+   * OpenBot didn't answer, and the window opens it again by itself (`openSaved`).
+   */
+  | { at: "opening"; offline?: { host: string; problem: Problem } }
   /** The first screen with that OpenBot's address, to sign in to it again or choose otherwise. */
   | {
       at: "connect";
@@ -170,11 +173,95 @@ type Launch =
       reopen: boolean;
     };
 
+/** The first wait before a saved sign-in's OpenBot is opened again, doubled each time up to the longest. */
+const REOPEN_FIRST_MS = 2_000;
+const REOPEN_LONGEST_MS = 30_000;
+
+/** "openbot.example.com", with its port when it has one. */
+function hostOf(address: string): string {
+  try {
+    return new URL(address).host || address;
+  } catch {
+    return address;
+  }
+}
+
+/** Said while a saved sign-in's OpenBot doesn't answer, and the window opens it again by itself. */
+function reconnectingLine(host: string): string {
+  return `You're offline, or ${host} isn't answering. OpenBot will reconnect by itself.`;
+}
+
+type Opening = {
+  /** False once the window has gone: nothing more is shown or tried. */
+  alive: { current: boolean };
+  setLaunch: (launch: Launch) => void;
+  /** Set while a go waits: Stop reconnecting ends the wait, and no next go is made. */
+  stopReconnecting: { current: (() => void) | null };
+};
+
+/**
+ * OpenBot opened with the saved sign-in. While it can't be reached it is opened again, waiting
+ * longer each time, until it opens, the shell says something other than that, or the person stops
+ * it. Then the first screen, as before.
+ */
+async function openSaved(address: string, opening: Opening) {
+  const { alive, setLaunch, stopReconnecting } = opening;
+  const host = hostOf(address);
+  let wait = REOPEN_FIRST_MS;
+  for (;;) {
+    let problem: Problem;
+    try {
+      await invoke("show_connected");
+      return;
+    } catch (error) {
+      problem = asProblem(error);
+    }
+    if (!alive.current) return;
+    if (problem.kind !== "unreachable") {
+      setLaunch({ at: "connect", address, problem, reopen: true });
+      return;
+    }
+    setLaunch({ at: "opening", offline: { host, problem } });
+    const stopped = await waitToReopen(wait, stopReconnecting);
+    if (!alive.current) return;
+    if (stopped) {
+      setLaunch({ at: "connect", address, problem, reopen: true });
+      return;
+    }
+    wait = Math.min(wait * 2, REOPEN_LONGEST_MS);
+  }
+}
+
+/** True when the person stopped reconnecting; false once it is time to try again. */
+function waitToReopen(
+  ms: number,
+  stopReconnecting: Opening["stopReconnecting"],
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    const done = (stopped: boolean) => {
+      clearTimeout(timer);
+      window.removeEventListener("online", online);
+      stopReconnecting.current = null;
+      resolve(stopped);
+    };
+    // Back on a network: at once, not at the end of the wait.
+    const online = () => done(false);
+    const timer = setTimeout(() => done(false), ms);
+    window.addEventListener("online", online);
+    stopReconnecting.current = () => done(true);
+  });
+}
+
 /**
  * Asks where OpenBot runs before anything else. On this computer, setup carries on exactly as it
  * did (`LocalSetup`). Connected to an OpenBot that runs elsewhere, none of that is mounted, so
  * nothing about an install on this computer is asked for, downloaded or started: the shell opens
  * that OpenBot, or the first screen shows its address to sign in to again.
+ *
+ * A saved sign-in whose OpenBot can't be reached (offline, or it isn't answering) is still a
+ * sign-in. The window stays on Opening OpenBot, says so, and opens it again by itself, sooner when
+ * the computer comes back online. Stop reconnecting is the way to the first screen, which offers
+ * what it always has. Only the shell saying the sign-in itself ended goes there by itself.
  *
  * A shell from before this choice does not know `connection`: that is OpenBot on this computer.
  */
@@ -183,6 +270,8 @@ function Setup() {
   // Asked once, the development double mount included: the shell answers its notice only once.
   const asked = useRef(false);
   const alive = useRef(true);
+  // Stop reconnecting: ends the wait, and the next go is not made.
+  const stopReconnecting = useRef<(() => void) | null>(null);
   useEffect(() => {
     alive.current = true;
     if (!asked.current) {
@@ -198,17 +287,7 @@ function Setup() {
         }
         if (found.mode === "connected" && found.signedIn) {
           setLaunch({ at: "opening" });
-          try {
-            await invoke("show_connected");
-          } catch (error) {
-            if (alive.current)
-              setLaunch({
-                at: "connect",
-                address,
-                problem: asProblem(error),
-                reopen: true,
-              });
-          }
+          await openSaved(address, { alive, setLaunch, stopReconnecting });
           return;
         }
         const notice = await invoke<ConnectionNotice | null>(
@@ -238,6 +317,7 @@ function Setup() {
       alive.current = false;
     };
   }, []);
+
   const connecting = launch.at === "connect";
   useEffect(() => {
     if (connecting)
@@ -281,7 +361,20 @@ function Setup() {
         </aside>
       }
     >
-      {launch.at === "opening" ? (
+      {launch.at === "opening" && launch.offline ? (
+        <>
+          <StatusLine>{reconnectingLine(launch.offline.host)}</StatusLine>
+          <div className="row">
+            <button
+              type="button"
+              className="quiet"
+              onClick={() => stopReconnecting.current?.()}
+            >
+              Stop reconnecting
+            </button>
+          </div>
+        </>
+      ) : launch.at === "opening" ? (
         <StatusLine>Opening OpenBot…</StatusLine>
       ) : (
         <p className="lede" role="status">
@@ -1414,7 +1507,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   }, [startAsked]);
 
   // The person closed macOS's password prompt: whichever screen they are on says so, with Try
-  // again, while Install asks again by itself. See `install::GoAhead`.
+  // again, and Install waits for it. See `install::GoAhead`.
   const goAhead = goAheadNow(steps);
   // On a Mac whose own Podman OpenBot can't use: the offer to pause it while OpenBot runs, on
   // whichever screen the person is on, with the button that says yes. See `own_machine`.
@@ -1864,47 +1957,55 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
      */
     const appBehind =
       !localStarting && !installingAfresh && appTooOld(displayedFailure);
+    /*
+     * Every screen here is the app's shell: the sidebar names the task and holds its stages, and
+     * the page holds what is happening now. While it runs, the page is the operation and the task
+     * is the heading. Once it stops, the page leads with what stopped and what to do, and the
+     * sidebar says it is stopped over its stages.
+     */
+    const operating = localStarting || installingAfresh;
+    /*
+     * Where OpenBot stands, read once for the sidebar's title and the page's heading alike. Seen on
+     * a Mac at Gate A: the sidebar kept the task's name, "Starting OpenBot", over a page that said
+     * "OpenBot is stopped", so the window said two things at once.
+     */
+    const phase = updatingSelf
+      ? "Updating OpenBot"
+      : operating
+        ? "Starting OpenBot"
+        : "OpenBot is stopped";
     return (
       <SetupPage
-        className={updatingSelf ? "update-layout" : "returning-layout"}
+        className={`restart-layout ${operating ? "update-layout" : "returning-layout"}`}
+        headed={!operating}
         rail={
-          updatingSelf && (
-            <aside className="rail update-history" aria-label="Update progress">
-              <Lockup />
-              <header>
-                <h1 className="rail-title">Updating OpenBot</h1>
-                <p className="update-scope">On this computer</p>
-              </header>
-              <SetupProgress
-                steps={local.steps.filter((row) => !row.note && !row.pending)}
-                label="Update stages"
-                showElapsed={false}
-                quiet
-              />
-              <div className="rail-foot">OpenBot (Self-Contained)</div>
-            </aside>
-          )
+          <TaskRail
+            task={phase}
+            headed={operating}
+            label={updatingSelf ? "Update progress" : "OpenBot progress"}
+            stagesLabel={updatingSelf ? "Update stages" : "Stages"}
+            steps={local.steps.filter((row) => !row.note && !row.pending)}
+          />
         }
         heading={
-          updatingSelf
-            ? "Updating OpenBot"
-            : localStarting || installingAfresh
-              ? "Starting OpenBot"
-              : appBehind
-                ? forSecurity(displayedFailure) && displayedFailure
-                  ? displayedFailure.said
-                  : "Update OpenBot"
-                : roomShort
-                  ? ROOM_HEADING
-                  : "OpenBot is stopped"
+          operating
+            ? phase
+            : appBehind
+              ? forSecurity(displayedFailure) && displayedFailure
+                ? displayedFailure.said
+                : "Update OpenBot"
+              : roomShort
+                ? ROOM_HEADING
+                : phase
         }
         lede={
           !appBehind &&
           (localStarting || installingAfresh
             ? // No time of its own: the card under it says how long is left, from how long each
               // part takes. "This usually takes a minute or two" sat over "About 3 minutes left"
-              // on Windows G, and the start took four.
-              "OpenBot is getting ready and opens by itself."
+              // on Windows G, and the start took four. It says everything runs here, so the wait has a
+              // reason, in the setup screens' plain words: never "backend" (`TECHNICAL` in the tests).
+              "Everything OpenBot needs runs on your computer. OpenBot opens by itself when it's ready."
             : roomShort
               ? resourcesShortSaid(roomShort)
               : "Your installation and saved connections are ready to reopen.")
@@ -1920,7 +2021,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         {freshInstall || appBehind || (
           <LocalIntelligence
             sequence={local}
-            presentation={updatingSelf ? "rail" : "default"}
+            presentation="rail"
             offerStart
             handOff={handOff}
             open={steps}
@@ -2025,7 +2126,11 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
                 ? "OpenBot is ready on this computer."
                 : leftoverVolumes.length > 0
                   ? "OpenBot starts once you choose what happens to the data a previous installation left."
-                  : "OpenBot is setting up on this computer. This can take a few minutes."}
+                  : // Not "setting up" over a failure: it isn't, and the line pushed Retry below
+                    // the fold at the window's smallest size.
+                    local.stopped && (startFailure ?? local.problem)
+                    ? "OpenBot didn't start. See what to do below."
+                    : "OpenBot is setting up on this computer. This can take a few minutes."}
             </p>
           </header>
           <div className="setup-body">
@@ -2150,6 +2255,20 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   );
   return (
     <SetupPage
+      className="restart-layout returning-layout"
+      headed
+      rail={
+        displayedFailure && steps.length > 0 ? (
+          <TaskRail
+            task="Starting OpenBot"
+            label="OpenBot progress"
+            stagesLabel="Stages"
+            steps={steps}
+          />
+        ) : (
+          <TaskRail label="OpenBot" />
+        )
+      }
       footer={statusActions}
       heading={
         forSecurity(displayedFailure) && displayedFailure
@@ -2181,11 +2300,16 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
       {/* The start's rows only when something failed, to show where. Once OpenBot runs they are
           all done, and they flashed for the moment before it opened with the native side's own
           words ("settings written, credentials stored"). */}
+      {/* The rows are in the sidebar; the page keeps only the one that did not finish. */}
       {appTooOld(displayedFailure) && displayedFailure ? (
         <AppTooOld problem={displayedFailure} headed={false} />
       ) : (
         <>
-          {displayedFailure && <SetupProgress steps={steps} />}
+          {displayedFailure && (
+            <SetupProgress
+              steps={steps.filter((row) => !(row.ok && !row.running))}
+            />
+          )}
           {displayedFailure && <Failure problem={displayedFailure} />}
         </>
       )}
@@ -2196,6 +2320,61 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           first in the card it opened the card on a line with nothing above it. */}
       {returningToInstallation && appUpdates}
     </SetupPage>
+  );
+}
+
+/**
+ * The sidebar of a screen about OpenBot on this computer once it is set up: starting it, updating
+ * it, or it running. It names the task over its stages, and the page beside it says what is
+ * happening now. `headed`: the task is the screen's heading, while it runs; once it stops, the page
+ * has a heading of its own. Without a task, only the name of what runs here, at the foot.
+ */
+function TaskRail({
+  task,
+  headed = false,
+  label,
+  stagesLabel,
+  steps = [],
+}: {
+  task?: string;
+  headed?: boolean;
+  label: string;
+  stagesLabel?: string;
+  steps?: Progress[];
+}) {
+  const Title = headed ? "h1" : "p";
+  return (
+    <aside className="rail update-history" aria-label={label}>
+      <Lockup />
+      {task && (
+        <>
+          <header>
+            <Title className="rail-title">{task}</Title>
+            <p className="update-scope">On this computer</p>
+          </header>
+          {/* Names and where each stands only: what a row says, its download and its action are
+              the page's. */}
+          <SetupProgress
+            steps={steps.map(
+              ({ step, ok, running, position, waiting, paused, note }) => ({
+                step,
+                ok,
+                running,
+                position,
+                waiting,
+                paused,
+                note,
+                detail: "",
+              }),
+            )}
+            label={stagesLabel}
+            showElapsed={false}
+            quiet
+          />
+        </>
+      )}
+      <div className="rail-foot">OpenBot (Self-Contained)</div>
+    </aside>
   );
 }
 

@@ -213,19 +213,25 @@ data is already written down, in the skills under `.claude/skills/`:
 ### The look
 
 The web app keeps one look, drawn by the primitives in `app/src/components/ui` and the scheme's
-tokens. A screen draws with them and adds no look of its own. Sizes stay: this look changes how
-things are drawn, not how big they are.
+tokens. A screen draws with them and adds no look of its own. Sizes come from the scales: a
+screen takes the step it needs and never sets one of its own. A size changes only when its scale
+changes, for every screen at once, in a change agreed first.
 
 1. **Colors.** Only the scheme's tokens, as above.
-2. **Type.** Inter and the type scale in `theme.css`. Controls, rows and navigation are `text-sm`;
-   labels, times and counts are `text-xs`. No text size written by hand (`text-[13px]`).
-3. **Corners.** All from `--radius`. Controls are `rounded-md`, cards and the page's panel
-   `rounded-lg`, menus, dialogs and the message box `rounded-xl`, round things `rounded-full`.
-   `rounded-none` squares a part off. No other step and no corner of its own (`rounded-[20px]`).
+2. **Type.** Figtree on Tailwind's own type scale, in whole pixels: `text-xs` is 12px, `text-sm`
+   14px, `text-base` 16px and a page title's `text-2xl` 24px. Controls, rows and navigation are
+   `text-sm`; labels, times and counts are `text-xs`. The line under a row's name
+   (`ItemDescription`) is `text-sm` too, in `muted-foreground`: the name's weight and color set it
+   apart. No text size written by hand (`text-[13px]`).
+3. **Corners.** All from `--radius`, 10px, the design's radius base. Controls are `rounded-md`
+   (8px), cards and the page's panel `rounded-lg` (10px), menus, dialogs and the message box
+   `rounded-xl` (14px), round things `rounded-full`. `rounded-none` squares a part off. No other
+   step and no corner of its own (`rounded-[20px]`).
 4. **Surfaces.** The frame (`sidebar`), the panel the page sits in (`background`), cards on it
    (`card`). A card has a hairline border in light and in dark. Every line (`border`, a field's
-   `input`, the sidebar's `sidebar-border`) is the text color at 20% in light and 16% in dark,
-   about 1.6:1 against a card in both, so no line in the app is fainter than another.
+   `input`, the sidebar's `sidebar-border`) is the text color at 10% in light and 12% in dark,
+   about 1.25:1 against a card in light and 1.38:1 in dark, so no line in the app is fainter than
+   another. A line is never the only cue of a control: a checkbox's edge is `muted-foreground`.
 5. **Shadows.** A shadow says how far something floats, as Linear draws it, and Tailwind's own
    steps only:
    - none for everything in the page: the panel, cards, rows, fields, the sidebar;
@@ -238,15 +244,23 @@ things are drawn, not how big they are.
    Nothing else has a shadow, and none is written by hand.
 6. **Sizes.** Heights, padding and spacing come from the primitives and `PageShell`. A screen
    writes no size by hand (`h-[43px]`); it uses the nearest Tailwind step, never a smaller one.
-7. **Rows.** One card of rows with hairline dividers (`PageRows`). The leading icon is a 16px
-   glyph in `muted-foreground` on a 32px tile with a hairline ring.
+7. **Rows and sections.** A list is flat rows split by hairline dividers (`PageRows`), with no
+   card around it. A row is as tall as its content: about 59px with a description, never under
+   48px. A row has no leading icon, unless the icon tells the rows apart: an app's mark, a file's
+   kind, an avatar. There the icon is a 16px glyph in `muted-foreground` on a 32px tile with a
+   hairline ring (`ItemMedia variant="icon"`). A section's title is a small label above its rows
+   (`PageSection`: `text-sm`, `font-medium`, `foreground`), with a count after it when it has one
+   (`count`). A page or a section says what it is for in one short sentence. A longer explanation
+   goes behind "Learn more" (`learnMore`).
 8. **The message box** is a flat card at rest. While someone types in it, it glows in `ring`. It
    is the only control that glows.
-9. **Icons.** Tabler, at their usual sizes. The default line is 1.75, set once in `theme.css`. An
-   icon that needs another line says why in a comment.
+9. **Icons.** Hugeicons' free set, at their usual sizes, imported from `components/icons` and never
+   from the set itself. The line is the set's own 1.5, which every glyph carries. An icon that
+   needs another line says why in a comment.
 10. **Widths** come from `PageShell`. A screen sets no `max-w-*` of its own without a comment.
-11. **Cards.** A card is `PageRows`, `PageCard` or `Card` (`components/ui/card.tsx`). No screen
-    draws a bordered `bg-card` box by hand.
+11. **Cards.** A card is `PageCard`, for a form, or `Card` (`components/ui/card.tsx`), for one
+    thing such as a Bot's tile. A list of rows is not a card: it is `PageRows`. No screen draws a
+    bordered `bg-card` box by hand.
 12. **One class, both themes.** No `dark:` override of a color: the token carries both values.
 13. **Home's orb.** Behind Home's message box, OpenBot's orb is spread out as a pale field with
     rings of dots (`components/home/home-field.tsx`), and typing lights it. It is the app's one

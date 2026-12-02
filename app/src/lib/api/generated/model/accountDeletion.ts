@@ -9,10 +9,6 @@ import type { AccountDeletionStatus } from "./accountDeletionStatus";
  */
 export interface AccountDeletion {
   status: AccountDeletionStatus;
-  /** When the person asked. Only while a deletion is scheduled. */
-  requestedAt?: string;
-  /** When the account is deleted. Only while a deletion is scheduled. */
-  deleteAfter?: string;
   /** The organizations that stop the account being deleted now. Empty when nothing does. */
   blockers: AccountDeletionBlocker[];
 }

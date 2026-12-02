@@ -1,14 +1,8 @@
-import {
-  IconLock,
-  IconSearch,
-  IconShieldCheck,
-  IconUser,
-  IconUsers,
-} from "@tabler/icons-react";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { TeamPage } from "@/components/edition/for-a-team";
+import { IconSearch, IconUsers } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -31,7 +25,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -56,6 +49,7 @@ export const Route = createFileRoute("/_authed/admin/people")({
 /** What each provider is called, since the id it registers under is not a name. */
 const PROVIDER_NAMES: Record<string, string> = {
   google: "Google",
+  apple: "Apple",
   microsoft: "Microsoft",
   okta: "Okta",
 };
@@ -234,15 +228,6 @@ function PeoplePage() {
               return (
                 <StaggerItem index={index} key={person.id}>
                   <Item size="sm">
-                    <ItemMedia variant="icon">
-                      {person.revoked ? (
-                        <IconLock />
-                      ) : isOrganizationAdmin(person.role) ? (
-                        <IconShieldCheck />
-                      ) : (
-                        <IconUser />
-                      )}
-                    </ItemMedia>
                     <ItemContent>
                       <ItemTitle>{nameOf(person)}</ItemTitle>
                       <ItemDescription>

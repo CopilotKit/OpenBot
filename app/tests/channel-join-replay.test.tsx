@@ -89,6 +89,11 @@ let historyReads = 0;
 let core: ReturnType<typeof useCopilotKit>["copilotkit"] | undefined;
 /** Intelligence has stopped answering: a join and a history read are taken and never answered. */
 let frozen = false;
+/**
+ * The run the conversation has going, which the server's join token names, as it does while a Bot
+ * is answering (`askRunLiveness`); null once it is over, or when there is none.
+ */
+let runGoing: string | null = null;
 
 /** A request nothing answers, which ends only when its caller gives up on it. */
 function neverAnswered(init?: RequestInit): Promise<Response> {
@@ -213,7 +218,7 @@ beforeAll(() => {
             joinToken: "join-token",
             expiresAt: new Date(Date.now() + 30_000).toISOString(),
             threadId: channel.threadId,
-            runId: null,
+            runId: runGoing,
             realtime: {
               clientUrl: `ws://127.0.0.1:${gateway.port}/client`,
               topic: TOPIC,
@@ -266,6 +271,7 @@ afterEach(() => {
   joins = 0;
   joinHeld = null;
   frozen = false;
+  runGoing = null;
 });
 afterAll(() => {
   globalThis.fetch = originalFetch;
@@ -406,11 +412,14 @@ test("a reply still being written when the conversation is opened arrives whole"
   // it, later than the join's deadline, and says the thread is idle once the turn is over.
   const start = askPersonReplayStart(channel.threadId);
   const end = askPersonReplayEnd(channel.threadId);
+  // The server says the run is going until its last event is sent.
+  runGoing = (start[0] as { runId: string }).runId;
   script = async (send) => {
     sending(send, start);
     send("replay_complete", { latestEventId: `event-${start.length - 1}` });
     await new Promise((resolve) => setTimeout(resolve, 2500));
     sending(send, end, start.length);
+    runGoing = null;
     send("stream_idle", {
       latestEventId: `event-${start.length + end.length - 1}`,
     });
@@ -445,12 +454,13 @@ test("a conversation opened while nothing answers says its history could not be 
   );
 
   const view = opened();
-  // Said once the read on opening and the retries after it have all run out of time.
+  // Said once the read on opening has had all the time a long history is given
+  // (`HISTORY_READ_CEILING_MS`, 15 seconds) and still nothing has answered.
   await view.findByText(/Couldn't load earlier messages\./, undefined, {
-    timeout: 20_000,
+    timeout: 25_000,
   });
   expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull();
-}, 30_000);
+}, 35_000);
 
 /*
  * The conversation's real route, under the app's layout ids, beside a home page to leave it for.
@@ -486,6 +496,8 @@ const conversationRoute = ChannelRoute.update({
 test("a reply is shown once and whole after leaving its conversation and coming back while the Bot answers", async () => {
   const start = askPersonReplayStart(channel.threadId);
   const end = askPersonReplayEnd(channel.threadId);
+  // The server says the run is going until its last event is sent.
+  runGoing = (start[0] as { runId: string }).runId;
   script = async (send, join) => {
     // Each join replays the turn so far. The first is left while the Bot is still answering; the
     // second carries the rest of the reply, later than the join's deadline.
@@ -494,6 +506,7 @@ test("a reply is shown once and whole after leaving its conversation and coming 
     if (join === 1) return;
     await new Promise((resolve) => setTimeout(resolve, 2500));
     sending(send, end, start.length);
+    runGoing = null;
     send("stream_idle", {
       latestEventId: `event-${start.length + end.length - 1}`,
     });
@@ -505,6 +518,7 @@ test("a reply is shown once and whole after leaving its conversation and coming 
   queryClient.setQueryData(channelKeys.detail(channel.id), channel);
 
   const router = createRouter({
+    context: { queryClient },
     routeTree: rootRoute.addChildren([
       authedRoute.addChildren([
         appRoute.addChildren([homeRoute, conversationRoute]),

@@ -1,10 +1,3 @@
-import {
-  IconApps,
-  IconBrain,
-  IconDeviceDesktop,
-  IconMessages,
-  IconSparkles,
-} from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
 import { PageRows } from "@/components/layout/page-shell";
@@ -15,7 +8,6 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -26,19 +18,10 @@ import { recheckSetupMutationOptions } from "@/lib/setup/mutations";
 import {
   type SetupFix,
   type SetupRow,
-  type SetupRowId,
   setupChecklistQueryOptions,
 } from "@/lib/setup/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
-
-const ICONS: Record<SetupRowId, typeof IconBrain> = {
-  intelligence: IconBrain,
-  model: IconSparkles,
-  computer: IconDeviceDesktop,
-  apps: IconApps,
-  chat: IconMessages,
-};
 
 const PRODUCT = appConfig.brand.productName;
 
@@ -223,13 +206,9 @@ function SetupItem({
   member: boolean;
   openPage: (target: { label: string; path: string }) => void;
 }) {
-  const Icon = ICONS[row.id];
   const pill = member && !row.ready ? null : pillFor(row);
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        <Icon />
-      </ItemMedia>
       <ItemContent className="min-w-0">
         {/* `line-clamp-none` makes the title a block, so the tag keeps its own space. */}
         <ItemTitle className="line-clamp-none [overflow-wrap:anywhere]">
@@ -257,7 +236,7 @@ function SetupItem({
         </ItemActions>
       ) : null}
       {!row.ready && row.fix ? (
-        <ItemFooter className="pl-11">
+        <ItemFooter>
           <Fix fix={row.fix} openPage={openPage} />
         </ItemFooter>
       ) : null}

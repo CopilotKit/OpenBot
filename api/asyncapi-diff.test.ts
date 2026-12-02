@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { acceptedChanges, differences, failing } from "./asyncapi-diff";
+import { acceptedChanges, check } from "./asyncapi-diff";
 
 /**
  * The breaking-change check, held to real changes to the real file: each test edits a copy of
@@ -22,7 +22,25 @@ function failuresAfter(from: string, to: string, accepted = ""): string[] {
   expect(original).toContain(from);
   const head = join(mkdtempSync(join(tmpdir(), "asyncapi-diff-")), "head.yaml");
   writeFileSync(head, original.replace(from, to));
-  return failing(differences(SPEC, head), acceptedChanges(accepted)).map(
+  return check(SPEC, head, acceptedChanges(accepted)).map(
+    (change) => `${change.action} ${change.path}`,
+  );
+}
+
+/**
+ * The changes that fail between two edits of the file, for something the file doesn't have yet:
+ * the base is the file with `base` put in place of `at`, the head with `head`.
+ */
+function failuresBetween(at: string, base: string, head: string): string[] {
+  const original = readFileSync(SPEC, "utf8");
+  expect(original.split(at)).toHaveLength(2);
+  const folder = mkdtempSync(join(tmpdir(), "asyncapi-diff-"));
+  const files = [base, head].map((text, index) => {
+    const file = join(folder, `${index === 0 ? "base" : "head"}.yaml`);
+    writeFileSync(file, original.replace(at, text));
+    return file;
+  });
+  return check(files[0] as string, files[1] as string).map(
     (change) => `${change.action} ${change.path}`,
   );
 }
@@ -68,7 +86,7 @@ test.skipIf(!installed)(
       head,
       original.replace(inChannel, "").replace(inOperation, ""),
     );
-    const failed = failing(differences(SPEC, head)).map(
+    const failed = check(SPEC, head).map(
       (change) => `${change.action} ${change.path}`,
     );
     expect(failed).toContain(
@@ -128,6 +146,94 @@ test.skipIf(!installed)(
         "        code:\n          type: string\n        fatal:\n          type: boolean\n",
       ),
     ).toEqual([]);
+  },
+  slow,
+);
+
+test.skipIf(!installed)(
+  "a new value of an open enum passes",
+  () => {
+    expect(
+      failuresAfter(
+        "              - routines\n              - computers\n",
+        "              - routines\n              - computers\n              - teams\n",
+      ),
+    ).toEqual([]);
+  },
+  slow,
+);
+
+test.skipIf(!installed)(
+  "a new value in the middle of an open enum passes",
+  () => {
+    expect(
+      failuresAfter(
+        "              - approvals\n              - needsYou\n",
+        "              - approvals\n              - apps\n              - needsYou\n",
+      ),
+    ).toEqual([]);
+  },
+  slow,
+);
+
+test.skipIf(!installed)(
+  "taking a value out of an open enum fails",
+  () => {
+    expect(
+      failuresAfter(
+        "              - needsYou\n              - bots\n",
+        "              - needsYou\n",
+      ),
+    ).toEqual([
+      // Every value after it moves up one, and the last place goes.
+      "remove /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/10",
+      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/9",
+      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/8",
+      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/7",
+      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/6",
+      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/5",
+      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/4",
+      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/3",
+      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/2",
+    ]);
+  },
+  slow,
+);
+
+/** In the conversation events socket's query, which is not under the components. */
+const QUERY_AT = "          properties:\n            capabilities:\n";
+const queryEnum = (values: string[]) =>
+  `          properties:\n            shape:\n              type: string\n              x-extensible-enum:\n${values.map((value) => `                - ${value}\n`).join("")}            capabilities:\n`;
+
+test.skipIf(!installed)(
+  "an open enum outside the components gains a value anywhere, and loses none",
+  () => {
+    expect(
+      failuresBetween(
+        QUERY_AT,
+        queryEnum(["one", "two"]),
+        queryEnum(["one", "three", "two"]),
+      ),
+    ).toEqual([]);
+    expect(
+      failuresBetween(QUERY_AT, queryEnum(["one", "two"]), queryEnum(["two"])),
+    ).toEqual([
+      "remove /channels/conversationEvents/bindings/ws/query/properties/shape/x-extensible-enum/1",
+      "edit /channels/conversationEvents/bindings/ws/query/properties/shape/x-extensible-enum/0",
+    ]);
+  },
+  slow,
+);
+
+test.skipIf(!installed)(
+  "a new value of a closed enum the server sends fails",
+  () => {
+    expect(
+      failuresAfter(
+        "          enum:\n            - GET\n            - POST\n            - PUT\n",
+        "          enum:\n            - GET\n            - POST\n            - PUT\n            - DELETE\n",
+      ),
+    ).toEqual(["add /components/schemas/LinkRequest/properties/method/enum/3"]);
   },
   slow,
 );

@@ -444,7 +444,7 @@ Old addresses redirect to the pages above:
 - **Components instead of prose**: compiled React components live in `app/src/components/gallery/`, sandboxed ones are authored in `/admin/playground` and published with no deployment. Every call asks the server whether the component exists, is published, and is not withheld from that Bot. Data functions are granted per component.
 - **Governed MCP**: Google Drive, Notion and the [public-web research providers](docs/web-research.md) Parallel, Exa and Firecrawl ship in the catalogue, and Composio brokers a few hundred more apps behind one account (Arcade can be the broker instead), each reached as the person asking. The catalogue carries only vendors this deployment stands behind, so adding one is a review of that vendor. Custom servers must pass URL checks; unknown tools and custom-server tools are treated as writes, and a catalogue tool the server advertises but does not name as a write classifies as a read. A Bot is told which connectors exist here and which it holds, so it says it has not been granted one rather than browsing to the vendor's website.
 - **Skills are instructions, not capabilities**: personal skills attach only to Bots their author owns, deployment skills are admin-owned, and both are invoked with `/` in the composer. A Bot granted the shipped `skill-creator` skill can write one with you in the conversation, and saves it only when you press the button on the card.
-- **Sign in with what your company already has**: Google, Microsoft or Okta from the environment, or a company's own SAML or OpenID Connect provider registered while the deployment runs and routed by email domain. Any one turns sign-in on; several may be configured at once.
+- **Sign in with what your company already has**: Google, Microsoft, Okta or Apple from the environment, or a company's own SAML or OpenID Connect provider registered while the deployment runs and routed by email domain. Any one turns sign-in on; several may be configured at once.
 - **Decide who gets in**: `/admin/people` lists everybody who has signed in, promotes and demotes them, and removes access, which ends the session they are using and stops the next sign-in. Every change is on the audit trail.
 - **An audit trail you can read**: `/admin/audit` lists what was permitted, what was refused and what failed, and every refusal carries the rule that caused it.
 - **Credentials encrypted at rest**: stored through `/admin/credentials`, never returned by an API, and redacted from audit events.
@@ -511,8 +511,8 @@ Settings worth knowing:
 | `OPENAI_BASE_URL`                    | Answers the OpenAI-shaped calls from somewhere else: a gateway, a proxy.  |
 | `COPILOTKIT_OPENAI_API`              | `responses` or `chat`: the OpenAI API the built-in Bots call behind that `OPENAI_BASE_URL`. Unset, models that take tools only through the Responses API (`gpt-5.6` and later) get `responses` and the rest get `chat`. |
 | `ANTHROPIC_BASE_URL`, `GOOGLE_GENERATIVE_AI_BASE_URL` | The same, for those two APIs.            |
-| `COMPUTER_TOKEN`                     | Secret every Bot computer request must present. `start.sh` falls back to a fixed dev value. |
-| `SUPERVISOR_TOKEN`                   | Secret the supervisor requires. `start.sh` falls back to a fixed dev value. |
+| `COMPUTER_TOKEN`                     | Secret every Bot computer request must present. `start.sh` generates one and writes it to `.env`; there is no default. |
+| `SUPERVISOR_TOKEN`                   | Secret the supervisor requires. `start.sh` generates one and writes it to `.env`; there is no default. |
 | `AGENT_TOOL_TOKEN`                   | Secret a Bot presents to call a granted tool back. `start.sh` sets one. Without it no Bot may call tools. |
 | `COMPUTER_SUPERVISOR_URL`            | Gives each person a computer of their own instead of one shared computer. |
 | `COMPUTER_RUNTIME`                   | Set to `runsc` to run computers under gVisor, where the host has it.      |
@@ -565,7 +565,7 @@ The web app's client is generated from the spec (`bun run api:generate`, into `a
 
 `.env.example` ships `OPENBOT_SINGLE_USER=true`, which is one administrator and no sign-in: how a
 fresh clone reaches the product without registering an OAuth client first. Delete that line and
-configure **any one** of Google, Microsoft or Okta before anybody else can reach the deployment.
+configure **any one** of Google, Microsoft, Okta or Apple before anybody else can reach the deployment.
 With neither, it refuses to start rather than admitting everybody as an administrator. Configure
 more than one provider and the sign-in screen offers each of them.
 
@@ -594,6 +594,12 @@ MICROSOFT_OAUTH_TENANT_ID=common             # your directory GUID for staff onl
 OKTA_OAUTH_CLIENT_ID=
 OKTA_OAUTH_CLIENT_SECRET=
 OKTA_OAUTH_ISSUER=https://example.okta.com/oauth2/default
+
+# Apple: https://<your domain>/api/auth/callback/apple (HTTPS on a real domain only)
+APPLE_OAUTH_CLIENT_ID=                       # your Services ID
+APPLE_OAUTH_TEAM_ID=
+APPLE_OAUTH_KEY_ID=
+APPLE_OAUTH_PRIVATE_KEY=                     # the .p8 key's contents
 ```
 
 Restart. Accounts, sessions and roles are stored in the same PostgreSQL database as everything else.
@@ -611,6 +617,10 @@ provider's discovery document listed in `TRUSTED_ORIGINS`, not only the issuer.
   OpenBot falls back to `upn` and then `preferred_username`. If none of the three arrives the
   sign-in is refused and the reason is logged: add `email` as an optional claim, or use your
   directory GUID here.
+- **Apple** accepts only HTTPS on a real domain, never `localhost`, and has no client secret to
+  copy: the server makes it from the `.p8` key. Register the address OpenBot's mail comes from with
+  Apple, or mail to people who hid their address bounces. [Sign in with
+  Apple](docs/configuration.md#sign-in-with-apple) has the steps.
 - A half-configured provider is refused at start-up rather than at somebody's first attempt to sign
   in: a client id with no secret, a `BETTER_AUTH_SECRET` shorter than 32 characters, or an Okta issuer with no
   credentials behind it.

@@ -4,7 +4,7 @@ import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { SEND_FILE_TOOL } from "@openbot/shared/send-file";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { forgetOpenedLines } from "@/components/channels/tool-line";
 import { CodingTools } from "@/lib/copilot/coding-tools";
@@ -12,6 +12,7 @@ import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
 import { recorded } from "./coding-tools.fixture";
+import { openWorkedFor } from "./open-folds";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -143,12 +144,18 @@ const PRINTED_RESULT = JSON.stringify({
   stderr: "",
 });
 
-/** The fold around a card, found by the card's own name. */
+/**
+ * The fold around a card, found by the card's own name, in the turn's "Worked for" line opened as a
+ * person opens it (a finished turn's rows are drawn once it is). The card's own fold is left as it is.
+ */
 async function foldOf(
   view: ReturnType<typeof render>,
   card: string,
 ): Promise<HTMLDetailsElement> {
-  const region = await view.findByRole("region", { name: card });
+  const region = await waitFor(() => {
+    openWorkedFor(view.container);
+    return view.getByRole("region", { name: card });
+  });
   const fold = region.closest("details");
   if (!fold) throw new Error(`"${card}" is drawn open in the conversation.`);
   return fold;
@@ -161,6 +168,61 @@ function lineOf(fold: HTMLDetailsElement): string {
     hidden.remove();
   return summary.textContent ?? "";
 }
+
+test("regular chat folds finished app calls and keeps all answer text outside", async () => {
+  const [ask, ...steps] = conversation([
+    {
+      id: "notion-1",
+      name: "mcp__notion__search_pages",
+      args: { query: "Café sales" },
+      result: JSON.stringify({ results: [] }),
+    },
+    {
+      id: "notion-2",
+      name: "mcp__notion__get_page",
+      args: { page_id: "launch" },
+      result: JSON.stringify({ title: "Launch checklist" }),
+    },
+  ]);
+  if (!ask) throw new Error("Expected a user message");
+  const messages: Message[] = [
+    ask,
+    { id: "before", role: "assistant", content: "Here are the figures." },
+    ...steps,
+    { id: "after", role: "assistant", content: "The busiest day was Tuesday." },
+  ];
+  const view = render(transcript([ask, ...steps.slice(0, 1)], true));
+  expect(view.container.querySelector('[data-slot="worked-for"]')).toBeNull();
+  expect(view.container.querySelector('img[src*="notion.svg"]')).not.toBeNull();
+  expect(view.getByText("Notion")).toBeTruthy();
+  expect(view.getByText("Search pages")).toBeTruthy();
+  expect(view.getByText("In progress")).toBeTruthy();
+
+  view.rerender(transcript([ask, ...steps.slice(0, 3)], true));
+  const liveSteps = view.getByRole("list", { name: "Tool steps" });
+  expect(liveSteps.textContent).toContain("Get page");
+  expect(view.getAllByText("Get page")).toHaveLength(1);
+
+  view.rerender(transcript(messages));
+  const fold = view.container.querySelector<HTMLDetailsElement>(
+    '[data-slot="worked-for"] details',
+  );
+  expect(fold?.open).toBe(false);
+  expect(fold?.querySelector("summary")?.textContent).toContain(
+    "Worked through 2 steps",
+  );
+  expect(fold?.querySelector('summary img[src*="notion.svg"]')).not.toBeNull();
+  fireEvent.click(fold?.querySelector("summary") as HTMLElement);
+  const completedSteps = view.getByRole("list", { name: "Tool steps" });
+  expect(completedSteps.textContent).toContain("Search pages");
+  expect(completedSteps.textContent).toContain("Get page");
+  expect(
+    (await view.findByText("Here are the figures.")).closest("details"),
+  ).toBeNull();
+  expect(
+    (await view.findByText("The busiest day was Tuesday.")).closest("details"),
+  ).toBeNull();
+});
 
 test("a command the Bot ran is one line saying what ran, and opens to its terminal", async () => {
   const view = render(

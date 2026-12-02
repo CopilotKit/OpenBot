@@ -8,7 +8,7 @@ import {
   IconPlayerPlay,
   IconPlus,
   IconSearch,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   Link,
@@ -27,6 +27,7 @@ import { OpenBotVersion } from "@/components/layout/openbot-version";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
+import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
 import {
   COMMAND_MENU_KEYS,
   openCommandMenu,
@@ -49,7 +50,10 @@ import {
 } from "@/components/ui/tooltip";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { signOutMutationOptions } from "@/lib/auth/mutations";
+import {
+  openSignedOutPage,
+  signOutMutationOptions,
+} from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { setBotPausedMutationOptions } from "@/lib/bot-lifecycle/mutations";
@@ -128,7 +132,7 @@ function RailUserMenu() {
             disabled={signOut.isPending}
             onClick={async () => {
               const { leaving } = await signOut.mutateAsync();
-              if (!leaving) await navigate({ to: "/sign" });
+              if (!leaving) await openSignedOutPage(navigate);
             }}
             variant="destructive"
           >
@@ -382,7 +386,9 @@ function Topbar({
           aria-expanded={computerOpen}
           className={cn(
             "size-8 [&_svg:not([class*='size-'])]:size-[18px]",
-            computerOpen && "bg-(--opendots-tab) text-foreground",
+            computerOpen
+              ? "bg-(--opendots-tab) text-foreground hover:bg-(--opendots-tab)"
+              : "hover:bg-(--opendots-tab-hover)",
           )}
           label={computerOpen ? "Hide computer" : "Show computer"}
           onClick={onToggleComputer}
@@ -521,6 +527,7 @@ export function OpenDotsFrame({ children }: { children: ReactNode }) {
         />
         <ConnectionBanner />
         <MovedAppsBanner />
+        <MovedBotKeysBanner />
         <UpdateBanner />
         <SelfHostBanner />
         <div className="relative flex min-h-0 flex-1">

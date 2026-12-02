@@ -44,6 +44,11 @@ export default defineConfig({
         operations: {
           // A part of a move's bundle is bytes, which no example in the spec can be: an empty one.
           downloadExportPart: { mock: { data: new Blob([]) } },
+          // An artifact's asset is bytes too, and so is an artifact export's file.
+          downloadArtifactAsset: { mock: { data: new Blob([]) } },
+          downloadArtifactExport: { mock: { data: new Blob([]) } },
+          // A frame of a Bot's screen as a picture is bytes as well.
+          getComputerScreenshotImage: { mock: { data: new Blob([]) } },
           // Two answers (200 ended, 202 stopping) would be picked between at random, with a package the
           // app doesn't install: the one a test of Stop reads, a run being stopped. It is the 202's body,
           // answered with status 200: the generated client hands back the body only, never the status.

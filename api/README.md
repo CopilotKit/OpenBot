@@ -39,6 +39,8 @@ not touch the same lines:
 | `agents.yaml` | The agents Bots hand work to (`bot-agents`), their callback tokens, and each Bot's delegation |
 | `management.yaml` | Connecting a self-hosted OpenBot to CopilotKit's management service: where it stands, starting and stopping it |
 | `moves.yaml` | Moving to OpenBot Cloud: exporting what a person has in an OpenBot on their own computer, importing it into a Cloud organization, and checking it all arrived |
+| `artifacts.yaml` | Artifacts: their records, the content of every version, saves, edits, JSON patches, restores, diffs, duplicates and the files they use |
+| `artifact-exports.yaml` | Turning a version of an artifact into a real file: PDF, Word, Markdown, PowerPoint, PNG, Excel, CSV, SVG or one HTML file, by kind |
 
 An area file holds its operations under `paths`, and under `components` the schemas, parameters,
 responses and examples only it uses. Inside the file, refer to them as usual
@@ -111,20 +113,28 @@ exception: nothing can count it, so its sunset alone decides (below).
      description: Deprecated. Send `schedule` instead.
    ```
 
-2. List it in [CHANGELOG.md](../CHANGELOG.md), in the Deprecated list under `## Unreleased`'s
-   "Before upgrading": one line naming it as the server counts it, in backticks, with what replaces
-   it and its sunset. An operation is its method and path; a part of one adds `query <name>`,
-   `header <name>`, `body <property>` or `response <property>`, with `[]` for an array's items.
+2. Name it in the pull request's release note, under `## Changelog` in its description and
+   `**Before upgrading.**` there: one line naming it as the server counts it, in backticks, with
+   what replaces it and its sunset. The release copies the note into the Deprecated list of its
+   section of [CHANGELOG.md](../CHANGELOG.md); nobody edits CHANGELOG.md by hand. An operation is
+   its method and path; a part of one adds `query <name>`, `header <name>`, `body <property>` or
+   `response <property>`, with `[]` for an array's items.
 
    ```markdown
+   ## Changelog
+
+   **Before upgrading.**
+
    - **Deprecated.** Each still works, answers with `Deprecation` and `Sunset` headers, and is
      removed no earlier than its sunset, and only once nothing uses it.
      - `PATCH /api/v2/organizations/{organizationId}/routines/{routineId} body cron`: send
        `schedule` instead. Sunset 2027-12-01.
    ```
 
-`shared/tests/api-deprecations.test.ts` fails a pull request whose marks are incomplete or whose
-deprecations the changelog doesn't list. The server reads the same marks from the spec it is
+`shared/tests/api-deprecations.test.ts` fails a pull request whose marks are incomplete, and CI's
+`release note` check (scripts/release-note-check.ts) one whose note doesn't name each deprecation
+it adds with its sunset. Preparing a release checks the same of every deprecation the spec marks,
+against the CHANGELOG.md it writes. The server reads the same marks from the spec it is
 generated from, so a request that uses a deprecated element is answered with `Deprecation`
 ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745.html)), `Sunset`
 ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594.html)) and `Link: <changelog>; rel="deprecation"`,

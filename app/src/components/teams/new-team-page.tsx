@@ -1,4 +1,4 @@
-import { IconUsersGroup } from "@tabler/icons-react";
+import { IconUsersGroup } from "@/components/icons";
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -221,7 +221,11 @@ function NewTeam({ paths }: { paths: TeamPaths }) {
  * The personal edition shows this page's title, and that it applies to a team. `shell` is the frame
  * it is drawn in, so Cancel, the back button and the new team's page stay in it.
  */
-export function NewTeamPage({ shell = "app" }: { shell?: TeamsShell } = {}) {
+export function NewTeamPage({
+  shell = "settings",
+}: {
+  shell?: TeamsShell;
+} = {}) {
   const paths = teamPaths(shell);
   return (
     <TeamPage

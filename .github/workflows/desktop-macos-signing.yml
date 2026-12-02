@@ -34,10 +34,24 @@ on:
         required: false
   # Pull requests and pushes to main run only the credential-free checks; the signing job's `if`
   # admits a `v*` tag or an explicit dispatch and nothing else, so no pull request reaches the
-  # environment.
+  # environment. Markdown is prose nothing here reads (scripts/ci-changes.ts, isDocs).
   pull_request:
     paths:
       - desktop/**
+      # Not the app's own source, which these checks never read: Desktop CI builds, type checks and
+      # tests it, and CI's suite runs the update banner's test. They read the updater's wiring (main.rs,
+      # Cargo.toml, the capability, the signing overlays), the signing and release scripts, the 1Password
+      # helper and the plists, all still watched. Most desktop pull requests change only the source, and
+      # each run here held one of the few macOS runners the release's signed builds wait for. Not so in
+      # Desktop Windows signing, where adding the `windows-signing` label to any desktop pull request
+      # signs its build, and a path filter would stop the label from starting it.
+      - "!desktop/src/**"
+      - desktop/src/UpdateOffer*
+      - "!desktop/src-tauri/src/**"
+      - desktop/src-tauri/src/main.rs
+      - "!desktop/src-tauri/tests/**"
+      - "!desktop/src-tauri/test-fixtures/**"
+      - "!desktop/workbench/**"
       - package.json
       - .github/workflows/desktop-macos-signing.yml
       - .github/workflows/publish-release.yml
@@ -46,12 +60,20 @@ on:
       - scripts/release-*
       - scripts/downloads-*
       - .github/workflows/downloads-sync.yml
-      - docs/releasing.md
+      - "!**/*.md"
   push:
     branches: [main]
     tags: ["v*"]
     paths:
       - desktop/**
+      # As for pull requests: not the app's own source.
+      - "!desktop/src/**"
+      - desktop/src/UpdateOffer*
+      - "!desktop/src-tauri/src/**"
+      - desktop/src-tauri/src/main.rs
+      - "!desktop/src-tauri/tests/**"
+      - "!desktop/src-tauri/test-fixtures/**"
+      - "!desktop/workbench/**"
       - package.json
       - .github/workflows/desktop-macos-signing.yml
       - .github/workflows/publish-release.yml
@@ -60,15 +82,15 @@ on:
       - scripts/release-*
       - scripts/downloads-*
       - .github/workflows/downloads-sync.yml
-      - docs/releasing.md
+      - "!**/*.md"
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-macos-signing-${{ github.ref }}
+  group: desktop-macos-signing-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   # A pull request's newer push replaces its dry run, freeing a macOS runner. Signing runs (tags,
-  # main, dispatch) never cancel.
+  # main, dispatch) never cancel, and every commit on main keeps its own run.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -115,7 +137,8 @@ jobs:
       # built on this Apple silicon runner included, is its own architecture all the way down. And
       # stapling and validating the ticket, Tauri's own staple of the .app included, try a dropped
       # connection to Apple again, which failed v0.3.3's signing run three times, and fail at once
-      # on a file with no ticket.
+      # on a file with no ticket. And the 1Password helper is built, signed and checked as notarization
+      # requires; those tests need a Mac, so they run here or nowhere.
       - name: Signed release regressions
         env:
           OPENBOT_REQUIRE_MINISIGN: "1"
@@ -127,6 +150,7 @@ jobs:
           ../scripts/downloads-sync.test.ts ../scripts/release-older-installers.test.ts
           scripts/release-cli-bundle.test.ts
           scripts/verify-mac-arch.test.ts scripts/staple-with-retry.test.ts
+          scripts/release-onepassword-helper.test.ts scripts/onepassword-helper.test.ts
         working-directory: desktop
       - name: Importing the Developer ID intermediate twice succeeds
         # The first real signing run stopped here: the .p12 already carried the intermediate, and a
@@ -308,6 +332,12 @@ jobs:
         with:
           toolchain: stable
           targets: ${{ matrix.platform.rust-target }}
+      # Go builds the 1Password helper (desktop/scripts/onepassword-helper.ts), the Intel one
+      # cross-built with Xcode's clang. The exact release, and no cache, by the rule above.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.26.11
+          cache: false
       - run: bun install --frozen-lockfile
         working-directory: desktop
       - run: bun run typecheck
@@ -402,9 +432,15 @@ jobs:
 
           # The CLI is in the app, and every Mach-O in it is ours, hardened and timestamped.
           desktop/scripts/verify-cli-bundle.sh "$app" developer-id
+
+          # The 1Password helper is in the app, ours, hardened and timestamped, with only the
+          # entitlement that lets it load 1Password's library.
+          desktop/scripts/verify-onepassword-helper.sh "$app" developer-id
       # Every Mach-O in the app, the bundled Node and the CLI's native modules included, is built for
       # this job's architecture, and the image holds that same app. The Intel build is made on an
-      # Apple silicon runner, so this is what proves it is an Intel app.
+      # Apple silicon runner, so this is what proves it is an Intel app. ROSETTA_CHECK=1 also starts the
+      # signed 1Password helper once and asks it `hello`: natively on the Apple silicon build, under
+      # Rosetta on the Intel one.
       - name: Verify the app is built for its architecture
         env:
           LIPO_ARCH: ${{ matrix.platform.lipo-arch }}

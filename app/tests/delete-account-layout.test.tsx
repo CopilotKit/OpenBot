@@ -1,13 +1,17 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * Deleting your account, in a real browser, in light and dark, wide and on a phone: General's
- * Delete account section with the organizations that stand in the way, the dialog filled in, the
- * dialog asking to sign in again, and the page an account scheduled to be deleted shows. And such
+ * Delete account section with the organizations that stand in the way; the dialog empty, with only
+ * the email address typed, and filled in (its Delete account disabled, disabled, then enabled); the
+ * dialog asking to sign in again, and saying a deletion stopped partway; and the page an account
+ * still being deleted shows. And such
  * a member as others see them: "Deactivated" beside their name in the organization's members and
  * in the box that picks somebody from it. And, once the account is gone, what they said in a
  * conversation others are in, headed "Deleted user". Drawn from delete-account.fixture.tsx, styled by the
@@ -38,9 +42,12 @@ const WINDOWS = [
 ];
 const STATES = [
   "blockers",
+  "dialog-empty",
+  "dialog-half",
   "dialog",
   "reauthenticate",
-  "pending",
+  "incomplete",
+  "deleting",
   "members",
   "picker",
   "ghost",
@@ -141,7 +148,7 @@ async function style(page: Page) {
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
-  await page.waitForTimeout(400);
+  await still(page);
 }
 
 async function open(
@@ -175,12 +182,12 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`,
     });
   });
-  const fixtureState = state === "dialog" ? "clear" : state;
+  const fixtureState = state.startsWith("dialog") ? "clear" : state;
   await page.goto(`${ORIGIN}/?state=${fixtureState}`, {
     waitUntil: "domcontentloaded",
   });
-  if (state === "pending") {
-    await page.getByRole("button", { name: "Cancel deletion" }).waitFor();
+  if (state === "deleting") {
+    await page.getByRole("button", { name: "Finish deleting" }).waitFor();
     await style(page);
     return page;
   }
@@ -211,19 +218,34 @@ async function open(
   if (state === "blockers") return page;
   await remove.click();
   const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Type your email address").waitFor();
+  // Styled once it is open, before it is used, as a person meets it. The stylesheet above was
+  // built before the dialog was on the page, so without its own classes the popup is not `fixed
+  // z-50`: it lies in the page's flow under the full-window layer Base UI puts behind a modal
+  // dialog, and that layer takes the click on its Delete account. Only for the 150ms the button
+  // fades in once enabled is it painted above that layer, so the click landed when the machine was
+  // quick and missed when it was busy.
+  await style(page);
+  if (state === "dialog-empty") return page;
   await dialog.getByLabel("Type your email address").fill("dana@acme.test");
+  if (state === "dialog-half") {
+    await style(page);
+    return page;
+  }
   await dialog.getByLabel("Type delete my account").fill("delete my account");
-  if (state === "reauthenticate") {
-    await dialog.getByRole("button", { name: "Delete in 14 days" }).click();
-    await dialog.getByRole("button", { name: "Sign in again" }).waitFor();
+  if (state === "reauthenticate" || state === "incomplete") {
+    await dialog.getByRole("button", { name: "Delete account" }).click();
+    await dialog.getByRole("alert").waitFor();
   }
   await style(page);
   return page;
 }
 
-/** Whether the element is wholly inside the window. */
+/** Whether the button is wholly inside the window: the dialog's own while it is open. */
 async function onScreen(page: Page, name: string): Promise<boolean> {
-  const box = await page.getByRole("button", { name }).boundingBox();
+  const dialog = page.getByRole("dialog");
+  const scope = (await dialog.count()) > 0 ? dialog : page;
+  const box = await scope.getByRole("button", { name }).boundingBox();
   const size = page.viewportSize();
   return (
     !!box &&
@@ -276,14 +298,30 @@ describe.skipIf(!asked)("deleting your account, on screen", () => {
                 }
               }
             }
-            if (state === "dialog" || state === "reauthenticate")
-              for (const name of ["Cancel", "Delete now", "Delete in 14 days"])
+            if (state.startsWith("dialog") || state === "reauthenticate") {
+              for (const name of ["Cancel", "Delete account"])
                 expect(await onScreen(page, name)).toBe(true);
+              // One way to delete, and only once both are typed.
+              const remove = page
+                .getByRole("dialog")
+                .getByRole("button", { name: "Delete account" });
+              expect(await remove.isEnabled()).toBe(
+                state === "dialog" || state === "reauthenticate",
+              );
+            }
             // The refusal and its way on are on screen, not below the dialog's scroll.
             if (state === "reauthenticate")
               expect(await onScreen(page, "Sign in again")).toBe(true);
-            if (state === "pending")
-              for (const name of ["Cancel deletion", "Sign out"])
+            if (state === "incomplete") {
+              expect(await onScreen(page, "Delete account")).toBe(true);
+              expect(
+                await page.getByRole("dialog").getByRole("alert").textContent(),
+              ).toBe(
+                "Your account isn't fully deleted yet. Press Delete account again to finish.",
+              );
+            }
+            if (state === "deleting")
+              for (const name of ["Finish deleting", "Sign out"])
                 expect(await onScreen(page, name)).toBe(true);
             // A deleted person's line is headed Deleted user, and nothing else names them.
             if (state === "ghost") {

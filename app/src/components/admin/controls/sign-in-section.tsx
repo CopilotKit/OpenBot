@@ -1,4 +1,3 @@
-import { IconFingerprint, IconShieldLock } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { PageRows } from "@/components/layout/page-shell";
 import {
@@ -6,7 +5,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -46,9 +44,6 @@ export function SignInSection({
       {({ data, setSetting, saving }) => (
         <PageRows>
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconShieldLock />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Require SSO</ItemTitle>
               <ItemDescription>
@@ -68,9 +63,6 @@ export function SignInSection({
           </Item>
           <Separator />
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconFingerprint />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>SCIM provisioning</ItemTitle>
               <ItemDescription className="line-clamp-none">

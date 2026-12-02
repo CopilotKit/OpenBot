@@ -1,7 +1,7 @@
 import { RESEARCH_ROLES } from "@openbot/shared/research";
-import { IconChevronRight, IconPlugOff, IconWorld } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
+import { IconChevronRight, IconPlugOff, IconWorld } from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -70,7 +69,7 @@ type ToolGroup = {
 };
 
 /** `create_routine` → "Create routine". The raw name stays on the row's tooltip. */
-function toolTitle(name: string): string {
+export function toolTitle(name: string): string {
   const words = name.replace(/[_-]+/g, " ").trim();
   return words ? words[0]?.toUpperCase() + words.slice(1) : name;
 }
@@ -198,7 +197,6 @@ export function SkillTools({
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">{group.media}</ItemMedia>
                 <ItemContent>
                   <ItemTitle>{group.title}</ItemTitle>
                   <ItemDescription>

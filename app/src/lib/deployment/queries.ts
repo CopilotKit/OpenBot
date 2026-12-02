@@ -22,6 +22,7 @@ import {
 import { ClientError } from "@/lib/client";
 import { invokeDesktop } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
+import { noteKindsSent } from "@/lib/live/hinted";
 import { currentOrganizationId } from "@/lib/organizations/current";
 
 /**
@@ -84,6 +85,19 @@ export type DeploymentCapabilities = {
    * from that email, with no OpenBot link that accepts it.
    */
   hostedSignIn?: boolean;
+  /**
+   * The kinds of change this server sends as a hint on the conversation events socket. A list fed by
+   * one of them is read again on the hint instead of on a timer (`lib/live/hinted.ts`). Empty from a
+   * server that does not say, which every list is polled for, slowly.
+   */
+  dataChanged?: readonly string[];
+  /**
+   * Whether a Bot's computer step may go to the server's gate by reference: its run and its call,
+   * without the conversation, which the server reads from what it kept of the run
+   * (`frontendStepReference`). False from a server that doesn't say, which takes only the whole
+   * conversation.
+   */
+  computerStepsByReference?: boolean;
 };
 
 /**
@@ -291,7 +305,15 @@ export function deploymentCapabilitiesQueryOptions() {
         signal,
         fallback: "Couldn't load what OpenBot can do.",
       });
+      const dataChanged = Array.isArray(body.dataChanged)
+        ? body.dataChanged.filter(
+            (kind): kind is string => typeof kind === "string",
+          )
+        : [];
+      // What the hint-fed lists poll for: only the kinds this server does not send.
+      noteKindsSent(dataChanged);
       return {
+        dataChanged,
         generativeUi: body.generativeUi === true,
         selfHostBanner: body.selfHostBanner === true,
         localEvaluation: body.localEvaluation === true,
@@ -303,6 +325,7 @@ export function deploymentCapabilitiesQueryOptions() {
         // The other way round from the rest: a server that doesn't say reads as having computers.
         botComputers: body.botComputers !== false,
         hostedSignIn: body.hostedSignIn === true,
+        computerStepsByReference: body.computerStepsByReference === true,
       };
     },
   });

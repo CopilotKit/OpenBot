@@ -1,13 +1,8 @@
-import {
-  IconBrain,
-  IconChevronRight,
-  IconCube,
-  IconSearch,
-} from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { allowlistNarrows } from "@/components/admin/controls/model-sections";
 import { HarnessMark } from "@/components/agents/harness-mark";
+import { IconChevronRight, IconCube, IconSearch } from "@/components/icons";
 import { PageEmpty } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -144,9 +139,6 @@ export function TeamModelsRow({ team }: { team: TeamSummary }) {
         }
         size="sm"
       >
-        <ItemMedia variant="icon">
-          <IconBrain />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>Models</ItemTitle>
           <ItemDescription
@@ -293,12 +285,12 @@ function TeamModelsDialog({
                         <ItemTitle>{model.label}</ItemTitle>
                         {/* By its name, as the Allowed models dialog lists it: the id is nobody's to read. */}
                         {model.withdrawn ? (
-                          <ItemDescription className="text-xs">
+                          <ItemDescription>
                             The organization no longer allows it, so nobody runs
                             it. Saving takes it off.
                           </ItemDescription>
                         ) : model.efforts?.length ? (
-                          <ItemDescription className="text-xs">
+                          <ItemDescription>
                             Thinking:{" "}
                             {model.efforts.map(effortLabel).join(", ")}
                           </ItemDescription>

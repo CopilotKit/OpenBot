@@ -20,6 +20,7 @@ import { NewRoutineButton } from "@/components/routines/new-routine-button";
 import {
   RoutineRoutePage,
   scheduleWords,
+  viewerTimeZone,
 } from "@/components/routines/routine-page";
 import { RoutinesList } from "@/components/routines/routines-list";
 import { mergeRoutines } from "@/lib/routines/merged";
@@ -536,7 +537,7 @@ test("every kind of row is one link or button with a chevron, with no control in
     const row = view.getByText(text).closest("a, button") as HTMLElement;
     expect(row).not.toBeNull();
     expect(row.querySelector("button, a, input, [role=switch]")).toBeNull();
-    expect(row.querySelector(".tabler-icon-chevron-right")).not.toBeNull();
+    expect(row.querySelector(".icon-chevron-right")).not.toBeNull();
   }
   expect(view.queryByRole("switch")).toBeNull();
   expect(view.queryByRole("button", { name: /^Delete/ })).toBeNull();
@@ -546,7 +547,10 @@ test("a schedule's page pauses it, runs it, shows its runs and deletes it", asyn
   serving({ routines: [routine("r1", "expenses")] });
   const view = draw();
   const details = within(await openSchedule(view));
-  expect(details.getByText("UTC")).toBeTruthy();
+  // The zone is said only where it isn't the reader's own.
+  if (viewerTimeZone() === "UTC")
+    expect(details.queryByText("Time zone")).toBeNull();
+  else expect(details.getByText("UTC")).toBeTruthy();
 
   fireEvent.click(
     details.getByRole("switch", {

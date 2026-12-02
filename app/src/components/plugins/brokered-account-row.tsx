@@ -1,6 +1,6 @@
-import { IconArrowUpRight, IconUser } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { IconArrowUpRight } from "@/components/icons";
 import { ConnectionFields } from "@/components/plugins/connection-fields";
 import { ConsentHandoffDialog } from "@/components/plugins/consent-handoff";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,6 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -529,7 +528,7 @@ export function useBrokeredAccount(input: {
         }
         report({
           message:
-            "This app connects with a key, not a sign-in page, so nothing was connected. Open this app again from Connections and press Connect.",
+            "This app connects with a key, not a sign-in page, so nothing was connected. Open this app again from Apps and press Connect.",
         });
         return;
       }
@@ -700,7 +699,7 @@ export function useBrokeredAccount(input: {
       if (start === null) {
         report({
           message:
-            "This app connects with a key, not a sign-in page, so nothing was connected. Open this app again from Connections and press Connect.",
+            "This app connects with a key, not a sign-in page, so nothing was connected. Open this app again from Apps and press Connect.",
         });
         return;
       }
@@ -1658,9 +1657,6 @@ function AccountListRow({
     <>
       <Separator />
       <Item size="sm">
-        <ItemMedia variant="icon">
-          <IconUser />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle className="break-all">{label}</ItemTitle>
           <ItemDescription>

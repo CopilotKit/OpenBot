@@ -86,8 +86,14 @@ function directoryApp(
 
 /** What Jordan's screenshots showed added, and three apps of the directory nobody had added. */
 const DIRECTORY = [
-  directoryApp("notion", "Notion", "consent"),
-  directoryApp("slack", "Slack", "consent"),
+  {
+    ...directoryApp("notion", "Notion", "consent"),
+    description: "Organize notes and documents.",
+  },
+  {
+    ...directoryApp("slack", "Slack", "consent"),
+    description: "Send messages.",
+  },
   directoryApp("posthog", "PostHog", "fields"),
   directoryApp("hackernews", "Hacker News", "no-auth"),
 ];
@@ -131,6 +137,7 @@ const CATALOGUE: TodayCatalogueItem[] = [
 
 let servers: TodayServer[] = [];
 let connected: string[] = [];
+let directoryPageSize: number | undefined;
 let requests: AppAccessRequest[] = [];
 const writes: string[] = [];
 /** Every directory read, with its search, so a test can see nothing read the whole directory. */
@@ -145,6 +152,7 @@ const originalFetch = global.fetch;
 beforeEach(() => {
   servers = [added("notion")];
   connected = ["composio-notion"];
+  directoryPageSize = undefined;
   requests = [];
   writes.length = 0;
   directoryReads.length = 0;
@@ -215,6 +223,7 @@ beforeEach(() => {
         servers,
         catalogue: CATALOGUE,
         directory: DIRECTORY,
+        pageSize: directoryPageSize,
         composioConfigured: true,
         provider: "composio",
         botsMayCallBack: true,
@@ -338,51 +347,61 @@ async function search(
   term: string,
 ): Promise<HTMLElement> {
   const box = await drawn.view.findByRole("textbox", {
-    name: "Search connections",
+    name: "Search apps",
   });
   await drawn.user.type(box, term);
   return box;
 }
 
-describe("team-edition Connections search finds an app not yet added", () => {
+describe("Your apps search stays within connected accounts", () => {
   for (const role of ["owner", "admin", "member"] as const) {
     test(`for an organization's ${role}`, async () => {
       const drawn = draw(role);
+      await drawn.view.findByTestId("account-composio-notion");
       await search(drawn, "slack");
-      // Under Connect an app, asked of the directory's own search, never the whole directory.
-      const tile = await drawn.view.findByTestId("directory-slack", undefined, {
-        timeout: 3_000,
-      });
-      expect(tile.textContent).toContain("Slack");
-      expect(drawn.view.getByText("Connect an app")).toBeTruthy();
-      expect(directoryReads.length).toBeGreaterThan(0);
-      expect(directoryReads.every((term) => term !== "")).toBe(true);
-      expect(drawn.view.queryByText("No matches")).toBeNull();
-      // An app already added is the person's own tile, never a second one from the directory.
-      await drawn.user.clear(
-        drawn.view.getByRole("textbox", { name: "Search connections" }),
-      );
-      await drawn.user.type(
-        drawn.view.getByRole("textbox", { name: "Search connections" }),
-        "notion",
-      );
-      await waitFor(() => {
-        expect(drawn.view.getByTestId("account-composio-notion")).toBeTruthy();
-      });
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      expect(drawn.view.queryByTestId("directory-notion")).toBeNull();
+      await drawn.view.findByText("No matches");
+      expect(directoryReads).toEqual([]);
+      expect(drawn.view.queryByTestId("directory-slack")).toBeNull();
     });
   }
-
   test("says No matches only once the directory has nothing either", async () => {
     const drawn = draw("admin");
     await search(drawn, "zzz-nothing");
     await drawn.view.findByText("No matches", undefined, { timeout: 3_000 });
-    expect(drawn.view.queryByTestId("account-browse")).toBeNull();
+    expect(drawn.view.getByTestId("account-browse")).toBeTruthy();
   });
 });
 
 describe("Browse apps on the team edition's Connections", () => {
+  test("discovery puts new popular apps first and each category runs one paged search", async () => {
+    directoryPageSize = 1;
+    const { view, user } = draw("admin", "/connections/browse/composio");
+    await view.findByTestId("directory-notion");
+    await view.findByTestId("directory-slack");
+    await waitFor(() =>
+      expect(
+        view.container
+          .querySelector("[data-testid^='directory-']")
+          ?.getAttribute("data-testid"),
+      ).toBe("directory-slack"),
+    );
+    await user.click(view.getByRole("button", { name: "Communication" }));
+    await waitFor(() => expect(directoryReads.at(-1)).toBe("messag"));
+    await view.findByTestId("directory-slack");
+    await waitFor(() =>
+      expect(view.queryByTestId("directory-notion")).toBeNull(),
+    );
+    await user.type(
+      view.getByRole("textbox", { name: "Search apps" }),
+      "notion",
+    );
+    await view.findByTestId("directory-notion");
+    expect(directoryReads.at(-1)).toBe("notion");
+    await user.click(view.getByRole("button", { name: "Files & docs" }));
+    await waitFor(() => expect(directoryReads.at(-1)).toBe("document"));
+    await view.findByTestId("directory-notion");
+    expect(view.queryByTestId("directory-slack")).toBeNull();
+  });
   test("is there for an admin, and opens Browse apps under Connections, where one Connect adds and connects", async () => {
     const drawn = draw("admin");
     const browse = await drawn.view.findByTestId("account-browse");
@@ -406,7 +425,8 @@ describe("Browse apps on the team edition's Connections", () => {
   test("apps locked down: is there for a member, says they ask an admin, and Request asks with no Bot", async () => {
     const drawn = draw("member");
     const browse = await drawn.view.findByTestId("account-browse");
-    expect(browse.textContent).toContain("ask an admin");
+    await drawn.view.findByText("Your connections");
+    expect(browse.textContent).toContain("Browse apps");
     await drawn.user.click(browse);
     await drawn.view.findByRole("heading", { name: "Browse apps" });
     const row = await drawn.view.findByTestId("directory-slack");
@@ -420,16 +440,18 @@ describe("Browse apps on the team edition's Connections", () => {
   });
 });
 
-describe("one press of an app found by searching Connections", () => {
+describe("one press of an app found by searching Browse apps", () => {
   for (const role of ["owner", "admin"] as const) {
     test(`adds a sign-in app and opens the ${role}'s sign-in in a new tab`, async () => {
-      const drawn = draw(role);
+      const drawn = draw(role, "/connections/browse/composio");
       await search(drawn, "slack");
       const tile = await drawn.view.findByTestId("directory-slack", undefined, {
         timeout: 3_000,
       });
       expect(tile.textContent).toContain("Connect");
-      await drawn.user.click(tile);
+      await drawn.user.click(
+        within(tile).getByRole("button", { name: /Connect|Request/ }),
+      );
       await waitFor(() => {
         expect(writes).toEqual(["add slack", "connect composio-slack"]);
         expect(tabs).toHaveLength(1);
@@ -440,7 +462,7 @@ describe("one press of an app found by searching Connections", () => {
       connected = [...connected, "composio-slack"];
       await waitFor(
         () => {
-          const own = drawn.view.getByTestId("account-composio-slack");
+          const own = drawn.view.getByTestId("directory-slack");
           expect(own.textContent).toContain("Connected");
         },
         { timeout: 5_000 },
@@ -449,13 +471,15 @@ describe("one press of an app found by searching Connections", () => {
   }
 
   test("adds an app that takes a key and opens its key form", async () => {
-    const drawn = draw("admin");
+    const drawn = draw("admin", "/connections/browse/composio");
     await search(drawn, "posthog");
     const tile = await drawn.view.findByTestId("directory-posthog", undefined, {
       timeout: 3_000,
     });
-    expect(tile.textContent).toContain("Needs a key from PostHog");
-    await drawn.user.click(tile);
+    expect(tile.textContent).toContain("PostHog");
+    await drawn.user.click(
+      within(tile).getByRole("button", { name: /Connect|Request/ }),
+    );
     await waitFor(() => {
       expect(drawn.history.location.pathname).toBe(
         "/connections/composio-posthog",
@@ -467,7 +491,7 @@ describe("one press of an app found by searching Connections", () => {
   });
 
   test("adds an app with no account in one press", async () => {
-    const drawn = draw("admin");
+    const drawn = draw("admin", "/connections/browse/composio");
     await search(drawn, "hacker");
     const tile = await drawn.view.findByTestId(
       "directory-hackernews",
@@ -477,19 +501,23 @@ describe("one press of an app found by searching Connections", () => {
     // Connect, never Add: an app with no account is still one press to use.
     expect(tile.textContent).toContain("Connect");
     expect(tile.textContent).not.toContain("Add");
-    await drawn.user.click(tile);
+    await drawn.user.click(
+      within(tile).getByRole("button", { name: /Connect|Request/ }),
+    );
     await waitFor(() => expect(writes).toEqual(["add hackernews"]));
     expect(tabs).toHaveLength(0);
   });
 
   test("apps locked down: asks an admin for it, for a member, and says Requested after a reload", async () => {
-    const drawn = draw("member");
+    const drawn = draw("member", "/connections/browse/composio");
     await search(drawn, "slack");
     const tile = await drawn.view.findByTestId("directory-slack", undefined, {
       timeout: 3_000,
     });
     expect(tile.textContent).toContain("Request");
-    await drawn.user.click(tile);
+    await drawn.user.click(
+      within(tile).getByRole("button", { name: /Connect|Request/ }),
+    );
     await waitFor(() => {
       expect(writes).toEqual([`request ${JSON.stringify({ appId: "slack" })}`]);
       expect(drawn.view.getByTestId("directory-slack").textContent).toContain(
@@ -499,7 +527,7 @@ describe("one press of an app found by searching Connections", () => {
     expect(tabs).toHaveLength(0);
     cleanup();
 
-    const again = draw("member");
+    const again = draw("member", "/connections/browse/composio");
     await search(again, "slack");
     await waitFor(
       () => {
@@ -519,16 +547,18 @@ describe("one press of an app found by searching Connections", () => {
  * catalogue, and is never sent to ask an admin.
  */
 describe("apps open, a member adds and connects in one press", () => {
-  test("from a search of Connections", async () => {
+  test("from a directory search", async () => {
     lockedDown = false;
-    const drawn = draw("member");
+    const drawn = draw("member", "/connections/browse/composio");
     await search(drawn, "slack");
     const tile = await drawn.view.findByTestId("directory-slack", undefined, {
       timeout: 3_000,
     });
     await waitFor(() => expect(tile.textContent).toContain("Connect"));
     expect(tile.textContent).not.toContain("Request");
-    await drawn.user.click(tile);
+    await drawn.user.click(
+      within(tile).getByRole("button", { name: /Connect|Request/ }),
+    );
     await waitFor(() => {
       expect(writes).toEqual(["add slack", "connect composio-slack"]);
       expect(tabs).toHaveLength(1);
@@ -556,7 +586,7 @@ describe("apps open, a member adds and connects in one press", () => {
 
   test("from the catalogue's tile for an app nobody has added", async () => {
     lockedDown = false;
-    const drawn = draw("member");
+    const drawn = draw("member", "/connections?view=catalogue");
     const tile = await drawn.view.findByTestId("account-exa", undefined, {
       timeout: 3_000,
     });
@@ -565,13 +595,15 @@ describe("apps open, a member adds and connects in one press", () => {
     await waitFor(() => expect(writes).toEqual(["add catalogue:exa"]));
   });
 
-  test("Add custom MCP is offered to a member with apps open, and not locked down", async () => {
+  test("Your apps offers a direct Add custom MCP action to members when apps are open", async () => {
     lockedDown = false;
     const open = draw("member");
     const add = await open.view.findByRole("button", {
       name: "Add custom MCP",
     });
     expect(add.getAttribute("href")).toBe("/connections/new");
+    const browse = open.view.getByRole("link", { name: "Browse apps" });
+    expect(browse.getAttribute("href")).toBe("/connections/browse/composio");
     cleanup();
 
     lockedDown = true;
@@ -583,6 +615,14 @@ describe("apps open, a member adds and connects in one press", () => {
     ).toBeNull();
   });
 
+  test("Browse apps offers Add custom MCP directly beside search", async () => {
+    const drawn = draw("admin", "/connections/browse/composio");
+    const add = await drawn.view.findByRole("button", {
+      name: "Add custom MCP",
+    });
+    expect(add.getAttribute("href")).toBe("/connections/new");
+  });
+
   test("locked down, the catalogue's apps nobody has added aren't offered to anybody", async () => {
     for (const role of ["member", "admin"] as const) {
       const drawn = draw(role);
@@ -592,4 +632,27 @@ describe("apps open, a member adds and connects in one press", () => {
       cleanup();
     }
   });
+});
+
+/*
+ * FOUND IN THE AUDIT: Linear's logo in Browse apps drew as a broken image. A logo that doesn't load
+ * falls back to the app's initial, the same tile an app with no logo gets, as on the Apps page.
+ */
+test("Browse apps draws an app's initial when its logo doesn't load", async () => {
+  const slack = DIRECTORY.find((app) => app.slug === "slack");
+  if (!slack) throw new Error("no Slack in the directory");
+  slack.logo = "https://logos.example/slack.svg";
+  try {
+    const drawn = draw("admin", "/connections/browse/composio");
+    const row = await drawn.view.findByTestId("directory-slack", undefined, {
+      timeout: 3_000,
+    });
+    const logo = row.querySelector("img");
+    expect(logo?.getAttribute("src")).toBe("https://logos.example/slack.svg");
+    logo?.dispatchEvent(new Event("error"));
+    await waitFor(() => expect(row.querySelector("img")).toBeNull());
+    expect(within(row).getByText("S")).toBeTruthy();
+  } finally {
+    slack.logo = null;
+  }
 });

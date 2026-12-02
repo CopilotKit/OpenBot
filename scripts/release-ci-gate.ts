@@ -19,8 +19,8 @@
  *
  *   bun scripts/release-ci-gate.ts <release commit>
  *
- * Env: GITHUB_REPOSITORY and GH_TOKEN, for `gh`; CI_WAIT_SECONDS (default 2400), how long to wait
- * for a run still in progress on the parent; CI_POLL_SECONDS (default 30). Writes `full_checks`
+ * Env: GITHUB_REPOSITORY and GH_TOKEN, for `gh`; CI_WAIT_SECONDS (default and most MAX_WAIT_SECONDS),
+ * how long to wait for a run still in progress on the parent; CI_POLL_SECONDS (default 30). Writes `full_checks`
  * (`true` or `false`) and `parent` to $GITHUB_OUTPUT, and why to $GITHUB_STEP_SUMMARY, when set.
  */
 import { appendFileSync } from "node:fs";
@@ -95,25 +95,43 @@ export type CiState =
   | { state: "running"; run: CiRun }
   | { state: "none"; reason: string };
 
+/** The branch main's merge queue builds each group on, one per group. */
+export const MAIN_QUEUE_BRANCH = "gh-readonly-queue/main/";
+
 /**
- * What main's CI says about `parent`. Only a run of ci.yml for a push to this repository's main, at
- * exactly that commit, counts: a pull request's run tests a merge of the PR rather than the commit
- * itself, and skips the image builds unless it was labelled.
+ * Whether a run of ci.yml in this repository tested exactly `sha` as main has it: main's own run for
+ * the push, or the merge queue's run of the group that became that commit. The queue merges the very
+ * commit it tested (the run's head_sha is the commit main moves to), so its run is main's tree.
+ */
+export function testedMainAt(
+  run: CiRun,
+  sha: string,
+  repository: string,
+): boolean {
+  return (
+    run.path === CI_WORKFLOW &&
+    run.head_sha === sha &&
+    run.head_repository?.full_name?.toLowerCase() ===
+      repository.toLowerCase() &&
+    ((run.event === "push" && run.head_branch === "main") ||
+      (run.event === "merge_group" &&
+        (run.head_branch ?? "").startsWith(MAIN_QUEUE_BRANCH)))
+  );
+}
+
+/**
+ * What main's CI says about `parent`. Only a run of ci.yml for a push to this repository's main, or
+ * main's merge queue's run, at exactly that commit, counts: a pull request's run tests a merge of the
+ * PR rather than the commit itself, and skips the image builds unless it was labelled. main's own run
+ * of a commit the queue merged skips the checks the queue ran (scripts/ci-changes.ts), so for most
+ * commits the queue's run is the one that tested it.
  */
 export function ciOnParent(
   runs: CiRun[],
   parent: string,
   repository: string,
 ): CiState {
-  const own = runs.filter(
-    (run) =>
-      run.path === CI_WORKFLOW &&
-      run.event === "push" &&
-      run.head_branch === "main" &&
-      run.head_sha === parent &&
-      run.head_repository?.full_name?.toLowerCase() ===
-        repository.toLowerCase(),
-  );
+  const own = runs.filter((run) => testedMainAt(run, parent, repository));
   const passed = own.find(
     (run) => run.status === "completed" && run.conclusion === "success",
   );
@@ -152,13 +170,23 @@ export type GateDeps = {
   log: (line: string) => void;
 };
 
-/** Decides, waiting while main's CI on the parent is still running. */
+/**
+ * The longest the gate waits for main's CI on the parent, which is also the default. Past it the full
+ * suite runs on the release commit, rather than a hotfix waiting on main's slowest run.
+ */
+export const MAX_WAIT_SECONDS = 600;
+
+/** Decides, waiting while main's CI on the parent is still running, MAX_WAIT_SECONDS at most. */
 export function decide(
   sha: string,
   repository: string,
   deps: GateDeps,
-  { waitSeconds = 2400, pollSeconds = 30 } = {},
+  { waitSeconds: asked = MAX_WAIT_SECONDS, pollSeconds = 30 } = {},
 ): Decision {
+  const waitSeconds = Math.min(
+    Number.isFinite(asked) && asked >= 0 ? asked : MAX_WAIT_SECONDS,
+    MAX_WAIT_SECONDS,
+  );
   const parent = deps.parent(sha);
   const violations = releaseFileViolations(deps.changes(parent, sha));
   if (violations.length > 0) {
@@ -240,7 +268,7 @@ if (import.meta.main) {
             run([
               "gh",
               "api",
-              `repos/${repository}/actions/workflows/ci.yml/runs?head_sha=${commit}&event=push&per_page=100`,
+              `repos/${repository}/actions/workflows/ci.yml/runs?head_sha=${commit}&per_page=100`,
             ]),
           ).workflow_runs as CiRun[],
         sleep: (seconds) => Bun.sleepSync(seconds * 1000),
@@ -248,7 +276,7 @@ if (import.meta.main) {
         log: (line) => console.log(line),
       },
       {
-        waitSeconds: Number(process.env.CI_WAIT_SECONDS ?? 2400),
+        waitSeconds: Number(process.env.CI_WAIT_SECONDS ?? MAX_WAIT_SECONDS),
         pollSeconds: Number(process.env.CI_POLL_SECONDS ?? 30),
       },
     );

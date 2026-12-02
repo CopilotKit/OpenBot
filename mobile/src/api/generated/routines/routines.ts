@@ -6,9 +6,11 @@ import type {
   ListRoutineRunsParams,
   ListRoutinesParams,
   RoutinePage,
+  RoutineReading,
   RoutineResponse,
   RoutineRunAccepted,
   RoutineRunPage,
+  RoutineSentence,
   RoutineSwitch,
   UpdateRoutineRequest,
 } from "../model";
@@ -35,7 +37,7 @@ export const getListRoutinesUrl = (
 };
 
 /**
- * Return one page of the caller's own routines, newest first. A routine that runs a goal names it in goalId. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the caller's own routines, newest first. A routine that runs a goal names it in goalId. With botId, only that Bot's. A server from before botId answers every routine, so a client keeps its own check on each routine's botId. A missing cursor starts at the first page and nextCursor null ends the list. One routine by its id is getRoutine.
  * @summary List routines
  */
 export const listRoutines = async (
@@ -92,6 +94,73 @@ export const createRoutine = async (
     },
     body: JSON.stringify(createRoutineRequest),
   });
+};
+
+export const getReadRoutineSentenceUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/routines/read`;
+};
+
+/**
+ * Read a sentence in English as New routine's answers: what the Bot does, when it starts, the schedule and what ends it. It writes nothing. createRoutine, createGoal or createCheckIn makes what it read. A repeated request with the same Idempotency-Key and body returns the first reading without asking the model again.
+ * @summary Read a sentence as a routine's answers
+ */
+export const readRoutineSentence = async (
+  organizationId: string,
+  routineSentence: RoutineSentence,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<RoutineReading> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<RoutineReading>(getReadRoutineSentenceUrl(organizationId), {
+    ...options,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getHeaders(options?.headers),
+    },
+    body: JSON.stringify(routineSentence),
+  });
+};
+
+export const getGetRoutineUrl = (organizationId: string, routineId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/routines/${encodeURIComponent(String(routineId))}`;
+};
+
+/**
+ * Return one of the caller's routines as it stands now, with its newest run in lastRun. lastRun with a null status is a run still going, so a screen that follows its runs reads them while one is and stops when none is. One that does not exist, or is somebody else's, is not found.
+ * @summary Get a routine
+ */
+export const getRoutine = async (
+  organizationId: string,
+  routineId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<RoutineResponse> => {
+  return apiRequest<RoutineResponse>(
+    getGetRoutineUrl(organizationId, routineId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
 };
 
 export const getUpdateRoutineUrl = (

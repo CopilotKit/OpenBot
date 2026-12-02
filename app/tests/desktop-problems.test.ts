@@ -535,11 +535,14 @@ test("in a browser, the same failures are kept in the page for the troubleshooti
       appVersion: VERSION,
     },
   ]);
-  // Only the app's own requests left the page: no problem was sent anywhere.
+  // Only the app's own requests left the page, and the error the page threw went to OpenBot's own
+  // server as every unhandled error does (no organization is known here, so to the address that
+  // names none). The troubleshooting record itself was sent nowhere.
   expect(sent).toEqual([
     "/api/v2/people/me/organizations?limit=1",
     "/api/things/starting",
     "/api/things/one",
+    "/api/v2/app-errors",
   ]);
   // Nothing was waiting to be handed over to a desktop app either.
   calls = installDesktopShell().calls;

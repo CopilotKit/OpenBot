@@ -1,4 +1,4 @@
-import { IconChevronDown } from "@tabler/icons-react";
+import { IconChevronDown } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
@@ -174,6 +174,11 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
                 bot={bot(botId)}
                 botId={botId}
                 key={botId}
+                /*
+                 * Only rows that wait on the person, and that the badge counts, say how long they
+                 * have waited. Anything else gets no note: never "nothing waiting on you" above rows,
+                 * which read as broken while the badge's count was still loading.
+                 */
                 note={
                   group.times.length && waitingOn(botId)
                     ? `waiting since ${relativeTime(
@@ -181,7 +186,7 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
                           Date.parse(at) < Date.parse(first) ? at : first,
                         ),
                       )}`
-                    : "nothing waiting on you"
+                    : undefined
                 }
               >
                 {group.rows}
@@ -279,7 +284,7 @@ function BotGroup({
 }: {
   bot: GroupBot;
   botId: string;
-  note: string;
+  note?: string;
   children: ReactNode[];
 }) {
   const name = bot?.name ?? "Your Bot";
@@ -292,7 +297,11 @@ function BotGroup({
       <div className="flex items-center gap-2.5 border-border border-b bg-muted px-3.5 py-2.5">
         <BotOrb name={name} seed={bot?.avatarSeed || botId} size={22} />
         <span className="font-semibold text-[13px]">{name}</span>
-        <span className="truncate text-muted-foreground text-xs">· {note}</span>
+        {note ? (
+          <span className="truncate text-muted-foreground text-xs">
+            · {note}
+          </span>
+        ) : null}
       </div>
       <div className="flex flex-col">
         {children.map((row, index) => (

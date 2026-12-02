@@ -1,3 +1,7 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import { CopyButton } from "@/components/copy-button";
 import {
   IconAlertTriangle,
   IconCalendarTime,
@@ -11,11 +15,7 @@ import {
   IconLock,
   IconTag,
   IconTool,
-} from "@tabler/icons-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
-import { CopyButton } from "@/components/copy-button";
+} from "@/components/icons";
 import {
   PageCard,
   PageEmpty,
@@ -38,7 +38,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -507,9 +506,6 @@ function Connected({
         {rows.map((row, index) => (
           <div key={row.title}>
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <row.icon />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>{row.title}</ItemTitle>
                 {row.description ? (

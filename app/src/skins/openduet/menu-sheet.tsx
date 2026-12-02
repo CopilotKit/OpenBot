@@ -8,7 +8,7 @@ import {
   IconSearch,
   IconStack2,
   IconTrash,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { type ReactNode, useId, useRef, useState } from "react";
@@ -39,7 +39,10 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { signOutMutationOptions } from "@/lib/auth/mutations";
+import {
+  openSignedOutPage,
+  signOutMutationOptions,
+} from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
@@ -213,7 +216,7 @@ export function MenuSheet({
                  */
                 <ul
                   aria-label="Conversations"
-                  className="ml-[21px] flex flex-col border-openduet-ink-3/40 border-l pl-1.5"
+                  className="ml-[21px] flex flex-col border-openduet-ink-2/40 border-l pl-1.5"
                 >
                   {conversations.map((channel) => (
                     <li key={channel.id}>
@@ -300,7 +303,7 @@ export function MenuSheet({
                 onClick={async () => {
                   const { leaving } = await signOut.mutateAsync();
                   close();
-                  if (!leaving) await navigate({ to: "/sign" });
+                  if (!leaving) await openSignedOutPage(navigate);
                 }}
                 type="button"
               >
@@ -432,7 +435,7 @@ function ConversationRow({
             {channel.pinned ? (
               <IconPinFilled
                 aria-label="Pinned"
-                className="shrink-0 text-openduet-ink-3"
+                className="shrink-0 text-openduet-ink-2"
                 size={14}
               />
             ) : null}

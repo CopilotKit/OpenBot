@@ -1,14 +1,12 @@
-import {
-  IconAlertTriangle,
-  IconChevronRight,
-  IconPlugConnectedX,
-  IconSparkles,
-  IconStar,
-} from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ComponentProps, Fragment, useState } from "react";
 import { CONNECT_YOUR_AI_PATH } from "@/components/channels/add-model-key-link";
+import {
+  IconAlertTriangle,
+  IconChevronRight,
+  IconSparkles,
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -22,10 +20,10 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { useCanConnectProviders } from "@/lib/ai-connection/can-connect";
 import {
   type AiConnectionOwner,
   connectionName,
@@ -45,7 +43,9 @@ import {
   AI_PROVIDERS,
   GOOGLE_SIGN_IN_ENDED,
   isSignIn,
+  PROVIDER_RETIRED,
   providerById,
+  providerRetired,
   signInRetired,
 } from "@/lib/ai-connection/providers";
 import {
@@ -59,8 +59,9 @@ import {
   type PersonalAiConnection,
   personalAiConnectionQueryOptions,
 } from "@/lib/ai-connection/queries";
-import { desktopShell } from "@/lib/desktop/shell";
-import { failureSaid } from "@/lib/load-failure";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { connectionImages, connectionImagesWords } from "@/lib/models/images";
+import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { queryClient } from "@/query-client";
 import { AiModelSection } from "./ai-connection";
 import {
@@ -125,11 +126,8 @@ export function ProvidersSettingsPage() {
    * Nothing to set here: a member of a team OpenBot, whose admin sets the AI, in a plain browser.
    * Inside OpenBot Desktop the section draws the row from before on its own.
    */
-  const nothingHere =
-    settled &&
-    !cloud &&
-    connection.data?.editable !== true &&
-    desktopShell() === null;
+  const canConnect = useCanConnectProviders();
+  const nothingHere = settled && !canConnect;
   return (
     <PageShell
       description={
@@ -269,6 +267,8 @@ function ProviderDetails({
   const name = connectionName(entry);
   const described = describeConnection(entry, owner);
   const retired = signInRetired(entry);
+  // A provider OpenBot no longer offers: nothing changes it or makes it the default; it is removed.
+  const gone = providerRetired(entry);
 
   /**
    * After a removal, back to the list. A person whose runs now have no AI, where one is required, is
@@ -290,9 +290,11 @@ function ProviderDetails({
     <PageShell
       backButton={back}
       description={
-        entry.isDefault
-          ? "Bots use it when nobody picked a model. OpenBot keeps the key or sign-in and never shows it."
-          : "Bots use it when someone picks one of its models. OpenBot keeps the key or sign-in and never shows it."
+        gone
+          ? "OpenBot keeps the key or sign-in and never shows it."
+          : entry.isDefault
+            ? "Bots use it when nobody picked a model. OpenBot keeps the key or sign-in and never shows it."
+            : "Bots use it when someone picks one of its models. OpenBot keeps the key or sign-in and never shows it."
       }
       title={name}
     >
@@ -312,9 +314,6 @@ function ProviderDetails({
          */
         <PageRows>
           <Item role="alert" size="sm">
-            <ItemMedia variant="icon">
-              <IconAlertTriangle className="text-destructive" />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>{GOOGLE_SIGN_IN_ENDED.title}</ItemTitle>
               <ItemDescription className="line-clamp-none">
@@ -329,6 +328,38 @@ function ProviderDetails({
                 size="sm"
               >
                 {GOOGLE_SIGN_IN_ENDED.action}
+              </Button>
+            </ItemActions>
+          </Item>
+        </PageRows>
+      ) : gone ? (
+        /*
+         * A provider OpenBot no longer offers: the server's words, and the way on, connecting another
+         * AI. The organization's default is changed in place to it, as Change does (inside OpenBot
+         * Desktop that is the only way off the default); any other is connected beside it, and
+         * Disconnect, below, removes this one.
+         */
+        <PageRows>
+          <Item role="alert" size="sm">
+            <ItemContent>
+              <ItemTitle>{PROVIDER_RETIRED.title}</ItemTitle>
+              <ItemDescription className="line-clamp-none">
+                {entry.problem?.detail}
+              </ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              <Button
+                render={(props) => (
+                  <Link
+                    {...(changesInPlace
+                      ? paths.change(entry.id, scope)
+                      : paths.connect(scope))}
+                    {...props}
+                  />
+                )}
+                size="sm"
+              >
+                {PROVIDER_RETIRED.connect}
               </Button>
             </ItemActions>
           </Item>
@@ -355,10 +386,20 @@ function ProviderDetails({
               </Item>
             </Fragment>
           ))}
-          {/* A retired sign-in's way on is the notice's button above: it is the change. */}
-          {retired ? null : (
+          {/* Whether it makes pictures: only of a connection that can run, since one that can't makes none. */}
+          {entry.ready && !retired && !gone ? (
             <>
               {described?.details.length ? <Separator /> : null}
+              <ImagesRow provider={entry.provider} />
+            </>
+          ) : null}
+          {/*
+           * A retired sign-in's way on is the notice's button above: it is the change. A retired
+           * provider has no change at all.
+           */}
+          {retired || gone ? null : (
+            <>
+              {described?.details.length || entry.ready ? <Separator /> : null}
               <Item
                 render={<Link {...paths.change(entry.id, scope)} />}
                 size="sm"
@@ -385,13 +426,10 @@ function ProviderDetails({
           )}
         </PageRows>
       </PageSection>
-      {entry.isDefault ? null : (
+      {entry.isDefault || gone ? null : (
         <PageSection title="Default">
           <PageRows>
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconStar />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Make it the default</ItemTitle>
                 <ItemDescription>
@@ -425,9 +463,6 @@ function ProviderDetails({
         <PageSection title="Disconnect">
           <PageRows>
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconPlugConnectedX />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Disconnect {name}</ItemTitle>
                 <ItemDescription className="line-clamp-none">
@@ -503,6 +538,37 @@ function ProviderDetails({
         </PageSection>
       ) : null}
     </PageShell>
+  );
+}
+
+/**
+ * Whether this connection makes pictures, read-only: the image model Bots use, or that it has none.
+ * Nothing to set: OpenBot picks the model itself, and a person can ask for another by name.
+ */
+function ImagesRow({ provider }: { provider: string }) {
+  const catalogue = useQuery(modelCatalogueQueryOptions());
+  // While the catalogue is read the row holds its place with no value: nothing to say yet.
+  const said = catalogue.data
+    ? connectionImagesWords(connectionImages(catalogue.data, provider))
+    : null;
+  return (
+    <Item size="sm">
+      <ItemContent>
+        <ItemTitle>Images</ItemTitle>
+      </ItemContent>
+      <ItemActions className="min-w-0">
+        {catalogue.error ? (
+          <span className="truncate text-destructive text-sm" role="alert">
+            {loadFailure(
+              catalogue.error,
+              "Couldn't check. Try again in a moment.",
+            )}
+          </span>
+        ) : (
+          <span className="truncate text-muted-foreground text-sm">{said}</span>
+        )}
+      </ItemActions>
+    </Item>
   );
 }
 
@@ -614,7 +680,9 @@ export function ChangeProviderPage({
   // Desktop's sentence when it couldn't finish after the switch: shown here, not lost on the way.
   const [done, setDone] = useState<Connected | null>(null);
   const back = {
-    label: nameFromAddress(id),
+    // A provider this app doesn't know has no name of its own: the connection's, as its page says.
+    label:
+      providerById(id) || !entry ? nameFromAddress(id) : connectionName(entry),
     linkProps: paths.provider(id, scope),
   };
   const name = entry ? connectionName(entry) : nameFromAddress(id);
@@ -658,6 +726,26 @@ export function ChangeProviderPage({
       </PageShell>
     );
   const list = providers.list.data;
+  // A provider OpenBot no longer offers can't be connected again: another AI goes beside it.
+  if (providerRetired(entry) && !changesInPlace)
+    return (
+      <PageShell backButton={back} title={name}>
+        <PageEmpty
+          action={
+            <Button
+              render={(props) => <Link {...paths.connect(scope)} {...props} />}
+              size="sm"
+            >
+              {PROVIDER_RETIRED.connect}
+            </Button>
+          }
+          icon={IconAlertTriangle}
+          title={PROVIDER_RETIRED.title}
+        >
+          {entry.problem?.detail}
+        </PageEmpty>
+      </PageShell>
+    );
   return (
     <PageShell
       backButton={back}

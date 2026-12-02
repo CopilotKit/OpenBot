@@ -1,8 +1,10 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { still } from "./page-still";
+import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 
 /**
@@ -163,12 +165,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/cards.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, path.split("/").pop() ?? "");
+    const font = join(figtree, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) return route.fulfill({ status: 404 });
@@ -207,7 +209,7 @@ async function open(
   });
   await page.evaluate(() => document.fonts.ready);
   // An approval card unfolds its answers as it opens; it is looked at once it has.
-  await page.waitForTimeout(400);
+  await still(page);
   return page;
 }
 
@@ -519,7 +521,7 @@ describe.skipIf(!asked)("the personal settings cards", () => {
 type Pair = {
   /** Each row of the card: its label and what it says now. */
   rows: { label: string; now: string }[];
-  /** The screen's words, and its switches and choices by name. */
+  /** The screen's words and what its fields hold, and its switches and choices by name. */
   screen: string;
   switches: Record<string, boolean>;
   side: boolean;
@@ -542,7 +544,17 @@ function pairs(page: Page): Promise<Record<string, Pair>> {
             now: words(row.querySelector('[data-value="after"]')),
           }),
         ),
-        screen: words(screen),
+        // What the screen shows: its words, and what its fields hold (Setup edits text in place).
+        screen: [
+          words(screen),
+          ...[
+            ...(screen?.querySelectorAll<
+              HTMLInputElement | HTMLTextAreaElement
+            >("input, textarea") ?? []),
+          ].map((field) => field.value),
+        ]
+          .join(" ")
+          .trim(),
         switches: Object.fromEntries(
           [...(screen?.querySelectorAll('[role="switch"]') ?? [])].map(
             (control) => [

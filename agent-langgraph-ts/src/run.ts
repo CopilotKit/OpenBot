@@ -21,6 +21,11 @@
  *    REASONING_ENCRYPTED_VALUE on the call, and `encryptedValue` on it in the snapshot, which the
  *    caller returns unchanged with the call (https://docs.ag-ui.com/spec/draft/events/reasoning).
  *  - Every run ends with RUN_FINISHED or one RUN_ERROR (`errors.ts`).
+ *  - No closing MESSAGES_SNAPSHOT. Every message a step adds is already in the caller's thread from
+ *    its events (TEXT_MESSAGE_*, TOOL_CALL_*, TOOL_CALL_RESULT, REASONING_ENCRYPTED_VALUE), and a
+ *    snapshot is the whole thread: each step of a long task sent the whole conversation back, N²/2
+ *    messages over a turn of N steps (FOUND IN THE WASTE AUDIT AFTER 1.2.7). A caller that takes
+ *    a run with no snapshot builds the same thread, as it does for any AG-UI agent that sends none.
  *
  * THE ONE OPENBOT EXTENSION: MODEL ROUTING. This engine has no model of its own, so the caller may
  * name one in `forwardedProps`, AG-UI's channel for what only the agent reads: `openbotModel`,
@@ -36,6 +41,9 @@
  *  - Room in the conversation (`context-room.ts`): old tool results cleared from what each step
  *    sends, harder retries when a provider still says too long, and `recall_earlier_results` to read
  *    a cleared result back. Without it a long task outgrew the model's window and stopped.
+ *  - A word now and then on a long job (`progress-reminder.ts`): after five tool steps in a row with
+ *    nothing said to the person, the next model call is sent a short reminder to say a line. It is
+ *    only in what the model is sent, never in the thread, the events or the snapshot.
  */
 import { randomUUID } from "node:crypto";
 import type { BaseEvent, Message, RunAgentInput, Tool } from "@ag-ui/core";
@@ -82,6 +90,34 @@ import {
   runModel,
   runRoute,
 } from "./models.ts";
+import {
+  type ReminderForm,
+  refusesSystemReminder,
+  reminderForm,
+  reminderPlaces,
+  stopSystemReminders,
+  withReminders,
+} from "./progress-reminder.ts";
+import {
+  ProgressWords,
+  progressWords,
+  refusesProgressUpdates,
+  showsProgressUpdates,
+  stopProgressUpdates,
+} from "./progress-updates.ts";
+import {
+  cachedTools,
+  cachesPrompt,
+  EPHEMERAL,
+  refusesPromptCache,
+  stopPromptCache,
+  withCachedInstructions,
+} from "./prompt-cache.ts";
+import {
+  signatureOf,
+  signatureOfDelta,
+  signedSteps,
+} from "./thought-signatures.ts";
 
 export type Emit = (event: BaseEvent) => void;
 
@@ -100,6 +136,16 @@ export type RunContext = {
    * too-long request through is where every later step starts, so it is not refused again first.
    */
   room: { stage: number };
+  /**
+   * The run asked Claude for its progress updates, so a thinking block with text is a line for the
+   * person (progress-updates.ts). Otherwise thinking is never shown.
+   */
+  progressUpdates: boolean;
+  /**
+   * How the model is reminded to say a line after a stretch of silent steps (progress-reminder.ts),
+   * or undefined where it is not.
+   */
+  reminder: ReminderForm | undefined;
 };
 
 /**
@@ -167,6 +213,8 @@ type Slot = {
   name?: string;
   args: string;
   started: boolean;
+  /** Gemini's thought signature, as its OpenAI-compatible API streams it on the call. */
+  signature?: string;
 };
 
 /** Whether the model declined to answer, in its provider's way of saying so. */
@@ -189,16 +237,6 @@ function declined(message: AIMessageChunk): string | undefined {
   )
     return said || "Gemini declined to answer this request.";
   return undefined;
-}
-
-/**
- * The provider's opaque artefact on a call: Gemini's thought signature, as @langchain/google puts it
- * on the call. It goes out as the call's AG-UI `encryptedValue` and comes back the same way.
- */
-function signatureOf(call: unknown): string | undefined {
-  const value = (call as { thoughtSignature?: unknown } | undefined)
-    ?.thoughtSignature;
-  return typeof value === "string" && value ? value : undefined;
 }
 
 /**
@@ -248,10 +286,27 @@ async function streamStep(
     }));
   };
 
+  /** A call's slot, keyed by its index in the response (or its id where it has no index). */
+  const slotFor = (piece: { index?: unknown; id?: unknown }): Slot => {
+    const key =
+      piece.index !== undefined && piece.index !== null
+        ? `index:${piece.index}`
+        : `id:${piece.id}`;
+    let slot = slots.get(key);
+    if (!slot) {
+      slot = { index: slots.size, args: "", started: false };
+      slots.set(key, slot);
+    }
+    return slot;
+  };
+
+  // On a run that asked for Claude's progress updates, each one is said as the step's words, where
+  // it was written: before the call it introduces.
+  const words = run.progressUpdates ? new ProgressWords() : undefined;
   const stream = await model.stream(messages, { signal: run.signal });
   for await (const chunk of stream as AsyncIterable<AIMessageChunk>) {
     whole = whole ? whole.concat(chunk) : chunk;
-    const delta = chunk.text;
+    const delta = words ? words.add(chunk.content) : chunk.text;
     if (delta) {
       if (!textOpen) {
         textOpen = true;
@@ -264,15 +319,7 @@ async function streamStep(
       run.emit({ type: "TEXT_MESSAGE_CONTENT", messageId, delta } as BaseEvent);
     }
     for (const piece of callPieces(chunk)) {
-      const key =
-        piece.index !== undefined && piece.index !== null
-          ? `index:${piece.index}`
-          : `id:${piece.id}`;
-      let slot = slots.get(key);
-      if (!slot) {
-        slot = { index: slots.size, args: "", started: false };
-        slots.set(key, slot);
-      }
+      const slot = slotFor(piece);
       if (piece.id && !slot.id) slot.id = piece.id;
       if (piece.name && !slot.name) slot.name = piece.name;
       if (slot.started) {
@@ -286,7 +333,16 @@ async function streamStep(
         continue;
       }
       slot.args += piece.args ?? "";
-      if (slot.id && slot.name) start(slot);
+      if (slot.id && slot.name?.trim()) start(slot);
+    }
+    // Gemini's OpenAI-compatible API puts the call's thought signature on its streamed delta,
+    // which @langchain/openai keeps only in the raw calls (thought-signatures.ts).
+    const raw = (
+      chunk.additional_kwargs as { tool_calls?: unknown } | undefined
+    )?.tool_calls;
+    for (const delta of Array.isArray(raw) ? raw : []) {
+      const signature = signatureOfDelta(delta);
+      if (signature) slotFor(delta).signature = signature;
     }
   }
   if (textOpen) run.emit({ type: "TEXT_MESSAGE_END", messageId } as BaseEvent);
@@ -297,12 +353,25 @@ async function streamStep(
 
   const ordered = [...slots.values()].sort((a, b) => a.index - b.index);
   const parsed = whole.tool_calls ?? [];
-  const calls = ordered.map((slot, position) => {
+  /*
+   * A CALL WITH NO NAME IS NO CALL. FOUND LIVE ON OPENBOT CLOUD, 1 December 2026: a call this engine
+   * started with the name `""` was kept in the conversation, and every later turn in it was refused,
+   * by Claude (`tool_use.name: String should have at least 1 character`) and by Gemini
+   * (`function_response.name: Name cannot be empty`). No provider takes a call without a name and no
+   * tool answers to one, so it is left out: never started, never run, never sent back to the model.
+   * The server drops one too (openbot-backend `toolkit/src/nameless-calls.ts`), for every Bot.
+   */
+  const nameless = new Set<string>();
+  const calls = ordered.flatMap((slot, position) => {
     slot.id ??= parsed[position]?.id ?? randomUUID();
     slot.name ??= parsed[position]?.name ?? "";
+    if (!slot.name.trim()) {
+      nameless.add(slot.id);
+      return [];
+    }
     if (!slot.started) start(slot);
     run.emit({ type: "TOOL_CALL_END", toolCallId: slot.id } as BaseEvent);
-    const sealed = signatureOf(parsed[position]);
+    const sealed = signatureOf(parsed[position]) ?? slot.signature;
     if (sealed)
       run.emit({
         type: "REASONING_ENCRYPTED_VALUE",
@@ -320,20 +389,33 @@ async function streamStep(
         (parsed[position]?.args as Record<string, unknown> | undefined) ?? {};
     }
     // What else the provider put on the call (Gemini's thought signature) stays with it.
-    return {
-      ...(parsed[position] ?? {}),
-      id: slot.id,
-      name: slot.name,
-      args,
-      type: "tool_call" as const,
-    };
+    return [
+      {
+        ...(parsed[position] ?? {}),
+        id: slot.id,
+        name: slot.name,
+        args,
+        type: "tool_call" as const,
+        ...(sealed ? { thoughtSignature: sealed } : {}),
+      },
+    ];
   });
+  if (nameless.size > 0)
+    console.warn(
+      JSON.stringify({
+        type: "nameless-tool-call-dropped",
+        where: "engine",
+        count: nameless.size,
+      }),
+    );
 
   // The provider's own content is kept for the rest of this run (Anthropic's thinking and tool_use
-  // blocks, the Responses API's reasoning items), so a tool step continues the way it began.
+  // blocks, progress updates among them, signed and unchanged; the Responses API's reasoning
+  // items), so a tool step continues the way it began. All but a nameless call's own block, which
+  // the provider would refuse on the next step of this run.
   return new AIMessage({
     id: messageId,
-    content: whole.content as never,
+    content: withoutNamelessBlocks(whole.content, nameless) as never,
     tool_calls: calls,
     additional_kwargs: whole.additional_kwargs,
     response_metadata: whole.response_metadata,
@@ -341,10 +423,38 @@ async function streamStep(
   });
 }
 
+/** A step's content without the `tool_use` blocks of calls left out for having no name. */
+function withoutNamelessBlocks(
+  content: AIMessageChunk["content"],
+  nameless: ReadonlySet<string>,
+): AIMessageChunk["content"] {
+  if (!Array.isArray(content)) return content;
+  const kept = content.filter((block) => {
+    const part = block as { type?: unknown; id?: unknown; name?: unknown };
+    if (part.type !== "tool_use") return true;
+    if (typeof part.id === "string" && nameless.has(part.id)) return false;
+    return typeof part.name === "string" && part.name.trim().length > 0;
+  });
+  return kept.length === content.length ? content : kept;
+}
+
+/** Whether a step said a line to the person: its words, Claude's progress updates included. */
+function saidLine(message: AIMessage, progressUpdates: boolean): boolean {
+  const words = progressUpdates ? progressWords(message.content) : message.text;
+  return words.trim() !== "";
+}
+
 async function answer(state: StateType, config: RunnableConfig) {
   const run = runOf(config);
   const offered = boundTools(run.tools);
   const toolChars = JSON.stringify(offered).length;
+  // Read from the run's own thread, before anything is cleared for room: where a silent stretch
+  // ends, the model is reminded to say a line (progress-reminder.ts).
+  const places = run.reminder
+    ? reminderPlaces(state.messages, (message) =>
+        saidLine(message, run.progressUpdates),
+      )
+    : [];
   for (;;) {
     // Only what this call sends is cleared: the run's own thread stays whole, for recall and for
     // the snapshot it hands back.
@@ -353,9 +463,25 @@ async function answer(state: StateType, config: RunnableConfig) {
       clearsOnServer: clearsOnServer(run.model),
       extraChars: toolChars,
     });
-    const messages = run.model instanceof ChatGoogle ? forGemini(room) : room;
-    const model =
-      offered.length && run.model.bindTools
+    const sent = run.reminder
+      ? withReminders(room, places, run.reminder)
+      : room;
+    // On Claude, the tools, the instructions and the conversation so far are marked for Anthropic's
+    // prompt cache, so each step reads back what the step before it wrote (prompt-cache.ts).
+    const cached = cachesPrompt(run.model);
+    const messages =
+      run.model instanceof ChatGoogle
+        ? signedSteps(forGemini(sent), run.model.model)
+        : cached
+          ? withCachedInstructions(sent)
+          : sent;
+    const model = cachesPrompt(run.model)
+      ? offered.length
+        ? run.model.bindTools(cachedTools(run.tools), {
+            cache_control: EPHEMERAL,
+          })
+        : run.model.withConfig({ cache_control: EPHEMERAL })
+      : offered.length && run.model.bindTools
         ? run.model.bindTools(offered)
         : run.model;
     try {
@@ -366,6 +492,27 @@ async function answer(state: StateType, config: RunnableConfig) {
       // A proxy in front of Claude that does not take context editing: clear here instead.
       if (clearsOnServer(run.model) && refusesContextEditing(error)) {
         stopContextEditing(run.model);
+        continue;
+      }
+      // One that does not take a prompt cache mark: asked as before, unmarked.
+      if (cached && refusesPromptCache(error)) {
+        stopPromptCache(run.model);
+        continue;
+      }
+      // One that does not take Claude's progress updates: asked as before, with no lines.
+      if (run.progressUpdates && refusesProgressUpdates(error)) {
+        stopProgressUpdates(run.model);
+        run.progressUpdates = false;
+        continue;
+      }
+      // One that does not take a system message mid-thread: reminded in the person's turn instead.
+      if (
+        run.reminder === "system" &&
+        places.length > 0 &&
+        refusesSystemReminder(error)
+      ) {
+        stopSystemReminders(run.model);
+        run.reminder = "turn";
         continue;
       }
       const words = tooLong(error);
@@ -455,49 +602,6 @@ export const graph = new StateGraph(State)
   .addConditionalEdges("answer", nextStep, ["tools", END])
   .addConditionalEdges("tools", afterRecall, ["answer", END])
   .compile();
-
-/** A message the graph added, as AG-UI carries it, for the run's closing snapshot. */
-function asAgui(message: BaseMessage): Message | undefined {
-  const type = message.getType();
-  if (type === "ai") {
-    const ai = message as AIMessage;
-    const calls = ai.tool_calls ?? [];
-    return {
-      id: ai.id ?? randomUUID(),
-      role: "assistant",
-      content: ai.text,
-      ...(calls.length
-        ? {
-            toolCalls: calls.map((call) => {
-              const sealed = signatureOf(call);
-              return {
-                id: call.id ?? "",
-                type: "function" as const,
-                function: {
-                  name: call.name,
-                  arguments: JSON.stringify(call.args ?? {}),
-                },
-                ...(sealed ? { encryptedValue: sealed } : {}),
-              };
-            }),
-          }
-        : {}),
-    } as Message;
-  }
-  if (type === "tool") {
-    const tool = message as ToolMessage;
-    return {
-      id: tool.id ?? randomUUID(),
-      role: "tool",
-      toolCallId: tool.tool_call_id,
-      content:
-        typeof tool.content === "string"
-          ? tool.content
-          : JSON.stringify(tool.content),
-    } as Message;
-  }
-  return undefined;
-}
 
 /**
  * The calls this run made and left for the caller, in the order the model made them: every call
@@ -604,6 +708,8 @@ export async function runAgent(
       signal: options.signal,
       answersRecall: !offered.some((tool) => tool.name === RECALL),
       room: { stage: startingStage(input) },
+      progressUpdates: showsProgressUpdates(model),
+      reminder: reminderForm(model),
     };
     const thread = modelMessages(input.messages ?? [], input.context ?? []);
     const final = await graph.invoke(
@@ -618,15 +724,9 @@ export async function runAgent(
       },
     );
     keepStage(input.threadId, run.room.stage);
+    // No MESSAGES_SNAPSHOT: the step's events already built every message it added, in the
+    // caller's thread (see the module comment).
     const all = final.messages as BaseMessage[];
-    const added = all
-      .slice(thread.length)
-      .map(asAgui)
-      .filter((message): message is Message => !!message);
-    emit({
-      type: "MESSAGES_SNAPSHOT",
-      messages: [...(input.messages ?? []), ...added],
-    } as BaseEvent);
     const pending = pendingCalls(all.slice(thread.length));
     emit({
       type: "RUN_FINISHED",

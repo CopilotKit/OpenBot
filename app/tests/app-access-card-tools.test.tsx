@@ -123,6 +123,8 @@ function serving(
   answers: { whole: AppAccess; forActions: AppAccess },
   /** Whether apps are open. Locked down unless said: the member's Request access is locked down's. */
   open = false,
+  /** An OpenBot from before readBotApp, which reads the actions in the address only. */
+  older = false,
 ) {
   const sent: Sent[] = [];
   const live = { ...answers };
@@ -148,6 +150,17 @@ function serving(
           ? live.forActions
           : live.whole,
       );
+    // The read for actions named in the body (readBotApp), unless this is an OpenBot from before it.
+    if (method === "POST" && path === `${botAppPath(BOT, CALENDAR)}/read`)
+      return older
+        ? Response.json(
+            { status: 404, code: "NOT_FOUND", detail: "Not found." },
+            {
+              status: 404,
+              headers: { "content-type": "application/problem+json" },
+            },
+          )
+        : botAppResponse(live.forActions);
     if (path === `${botAppPath(BOT, CALENDAR)}/approve`) {
       live.forActions = calendar({ state: "ready" });
       return appAccessApprovalResponse({
@@ -247,7 +260,20 @@ const card = (view: ReturnType<typeof inConversation>) =>
     return found as HTMLElement;
   });
 
-const writes = (sent: Sent[]) => sent.filter((each) => each.method !== "GET");
+/** What changed something: every request but a read, the read for actions in a body included. */
+const writes = (sent: Sent[]) =>
+  sent.filter(
+    (each) =>
+      each.method !== "GET" && each.url !== `${botAppPath(BOT, CALENDAR)}/read`,
+  );
+
+/** The card's reads of the app for the actions it names, in the body. */
+const readsFor = (sent: Sent[]) =>
+  sent.filter(
+    (each) =>
+      each.method === "POST" &&
+      each.url === `${botAppPath(BOT, CALENDAR)}/read`,
+  );
 
 let calls = 0;
 const place = () => {
@@ -291,15 +317,9 @@ test("an admin: says what the Bot can't do yet, gives exactly that action in one
     ),
   );
   expect(drawn.textContent).not.toMatch(/admin/i);
-  // Read for exactly the action it needs.
-  expect(
-    sent.some(
-      (each) =>
-        each.method === "GET" &&
-        each.url ===
-          `${botAppPath(BOT, CALENDAR)}?actions=${encodeURIComponent(PATCH_EVENT)}`,
-    ),
-  ).toBe(true);
+  // Read for exactly the action it needs, named in the body, never the address.
+  expect(readsFor(sent)[0]?.body).toEqual({ actions: [PATCH_EVENT] });
+  expect(sent.some((each) => each.url.includes("?actions="))).toBe(false);
 
   fireEvent.click(
     await view.findByRole("button", {
@@ -326,7 +346,11 @@ test("an admin: says what the Bot can't do yet, gives exactly that action in one
   expect(opened).toEqual([]);
 });
 
-test("apps open, somebody else's Bot: is told its owner can give it, with no request to file", async () => {
+/*
+ * FOUND IN DOGFOODING: on a shared Bot a member could only view, "Its owner can give it that." with
+ * nothing to press, and no way for him to reach its owner. He asks for exactly that action instead.
+ */
+test("apps open, somebody else's Bot: is told only its owner or an admin can give it, and asks for exactly that action", async () => {
   const { sent } = serving(
     "member",
     { whole: holdsReadOnly, forActions: lacksPatch },
@@ -338,12 +362,28 @@ test("apps open, somebody else's Bot: is told its owner can give it, with no req
   const drawn = await card(view);
   await waitFor(() =>
     expect(drawn.textContent).toContain(
-      "Calendar Bot can't change an event's colour yet. Its owner can give it that.",
+      "Calendar Bot can't change an event's colour yet. Only its owner or an admin can give it that. Request access to ask for it.",
     ),
   );
-  expect(drawn.textContent).not.toMatch(/admin/i);
-  expect(view.queryByRole("button", { name: /Request access/ })).toBeNull();
-  expect(writes(sent)).toEqual([]);
+  fireEvent.click(
+    await view.findByRole("button", {
+      name: "Request access to Google Calendar",
+    }),
+  );
+  fireEvent.click(
+    await view.findByRole("button", {
+      name: "Send request for Google Calendar",
+    }),
+  );
+  await waitFor(() =>
+    expect(writes(sent)).toEqual([
+      {
+        method: "POST",
+        url: APP_ACCESS_REQUESTS_PATH,
+        body: { botId: BOT, appId: CALENDAR, actions: [PATCH_EVENT] },
+      },
+    ]),
+  );
 });
 
 test("apps locked down, a member: is told only an admin can give it, asks for exactly that action, then sees Requested", async () => {
@@ -363,6 +403,11 @@ test("apps locked down, a member: is told only an admin can give it, asks for ex
   fireEvent.click(
     await view.findByRole("button", {
       name: "Request access to Google Calendar",
+    }),
+  );
+  fireEvent.click(
+    await view.findByRole("button", {
+      name: "Send request for Google Calendar",
     }),
   );
   await view.findByText("Requested");
@@ -466,9 +511,53 @@ test("the transcript draws show_app_access's tools answer as the card, read for 
       name: "Give Google Calendar to Calendar Bot",
     }),
   ).toBeTruthy();
+  expect(readsFor(sent)[0]?.body).toEqual({ actions: [PATCH_EVENT] });
+});
+
+/*
+ * The most a card may name: fifty actions of 300 characters. In the address that was a request line
+ * of about 17 KB, past the 8 KB proxies carry, so the card never drew. Read in the body, it draws.
+ */
+test("fifty actions of 300 characters are read in the body, and the card draws", async () => {
+  const actions = [
+    PATCH_EVENT,
+    ...Array.from({ length: 49 }, (_, index) => {
+      const name = `${CALENDAR}/GOOGLECALENDAR_${String(index).padStart(2, "0")}_`;
+      return `${name}${"X".repeat(300 - name.length)}`;
+    }),
+  ];
+  const { sent } = serving("admin", {
+    whole: holdsReadOnly,
+    forActions: lacksPatch,
+  });
+  const view = inConversation(
+    <AppAccessCard place={place()} prompt={toolsPrompt({ actions })} />,
+  );
+  expect((await card(view)).getAttribute("data-state")).toBe("not_granted");
+  const [read] = readsFor(sent);
+  expect(read?.body).toEqual({ actions });
+  expect(read?.url.length).toBeLessThan(200);
+  expect(sent.every((each) => each.url.length < 2048)).toBe(true);
+});
+
+test("an OpenBot from before the read in a body is asked with the actions in the address, as before", async () => {
+  const { sent } = serving(
+    "admin",
+    { whole: holdsReadOnly, forActions: lacksPatch },
+    false,
+    true,
+  );
+  const view = inConversation(
+    <AppAccessCard place={place()} prompt={toolsPrompt()} />,
+  );
+  expect((await card(view)).getAttribute("data-state")).toBe("not_granted");
+  expect(readsFor(sent)).toHaveLength(1);
   expect(
-    sent.some((each) =>
-      each.url.startsWith(`${botAppPath(BOT, CALENDAR)}?actions=`),
+    sent.some(
+      (each) =>
+        each.method === "GET" &&
+        each.url ===
+          `${botAppPath(BOT, CALENDAR)}?actions=${encodeURIComponent(PATCH_EVENT)}`,
     ),
   ).toBe(true);
 });

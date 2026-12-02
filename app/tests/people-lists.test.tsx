@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { still } from "./page-still";
 import {
   answer,
   ORGANIZATION,
@@ -13,6 +14,7 @@ import {
   SARITA,
   SUPPORT_NORDICS,
 } from "./people-lists-api";
+import { test } from "./renderer-crash";
 
 /**
  * Every list of people pages and searches the way Admin's People does, and a person is only ever
@@ -178,13 +180,13 @@ async function open(
   });
   page.on("pageerror", (error) => console.error(error));
   const sent: Sent[] = [];
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.pathname === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, url.pathname.split("/").pop() ?? "");
+    const font = join(figtree, url.pathname.split("/").pop() ?? "");
     if (url.pathname.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (url.pathname.startsWith("/api/")) {
@@ -323,7 +325,7 @@ const LISTS: PagedList[] = [
   },
   {
     name: "teams",
-    path: "/teams",
+    path: "/settings/teams",
     rows: (page) => page,
     api: `${ORGANIZATION}/teams`,
     total: 58,
@@ -334,7 +336,7 @@ const LISTS: PagedList[] = [
   },
   {
     name: "team-people",
-    path: `/teams/${SALES_EMEA}`,
+    path: `/settings/teams/${SALES_EMEA}`,
     rows: (page) => section(page, "People"),
     api: `${ORGANIZATION}/teams/${SALES_EMEA}/members`,
     total: 55,
@@ -409,7 +411,7 @@ type Picker = {
 const PICKERS: Picker[] = [
   {
     name: "a team's Add person",
-    path: `/teams/${SUPPORT_NORDICS}`,
+    path: `/settings/teams/${SUPPORT_NORDICS}`,
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
     openBox: async (page) => {
       await page.getByRole("button", { name: "Add person" }).first().click();
@@ -545,17 +547,17 @@ const LOOKS: {
   },
   {
     name: "teams-list",
-    path: "/teams",
+    path: "/settings/teams",
     ready: (page) => page.getByText("Sales EMEA").first().waitFor(),
   },
   {
     name: "team-people",
-    path: `/teams/${SALES_EMEA}`,
+    path: `/settings/teams/${SALES_EMEA}`,
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
   },
   {
     name: "team-typeahead",
-    path: `/teams/${SUPPORT_NORDICS}`,
+    path: `/settings/teams/${SUPPORT_NORDICS}`,
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
     act: async (page) => {
       await page.getByRole("button", { name: "Add person" }).first().click();
@@ -598,7 +600,7 @@ const LOOKS: {
   // The foot of a list, where Show more is, and a search's answer.
   {
     name: "teams-list-end",
-    path: "/teams",
+    path: "/settings/teams",
     ready: (page) => page.getByText("Sales EMEA").first().waitFor(),
     act: (page) =>
       page.evaluate(() => {
@@ -619,7 +621,7 @@ const LOOKS: {
   },
   {
     name: "team-people-no-match",
-    path: `/teams/${SALES_EMEA}`,
+    path: `/settings/teams/${SALES_EMEA}`,
     afterOnly: true,
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
     act: async (page) => {
@@ -655,7 +657,7 @@ describe.skipIf(!asked)("each screen at every width and theme", () => {
             await look.act?.(page);
             // What opened after the first styling (a dialog, a list) is styled too.
             await restyle(page);
-            await page.waitForTimeout(400);
+            await still(page);
             const sideways = await page.evaluate(
               () =>
                 document.documentElement.scrollWidth > innerWidth ||

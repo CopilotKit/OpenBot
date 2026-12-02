@@ -2,15 +2,15 @@ import type {
   BrowserApiState,
   LauncherState,
 } from "@openbot/shared/openbot-browser";
+import { type UseMutationOptions, useMutation } from "@tanstack/react-query";
+import { type ReactNode, useRef, useState } from "react";
 import {
   IconAlertTriangle,
   IconCircleCheck,
   IconLoader2,
   IconPlayerRecordFilled,
   IconTrash,
-} from "@tabler/icons-react";
-import { type UseMutationOptions, useMutation } from "@tanstack/react-query";
-import { type ReactNode, useRef, useState } from "react";
+} from "@/components/icons";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -18,7 +18,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -334,9 +333,6 @@ export function StoppedRow({
             : `Saved to your Learning space: ${heldIn(stopped)}.`;
   return (
     <Item size="sm" role="status">
-      <ItemMedia variant="icon">
-        <StoppedIcon stopped={stopped} />
-      </ItemMedia>
       <ItemContent>
         <ItemTitle>{stopped.title}</ItemTitle>
         <ItemDescription className="line-clamp-none">
@@ -408,9 +404,6 @@ export function RecordingRow({
   if (recording.phase !== "idle") {
     return (
       <Item size="sm">
-        <ItemMedia variant="icon">
-          <RecordingMark live={recording.phase === "recording"} />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>{recording.recordingTitle}</ItemTitle>
           <ItemDescription role="timer" className="tabular-nums">
@@ -443,9 +436,6 @@ export function RecordingRow({
         />
       }
     >
-      <ItemMedia variant="icon">
-        <IconPlayerRecordFilled className="text-destructive" />
-      </ItemMedia>
       <ItemContent>
         <Input
           aria-label="Task name"

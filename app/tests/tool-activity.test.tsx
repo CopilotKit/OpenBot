@@ -11,13 +11,19 @@ import {
   type StepDetails,
   stepDetails,
   summarise,
+  StepOutput,
   ToolActivity,
   type ToolGroup,
   useDrawnTool,
 } from "../src/components/channels/tool-activity";
+import { forgetOpenedLines } from "../src/components/channels/tool-line";
 
 beforeAll(() => GlobalRegistrator.register());
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  // A line a test opened is remembered for the page: the next test's starts folded.
+  forgetOpenedLines();
+});
 afterAll(() => GlobalRegistrator.unregister());
 
 type ToolItem = Extract<VisibleChatItem, { kind: "tool" }>;
@@ -358,6 +364,8 @@ test("a refusal and a failure each count as an issue on the folded line", () => 
     </QueryClientProvider>,
   );
   expect(view.getByText("2 issues")).toBeDefined();
+  // Opened, each step says what became of it.
+  fireEvent.click(view.getByText("2 issues"));
   expect(view.getByText("Blocked")).toBeDefined();
   expect(view.getByText("Didn't work")).toBeDefined();
 });
@@ -413,6 +421,8 @@ test("the computer asking the Bot to look again after a handback never reaches t
       <ToolActivity group={grouped[0] as ToolGroup} active={false} />
     </QueryClientProvider>,
   );
+  // Read with the line opened, where its steps are.
+  fireEvent.click(view.container.querySelector("summary") as HTMLElement);
   expect(view.queryByText(/fresh browser snapshot/)).toBeNull();
   expect(view.queryByText("Didn't work")).toBeNull();
   expect(view.queryByText(/issue/)).toBeNull();
@@ -449,6 +459,8 @@ test("while running, the line names the step in progress; opened, a step shows i
     </QueryClientProvider>,
   );
   expect(view.getByText("Read web pages…")).toBeDefined();
+  // The line, then the step in it.
+  fireEvent.click(view.getByText("Read web pages…"));
   fireEvent.click(view.getAllByText("Search the web")[0] as HTMLElement);
   expect(view.getByText("query")).toBeDefined();
   expect(view.getAllByText("top 5 GDP 2025").length).toBeGreaterThan(0);
@@ -545,4 +557,42 @@ test("the same app's card for two different Bots in one conversation is two card
     "scout",
     "writer",
   ]);
+});
+
+test("Show all follows output that grows after the first render", () => {
+  const prototypes = [Element.prototype, HTMLElement.prototype];
+  const saved = prototypes.map((prototype) => ({
+    prototype,
+    scroll: Object.getOwnPropertyDescriptor(prototype, "scrollHeight"),
+    client: Object.getOwnPropertyDescriptor(prototype, "clientHeight"),
+  }));
+  let tall = false;
+  for (const prototype of prototypes) {
+    Object.defineProperty(prototype, "scrollHeight", {
+      configurable: true,
+      get: () => (tall ? 400 : 100),
+    });
+    Object.defineProperty(prototype, "clientHeight", {
+      configurable: true,
+      get: () => 160,
+    });
+  }
+  try {
+    const view = render(<StepOutput output="short" verbatim />);
+    expect(view.queryByRole("button", { name: "Show all" })).toBeNull();
+    tall = true;
+    view.rerender(
+      <StepOutput output="an answer that grew much longer" verbatim />,
+    );
+    expect(view.getByRole("button", { name: "Show all" })).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Show all" })!);
+    expect(view.getByRole("button", { name: "Show less" })).toBeTruthy();
+  } finally {
+    for (const { prototype, scroll, client } of saved) {
+      if (scroll) Object.defineProperty(prototype, "scrollHeight", scroll);
+      else delete (prototype as { scrollHeight?: number }).scrollHeight;
+      if (client) Object.defineProperty(prototype, "clientHeight", client);
+      else delete (prototype as { clientHeight?: number }).clientHeight;
+    }
+  }
 });

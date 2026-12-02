@@ -7,7 +7,7 @@
 //! whether this app is new enough for that OpenBot (`client_version`). Each way that can go wrong
 //! is one `Kind`, so the window can say what to do next.
 
-use super::{host_of, http, transport, Kind};
+use super::{cloud, host_of, http, transport, Kind};
 use crate::client_version;
 use crate::problem::Problem;
 
@@ -17,6 +17,8 @@ pub const DEPLOYMENT: &str = "/api/v2/organizations/default/deployment";
 const METADATA: &str = "/.well-known/oauth-authorization-server/api/auth";
 /// What keeps a sign-in going after its first hour: a refresh token.
 const OFFLINE_ACCESS: &str = "offline_access";
+/// Every scope OpenBot's own apps can have, in one, for OpenBot's own apps only.
+const OPENBOT: &str = "openbot";
 
 /// How this app signs in to an OpenBot, as that OpenBot publishes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,8 +30,15 @@ pub struct Metadata {
     /// RP-Initiated Logout's `end_session_endpoint`). A hosted OpenBot publishes one; one that
     /// runs on a team's own servers does not.
     pub end_session_endpoint: Option<String>,
-    /// Every scope it lists. The app's screens use the whole API, so all of them are asked for.
+    /// The scopes this app asks for. The app's screens use the whole API. An OpenBot that lists
+    /// `openbot` is asked for it and `offline_access` alone: `openbot` stands for every other
+    /// scope, decided as each request is made, so the address the browser is sent to stays short
+    /// and a sign-in also gets scopes the OpenBot adds later. One that does not, a release from
+    /// before `openbot`, is asked for every scope it lists.
     pub scopes: Vec<String>,
+    /// Where the window signs in and keeps OpenBot's own session cookie, when that OpenBot
+    /// supports it (`window`). None: the relay and this app's own sign-in, as always.
+    pub window: Option<super::window::WindowSignIn>,
 }
 
 /// `typed` as the app keeps it: scheme and host (and a port that is not the scheme's own), with
@@ -67,6 +76,9 @@ pub fn normalise(typed: &str) -> Result<String, Problem> {
     }
     Ok(match url.port() {
         Some(port) => format!("{}://{host}:{port}", url.scheme()),
+        // OpenBot Cloud's name for browsers (`my.open.bot`, or its staging copy's) is behind an
+        // edge that turns this app's check away: the app connects to its name for programs.
+        None if url.scheme() == "https" => format!("https://{}", cloud::for_programs(host)),
         None => format!("{}://{host}", url.scheme()),
     })
 }
@@ -83,12 +95,24 @@ pub fn check(typed: &str) -> Result<(String, Metadata), Problem> {
 pub fn probe(address: &str) -> Result<Metadata, Problem> {
     let host = host_of(address);
     let client = http().map_err(|error| Kind::Unreachable.problem(&host, error))?;
+    // A 429 is that OpenBot answering, over its limit for now: never "there's no OpenBot", "too
+    // old" or "can't reach" (`rate_limited`). Asked again when the person tries again.
     let get = |path: &str| {
-        client
+        let answered = client
             .get(format!("{address}{path}"))
             .header(reqwest::header::ACCEPT, "application/json")
             .send()
-            .map_err(|error| Kind::Unreachable.problem(&host, transport(error)))
+            .map_err(|error| Kind::Unreachable.problem(&host, transport(error)))?;
+        if crate::rate_limited::is(answered.status().as_u16()) {
+            return Err(Kind::Busy.problem(
+                &host,
+                format!(
+                    "GET {path} answered 429; retry after {}s",
+                    crate::rate_limited::wait(answered.headers()).as_secs()
+                ),
+            ));
+        }
+        Ok(answered)
     };
 
     let answered = get(DEPLOYMENT)?;
@@ -205,6 +229,11 @@ fn metadata_from(
     if !scopes.iter().any(|scope| scope == OFFLINE_ACCESS) {
         return Err(format!("the metadata lists no {OFFLINE_ACCESS} scope"));
     }
+    let scopes = if scopes.iter().any(|scope| scope == OPENBOT) {
+        vec![OPENBOT.to_owned(), OFFLINE_ACCESS.to_owned()]
+    } else {
+        scopes
+    };
     let supports_s256 = document
         .get("code_challenge_methods_supported")
         .and_then(serde_json::Value::as_array)
@@ -230,12 +259,13 @@ fn metadata_from(
             None
         }),
         scopes,
+        window: super::window::from_metadata(&home, document),
     })
 }
 
 /// Two names under the same parent domain, which itself has a dot in it: `api.open.bot` and
 /// `my.open.bot`, never `open.bot` and `bot`. Names only: an IP address has no parent domain.
-fn siblings(one: &reqwest::Url, other: &reqwest::Url) -> bool {
+pub(crate) fn siblings(one: &reqwest::Url, other: &reqwest::Url) -> bool {
     let parent = |url: &reqwest::Url| {
         url.domain()
             .and_then(|domain| domain.split_once('.'))
@@ -278,6 +308,18 @@ mod tests {
             ),
             ("http://127.0.0.1:4000/", "http://127.0.0.1:4000"),
             ("http://[::1]:4000", "http://[::1]:4000"),
+            // OpenBot Cloud and its staging copy, typed by either name: the name for programs.
+            ("https://api.open.bot", "https://api.open.bot"),
+            ("my.open.bot", "https://api.open.bot"),
+            ("https://My.Open.Bot/settings", "https://api.open.bot"),
+            (
+                "https://api-staging.open.bot/",
+                "https://api-staging.open.bot",
+            ),
+            ("my-staging.open.bot", "https://api-staging.open.bot"),
+            // Another name that starts with my. is its own.
+            ("my.openbot.example.com", "https://my.openbot.example.com"),
+            ("my.open.bot:8443", "https://my.open.bot:8443"),
         ] {
             assert_eq!(normalise(typed).as_deref(), Ok(kept), "{typed}");
         }
@@ -347,6 +389,36 @@ mod tests {
             problem.said,
             format!("OpenBot couldn't reach 127.0.0.1:{port}. Check the address and your network, then try again.")
         );
+    }
+
+    /// An OpenBot over its limit answers 429 to either question. It is there: never "there's no
+    /// OpenBot" or "too old", and never "couldn't reach". The person is told it is busy and tries
+    /// again, and it connects once the limit is lifted.
+    #[test]
+    fn an_openbot_over_its_limit_is_busy_not_missing() {
+        for path in [DEPLOYMENT, METADATA] {
+            let server = FakeOpenBot::start(Shape::Current);
+            server.rate_limit(path, 4);
+            let problem = check(&server.address()).expect_err("over its limit");
+            assert_eq!(kind_of(&problem), Some(Kind::Busy), "{path}");
+            assert_eq!(
+                problem.said,
+                format!(
+                    "The OpenBot at {} is getting a lot of requests right now. Try again in a moment.",
+                    host_of(&server.address())
+                )
+            );
+            assert!(
+                problem
+                    .detail
+                    .as_deref()
+                    .is_some_and(|detail| detail.contains("429") && detail.contains("4s")),
+                "{:?}",
+                problem.detail
+            );
+            server.lift_rate_limit(path);
+            assert!(check(&server.address()).is_ok(), "{path}");
+        }
     }
 
     #[test]
@@ -495,6 +567,51 @@ mod tests {
             metadata.revocation_endpoint.as_deref(),
             Some("https://api.openbot.example/api/auth/oauth2/revoke")
         );
+    }
+
+    /// OpenBot Cloud and its staging copy, with the metadata each publishes: the browser signs in on
+    /// the name for people (where the hosted sign-in hands off), and the code, the refresh token and
+    /// sign-out's revocation stay on the name for programs. Staging's two names are siblings exactly
+    /// as production's are, so nothing about it is special to the app.
+    #[test]
+    fn openbot_cloud_and_its_staging_copy_sign_in_in_the_browser_on_the_name_for_people() {
+        for (api, web) in [
+            ("api.open.bot", "my.open.bot"),
+            ("api-staging.open.bot", "my-staging.open.bot"),
+        ] {
+            let address = normalise(web).unwrap();
+            assert_eq!(address, format!("https://{api}"));
+            let mut published = document(
+                &format!("https://{web}/api/auth/oauth2/authorize"),
+                &format!("https://{api}/api/auth/oauth2/token"),
+            );
+            published.insert(
+                "end_session_endpoint".into(),
+                format!("https://{web}/api/auth/hosted/sign-out").into(),
+            );
+            let metadata = metadata_from(&address, &published).unwrap();
+            assert_eq!(
+                metadata.authorization_endpoint,
+                format!("https://{web}/api/auth/oauth2/authorize")
+            );
+            assert_eq!(
+                metadata.token_endpoint,
+                format!("https://{api}/api/auth/oauth2/token")
+            );
+            assert_eq!(
+                metadata.end_session_endpoint,
+                Some(format!("https://{web}/api/auth/hosted/sign-out"))
+            );
+        }
+        // Staging's code never goes to production's name for programs, sibling or not.
+        assert!(metadata_from(
+            "https://api-staging.open.bot",
+            &document(
+                "https://my-staging.open.bot/api/auth/oauth2/authorize",
+                "https://api.open.bot/api/auth/oauth2/token",
+            ),
+        )
+        .is_err());
     }
 
     #[test]

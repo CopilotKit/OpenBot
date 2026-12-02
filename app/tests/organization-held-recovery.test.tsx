@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Page } from "playwright-core";
 import {
   alerts,
@@ -15,6 +15,7 @@ import {
   stop,
   UNAVAILABLE,
 } from "./organization-notices-browser";
+import { test } from "./renderer-crash";
 
 /**
  * A hold that lasts longer than one Retry-After: the page that was open fills in by itself once
@@ -124,7 +125,9 @@ describe.skipIf(!asked)("a hold longer than one Retry-After", () => {
             await page.getByRole("heading", { name: "Home" }).waitFor();
             server.holdSaid = hold.said;
             server.retryAfterSeconds = 1;
-            server.holdFromFirstRefusal(HOLD_MS);
+            // Held until the test has looked at all of the hold page, then let go by the test: no
+            // check below races the hold's end, however slow the machine.
+            server.holdUntilReleased();
             // Nothing has shown the terms for five minutes, so the app no longer keeps them.
             await page.evaluate(() =>
               (
@@ -137,13 +140,25 @@ describe.skipIf(!asked)("a hold longer than one Retry-After", () => {
                 queryKey: ["service-terms"],
               }),
             );
-            await go(page, "/teams");
+            await go(page, "/settings/teams");
 
             // Whichever the gate shows: the hold, or (as it did) the terms.
-            await page
+            const shown = page
               .getByText(/^(Back in a moment|Agree to the terms)$/)
-              .first()
+              .first();
+            await shown.waitFor({ timeout: 5_000 });
+            // The gate's first words are the hold, never terms.
+            expect(await shown.textContent()).toBe("Back in a moment");
+            await page
+              .getByRole("heading", { name: "Back in a moment" })
               .waitFor({ timeout: 5_000 });
+            await page
+              .getByRole("status")
+              .filter({ hasText: hold.said })
+              .waitFor({ timeout: 5_000 });
+            // Longer than one Retry-After: the gate asks again once it has waited, is refused again,
+            // and still says the hold, not terms.
+            await server.nextRefusal(5_000);
             await shoot(
               page,
               "organization-held",
@@ -153,24 +168,29 @@ describe.skipIf(!asked)("a hold longer than one Retry-After", () => {
             );
             expect(pathOf(page)).not.toBe("/terms");
             expect(await page.getByText("Agree to the terms").count()).toBe(0);
-            await page
-              .getByRole("heading", { name: "Back in a moment" })
-              .waitFor();
-            await page
-              .getByRole("status")
-              .filter({ hasText: hold.said })
-              .waitFor();
+            expect(
+              await page
+                .getByRole("heading", { name: "Back in a moment" })
+                .count(),
+            ).toBe(1);
+            expect(
+              await page
+                .getByRole("status")
+                .filter({ hasText: hold.said })
+                .count(),
+            ).toBe(1);
             expect(await page.getByText("Something went wrong").count()).toBe(
               0,
             );
             expect(await cutOff(page)).toEqual({ sideways: false, cut: [] });
 
             // Nothing pressed: once OpenBot answers again, Teams opens, never the terms.
+            server.release();
             await page
               .getByText("Operations", { exact: true })
               .first()
               .waitFor({ timeout: 10_000 });
-            expect(pathOf(page)).toBe("/teams");
+            expect(pathOf(page)).toBe("/settings/teams");
             expect(
               await page
                 .getByRole("heading", { name: "Back in a moment" })

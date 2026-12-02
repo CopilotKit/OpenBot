@@ -1,18 +1,14 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
+import { Fragment, useId, useState } from "react";
 import {
   IconChevronRight,
   IconCircleCheck,
   IconFlag,
-  IconHistory,
-  IconMessage,
   IconPlayerPause,
-  IconPlayerPlay,
   IconProgress,
   IconTarget,
-  IconWebhook,
-} from "@tabler/icons-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
-import { Fragment, useId, useState } from "react";
+} from "@/components/icons";
 import { LoadingRows } from "@/components/layout/loading-rows";
 import {
   PageCard,
@@ -27,6 +23,7 @@ import {
   RoutineDetailMissing,
   useDeletedHere,
 } from "@/components/routines/routine-detail-missing";
+import { MoreRuns } from "@/components/routines/routine-runs";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -50,7 +47,6 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -266,43 +262,45 @@ export function GoalPage({
   return (
     <PageShell
       backButton={{ label: "Routines", linkProps: back }}
-      description={summaryFor(goal, triggers.data, routines)}
+      action={
+        goal.status === "completed" ? undefined : (
+          <div className="flex shrink-0 items-center gap-2">
+            <Switch
+              aria-label="On"
+              checked={goal.status === "active"}
+              disabled={action.isPending}
+              onCheckedChange={(active) =>
+                action.mutate({
+                  id: goal.id,
+                  action: active ? "resume" : "pause",
+                })
+              }
+            />
+            <span
+              aria-hidden="true"
+              className="-order-1 w-12 text-right text-muted-foreground text-sm"
+            >
+              {goal.status === "active" ? "On" : "Paused"}
+            </span>
+          </div>
+        )
+      }
+      description={
+        <>
+          <span className="block">
+            {summaryFor(goal, triggers.data, routines)}
+          </span>
+          {/* What starts it. A paused goal's summary already says nothing does. */}
+          {goal.status === "active" ? (
+            <span className="block">{`Its ${starters} start it.`}</span>
+          ) : null}
+        </>
+      }
       title={goal.title}
     >
-      {/* What can be done to it now. The page title names it, so this first section has no heading. */}
+      {/* What else can be done to it. The page title names it, so this first section has no heading. */}
       <PageSection>
         <PageRows>
-          {goal.status !== "completed" ? (
-            <>
-              <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconTarget />
-                </ItemMedia>
-                <ItemContent>
-                  <ItemTitle>Active</ItemTitle>
-                  <ItemDescription>
-                    {goal.status === "active"
-                      ? `Its ${starters} start it.`
-                      : `Paused. Its ${starters} won't start it.`}
-                  </ItemDescription>
-                </ItemContent>
-                <ItemActions>
-                  <Switch
-                    aria-label="Active"
-                    checked={goal.status === "active"}
-                    disabled={action.isPending}
-                    onCheckedChange={(active) =>
-                      action.mutate({
-                        id: goal.id,
-                        action: active ? "resume" : "pause",
-                      })
-                    }
-                  />
-                </ItemActions>
-              </Item>
-              <Separator />
-            </>
-          ) : null}
           {goal.status === "active" ? (
             <>
               <Item
@@ -319,9 +317,6 @@ export function GoalPage({
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconPlayerPlay />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Run now</ItemTitle>
                   <ItemDescription>
@@ -347,9 +342,6 @@ export function GoalPage({
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconCircleCheck />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Complete</ItemTitle>
                   <ItemDescription>
@@ -369,9 +361,6 @@ export function GoalPage({
             }
             size="sm"
           >
-            <ItemMedia variant="icon">
-              <IconMessage />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Open conversation</ItemTitle>
             </ItemContent>
@@ -379,16 +368,6 @@ export function GoalPage({
               <IconChevronRight className="size-4 text-muted-foreground" />
             </ItemActions>
           </Item>
-          <Separator />
-          <DeleteRow
-            description={deleteWords(routines)}
-            label={`Delete the goal ${goal.title}`}
-            onClick={() => {
-              remove.reset();
-              setConfirmingDelete(true);
-            }}
-            title="Delete goal"
-          />
         </PageRows>
         {action.error ? (
           <p className="mt-3 text-destructive text-sm" role="alert">
@@ -501,13 +480,10 @@ export function GoalPage({
       {standing.length ? (
         <PageSection title="Where it stands">
           <PageRows>
-            {standing.map(({ key, label, icon: Icon, text }, index) => (
+            {standing.map(({ key, label, text }, index) => (
               <Fragment key={key}>
                 {index > 0 ? <Separator /> : null}
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <Icon />
-                  </ItemMedia>
                   <ItemContent className="min-w-0">
                     <ItemTitle>{label}</ItemTitle>
                     <RunMarkdown>{text}</RunMarkdown>
@@ -535,9 +511,6 @@ export function GoalPage({
               >
                 {index > 0 ? <Separator /> : null}
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <IconWebhook />
-                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle>{describeEvent(subscription)}</ItemTitle>
                     {/* The exact identifier under the words: this is where a person checks it. */}
@@ -554,6 +527,21 @@ export function GoalPage({
 
       <Triggers goal={goal} />
       <Runs channelId={goal.conversationId} goalId={goal.id} />
+
+      {/* Away from the everyday controls, at the bottom. */}
+      <PageSection>
+        <PageRows>
+          <DeleteRow
+            description={deleteWords(routines)}
+            label={`Delete the goal ${goal.title}`}
+            onClick={() => {
+              remove.reset();
+              setConfirmingDelete(true);
+            }}
+            title="Delete goal"
+          />
+        </PageRows>
+      </PageSection>
 
       <Dialog onOpenChange={setConfirmingDelete} open={confirmingDelete}>
         <DialogContent>
@@ -603,7 +591,7 @@ export function GoalPage({
 
 const RUN_LABEL: Record<string, string> = {
   queued: "Queued",
-  running: "Running",
+  running: "Running now",
   waiting: "Waiting for you",
   succeeded: "Succeeded",
   failed: "Failed",
@@ -618,8 +606,9 @@ function runStatusClass(status: string) {
 }
 
 /**
- * The runs, newest first, polled while the page is open so the one Run now started appears and
- * moves through its states without a reload.
+ * The runs, newest first: the newest page, read again when the server says a run started or ended,
+ * so the one Run now started appears and moves through its states without a reload. Older runs on
+ * Show more.
  */
 function Runs({ goalId, channelId }: { goalId: string; channelId: string }) {
   const runs = useGoalRuns(goalId);
@@ -648,9 +637,6 @@ function Runs({ goalId, channelId }: { goalId: string; channelId: string }) {
             <Fragment key={run.id}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconHistory />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle className={runStatusClass(run.status)}>
                     {RUN_LABEL[run.status]}
@@ -691,6 +677,7 @@ function Runs({ goalId, channelId }: { goalId: string; channelId: string }) {
       ) : (
         <p className="mt-4 text-muted-foreground text-sm">No runs yet.</p>
       )}
+      <MoreRuns runs={runs} />
     </PageSection>
   );
 }

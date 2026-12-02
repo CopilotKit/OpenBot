@@ -1,7 +1,8 @@
-import { IconArrowLeft } from "@tabler/icons-react";
+import { IconArrowLeft } from "@/components/icons";
 import { Link, type LinkOptions } from "@tanstack/react-router";
 import type * as React from "react";
 import { useAdminSections } from "@/components/admin/admin-sections";
+import { usePendingRequestCounts } from "@/components/plugins/access-requests";
 import {
   Sidebar,
   SidebarContent,
@@ -9,12 +10,16 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
 } from "@/components/ui/sidebar";
+import { managePaths } from "@/lib/manage-paths";
 
 const appLinkOptions = { to: "/" } satisfies LinkOptions;
+/** Admin's Apps page, where requests for apps are answered. */
+const APPS_TO = managePaths("team").plugins().to;
 const adminLinkOptions = { to: "/admin" } satisfies LinkOptions;
 
 /**
@@ -26,6 +31,11 @@ export function AdminSidebar({
   ...props
 }: React.ComponentProps<typeof Sidebar>) {
   const sections = useAdminSections();
+  /*
+   * Requests waiting for an admin, on Apps, where they are answered. Kept fresh while OpenBot is
+   * open by `AccessRequestWatch`, which reads the same list on a timer and on focus.
+   */
+  const waiting = usePendingRequestCounts()?.total ?? 0;
   return (
     <Sidebar variant="inset" {...props}>
       {/*
@@ -60,6 +70,7 @@ export function AdminSidebar({
                * would otherwise light up on all of them.
                */}
               <SidebarMenuButton
+                size="page"
                 render={(props) => (
                   <Link
                     {...adminLinkOptions}
@@ -78,23 +89,39 @@ export function AdminSidebar({
           <SidebarGroup key={group.title}>
             <SidebarGroupLabel>{group.title}</SidebarGroupLabel>
             <SidebarMenu className="gap-px">
-              {group.items.map((item) => (
-                <SidebarMenuItem key={item.title}>
-                  <SidebarMenuButton
-                    render={(props) => (
-                      <Link
-                        {...item.linkOptions}
-                        activeProps={{ className: "bg-foreground/5" }}
-                        {...props}
-                      >
-                        <item.icon className="mr-2 h-4 w-4" />
-                        {/* Cut short on one line in a narrow sidebar, never wrapped out of the row. */}
-                        <span className="min-w-0 truncate">{item.title}</span>
-                      </Link>
-                    )}
-                  />
-                </SidebarMenuItem>
-              ))}
+              {group.items.map((item) => {
+                const count = item.linkOptions.to === APPS_TO ? waiting : 0;
+                return (
+                  <SidebarMenuItem key={item.title}>
+                    <SidebarMenuButton
+                      size="page"
+                      render={(props) => (
+                        <Link
+                          {...item.linkOptions}
+                          activeProps={{ className: "bg-foreground/5" }}
+                          {...props}
+                        >
+                          <item.icon className="mr-2 h-4 w-4" />
+                          {/* Cut short on one line in a narrow sidebar, never wrapped out of the row. */}
+                          <span className="min-w-0 truncate">{item.title}</span>
+                          {count > 0 ? (
+                            <span className="sr-only">
+                              , {count} {count === 1 ? "request" : "requests"}{" "}
+                              waiting
+                            </span>
+                          ) : null}
+                        </Link>
+                      )}
+                    />
+                    {/* As Settings badges Setup: the count beside the name, read out once in the link. */}
+                    {count > 0 ? (
+                      <SidebarMenuBadge aria-hidden="true">
+                        {count}
+                      </SidebarMenuBadge>
+                    ) : null}
+                  </SidebarMenuItem>
+                );
+              })}
             </SidebarMenu>
           </SidebarGroup>
         ))}

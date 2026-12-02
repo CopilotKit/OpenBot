@@ -1,3 +1,6 @@
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment } from "react";
 import {
   IconArrowsExchange,
   type IconBell,
@@ -10,10 +13,7 @@ import {
   IconHistory,
   IconListDetails,
   IconTargetArrow,
-} from "@tabler/icons-react";
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Fragment } from "react";
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -59,6 +59,7 @@ import { loadFailure } from "@/lib/load-failure";
 import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { routinesQueryOptions } from "@/lib/routines/queries";
+import { scheduleWords } from "@/lib/routines/words";
 import { orderTasks } from "@/lib/tasks/groups";
 import { taskListQueryOptions } from "@/lib/tasks/queries";
 import { cn } from "@/lib/utils";
@@ -106,17 +107,50 @@ export function ActivityRow({
   agentId,
   item,
   live = false,
+  schedule,
 }: {
   agentId: string;
   item: ActivityItem;
   /** Under way now: a pulsing dot on its icon, the warning colour when it is waiting on the person. */
   live?: boolean;
+  /**
+   * When a lined-up routine or goal runs, in words ("Every weekday at 9:00"). Said in place of its
+   * status and due time: a routine read "due · 2 weeks ago", which said neither when it runs nor
+   * that it runs again.
+   */
+  schedule?: string | null;
 }) {
   const stop = useMutation(stopHandoffMutationOptions(queryClient));
   const cancel = useMutation(cancelFollowUpMutationOptions(queryClient));
   const Icon = ICONS[item.kind];
   const link = linkFor(item, agentId);
   const when = relativeTime(item.at);
+  const upcoming = Date.parse(item.at) > Date.now();
+  // A routine or goal in the Routines page's words (`routine-row.tsx`): Running now, or On and when.
+  const recurring = item.kind === "routine" || item.kind === "responsibility";
+  const line =
+    recurring && item.status === "running" && !item.needsYou
+      ? [KIND_LABEL[item.kind], "Running now", item.detail]
+      : schedule
+        ? [
+            KIND_LABEL[item.kind],
+            "On",
+            schedule,
+            upcoming ? `next ${when}` : null,
+          ]
+        : item.status === "due" && when && !item.needsYou
+          ? // A one-off lined up for a time: when it is due, or that it was, in one phrase.
+            [
+              KIND_LABEL[item.kind],
+              upcoming ? `due ${when}` : `was due ${when}`,
+              item.detail,
+            ]
+          : [
+              KIND_LABEL[item.kind],
+              item.needsYou ? "needs you" : item.status,
+              when || null,
+              item.detail,
+            ];
   const control = item.stoppable ? (
     <Button
       disabled={stop.isPending}
@@ -155,11 +189,7 @@ export function ActivityRow({
         <ItemTitle className="block w-auto truncate" title={item.title}>
           {item.title}
         </ItemTitle>
-        <ItemDescription>
-          {KIND_LABEL[item.kind]} · {item.needsYou ? "needs you" : item.status}
-          {when ? ` · ${when}` : ""}
-          {item.detail ? ` · ${item.detail}` : ""}
-        </ItemDescription>
+        <ItemDescription>{line.filter(Boolean).join(" · ")}</ItemDescription>
       </ItemContent>
     </>
   );
@@ -173,7 +203,7 @@ export function ActivityRow({
         {content}
         <ItemActions>
           {link ? (
-            <Button render={link} size="sm" variant="ghost">
+            <Button render={link} size="sm" variant="outline">
               Open
             </Button>
           ) : null}
@@ -209,6 +239,30 @@ function useActivityGroups(agentId: string, boardAbove = false) {
       .filter((routine) => routine.goalId)
       .map((routine) => routine.id),
   );
+  /*
+   * When each lined-up routine runs, in words, by the activity's id for it: a routine by its own
+   * schedule, a goal by the schedules of the routines that run it that are on.
+   */
+  const scheduleOf = (item: ActivityItem): string | null => {
+    const all = routines.data?.routines ?? [];
+    const [prefix, id] = [
+      item.id.slice(0, item.id.indexOf(":")),
+      item.id.slice(item.id.indexOf(":") + 1),
+    ];
+    if (item.kind === "routine" && prefix === "routine") {
+      const routine = all.find((candidate) => candidate.id === id);
+      return routine ? scheduleWords(routine) : null;
+    }
+    if (item.kind === "responsibility" && prefix === "responsibility") {
+      const runs = all.filter(
+        (routine) => routine.goalId === id && routine.enabled,
+      );
+      return runs.length
+        ? runs.map((routine) => scheduleWords(routine)).join(", ")
+        : null;
+    }
+    return null;
+  };
   const ownCheckIns = (checkIns.data ?? []).filter(
     (checkIn) => checkIn.botId === agentId && checkIn.enabled,
   );
@@ -232,70 +286,19 @@ function useActivityGroups(agentId: string, boardAbove = false) {
     goalRoutineIds,
     ownCheckIns,
     groups,
+    scheduleOf,
     pending: activity.isPending || taskList.isPending,
   };
 }
 
-/** How many running or scheduled items the Bot's page shows before "All activity". */
-const GLANCE = 3;
-
 /**
- * Running work first, then what is lined up, then the goals that wait to be asked, as many as the
- * Bot's page shows.
- */
-function upcomingOf(activity: BotActivity | undefined) {
-  return activity
-    ? [
-        ...activity.inProgress.map((item) => ({ item, live: true })),
-        ...activity.scheduled.map((item) => ({ item, live: false })),
-        ...(activity.onDemand ?? []).map((item) => ({ item, live: false })),
-      ].slice(0, GLANCE)
-    : [];
-}
-
-/**
- * The Bot page's view of its activity: what is under way and what is lined up, so either is seen
- * without opening anything, then a row to the full lists. Running work comes first, with its dot.
- *
- * Only when there is something running or lined up. With nothing to show, a whole section for one
- * row to the full lists is a heading over nothing; that row joins "For you" instead, through
- * `BotActivityRow`.
- *
- * The full lists used to sit here and ran on for screens; finished work is the long part and the
- * least urgent, so it lives only on the Activity page.
- */
-export function BotActivityGlance({ agentId }: { agentId: string }) {
-  const { activity, groups, pending } = useActivityGroups(agentId);
-  const upcoming = upcomingOf(activity.data);
-  if (pending || upcoming.length === 0) return null;
-  return (
-    <PageSection title="Activity">
-      <PageRows>
-        {upcoming.map(({ item, live }) => (
-          <Fragment key={item.id}>
-            <ActivityRow agentId={agentId} item={item} live={live} />
-            <Separator />
-          </Fragment>
-        ))}
-        <AllActivityItem
-          activity={activity.data}
-          agentId={agentId}
-          error={activity.error}
-          groups={groups}
-        />
-      </PageRows>
-    </PageSection>
-  );
-}
-
-/**
- * The row to a Bot's activity, inside "For you", for when nothing is running or lined up and
- * `BotActivityGlance` draws no section of its own. Starts with a separator, because it follows the
- * card's other rows.
+ * The row to a Bot's activity, inside "For you". Starts with a separator, because it follows the
+ * card's other rows. The Bot's routines have their own section under For you (`BotRoutinesSummary`),
+ * so this row is the way to everything else it did and is doing.
  */
 export function BotActivityRow({ agentId }: { agentId: string }) {
   const { activity, groups, pending } = useActivityGroups(agentId);
-  if (pending || upcomingOf(activity.data).length > 0) return null;
+  if (pending) return null;
   return (
     <>
       <Separator />
@@ -305,7 +308,6 @@ export function BotActivityRow({ agentId }: { agentId: string }) {
         error={activity.error}
         groups={groups}
         title="Activity"
-        withIcon
       />
     </>
   );
@@ -316,8 +318,7 @@ function AllActivityItem({
   agentId,
   error,
   groups,
-  title = "All activity",
-  withIcon = false,
+  title,
 }: {
   activity: BotActivity | undefined;
   agentId: string;
@@ -325,19 +326,13 @@ function AllActivityItem({
   error?: unknown;
   /** What the Activity page lists, which the summary counts. */
   groups: readonly ActivityGroup[];
-  title?: string;
-  withIcon?: boolean;
+  title: string;
 }) {
   return (
     <Item
       render={<Link params={{ agentId }} to="/bots/$agentId/activity" />}
       size="sm"
     >
-      {withIcon ? (
-        <ItemMedia variant="icon">
-          <IconHistory />
-        </ItemMedia>
-      ) : null}
       <ItemContent>
         <ItemTitle>{title}</ItemTitle>
         <ItemDescription>
@@ -426,6 +421,7 @@ function EntryRow({
   blocked,
   botName,
   entry,
+  scheduleOf,
   settled,
   titleOf,
 }: {
@@ -433,6 +429,8 @@ function EntryRow({
   blocked: string | null;
   botName: string;
   entry: ActivityEntry;
+  /** When a lined-up routine or goal runs, in words, or null. */
+  scheduleOf: (item: ActivityItem) => string | null;
   /** Under Done: a task there asks for nothing. */
   settled: boolean;
   /** What a conversation is called, or null when the list has not reached it. */
@@ -461,7 +459,14 @@ function EntryRow({
         showBot={false}
       />
     );
-  return <ActivityRow agentId={agentId} item={entry.item} live={entry.live} />;
+  return (
+    <ActivityRow
+      agentId={agentId}
+      item={entry.item}
+      live={entry.live}
+      schedule={scheduleOf(entry.item)}
+    />
+  );
 }
 
 /**
@@ -490,6 +495,7 @@ export function BotActivitySections({
     ownCheckIns,
     groups,
     pending,
+    scheduleOf,
   } = useActivityGroups(agentId, boardAbove);
   const bots = useQuery(agentListQueryOptions());
   const blocked = useCheckInsBlocked();
@@ -539,6 +545,7 @@ export function BotActivitySections({
                     "This Bot"
                   }
                   entry={entry}
+                  scheduleOf={scheduleOf}
                   settled={group.id === "done"}
                   titleOf={titleOf}
                 />

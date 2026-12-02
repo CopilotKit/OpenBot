@@ -166,7 +166,18 @@ jobs:
               exit 1
             }
           fi
+      # The installer downloads cosign with curl --retry 3, which counts only a few failures as
+      # transient: github.com's release downloads have answered HTTP 618, which fails at once.
+      # curl reads $CURL_HOME/.curlrc before its command line, so this file adds --retry-all-errors,
+      # a fixed delay and a time limit to every download the installer makes, and its --retry 3
+      # still bounds them. The installer's own checksum and signature checks are unchanged.
+      - name: Retry the cosign installer's downloads on any error
+        run: |
+          mkdir -p "$RUNNER_TEMP/cosign-curl"
+          printf '%s\n' retry-all-errors 'retry-delay = 10' 'retry-max-time = 120' > "$RUNNER_TEMP/cosign-curl/.curlrc"
       - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        env:
+          CURL_HOME: ${{ runner.temp }}/cosign-curl
         with:
           cosign-release: v2.6.5
       # What the OpenBot images of this release were published with: the two Helm charts the release
@@ -254,8 +265,9 @@ jobs:
     needs: [metadata, verify]
     if: needs.metadata.outputs.is_release == 'true'
     runs-on: ubuntu-latest
-    # The decision waits up to 40 minutes for main's CI on the parent while it is still running.
-    timeout-minutes: 50
+    # The decision waits up to 10 minutes for main's CI on the parent while it is still running
+    # (MAX_WAIT_SECONDS in the script), then the release-file checks below run.
+    timeout-minutes: 20
     permissions:
       contents: read
       # To read main's CI runs.
@@ -304,6 +316,18 @@ jobs:
           test "${#tests[@]}" -gt 0
           printf '%s\n' "${tests[@]}"
           bun test "${tests[@]}"
+      # CI's `API spec` holds every deprecation's sunset to 365 days after the release that first
+      # serves it, and for a deprecation no release has served yet that day is this one's, known only
+      # now. So it runs again here, on the day this release is published, before anything is tagged:
+      # v1.2.8 shipped two sunsets 364 days out, and main's checks failed from the moment it was out.
+      - name: The published releases
+        if: steps.decide.outputs.full_checks == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
+      - name: The 12-month support window holds on the day this is published
+        if: steps.decide.outputs.full_checks == 'false'
+        run: bun scripts/support-window.ts check --releases "$RUNNER_TEMP/releases.json"
 
   # The same checks CI runs, against the commit being published, unless `gate` found the release
   # commit is the release files on a commit main's CI passed. This or that run is the gate: nothing is
@@ -314,9 +338,14 @@ jobs:
     uses: $/.github/workflows/ci.yml
     permissions:
       contents: read
-      # CI's `changes` job asks for it, and a called job cannot have more than its caller grants. On
-      # this push event it reads nothing and runs every check.
-      actions: read
+      # CI's jobs ask for it, and a called job cannot have more than its caller grants: one that asked
+      # for more would stop this call from starting. They use it on a pull request only, to cancel
+      # their run at its first failure (.github/actions/stop-on-failure). On this push event `changes`
+      # reads nothing and runs every check, and nothing is cancelled.
+      actions: write
+      # CI's `release note` asks for it, to read a pull request's description. It runs on a pull
+      # request only, so on this push it is skipped and reads nothing.
+      pull-requests: read
 
   # The images, built once from the commit that passed the checks above, and tagged with this
   # release's version and `latest`, with the server, computer and supervisor pinned at the tag this
@@ -441,7 +470,14 @@ jobs:
             fi
             echo "OPENBOT_PUBLISHED_ASSETS=$published" >> "$GITHUB_ENV"
           fi
+      # As above: every download the installer makes is retried on any error.
+      - name: Retry the cosign installer's downloads on any error
+        run: |
+          mkdir -p "$RUNNER_TEMP/cosign-curl"
+          printf '%s\n' retry-all-errors 'retry-delay = 10' 'retry-max-time = 120' > "$RUNNER_TEMP/cosign-curl/.curlrc"
       - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        env:
+          CURL_HOME: ${{ runner.temp }}/cosign-curl
         with:
           cosign-release: v2.6.5
       # The two Helm charts, `openbot` and `openbot-bundle`, as the OpenBot images of this release
@@ -803,8 +839,10 @@ jobs:
 
   # A stable release is cut from main, and its release PR pinned `backend-images.env` to the release's
   # version, so a checkout of the release runs the OpenBot images of that release. main runs the
-  # images built from main (`main`), so this opens the PR that puts main's line back, from the
-  # commit the release PR merged onto. It is a PR and not a push, so a person reviews it. A PR
+  # images built from main (`main`), so this opens the PR that sets the line to `main` again
+  # (scripts/release-main-images.sh). It writes `main` rather than copying the line from the commit
+  # the release PR merged onto: that copy was v1.2.4 after 1.2.4's own PR went unmerged, and 1.2.5
+  # and 1.2.6 put it back. It is a PR and not a push, so a person reviews it. A PR
   # opened with the workflow's token does not start CI, so the body says to push or close and reopen
   # it before merging. A candidate, beta or final is published from `release/X.Y`, which keeps its
   # pin; the merge-back above puts main's copy back for a final.
@@ -821,6 +859,12 @@ jobs:
       contents: write
       pull-requests: write
     steps:
+      # Only for scripts/release-main-images.sh: the file itself is read and written through the API.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release-main-images.sh
+          sparse-checkout-cone-mode: false
       - name: Open the PR that runs main's images again
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -845,10 +889,6 @@ jobs:
             gh api "$repo/contents/$FILE?ref=$1" --jq '.sha + " " + (.content | gsub("\n"; ""))'
           }
 
-          # main's line is the one the release PR replaced: the file on the commit it merged onto.
-          before="$(gh api "$repo/commits/$RELEASE_SHA" --jq '.parents[0].sha')"
-          main_copy="$(read_file "$before")"
-
           # A re-run after a failure may find the branch already made. It is used as it is.
           if out="$(gh api "$repo/git/ref/heads/$BRANCH" --jq .object.sha 2>&1)"; then
             echo "$BRANCH already exists at $out."
@@ -860,15 +900,19 @@ jobs:
             exit 1
           fi
 
+          # main's line is always `main`: the release's own copy with that one line set
+          # (scripts/release-main-images.sh), never a copy of an earlier commit's.
           branch_copy="$(read_file "$BRANCH")"
-          if [ "${main_copy#* }" = "${branch_copy#* }" ]; then
-            echo "$FILE on $BRANCH is already main's own. Nothing to open."
+          printf '%s' "${branch_copy#* }" | base64 -d > "$RUNNER_TEMP/release-copy"
+          bash scripts/release-main-images.sh < "$RUNNER_TEMP/release-copy" > "$RUNNER_TEMP/main-copy"
+          if cmp -s "$RUNNER_TEMP/release-copy" "$RUNNER_TEMP/main-copy"; then
+            echo "$FILE on $BRANCH already runs main's images. Nothing to open."
             exit 0
           fi
           gh api -X PUT "$repo/contents/$FILE" -f message="Run main's OpenBot images again after $VERSION" \
-            -f content="${main_copy#* }" -f branch="$BRANCH" -f sha="${branch_copy%% *}" >/dev/null
+            -f content="$(base64 -w0 < "$RUNNER_TEMP/main-copy")" -f branch="$BRANCH" -f sha="${branch_copy%% *}" >/dev/null
 
-          body="$VERSION pinned \`$FILE\` to its own version, so a checkout of $VERSION runs the OpenBot images of that release. This puts main's own line back, so main runs the images built from main again."
+          body="$VERSION pinned \`$FILE\` to its own version, so a checkout of $VERSION runs the OpenBot images of that release. This sets the line to \`main\` again, so main runs the images built from main."
           body="$body"$'\n\n'"A PR opened with GITHUB_TOKEN does not trigger CI. Push an empty commit to $BRANCH or close and reopen this PR to run the checks before merging."
           gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
             --title "Run main's OpenBot images again after $VERSION" --body "$body"

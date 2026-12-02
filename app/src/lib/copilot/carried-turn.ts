@@ -11,8 +11,10 @@ import {
   askRunGoing,
   askRunLiveness,
   type RunLiveness,
+  SILENT_AFTER_ASKS,
   watchQuietRun,
 } from "./quiet-run";
+import { realtimeTrouble } from "./realtime-trouble";
 import { followLastRun } from "./stopped-turn";
 
 /**
@@ -66,6 +68,34 @@ export async function stopCarriedTurn(
       fallback: "Couldn't stop the Bot. Try again.",
     },
   );
+}
+
+/**
+ * Let go of a run here without stopping it on the server: the steps this browser would take for it
+ * are not taken, and no run of this browser's follows it, while the run itself goes on.
+ *
+ * A RUN LET GO OF IS NOT A RUN THAT ENDED. Letting go of a run's stream ends the browser's copy of
+ * the run, and the SDK then takes every step the run asked of this browser that has no result yet,
+ * and starts the turn's next run with them. For a run the server is still running, that is a step
+ * the server is taking itself (a computer step), taken a second time here from arguments half
+ * heard, and a second run started beside the server's own. The SDK's Stop would prevent it but also
+ * stops the run on the server, so only its half that belongs to this browser is used: the run's
+ * signal here, which the SDK checks before it takes any step.
+ */
+export function letGoHere(
+  copilotkit: object,
+  agent: Pick<AbstractAgent, "detachActiveRun">,
+): void {
+  const handler = (
+    copilotkit as {
+      runHandler?: { abortAgentRuns?: (agent: unknown) => void };
+    }
+  ).runHandler;
+  try {
+    handler?.abortAgentRuns?.(agent);
+  } catch {
+    // A run already over here has nothing to let go of.
+  }
 }
 
 /**
@@ -152,37 +182,50 @@ export async function followCarriedRun({
   let ended: "joined" | "over" | "unreachable" = "joined";
   let stopKept = () => {};
   try {
-    await joinWithin({
-      connect: join(),
-      // Kept from the start: there is a run to follow, which is why this was asked for.
-      deadline: Promise.resolve(),
-      detach: () => agent.detachActiveRun(),
-      answering: () => true,
-      keptUntil: () => {
-        const quiet = watchQuietRun({
-          ask: () => ask(conversationId),
-          quietMs,
-        });
-        const hearing = agent.subscribe({
-          onEvent: ({ event }) => {
-            if (
-              event.type === EventType.RUN_FINISHED ||
-              event.type === EventType.RUN_ERROR
-            )
-              quiet.rest();
-            else quiet.heard();
-          },
-        });
-        stopKept = () => {
-          quiet.stop();
-          hearing.unsubscribe();
-        };
-        return quiet.over.then((outcome) => {
-          ended = outcome;
-          hearing.unsubscribe();
-        });
-      },
-    });
+    /*
+     * A join that goes silent while the run goes on is joined again (`SILENT_AFTER_ASKS`): the
+     * service that carries the run's events can stop sending them to this browser without closing
+     * the join, and the run is then followed by a join that brings nothing.
+     */
+    for (let silent = true; silent; ) {
+      silent = false;
+      await joinWithin({
+        connect: join(),
+        // Kept from the start: there is a run to follow, which is why this was asked for.
+        deadline: Promise.resolve(),
+        detach: () => agent.detachActiveRun(),
+        answering: () => true,
+        keptUntil: () => {
+          const quiet = watchQuietRun({
+            ask: () => ask(conversationId),
+            quietMs,
+            silentAfter: SILENT_AFTER_ASKS,
+            // Its socket gone, which can't come back on its spent token: joined again at once.
+            realtime: realtimeTrouble(agent),
+          });
+          const hearing = agent.subscribe({
+            onEvent: ({ event }) => {
+              if (
+                event.type === EventType.RUN_FINISHED ||
+                event.type === EventType.RUN_ERROR
+              )
+                quiet.rest();
+              else quiet.heard();
+            },
+          });
+          stopKept = () => {
+            quiet.stop();
+            hearing.unsubscribe();
+          };
+          return quiet.over.then((outcome) => {
+            if (outcome === "silent") silent = true;
+            else ended = outcome;
+            hearing.unsubscribe();
+          });
+        },
+      });
+      stopKept();
+    }
   } catch {
     // A join that throws is a join that is over; the thread is read back by the caller either way.
   } finally {

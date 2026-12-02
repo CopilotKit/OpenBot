@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { test } from "./renderer-crash";
 
 /**
  * A Bot's reply reads as the conversation stored it, however a person switches between
@@ -50,6 +51,34 @@ const ORGANIZATION = "/api/v2/organizations/default";
 
 const DESIGN_THREAD = "design-thread";
 const NOTES_THREAD = "notes-thread";
+const LONG_THREAD = "long-thread";
+
+/**
+ * The long conversation: 150 turns, whose stored history the server takes 4 seconds to read (the
+ * store builds a long history whole for every read) and whose replay comes slower than the join's
+ * deadline, as a long thread's does.
+ */
+const LONG_TURNS = 150;
+const LONG_READ_MS = 4_000;
+const LONG_REPLAY_MS = 6_000;
+const LONG_LAST_QUESTION = `Question number ${LONG_TURNS - 1} about the plan.`;
+const LONG_LAST_ANSWER = `Answer number ${LONG_TURNS - 1} to the question.`;
+function longStored() {
+  return Array.from({ length: LONG_TURNS }, (_, index) => [
+    {
+      id: `long-asked-${index}`,
+      role: "user",
+      content: `Question number ${index} about the plan.`,
+    },
+    {
+      id: `long-answer-${index}`,
+      role: "assistant",
+      content: `Answer number ${index} to the question.`,
+    },
+  ]).flat();
+}
+/** How many times the long conversation's history was read in the current test. */
+let longReads = 0;
 const RUN = "design-run";
 const QUESTION = "asked";
 const ANSWER = "answer";
@@ -154,6 +183,7 @@ const BOT = {
   visibility: "private" as const,
 };
 const NOTES_BOT = { ...BOT, id: "notes-bot", name: "Notes Bot" };
+const LONG_BOT = { ...BOT, id: "long-bot", name: "Long Bot" };
 
 let gatewayPort = 0;
 let server: ReturnType<typeof Bun.serve> | undefined;
@@ -273,6 +303,52 @@ function notes(send: (name: string, payload: unknown) => void) {
   send("stream_idle", { latestEventId: "notes-4" });
 }
 
+/** The long conversation's last turn, replayed once the replay's slow start is over. */
+async function long(
+  send: (name: string, payload: unknown) => void,
+  open: () => boolean,
+) {
+  await sleep(LONG_REPLAY_MS);
+  if (!open()) return;
+  const run = "long-run";
+  const last = LONG_TURNS - 1;
+  const longEvent = (seq: number, fields: Record<string, unknown>) => ({
+    ...fields,
+    threadId: LONG_THREAD,
+    runId: run,
+    run_id: run,
+    metadata: { cpki_event_id: `long-${seq}`, cpki_event_seq: seq },
+  });
+  for (const one of [
+    longEvent(0, { type: "RUN_STARTED" }),
+    longEvent(1, {
+      type: "TEXT_MESSAGE_START",
+      messageId: `long-answer-${last}`,
+      role: "assistant",
+    }),
+    longEvent(2, {
+      type: "TEXT_MESSAGE_CONTENT",
+      messageId: `long-answer-${last}`,
+      delta: LONG_LAST_ANSWER,
+    }),
+    longEvent(3, {
+      type: "TEXT_MESSAGE_END",
+      messageId: `long-answer-${last}`,
+    }),
+    longEvent(4, { type: "RUN_FINISHED" }),
+  ])
+    send("ag_ui_event", one);
+  send("replay_complete", { latestEventId: "long-4" });
+  send("stream_idle", { latestEventId: "long-4" });
+}
+
+/** The thread a Bot's conversation holds, by the Bot. */
+function threadOfBot(botId: string): string {
+  if (botId === "design-bot") return DESIGN_THREAD;
+  if (botId === "long-bot") return LONG_THREAD;
+  return NOTES_THREAD;
+}
+
 /** What the server answers: a status and a body, or nothing for an address it does not have. */
 function answer(path: string): { status?: number; json?: unknown } | undefined {
   if (path === "/api/copilotkit/info")
@@ -282,6 +358,7 @@ function answer(path: string): { status?: number; json?: unknown } | undefined {
         agents: {
           "design-bot": { description: "Fixture", capabilities: {} },
           "notes-bot": { description: "Fixture", capabilities: {} },
+          "long-bot": { description: "Fixture", capabilities: {} },
         },
         mode: "intelligence",
         intelligence: { wsUrl: `ws://127.0.0.1:${gatewayPort}/client` },
@@ -291,7 +368,7 @@ function answer(path: string): { status?: number; json?: unknown } | undefined {
   // Joining a thread: credentials for the gateway's socket and the thread's topic.
   const connect = path.match(/\/agent\/([^/]+)\/connect$/);
   if (connect) {
-    const threadId = connect[1] === "design-bot" ? DESIGN_THREAD : NOTES_THREAD;
+    const threadId = threadOfBot(connect[1]);
     return {
       json: {
         threadId,
@@ -308,7 +385,11 @@ function answer(path: string): { status?: number; json?: unknown } | undefined {
   const joinToken = path.match(/\/conversations\/([^/]+)\/join-tokens$/);
   if (joinToken) {
     const design = joinToken[1] === "design-conversation";
-    const threadId = design ? DESIGN_THREAD : NOTES_THREAD;
+    const threadId = design
+      ? DESIGN_THREAD
+      : joinToken[1] === "long-conversation"
+        ? LONG_THREAD
+        : NOTES_THREAD;
     return {
       status: 201,
       json: {
@@ -324,9 +405,19 @@ function answer(path: string): { status?: number; json?: unknown } | undefined {
     };
   }
   const bot = path.match(/\/bots\/([^/]+)$/);
-  if (bot) return { json: { bot: bot[1] === "notes-bot" ? NOTES_BOT : BOT } };
+  if (bot)
+    return {
+      json: {
+        bot:
+          bot[1] === "notes-bot"
+            ? NOTES_BOT
+            : bot[1] === "long-bot"
+              ? LONG_BOT
+              : BOT,
+      },
+    };
   if (path === `${ORGANIZATION}/bots`)
-    return { json: { bots: [BOT, NOTES_BOT], nextCursor: null } };
+    return { json: { bots: [BOT, NOTES_BOT, LONG_BOT], nextCursor: null } };
   if (/\/bots\/[^/]+\/grants$/.test(path)) return { json: botGrantsBody() };
   if (/\/bots\/[^/]+\/components$/.test(path))
     return { json: { components: [], nextCursor: null } };
@@ -369,10 +460,15 @@ function answer(path: string): { status?: number; json?: unknown } | undefined {
   if (/\/conversations\/[^/]+\/voice-sessions$/.test(path))
     return { json: { sessions: [], nextCursor: null } };
   const thread = path.match(/\/threads\/([^/]+)\/messages$/);
-  if (thread)
+  if (thread) {
+    const threadId = decodeURIComponent(thread[1]);
     return {
-      json: { messages: storedMessages(decodeURIComponent(thread[1])) },
+      json: {
+        messages:
+          threadId === LONG_THREAD ? longStored() : storedMessages(threadId),
+      },
     };
+  }
   return undefined;
 }
 
@@ -465,7 +561,7 @@ function reply(url: URL): Response {
     });
   if (path.startsWith("/files/")) {
     const font = join(
-      packageDir("@fontsource-variable/inter"),
+      packageDir("@fontsource-variable/figtree"),
       "files",
       path.split("/").pop() ?? "",
     );
@@ -499,6 +595,11 @@ beforeAll(async () => {
         return bun.upgrade(request, { data: { open: true } })
           ? undefined
           : new Response("upgrade failed", { status: 400 });
+      // The long conversation's history, read as slowly as the store reads a long one.
+      if (url.pathname.endsWith(`/threads/${LONG_THREAD}/messages`)) {
+        longReads += 1;
+        return sleep(LONG_READ_MS).then(() => reply(url));
+      }
       return reply(url);
     },
     websocket: {
@@ -526,6 +627,8 @@ beforeAll(async () => {
         if (topic === `thread:${DESIGN_THREAD}`)
           void design(send, () => socket.data.open);
         else if (topic === `thread:${NOTES_THREAD}`) notes(send);
+        else if (topic === `thread:${LONG_THREAD}`)
+          void long(send, () => socket.data.open);
       },
     },
   });
@@ -557,11 +660,14 @@ async function style(page: Page) {
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
 }
 
-/** The page opened on the design conversation. */
+/** The page opened on a conversation, the design one unless another is named. */
 async function open(
   engine: string,
   theme: "light" | "dark",
   window: { width: number; height: number },
+  conversation = "design-conversation",
+  /** Set up on the page before it loads: what its sockets carry, for one. */
+  before?: (page: Page) => Promise<void>,
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -571,8 +677,37 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  await page.goto(`${origin()}/channel/design-conversation?theme=${theme}`);
+  await before?.(page);
+  await page.goto(`${origin()}/channel/${conversation}?theme=${theme}`);
   return page;
+}
+
+/**
+ * The page's join of the design thread made late, the `nth` one it sends, by `ms`: held between
+ * the page and the gateway, as a join waits on a socket that is still connecting again. Everything
+ * else the page's sockets carry goes straight through, both ways.
+ */
+async function joinLate(page: Page, nth: number, ms: number) {
+  let designJoins = 0;
+  await page.routeWebSocket(/\/client\/websocket/, (socket) => {
+    const gatewaySide = socket.connectToServer();
+    socket.onMessage((message) => {
+      const frame = JSON.parse(String(message)) as Frame;
+      if (frame[3] === "phx_join" && frame[2] === `thread:${DESIGN_THREAD}`) {
+        designJoins += 1;
+        if (designJoins === nth) {
+          setTimeout(() => {
+            // A page that reloaded meanwhile took its socket with it, and its join with that.
+            try {
+              gatewaySide.send(message);
+            } catch {}
+          }, ms);
+          return;
+        }
+      }
+      gatewaySide.send(message);
+    });
+  });
 }
 
 async function shoot(page: Page, step: string, name: string) {
@@ -627,6 +762,82 @@ const WHOLE_ONCE = {
   question: 1,
 };
 
+/**
+ * Away mid-answer, back while it writes, away and back again with the turn over, and opened again
+ * from nothing: the answer reads as stored each time. `lateJoin` holds the page's join on coming
+ * back again for that long.
+ */
+async function leaveAndReopen(
+  engine: string,
+  theme: "light" | "dark",
+  window: { width: number; height: number },
+  lateJoin?: number,
+) {
+  gateway = {
+    joins: 0,
+    written: 0,
+    finished: false,
+    resume: () => {},
+  };
+  const page = await open(
+    engine,
+    theme,
+    window,
+    "design-conversation",
+    lateJoin === undefined ? undefined : (page) => joinLate(page, 3, lateJoin),
+  );
+  const name = `${engine}-${theme}-${window.width}${lateJoin === undefined ? "" : "-late-join"}`;
+  try {
+    // The Bot is writing; the person reads the start of it.
+    await page
+      .getByText(PIECES.slice(0, 3).join("").trim(), { exact: false })
+      .waitFor({ timeout: 15_000 });
+    await shoot(page, "writing", name);
+
+    // They switch to another conversation while it writes, and the Bot writes on.
+    await switchTo(page, "Meeting notes");
+    await page.getByText("Here are the notes.").waitFor();
+    gateway.resume();
+
+    // Back while it still writes: the rest streams in, and the answer reads as stored.
+    await switchTo(page, "Three landing page directions");
+    const until = Date.now() + 15_000;
+    while (!gateway.finished && Date.now() < until) await sleep(100);
+    expect(gateway.finished).toBe(true);
+    const back = await settled(page);
+    await shoot(page, "back", name);
+    expect(back).toEqual(WHOLE_ONCE);
+
+    // Away and back again with the turn over. What was kept of it is on screen at once,
+    // before the page has joined the thread again (on a loaded runner, while its socket is
+    // still connecting again): the join is waited for, and the answer read once the replay
+    // has landed on it. Without the wait, a reload here took the page's join with it.
+    await switchTo(page, "Meeting notes");
+    await page.getByText("Here are the notes.").waitFor();
+    await switchTo(page, "Three landing page directions");
+    const rejoined = Date.now() + 15_000;
+    while (gateway.joins < 3 && Date.now() < rejoined) await sleep(100);
+    expect(gateway.joins).toBe(3);
+    const backAgain = await settled(page);
+    await shoot(page, "back-again", name);
+    expect(backAgain).toEqual(WHOLE_ONCE);
+
+    // And opened again from nothing, as a reload or a new window does.
+    // The stored copy can be on screen before the page joins the thread again, so the
+    // join is waited for, and the answer read again once the replay has landed on it.
+    await page.reload();
+    const joined = Date.now() + 15_000;
+    while (gateway.joins < 4 && Date.now() < joined) await sleep(100);
+    expect(gateway.joins).toBe(4);
+    const reopened = await settled(page, 15_000);
+    await shoot(page, "reopened", name);
+    expect(reopened).toEqual(WHOLE_ONCE);
+    expect(gateway.joins).toBe(4);
+  } finally {
+    await page.close();
+  }
+}
+
 describe.skipIf(!asked)("switching conversations while a Bot answers", () => {
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)
@@ -635,51 +846,61 @@ describe.skipIf(!asked)("switching conversations while a Bot answers", () => {
         { width: 820, height: 1000 },
       ])
         test(`the answer reads as stored after leaving mid-answer, coming back, and opening it again, in ${engine}, ${theme}, ${window.width}px`, async () => {
-          gateway = {
-            joins: 0,
-            written: 0,
-            finished: false,
-            resume: () => {},
-          };
-          const page = await open(engine, theme, window);
-          const name = `${engine}-${theme}-${window.width}`;
-          try {
-            // The Bot is writing; the person reads the start of it.
-            await page
-              .getByText(PIECES.slice(0, 3).join("").trim(), { exact: false })
-              .waitFor({ timeout: 15_000 });
-            await shoot(page, "writing", name);
-
-            // They switch to another conversation while it writes, and the Bot writes on.
-            await switchTo(page, "Meeting notes");
-            await page.getByText("Here are the notes.").waitFor();
-            gateway.resume();
-
-            // Back while it still writes: the rest streams in, and the answer reads as stored.
-            await switchTo(page, "Three landing page directions");
-            const until = Date.now() + 15_000;
-            while (!gateway.finished && Date.now() < until) await sleep(100);
-            expect(gateway.finished).toBe(true);
-            const back = await settled(page);
-            await shoot(page, "back", name);
-            expect(back).toEqual(WHOLE_ONCE);
-
-            // Away and back again with the turn over.
-            await switchTo(page, "Meeting notes");
-            await page.getByText("Here are the notes.").waitFor();
-            await switchTo(page, "Three landing page directions");
-            const backAgain = await settled(page);
-            await shoot(page, "back-again", name);
-            expect(backAgain).toEqual(WHOLE_ONCE);
-
-            // And opened again from nothing, as a reload or a new window does.
-            await page.reload();
-            const reopened = await settled(page, 15_000);
-            await shoot(page, "reopened", name);
-            expect(reopened).toEqual(WHOLE_ONCE);
-            expect(gateway.joins).toBe(4);
-          } finally {
-            await page.close();
-          }
+          await leaveAndReopen(engine, theme, window);
         }, 120_000);
+
+  /*
+   * Found under CI's load, once in about 150 runs: the page's join on coming back again went out
+   * late, behind its socket connecting again, while what was kept of the answer was already on
+   * screen. The test reloaded in between, the reload's join was the third, and it waited for a
+   * fourth that was never coming. Here that join is held on purpose, for 900 ms: late, and still
+   * inside the 1.5 s the page gives a join before it reads the stored history instead
+   * (`JOIN_DEADLINE_MS` in channel-chat.tsx).
+   */
+  for (const engine of engines)
+    test(`the same, when the page's join on coming back again is late, in ${engine}`, async () => {
+      await leaveAndReopen(engine, "light", { width: 1280, height: 800 }, 900);
+    }, 120_000);
+});
+
+/*
+ * A LONG CONVERSATION OPENS WITH ITS HISTORY, ASKED FOR ONCE. Seen on OpenBot Cloud: opening a long
+ * conversation was slow and only sometimes worked. Its stored history takes the store seconds to
+ * build, and every read of it was cut off at 1.5 seconds and asked again, five times on one opening,
+ * so it opened empty and said it couldn't load earlier messages unless one read happened to answer
+ * in time. Each of those reads was built whole by the store anyway.
+ */
+describe.skipIf(!asked)("opening a long conversation", () => {
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      test(`its history shows, read once, though the store takes seconds to read it, in ${engine}, ${theme}`, async () => {
+        longReads = 0;
+        const window = { width: 1280, height: 800 };
+        const page = await open(engine, theme, window, "long-conversation");
+        const name = `${engine}-${theme}-${window.width}`;
+        try {
+          // Still being read: the conversation says it is loading, not that it is empty.
+          await sleep(2_500);
+          await shoot(page, "long-loading", name);
+          expect(
+            await page.getByText("Couldn't load earlier messages").count(),
+          ).toBe(0);
+
+          await page
+            .getByText(LONG_LAST_ANSWER)
+            .waitFor({ timeout: LONG_READ_MS + 6_000 });
+          await page.getByText(LONG_LAST_QUESTION).waitFor();
+          // Past every try a read cut off at its deadline would have made, and the late replay.
+          await sleep(LONG_REPLAY_MS - LONG_READ_MS + 1_000);
+          await shoot(page, "long-opened", name);
+
+          expect(await page.getByText(LONG_LAST_ANSWER).count()).toBe(1);
+          expect(
+            await page.getByText("Couldn't load earlier messages").count(),
+          ).toBe(0);
+          expect(longReads).toBe(1);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
 });

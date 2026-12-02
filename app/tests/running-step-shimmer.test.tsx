@@ -3,8 +3,9 @@ import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { forgetOpenedLines } from "@/components/channels/tool-line";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
 import { settleReactWork } from "./settle-react-work";
@@ -52,6 +53,8 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  // A line a test opened is remembered for the page: the next test's starts folded.
+  forgetOpenedLines();
   queryClient.clear();
 });
 
@@ -127,22 +130,29 @@ function transcript(messages: Message[], busy: boolean) {
 
 const SHIMMER = "tool-line-running";
 
-test("the step still running shimmers, and stops when its answer arrives", async () => {
+test("the running app step shows one progress indicator until it has an answer", async () => {
   const view = render(transcript(run(false), true));
 
   // Named as the app's page names it, not in its stored order ("Fetch message by thread id").
   const running = await view.findByText("Fetch thread messages");
-  expect(running.classList.contains(SHIMMER)).toBe(true);
+  const indicator = running.closest('[data-slot="live-connector-step"]');
+  expect(indicator?.textContent).toContain("Gmail");
+  expect(indicator?.textContent).toContain("In progress");
   // The steps already answered look as they always have.
   const finished = view.getAllByText("Fetch emails");
   expect(finished).toHaveLength(4);
   for (const step of finished)
     expect(step.classList.contains(SHIMMER)).toBe(false);
 
+  // Answered: the step stays in the group and its progress indicator goes away.
   view.rerender(transcript(run(true), true));
+  // The group folds once every step has its answer: opened, the step is in it, still.
+  fireEvent.click(await view.findByText("Used Gmail"));
   expect(
     view.getByText("Fetch thread messages").classList.contains(SHIMMER),
   ).toBe(false);
+  expect(view.queryByText("In progress")).toBeNull();
+  expect(view.queryByRole("list", { name: "Working now" })).toBeNull();
 });
 
 test("once every step has its answer and the model is still going, the transcript says it is thinking", async () => {

@@ -32,6 +32,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=PATH");
     build_identity();
     bundled_cli();
+    onepassword_helper();
     pin_deployment();
     // The one way the OpenBot app's own page reaches the shell: an inline plugin whose commands get
     // permissions of their own, granted at runtime to the exact owned app origin. App commands stay
@@ -101,10 +102,26 @@ fn main() {
                     // `src/desktop_connected.rs`.
                     "connection",
                     "sign_out",
+                    // The page refused as not signed in: the desktop decides whether the sign-in
+                    // has really ended, and keeps it unless OpenBot itself refused it.
+                    "sign_in_refused",
+                    // The window signed in at OpenBot's own origin: its sign-in screen signs in in
+                    // the person's browser, and its page says when the code didn't trade for the
+                    // window's session cookie. See `src/connected/window.rs`.
+                    "sign_in_with_browser",
+                    "window_sign_in_failed",
+                    // The window's own page opens one of its own addresses (a hosted sign-in
+                    // renewal) in the person's browser. Its own origin only.
+                    "open_in_browser",
                     "change_connection",
                     "set_organization",
                     // Settings' Move to OpenBot Cloud. See `src/desktop_move.rs`.
                     "move_to_cloud",
+                    // Fill a sign-in request from the person's 1Password: whether this desktop
+                    // can, and the fill, which answers only how the sign-in went. See
+                    // `src/onepassword/` and `src/desktop_onepassword.rs`.
+                    "onepassword_available",
+                    "onepassword_fill",
                 ]),
             ),
     )
@@ -211,6 +228,38 @@ fn bundled_cli() {
             "cargo:warning=the bundled CLI is not pinned to an Intelligence release, so a local \
              Intelligence an older app installed is not updated"
         ),
+    }
+}
+
+// `onepassword_helper_pin::onepassword_helper_pin`, which reads the setting and the helper's digest.
+include!("src/onepassword_helper_pin.rs");
+
+/**
+The 1Password helper a build carries inside the app, pinned to the bytes it was built with.
+
+Only with `OPENBOT_ONEPASSWORD_HELPER=1`, from `onepassword-helper/` beside this file, which
+`tauri.onepassword-helper.conf.json` copies into the app's resources. Unset means no helper; any
+other value stops the build, so the overlay can never bundle a helper the app does not pin. The
+helper is one program and writes no library to disk; the only library it loads is part of
+1Password itself, so there is nothing else to pin. See `onepassword::helper::pinned`.
+*/
+fn onepassword_helper() {
+    println!("cargo:rerun-if-env-changed=OPENBOT_ONEPASSWORD_HELPER");
+    // The target's, not `cfg!(windows)`, as for the bundled CLI.
+    let windows = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
+    let setting = std::env::var_os("OPENBOT_ONEPASSWORD_HELPER");
+    let pin = onepassword_helper_pin(
+        setting.as_deref(),
+        std::path::Path::new("onepassword-helper"),
+        windows,
+    );
+    match pin {
+        Ok(None) => {}
+        Ok(Some((path, digest))) => {
+            println!("cargo:rustc-env=OPENBOT_ONEPASSWORD_HELPER_SHA256={digest}");
+            println!("cargo:rerun-if-changed={}", path.display());
+        }
+        Err(error) => panic!("{error}"),
     }
 }
 

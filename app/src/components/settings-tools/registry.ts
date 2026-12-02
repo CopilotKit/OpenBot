@@ -1,5 +1,6 @@
 import { outcomeForPerson } from "@openbot/shared/approval-outcomes";
 import type { ReactNode } from "react";
+import type { CardPlace } from "@/lib/copilot/carry-on";
 import {
   asText,
   refusalOf,
@@ -41,6 +42,11 @@ export type SettingsToolCardProps<
   state: SettingsToolCallState;
   /** Why it was refused or failed, in the person's words. */
   reason?: string;
+  /**
+   * Where the call sits in its conversation, for a card that draws an app's live state and carries
+   * the task on once the app is ready (`AppAccessCard`). Absent outside a conversation.
+   */
+  place?: CardPlace;
 };
 
 /** A card for one tool. */

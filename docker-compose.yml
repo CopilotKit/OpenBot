@@ -51,6 +51,62 @@ services:
     networks:
       - data
 
+  # Where artifacts are kept: an S3-compatible store with versioning on, so every save of an
+  # artifact is a new version of its object, and those versions are the history a person sees (v1,
+  # v2, v3). Artifact content never goes in Postgres. The image is the one Intelligence ships for its
+  # own local store (a MinIO build, `minio` and `mc` in one image), pinned by digest.
+  #
+  # ON `data` ONLY, beside the database and for the same reason: a Bot's computer is on `default`
+  # and a Bot has a shell. `server` reaches it by name. No published port: nothing on the host needs
+  # it, and the server is the one thing that reads and writes artifacts.
+  #
+  # The root credentials are the deployment's: OpenBot Desktop mints both once per installation and
+  # hands them to Compose in its environment, never in `.env`. The defaults are for a stack started
+  # by hand, where the store answers no one but `server`.
+  object-storage:
+    image: ghcr.io/copilotkit/intelligence/local-object-storage@sha256:1c2a56bcd21e6ef33b77ddefec998ba09b026c339af1c2827d312ee3df7b7280
+    pull_policy: missing
+    command: ["minio", "server", "/data"]
+    environment:
+      MINIO_ROOT_USER: ${OBJECT_STORAGE_ACCESS_KEY:-openbot-artifacts}
+      MINIO_ROOT_PASSWORD: ${OBJECT_STORAGE_SECRET_KEY:-openbot-dev-object-storage-secret}
+      # The store's own health check, which needs no credentials: `mc ready` asks the cluster
+      # health route, and the image has no curl.
+      MC_HOST_local: http://127.0.0.1:9000
+    volumes:
+      - artifacts-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    restart: unless-stopped
+    networks:
+      - data
+
+  # Makes the artifacts bucket and switches versioning on, then exits. Idempotent, so it runs on
+  # every start: `mb --ignore-existing` leaves a bucket that is there, and `version enable` on a
+  # versioned bucket changes nothing. `server` starts only once this has finished, so the store it
+  # is pointed at always has the bucket, versioned.
+  object-storage-init:
+    image: ghcr.io/copilotkit/intelligence/local-object-storage-init@sha256:1c2a56bcd21e6ef33b77ddefec998ba09b026c339af1c2827d312ee3df7b7280
+    pull_policy: missing
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - >-
+        mc alias set local http://object-storage:9000 "$$OBJECT_STORAGE_ACCESS_KEY" "$$OBJECT_STORAGE_SECRET_KEY" >/dev/null;
+        mc mb --ignore-existing local/openbot-artifacts;
+        mc version enable local/openbot-artifacts
+    environment:
+      OBJECT_STORAGE_ACCESS_KEY: ${OBJECT_STORAGE_ACCESS_KEY:-openbot-artifacts}
+      OBJECT_STORAGE_SECRET_KEY: ${OBJECT_STORAGE_SECRET_KEY:-openbot-dev-object-storage-secret}
+    depends_on:
+      object-storage:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - data
+
   # OpenBot itself, the API and the app it serves, as an installed OpenBot runs it.
   #
   # BEHIND A PROFILE, so a plain `docker compose up -d` starts only what it always did. Naming
@@ -84,7 +140,34 @@ services:
     # The server, and nothing else in the image: the executable and its command, from the directory
     # the server reads its migrations from. Naming the entrypoint drops the image's own, and with it
     # everything else the image would have started.
-    entrypoint: ["/app/bin/openbot", "server"]
+    #
+    # IN A SHELL THAT WAITS AFTER A REFUSAL. A server that refuses to start exits 78 (EX_CONFIG) and
+    # will refuse again until its settings change, and `restart: unless-stopped` below would start it
+    # again at once, for ever: every second under Podman, about once a minute under Docker. So after
+    # a 78 this says why it stopped and waits five minutes before exiting 78 itself, and the engine
+    # tries again then. The server's own sentence is the line before, and in `.openbot/refusal`
+    # (OPENBOT_REFUSAL_FILE). Any other exit is passed straight on, so a crash restarts at once as
+    # before. A stop is handed to the server, so it still shuts down cleanly.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        /app/bin/openbot server &
+        server=$$!
+        trap 'kill -TERM "$$server" 2>/dev/null' TERM INT
+        while :; do
+          wait "$$server"
+          code=$$?
+          kill -0 "$$server" 2>/dev/null || break
+        done
+        if [ "$$code" = 78 ]; then
+          echo "The server refused to start (exit 78), for the reason above. It tries again in 5 minutes; after changing the setting, run: docker compose up -d server" >&2
+          sleep 300 &
+          pause=$$!
+          trap 'kill "$$pause" 2>/dev/null; exit 78' TERM INT
+          wait "$$pause"
+        fi
+        exit "$$code"
     working_dir: /app/server
     # The deployment's settings, `.env`. Optional, because `docker compose config` and a first start
     # both come before anything wrote it. `scripts/start.sh` names a file of its own instead, `.env`
@@ -129,9 +212,10 @@ services:
       # PICKED_HARNESS_URL; then the line below.
       LANGGRAPH_TS_AG_UI_URL: ${LANGGRAPH_TS_AG_UI_URL:+http://agent-langgraph-ts:4215/}
       # The engine's service in this file, always named, because this file always defines it. Last
-      # in that order, so OpenBot Desktop, which runs the engine as `agent-harness` and never starts
-      # this service, keeps dialling the one it started. No `depends_on` for the same reason: Desktop
-      # starts its services by name from images it pulled, and one would start an image it never did.
+      # in that order, and never read where a harness was picked in setup: OpenBot Desktop never
+      # starts this service, runs the engine only as `agent-harness`, and on a plan or with an agent
+      # somebody brought runs none. No `depends_on` for the same reason: Desktop starts its services
+      # by name from images it pulled, and one would start an image it never did.
       LANGGRAPH_TS_COMPOSE_AG_UI_URL: http://agent-langgraph-ts:4215/
       # Where a ChatGPT plan's model calls go: the LangGraph harness that holds the plan's token
       # store, by name. Empty on every other sign-in. The token falls back to MANAGED_AGENT_TOKEN.
@@ -174,13 +258,21 @@ services:
       # The deployment's secrets, from the environment Compose runs in and then from `.env`, which
       # Compose reads for these `${...}` and the host server reads for itself. OpenBot Desktop keeps
       # them out of that file and hands them to Compose in its environment, so they reach this
-      # container only by being named here. The defaults are the ones every other service in this
-      # file and `scripts/start.sh` agree on.
+      # container only by being named here.
+      #
+      # NO DEFAULT FOR EITHER TOKEN. They used to fall back to fixed strings printed in this file,
+      # and each per-Bot computer's token is derived from COMPUTER_TOKEN and whose computer it is
+      # (shared/computer-token.ts), so anybody holding this repository could work out every
+      # computer's token. OpenBot Desktop and `scripts/start.sh` mint both once per installation;
+      # the computer and the supervisor refuse to start without them.
+      #
+      # Empty rather than `:?`, which would make every Compose command fail without them, `ps`,
+      # `logs` and `stop` among them, and OpenBot Desktop runs those with no secrets in hand.
       AGENT_TOOL_TOKEN: ${AGENT_TOOL_TOKEN:-}
-      COMPUTER_TOKEN: ${COMPUTER_TOKEN:-openbot-dev-computer-token}
+      COMPUTER_TOKEN: ${COMPUTER_TOKEN:-}
       KEY_ENCRYPTION_KEY: ${KEY_ENCRYPTION_KEY:-}
       MANAGED_AGENT_TOKEN: ${MANAGED_AGENT_TOKEN:-}
-      SUPERVISOR_TOKEN: ${SUPERVISOR_TOKEN:-openbot-dev-supervisor-token}
+      SUPERVISOR_TOKEN: ${SUPERVISOR_TOKEN:-}
       INTELLIGENCE_API_KEY: ${INTELLIGENCE_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
@@ -228,6 +320,28 @@ services:
       # `.openbot/refusal`, through the mount below. OpenBot Desktop reads it there, which does not
       # depend on catching the container stopped between the engine's restarts.
       OPENBOT_REFUSAL_FILE: /openbot/refusal
+      # The artifacts host: where an artifact's page is served, sandboxed, for the app to frame. On
+      # a port of its own (ARTIFACTS_PORT, published below), so a page never runs on the app's
+      # origin, and on 127.0.0.1 alone, so nothing but this machine can open it. Not a public host:
+      # a local OpenBot has no address anybody else can open, so it makes no public links, and the
+      # server refuses anything but loopback here in single-user mode. Made from the port and
+      # nothing else, so it is always loopback. The one address in this list a browser opens rather
+      # than one the server dials. Unset, as `scripts/start.sh` leaves it, there is no artifacts
+      # host and pages are not framed.
+      ARTIFACTS_PUBLIC_HOST: ${ARTIFACTS_PORT:+127.0.0.1:${ARTIFACTS_PORT-}}
+      # Where artifacts are kept: the versioned bucket in `object-storage` above, by name on `data`,
+      # path-style as an S3-compatible store is addressed. Under `openbot/`, so the store's keys
+      # match the ones every other deployment's bucket has.
+      ARTIFACTS_STORE: s3
+      ARTIFACTS_BUCKET: openbot-artifacts
+      ARTIFACTS_PREFIX: openbot/
+      ARTIFACTS_ENDPOINT: http://object-storage:9000
+      ARTIFACTS_REGION: us-east-1
+      ARTIFACTS_FORCE_PATH_STYLE: "true"
+      ARTIFACTS_ACCESS_KEY_ID: ${OBJECT_STORAGE_ACCESS_KEY:-openbot-artifacts}
+      ARTIFACTS_SECRET_ACCESS_KEY: ${OBJECT_STORAGE_SECRET_KEY:-openbot-dev-object-storage-secret}
+      # The artifacts store reads these names and no others, so the files store's S3 keys (in
+      # `.env`, where a deployment keeps files in S3) never reach it, nor these the files store.
     # Who the server runs as. The image's own user by default. On Linux the desktop names the host's,
     # because the sign-in file below is the host user's and readable by nobody else, and a bind mount
     # there keeps the host's numbers; Docker Desktop's file sharing on macOS and Windows does not.
@@ -257,6 +371,11 @@ services:
       - "[::1]:${SERVER_APP_PORT-${APP_PORT:-3010}}:3001"
       - "127.0.0.1:${SERVER_PORT:-3001}:3001"
       - "[::1]:${SERVER_PORT:-3001}:3001"
+      # And a third, the artifacts host's (ARTIFACTS_PUBLIC_HOST above): the same server, which
+      # answers a request by the host it names. 127.0.0.1 only, because that is the one name the
+      # host has; IPv6 loopback can be switched off and `localhost` may resolve to it. Unset is a
+      # port of the engine's choosing that nothing names, as SERVER_APP_PORT set empty is.
+      - "127.0.0.1:${ARTIFACTS_PORT-}:3001"
     # For whatever stays on the host and is addressed as such: a model endpoint on this machine, and
     # anything else the Bots below already reach the same way. OpenBot Desktop sets
     # `OPENBOT_HOST_GATEWAY` under rootless Podman on Linux, where `host-gateway` is not this
@@ -264,22 +383,29 @@ services:
     extra_hosts:
       - "host.docker.internal:${OPENBOT_HOST_GATEWAY:-host-gateway}"
     # The database, ready to answer, because the server applies its migrations before it listens.
+    # The artifacts bucket made and versioned, because the server checks that versioning is on as
+    # it starts.
     depends_on:
       postgres:
         condition: service_healthy
-    # A server that refuses to start exits 78 (EX_CONFIG). Docker restarts it like any other exit,
-    # but OpenBot Desktop stops waiting for it at once and shows the sentence it printed.
+      object-storage-init:
+        condition: service_completed_successfully
+    # A server that refuses to start exits 78 (EX_CONFIG), and the entrypoint above waits five
+    # minutes before passing that on, so this restarts it every five minutes rather than at once.
+    # OpenBot Desktop reads the sentence from `.openbot/refusal` and shows it without waiting.
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "bun -e \"const r = await fetch('http://127.0.0.1:3001/health'); process.exit(r.ok ? 0 : 1)\""]
       interval: 10s
       timeout: 5s
       retries: 5
-    # Both: `data` for the database, `default` for the Bots, the computers and the supervisor. This is
-    # the one service the note on `networks:` at the end of this file says may sit on both.
+    # All three: `data` for the database, `default` for the Bots and the computers, `control` for the
+    # supervisor. This is the one service the note on `networks:` at the end of this file says may
+    # sit on more than one.
     networks:
       - data
       - default
+      - control
 
   # DEFINED FOR THIS ONE RELEASE, AND STARTED BY NOTHING IN IT. An OpenBot Desktop app from the
   # release before reads a Compose file as current only when it defines `worker`, and starts the
@@ -377,14 +503,10 @@ services:
       - path: ./egress.env
         required: false
     environment:
-      # The secret every caller must present. The container refuses to start without it.
-      #
-      # The default matches the one scripts/start.sh applies when .env leaves this blank, which
-      # .env.example does. Without it the two paths disagree: the script exports a value and brings
-      # the stack up working, while a plain `docker compose up -d` -- which this project's own
-      # shutdown notes tell you to use -- hands the container an empty string instead. Reaches only
-      # a loopback-bound port; a deployment sets a real value in .env.
-      COMPUTER_TOKEN: ${COMPUTER_TOKEN:-openbot-dev-computer-token}
+      # The secret every caller must present. The container refuses to start without it, and there
+      # is no default: see the server's above. `scripts/start.sh` writes one to `.env` on its first
+      # run, so a plain `docker compose up -d` afterwards hands the container the same one.
+      COMPUTER_TOKEN: ${COMPUTER_TOKEN:-}
       # Where the computer listens. Said here because the image's own PORT is the server's.
       PORT: "4100"
       # Headed by default: full Chromium on the container's own X server, behind the same streamed
@@ -429,8 +551,9 @@ services:
       - agent-profiles:/profiles
     # Gives Chromium time to flush its profile after SIGTERM before Docker sends SIGKILL.
     stop_grace_period: 30s
+    # `r.ok`, as the supervisor's below: a computer that answers 500 is not a healthy one.
     healthcheck:
-      test: ["CMD-SHELL", "bun -e \"await fetch('http://localhost:4100/health')\""]
+      test: ["CMD-SHELL", "bun -e \"const r = await fetch('http://127.0.0.1:4100/health'); process.exit(r.ok ? 0 : 1)\""]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -450,15 +573,14 @@ services:
         required: false
     environment:
       PORT: "4300"
-      # Shared with the API server. The Bot-level verb set is the boundary; this token keeps other
-      # services on the network from calling those verbs.
-      # Defaulted for the same reason as agent-computer's above: so `docker compose up -d` by hand
-      # configures the same stack scripts/start.sh does, rather than a silently unauthenticated one.
-      SUPERVISOR_TOKEN: ${SUPERVISOR_TOKEN:-openbot-dev-supervisor-token}
+      # Shared with the API server. The Bot-level verb set is the boundary; this token keeps anything
+      # else that reaches the port from calling those verbs. No default, as for the server above:
+      # the supervisor refuses to start without one rather than run with a published one.
+      SUPERVISOR_TOKEN: ${SUPERVISOR_TOKEN:-}
       # Never handed to a computer as it is. Each computer this creates is given a token of its own,
       # derived from this and whose computer it is, and the server derives the same one to call it
       # (shared/computer-token.ts), so a Bot that reads its own computer's token opens no other.
-      COMPUTER_TOKEN: ${COMPUTER_TOKEN:-openbot-dev-computer-token}
+      COMPUTER_TOKEN: ${COMPUTER_TOKEN:-}
       # Forwarded into every per-Bot computer the supervisor creates. Headed, as above.
       COMPUTER_BROWSER_MODE: ${COMPUTER_BROWSER_MODE:-headed}
       # The same image the shared computer above runs. The supervisor starts each computer it makes
@@ -505,11 +627,21 @@ services:
     security_opt:
       # The engine socket carries an SELinux label this container is not allowed to read.
       - label=disable
+    # `r.ok`, so a supervisor that answers 500 is unhealthy rather than healthy for having answered.
+    # The cadence is the base one; `docker-compose.healthchecks.yml` checks once a minute after
+    # start on an engine that can (see that file).
     healthcheck:
-      test: ["CMD-SHELL", "bun -e \"await fetch('http://localhost:4300/health')\""]
+      test: ["CMD-SHELL", "bun -e \"const r = await fetch('http://127.0.0.1:4300/health'); process.exit(r.ok ? 0 : 1)\""]
       interval: 10s
       timeout: 5s
       retries: 5
+    # ON `control` ONLY, beside the one service that calls it. This process holds the Docker socket,
+    # and every computer is on `default`, the shared one and every per-Bot one the supervisor makes
+    # there (COMPUTER_NETWORK), each running whatever a Bot's shell asks. On `default` a Bot could
+    # open `supervisor:4300` and try the token; here it has no route to it. The published port above
+    # is for a server on the host, on loopback.
+    networks:
+      - control
 
   # The harness somebody picked during setup, whichever one it is.
   #
@@ -768,13 +900,18 @@ services:
 networks:
   # The database and the services that reach it by name. Nothing a Bot can reach is on it.
   #
-  # `server` is on both this and `default`, which is the one place the two are meant to meet.
+  # `server` is on this, `default` and `control`, the one place the three are meant to meet.
   data:
+  # The supervisor and the server that calls it, and nothing else: the supervisor holds the Docker
+  # socket, and no computer may reach it.
+  control:
   # Everything else, which is where `default` already put it. Named here only so that adding a
   # service without a `networks:` key keeps landing beside the Bots rather than beside the database.
   default:
 
 volumes:
   postgres-data:
+  # Every artifact and every version of it, in `object-storage`.
+  artifacts-data:
   agent-workspace:
   agent-profiles:

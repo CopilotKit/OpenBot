@@ -26,8 +26,7 @@
 //! `finish_plan_sign_in`, `cancel_plan_sign_in`, `begin_provider_sign_in`,
 //! `finish_provider_sign_in`, `cancel_provider_sign_in`, `prepare_ai_connection`,
 //! `settle_ai_connection`): the sign-ins that run here, which keep what they get here and never hand
-//! a token to the page (an Unbiased AI sign-in's key excepted, which the page sends straight to the
-//! server like a typed one), and the plan engines and the picked Bot, started, stopped or restarted
+//! a token to the page, and the plan engines and the picked Bot, started, stopped or restarted
 //! one container at a time while everything else keeps running. A key or an address never passes
 //! through here: the page sends it to the server.
 //!
@@ -45,12 +44,22 @@
 //! are granted both too (`capabilities/default.json`).
 //!
 //! And where OpenBot runs (`connection`, `sign_out`, `change_connection`, `set_organization`): on
-//! this computer, or at an address the app is connected to (`desktop_connected`). While it is
+//! this computer, or at an address the app is connected to (`desktop_connected`). And
+//! `sign_in_refused`: the page was refused as not signed in, and the desktop decides whether the
+//! sign-in has really ended. While it is
 //! connected, `status` answers the app's own facts only, and what is about an OpenBot on this
 //! computer (`restart`, `stop`, `intelligence`, `ai_connection`, `change_ai_connection`) is refused.
 //!
 //! And Settings' Move to OpenBot Cloud (`move_to_cloud`): the setup window at the move, with
 //! OpenBot left running here (`desktop_move`).
+//!
+//! And a sign-in request filled from the person's 1Password (`onepassword_available`,
+//! `onepassword_fill`). The page names only the request: the desktop reads its site from the
+//! server itself, asks the person in its own window before 1Password is asked anything, confirms
+//! in its own dialog, and submits the login itself. The page is told how the sign-in went, or a
+//! refusal's sentence (`onepassword::Refusal::said`): one of the desktop's fixed sentences, or the
+//! OpenBot server's own problem sentence, cleaned. Never a value, a title or an id; and nothing
+//! about a fill is emitted (`desktop_onepassword`).
 
 use openbot_desktop_lib::{app_update, local_eval, local_eval_state, speech, stack};
 use tauri::Manager;
@@ -61,9 +70,13 @@ pub const PLUGIN: &str = "openbot-desktop";
 pub const QUIT_SHORTCUT_PAGE: &str = include_str!("quit-shortcut.js");
 
 /// The permissions a page needs for every command here.
-pub const PERMISSIONS: [&str; 40] = [
+pub const PERMISSIONS: [&str; 46] = [
     "openbot-desktop:allow-connection",
     "openbot-desktop:allow-sign-out",
+    "openbot-desktop:allow-sign-in-refused",
+    "openbot-desktop:allow-sign-in-with-browser",
+    "openbot-desktop:allow-window-sign-in-failed",
+    "openbot-desktop:allow-open-in-browser",
     "openbot-desktop:allow-change-connection",
     "openbot-desktop:allow-set-organization",
     "openbot-desktop:allow-appearance",
@@ -102,6 +115,8 @@ pub const PERMISSIONS: [&str; 40] = [
     "openbot-desktop:allow-quit",
     "openbot-desktop:allow-zoom",
     "openbot-desktop:allow-move-to-cloud",
+    "openbot-desktop:allow-onepassword-available",
+    "openbot-desktop:allow-onepassword-fill",
 ];
 
 /**
@@ -117,7 +132,16 @@ refused (the window stayed dark), and this one is ours to see.
 Async, like every command here: on Windows a sync one deadlocked the window (see the test below).
 */
 #[tauri::command]
-async fn appearance(window: tauri::Window, dark: bool, system: Option<bool>) -> Result<(), String> {
+async fn appearance(
+    window: tauri::Window,
+    webview: tauri::Webview,
+    dark: bool,
+    system: Option<bool>,
+) -> Result<(), String> {
+    // The page reports its appearance as it draws: a page, not the webview's error page.
+    if let Ok(url) = webview.url() {
+        crate::desktop_connected::page_alive(window.app_handle(), &url);
+    }
     let system = system.unwrap_or(false);
     window
         .set_theme(crate::window_theme(dark, system))
@@ -132,7 +156,7 @@ async fn status(
     app: tauri::AppHandle,
     memory: Option<bool>,
 ) -> Result<crate::DesktopStatus, String> {
-    crate::desktop_status(app, memory).await
+    crate::desktop_status_for(app, memory, false).await
 }
 
 #[tauri::command]
@@ -159,20 +183,133 @@ pub async fn stop<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), Str
 /// Where OpenBot runs: on this computer, or at an address this app is connected to, with the
 /// organisation picked there. Never a token.
 #[tauri::command]
-async fn connection(app: tauri::AppHandle) -> crate::desktop_connected::Connection {
+async fn connection(
+    app: tauri::AppHandle,
+    webview: tauri::Webview,
+) -> crate::desktop_connected::Connection {
+    if let Ok(url) = webview.url() {
+        crate::desktop_connected::page_alive(&app, &url);
+    }
     crate::desktop_connected::connection_now(&app, false)
 }
 
 /// Settings' Sign out, while connected: signed out of that OpenBot, and the setup window. The
 /// page asking goes with it.
+///
+/// With the window signed in at OpenBot's own origin, the page has already signed out at OpenBot
+/// itself (Better Auth's sign-out): the window's cookies there are deleted, and nothing more is
+/// asked of OpenBot (`sign_out_after_page`). Through the relay, as it always was.
 #[tauri::command]
-async fn sign_out(app: tauri::AppHandle) -> Result<(), String> {
+pub async fn sign_out<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        crate::desktop_connected::sign_out_now(&app);
+        crate::desktop_connected::sign_out_after_page(&app);
         crate::show_setup(app)
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+/**
+OpenBot's sign-in screen in the window, at that OpenBot's own origin: sign in in the person's
+browser (Google refuses a sign-in inside the window), then the window goes to OpenBot's page that
+trades the browser's one-time code for the window's session cookie, and on to `next`, a path on
+that origin (home when none). Resolves once the window is on its way there. Refused with the
+problem's kind first, then its sentence (`sign-in-cancelled: Sign-in didn't finish. …`), and the
+window stays where it was.
+*/
+#[tauri::command]
+pub async fn sign_in_with_browser<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    webview: tauri::Webview<R>,
+    next: Option<String>,
+) -> Result<(), String> {
+    if let Ok(url) = webview.url() {
+        crate::desktop_connected::page_alive(&app, &url);
+    }
+    let opened = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let opening = opened.clone();
+    let forward = app.clone();
+    let asked = std::time::Instant::now();
+    let signed_in = tauri::async_runtime::spawn_blocking(move || {
+        crate::desktop_connected::sign_in_with_browser_now(&app, next.as_deref(), &opening)
+    })
+    .await
+    .unwrap_or_else(|error| {
+        Err(crate::Problem::with(
+            "OpenBot couldn't do that. Try again.",
+            error.to_string(),
+        ))
+    });
+    openbot_desktop_lib::logging::outcome("window sign-in", asked, &signed_in);
+    crate::desktop_connected::come_forward_after_sign_in(
+        &forward,
+        opened.load(std::sync::atomic::Ordering::SeqCst),
+        &signed_in,
+    );
+    signed_in.map_err(|problem| match problem.kind {
+        Some(kind) => format!("{kind}: {}", problem.said),
+        None => problem.said,
+    })
+}
+
+/**
+OpenBot's page, at the window's own origin, opens one of its own addresses in the person's browser:
+a hosted OpenBot's sign-in renewal (`<window origin>/api/auth/hosted/sign-in?returnTo=…`), which the
+window can't open itself. Refused unless the address is on exactly that origin, over https, and the
+page asking is there (`desktop_connected::open_window_address_in_browser`). An older Desktop has no
+such command, and the page renews in the window.
+*/
+#[tauri::command]
+pub async fn open_in_browser<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    webview: tauri::Webview<R>,
+    url: String,
+) -> Result<(), String> {
+    let from = webview.url().ok();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::desktop_connected::open_window_address_in_browser(&app, from.as_ref(), &url)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/**
+OpenBot's page at `/desktop/signed-in` could not trade the code for the window's session: OpenBot
+answered 400 (`invalid_code`), any other refusal (`refused`), or nothing (`unreachable`). The
+window's sign-in is let go, and the setup window shows the first screen at that address, saying why,
+with Sign in again. The page asking goes with it.
+*/
+#[tauri::command]
+pub async fn window_sign_in_failed<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    reason: crate::desktop_connected::WindowRefusal,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::desktop_connected::window_sign_in_failed_now(&app, reason)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/**
+OpenBot refused the page as not signed in (a 401 from `/api/me`): whether the sign-in has really
+ended is decided here, where the sign-in is (`desktop_connected::sign_in_refused_now`). Never a
+sign-out of its own.
+
+Answers nothing once OpenBot itself has refused it (`invalid_grant` to a refresh, or 401 to a token
+it has just issued): the sign-in is forgotten and the setup window says why, as when it ends while
+OpenBot shows. The page asking goes with it. Refused, with the sign-in kept, otherwise: the refusal
+starts with `unreachable` when OpenBot could not be asked (no answer, a 5xx, a 429), and with
+`signed-in` when it takes the sign-in, and the page asks again. A page from before this command
+signs out (`sign_out`) as it always did.
+*/
+#[tauri::command]
+pub async fn sign_in_refused<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::desktop_connected::sign_in_refused_now(&app)
+    })
+    .await
+    .map_err(|error| format!("{}: {error}", crate::desktop_connected::KEPT_UNREACHABLE))?
 }
 
 /// Settings' Change on where OpenBot runs: the setup window at that choice, after signing out of
@@ -416,7 +553,7 @@ async fn cancel_plan_sign_in(
     crate::cancel_plan_sign_in_now(app, plan).await
 }
 
-/// Start an xAI or Unbiased AI sign-in in the browser. Google's is refused: Gemini takes a key.
+/// Start an xAI sign-in in the browser.
 #[tauri::command]
 async fn begin_provider_sign_in(
     app: tauri::AppHandle,
@@ -425,28 +562,14 @@ async fn begin_provider_sign_in(
     crate::begin_provider_sign_in_now(app, provider).await
 }
 
-/// What a provider's sign-in gave the page: for Unbiased AI, the key it minted, which the page
-/// sends straight to the server as an address's key and keeps nowhere. Nothing for xAI,
-/// whose sign-in stays in the file the server reads.
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ProviderSignedIn {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    api_key: Option<String>,
-}
-
 #[tauri::command]
-async fn finish_provider_sign_in(
-    app: tauri::AppHandle,
-    attempt_id: String,
-) -> Result<ProviderSignedIn, String> {
+async fn finish_provider_sign_in(app: tauri::AppHandle, attempt_id: String) -> Result<(), String> {
     crate::desktop_connected::nothing_here(&app)?;
-    let api_key = tauri::async_runtime::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || {
         openbot_desktop_lib::provider_oauth::finish(&attempt_id)
     })
     .await
-    .map_err(|error| error.to_string())??;
-    Ok(ProviderSignedIn { api_key })
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -504,12 +627,15 @@ struct Prepared {
 
 /// Start the one plan engine the connection needs, alone, and wait until it answers. Nothing else
 /// is started, stopped or restarted. Ready at once for a connection with no engine of its own.
+///
+/// Refuses with the full `Problem` (`said` and `detail`), so the page can show the technical
+/// details the setup sentence points at.
 #[tauri::command]
 async fn prepare_ai_connection(
     app: tauri::AppHandle,
     provider: String,
     login: String,
-) -> Result<Prepared, String> {
+) -> Result<Prepared, crate::Problem> {
     crate::prepare_ai_connection_now(app, provider, login).await?;
     Ok(Prepared { ready: true })
 }
@@ -568,6 +694,27 @@ async fn zoom(app: tauri::AppHandle, step: crate::zoom::Step) {
     crate::zoom_windows(&app, step);
 }
 
+/// Whether this desktop can fill a sign-in from 1Password. Never asks 1Password.
+#[tauri::command]
+pub async fn onepassword_available<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> crate::desktop_onepassword::Available {
+    crate::desktop_onepassword::available_now(&app)
+}
+
+/// Fill the sign-in request `sign_in_request_id` from the person's 1Password. The desktop reads
+/// the request's site from the server itself, asks the person in its own window before it asks
+/// 1Password anything, offers only matching logins, confirms in its own dialog, and submits the login
+/// itself without keeping its value. Answers only how the sign-in went; a refusal is its sentence
+/// (`onepassword::Refusal::said`).
+#[tauri::command]
+pub async fn onepassword_fill<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    sign_in_request_id: String,
+) -> Result<openbot_desktop_lib::onepassword::fill::Filled, String> {
+    crate::desktop_onepassword::fill_now(app, sign_in_request_id).await
+}
+
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::new(PLUGIN)
         .invoke_handler(tauri::generate_handler![
@@ -608,9 +755,15 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             zoom,
             connection,
             sign_out,
+            sign_in_refused,
+            sign_in_with_browser,
+            window_sign_in_failed,
+            open_in_browser,
             change_connection,
             set_organization,
-            move_to_cloud
+            move_to_cloud,
+            onepassword_available,
+            onepassword_fill
         ])
         .build()
 }
@@ -642,6 +795,22 @@ mod tests {
             .unwrap()
             .iter()
             .any(|window| window == "main"));
+    }
+
+    /// The two 1Password commands are the page's own, each with its permission, listed once.
+    #[test]
+    fn the_page_may_ask_the_two_1password_commands() {
+        assert_eq!(super::PERMISSIONS.len(), 46);
+        for permission in [
+            "openbot-desktop:allow-onepassword-available",
+            "openbot-desktop:allow-onepassword-fill",
+        ] {
+            assert!(super::PERMISSIONS.contains(&permission), "{permission}");
+        }
+        let mut unique = super::PERMISSIONS.to_vec();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), super::PERMISSIONS.len());
     }
 
     /// Every command here is async. Tauri runs a plugin's command holding its plugin store, and a

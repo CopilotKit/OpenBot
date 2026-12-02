@@ -105,9 +105,12 @@ test("only the caller's own organizations, invitations and account deletion sit 
   expect(Object.keys(spec().paths)).toContain(
     "/api/v2/people/me/account-deletion",
   );
+  // Deprecated (nothing to cancel any more), and still answered for apps from 1.2.1 to 1.2.3.
   expect(Object.keys(spec().paths)).toContain(
     "/api/v2/people/me/account-deletion/cancel",
   );
+  // An error the app hit before anyone is signed in to an organization.
+  expect(Object.keys(spec().paths)).toContain("/api/v2/app-errors");
   const broken = spec();
   // Nothing beside it is: not another of the person's own resources, and not the address under it.
   broken.paths["/api/v2/people/me/bots"] = broken.paths[BOTS];

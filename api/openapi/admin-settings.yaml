@@ -92,6 +92,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -160,6 +162,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/SettingsConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -211,6 +215,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -252,6 +258,8 @@ paths:
           $ref: './common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -311,6 +319,121 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/windows-allowlist:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Organization settings]
+      operationId: getWindowsAllowlist
+      summary: Read the programs Bots may use on Windows computers
+      description: >-
+        Return the organization's list of the programs Bots may use on its
+        Windows computers, and whether this OpenBot has Windows computers at
+        all (WindowsAllowlist). Kept apart from the organization's other
+        settings, whose answer the apps already released hold closed to new
+        fields. Only an administrator of the organization may read it.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [settings:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The list, and whether it applies here.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsAllowlist'
+              examples:
+                off:
+                  value:
+                    enabled: false
+                    apps: []
+                    available: true
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Organization settings]
+      operationId: updateWindowsAllowlist
+      summary: Choose the programs Bots may use on Windows computers
+      description: >-
+        Turn OpenBot's list of the programs Bots may use on Windows computers
+        on or off, and set what is on it (WindowsAllowlist). On, it replaces
+        every Windows computer's own list, even when empty, and reaches each
+        computer at once and whenever its link opens. Off, each computer goes
+        back to the list it was installed with. Each name is sent lower case,
+        as the computer compares it, and is saved trimmed and once. The change
+        is recorded on the audit trail. Only an
+        administrator of the organization may change it, and the personal
+        edition keeps it off.
+      security:
+        - webSession: []
+        - appOAuth: [settings:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWindowsAllowlistRequest'
+            examples:
+              notepad:
+                value:
+                  enabled: true
+                  apps: [notepad.exe]
+      responses:
+        '200':
+          description: The list, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsAllowlist'
+              examples:
+                notepad:
+                  value:
+                    enabled: true
+                    apps: [notepad.exe]
+                    available: true
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -359,6 +482,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -418,6 +543,8 @@ paths:
           $ref: '#/components/responses/CapabilityNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -475,6 +602,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -532,6 +661,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -592,6 +723,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -637,6 +770,8 @@ paths:
           $ref: './common.yaml#/components/responses/PersonForbidden'
         '404':
           $ref: './common.yaml#/components/responses/PersonNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -687,6 +822,8 @@ paths:
           $ref: './common.yaml#/components/responses/PersonNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -735,6 +872,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -798,6 +937,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -833,6 +974,8 @@ paths:
           $ref: '#/components/responses/NetworkPolicyNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -891,6 +1034,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -947,6 +1092,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1001,6 +1148,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1048,6 +1197,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1094,6 +1245,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1139,6 +1292,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1227,7 +1382,7 @@ components:
           description: The social sign-ins offered, by id.
           items:
             type: string
-            enum: [google, microsoft, okta]
+            enum: [google, microsoft, okta, apple]
         hostedSignIn:
           type: boolean
           description: >-
@@ -1267,6 +1422,14 @@ components:
             computers answer 503 to every call. Not isolatedBots: an OpenBot
             whose Bots share one computer has computers (true) and cannot give
             a Bot one of its own (isolatedBots false).
+        computerStepsByReference:
+          type: boolean
+          description: >-
+            Whether a computer step (runComputerStep) may be sent by
+            reference: its run, its call and the call's arguments, without
+            the conversation, which the server reads from what it kept of the
+            run. Absent or false, send the whole conversation, as an OpenBot
+            from before this answers any other body with VALIDATION_ERROR.
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
         api:
@@ -1300,6 +1463,30 @@ components:
           type: integer
           minimum: 1
           description: The version of what the OpenBot Recorder and this OpenBot exchange.
+        dataChanged:
+          type: array
+          description: >-
+            The kinds of change this OpenBot sends as a hint on the
+            conversation events socket (dataChanged in api/asyncapi.yaml), to
+            a socket opened with the capability data-changed. A client may
+            stop polling a list whose kind is named here and read it again on
+            the hint instead; a list whose kind is missing is polled as
+            before, slowly. Absent from a release before it was published: a
+            client then takes none as sent.
+          items:
+            type: string
+            x-extensible-enum:
+              - approvals
+              - needsYou
+              - bots
+              - activity
+              - routines
+              - computers
+              - artifacts
+              - components
+              - grants
+              - deliveries
+              - memory
     MinimumClients:
       type: object
       description: >-
@@ -1467,6 +1654,45 @@ components:
             on every Bot. What an administrator or a Bot's owner gave by hand
             stays. Recorded on the audit trail. Ignored with lockedDown false:
             open apps would give it all again.
+    WindowsAllowlistApps:
+      type: array
+      maxItems: 200
+      description: >-
+        The programs, by executable file name, lower case, such as
+        notepad.exe: a file name Windows allows, with no folder. Name the
+        executable that owns the window, not a launcher.
+      items:
+        type: string
+        pattern: '^[^\\/:*?"<>|\x00-\x1fA-Z]{1,250}\.exe$'
+    WindowsAllowlist:
+      type: object
+      description: >-
+        The programs Bots may use on Windows computers. Off, the default, each
+        Windows computer keeps the list it was installed with. On, this list
+        replaces every computer's own, even when empty.
+      required: [enabled, apps, available]
+      properties:
+        enabled:
+          type: boolean
+          description: Whether OpenBot's list is used.
+        apps:
+          $ref: '#/components/schemas/WindowsAllowlistApps'
+        available:
+          type: boolean
+          readOnly: true
+          description: >-
+            Whether this OpenBot has Windows computers. False, the list is
+            kept but reaches nothing.
+    UpdateWindowsAllowlistRequest:
+      type: object
+      additionalProperties: false
+      required: [enabled, apps]
+      properties:
+        enabled:
+          type: boolean
+          description: True uses OpenBot's list, false hands each computer back its own.
+        apps:
+          $ref: '#/components/schemas/WindowsAllowlistApps'
     OrganizationSettings:
       allOf:
         - $ref: '#/components/schemas/OrganizationSettingValues'
@@ -2489,6 +2715,7 @@ components:
         builtInBots: true
         isolatedBots: false
         botComputers: true
+        computerStepsByReference: true
         attachmentLimits:
           imageBytes: 104857600
           documentBytes: 104857600

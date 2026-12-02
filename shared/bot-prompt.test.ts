@@ -444,10 +444,7 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     expect(said).toContain("or offer more work");
     expect(said).toContain("recap your steps");
     expect(said).toContain("repeat a summary you already gave");
-    expect(said).toContain("do not announce or narrate your steps");
-    // No preamble either: on GPT-6.1 a "one short line before a long job" became a message of its own.
-    expect(said).not.toContain("one short line");
-    expect(said).toContain("make sense on its own");
+    expect(said).toContain("makes sense on its own");
     // Generative UI is untouched by the length rule.
     expect(said).toContain(
       "a chart, table or card the answer calls for under the rules above is still drawn",
@@ -473,6 +470,48 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     // On apps no test asks about.
     for (const app of ["gmail", "sheets", "slack", "smartlead"])
       expect(said).not.toContain(app);
+  });
+
+  test("a long job gets a line now and then, a quick one none, and never a running commentary", () => {
+    // A Bot ran 150 tool calls over five minutes with only "Thinking" and the folded steps in front
+    // of the person, because it was told never to announce or narrate. The steps stay folded; on a
+    // long job it now says what it is about to do, then a line at a milestone.
+    const said = flat(REPLY_GUIDANCE);
+    expect(said).not.toContain("do not announce or narrate your steps");
+    expect(said).toContain("a quick job needs no words before its answer");
+    // Whatever the long job runs on, not one kind of tool.
+    expect(said).toContain(
+      "on a job that takes many steps, whatever it uses (apps, the web, your computer or subagents)",
+    );
+    expect(said).toContain(
+      "before your first step, say in one short line what you are about to do",
+    );
+    expect(said).toContain(
+      "write a one-line update at each natural milestone: when you finish a part, find something that changes the picture, or change your approach, and whenever ten or so steps have gone by without a word",
+    );
+    expect(said).toContain("never narrate step by step");
+    expect(said).toContain("never repeat an earlier update");
+    // Shown by example, which Anthropic finds moves its models more than a rule.
+    expect(said).toContain(
+      "'i'll go through last quarter's 40 deals and match each one to its invoice.'",
+    );
+    expect(said).toContain(
+      "'halfway through: 3 deals so far have no invoice.'",
+    );
+    // The last message is still the answer.
+    expect(said).toContain("your last message is still the answer");
+    // Every Bot is told it the same way, OpenBot's own and a brought one.
+    for (const brought of [false, true])
+      expect(
+        flat(workingGuidance({ brought, untrusted: "" }).join(" ")),
+      ).toContain("keep them in the picture every now and then");
+  });
+
+  test("a run nobody is watching writes no progress lines, only its answer", () => {
+    for (const mode of ["routine", "check-in"] as const)
+      expect(flat(runModeGuidance(mode))).toContain(
+        "write nothing while you work, neither what you are about to do nor progress updates: nobody reads them",
+      );
   });
 
   test("a Bot talks about its work in plain words, never its tools' names or machinery", () => {
@@ -598,6 +637,36 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     expect(said).toContain("try once more or another way");
     expect(said).toContain(
       "deliver what was asked even when part of it is missing",
+    );
+  });
+
+  /*
+   * Found on OpenBot Cloud: a Bot with 21 independent parts started one to three subagents a step,
+   * because this said "in batches across several steps if that is easier" and nothing said the next
+   * step waits for all of them. Seven groups in turn took seven to eight minutes.
+   */
+  test("subagents: every independent part starts in one step, and the next step waits for them all", () => {
+    const said = flat(ORCHESTRATION_GUIDANCE);
+    expect(said).toContain("start every independent part in one step");
+    expect(said).toContain("all in the same reply, however long the list");
+    expect(said).toContain(
+      "the rest queue and start by themselves as places free",
+    );
+    expect(said).toContain(
+      "your next step waits until every subagent you started has finished",
+    );
+    expect(said).toContain(
+      "spreading the parts over several steps only makes the person wait",
+    );
+    // It still keeps going through a long list, and approvals still come back to the Bot.
+    expect(said).toContain("not a reason to stop partway");
+    expect(said).toContain("hands it back to you");
+    // Nothing invites giving the list out across steps any more.
+    expect(said).not.toContain("in batches across several steps");
+    expect(said).not.toContain("if that is easier");
+    // The "a few at a time" rule for reads names subagents as the exception.
+    expect(flat(HOW_TO_WORK_GUIDANCE)).toContain(
+      "subagents are the exception: start every independent part you give them in the same step",
     );
   });
 

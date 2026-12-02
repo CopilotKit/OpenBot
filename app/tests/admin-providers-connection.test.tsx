@@ -27,6 +27,7 @@ import {
   MODEL_USAGE_PATH,
   overviewResponse,
 } from "./admin-settings-api";
+import { still } from "./page-still";
 
 /**
  * Admin → AI providers: an admin changes the organization's AI, disconnects it and connects another,
@@ -346,6 +347,8 @@ class FakeServer {
           ],
           choosable: false,
           listed: true,
+          imageModels: [],
+          imageModel: null,
         }),
       };
     if (path === MODEL_CATALOGUE) {
@@ -373,6 +376,18 @@ class FakeServer {
           ],
           choosable: false,
           listed: true,
+          // A Claude plan makes no pictures; an OpenAI key reaches its image model.
+          imageModels: own
+            ? []
+            : [
+                {
+                  id: "gpt-image-2",
+                  label: "GPT Image 2",
+                  vendor: "openai",
+                  edits: true,
+                },
+              ],
+          imageModel: own ? null : "gpt-image-2",
         }),
       };
     }
@@ -510,9 +525,10 @@ beforeAll(async () => {
   }
 }, 120_000);
 
+// Closing two browsers takes longer than a hook's five seconds when the machine runs eight files at once.
 afterAll(async () => {
-  for (const browser of browsers.values()) await browser.close();
-});
+  await Promise.all([...browsers.values()].map((browser) => browser.close()));
+}, 30_000);
 
 /** The page at `path`, its server answering from `server`. */
 async function open(
@@ -557,12 +573,12 @@ async function open(
       return route.fulfill({ contentType: "text/html", body: "" });
     },
   );
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const where = new URL(route.request().url()).pathname;
     if (where === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, where.split("/").pop() ?? "");
+    const font = join(figtree, where.split("/").pop() ?? "");
     if (where.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (where.startsWith("/api/")) {
@@ -593,7 +609,7 @@ async function style(page: Page) {
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
   // A dialog scales in: looked at once it is still.
-  await page.waitForTimeout(250);
+  await still(page);
 }
 
 async function shoot(

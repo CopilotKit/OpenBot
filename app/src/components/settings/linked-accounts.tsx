@@ -1,4 +1,9 @@
-import { IconBrandGithub, IconBrandSlack, IconLink } from "@tabler/icons-react";
+import {
+  IconBrandGithub,
+  IconBrandSlack,
+  IconCheck,
+  IconLink,
+} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import {
@@ -381,8 +386,25 @@ function LinkedAccountRow({ account }: { account: LinkedAccount }) {
           <Icon />
         </ItemMedia>
         <ItemContent>
-          <ItemTitle>{account.title}</ItemTitle>
-          <ItemDescription>{linkedAccountDescription(account)}</ItemDescription>
+          {/* Connected says so in words, with the check the Apps tile shows beside it. */}
+          {account.status === "needs_reconnect" ? (
+            <>
+              <ItemTitle>{account.title}</ItemTitle>
+              <ItemDescription>
+                {linkedAccountDescription(account)}
+              </ItemDescription>
+            </>
+          ) : (
+            <>
+              <ItemTitle>
+                <IconCheck aria-hidden="true" className="size-4 text-success" />
+                {account.title} account connected
+              </ItemTitle>
+              {account.handle ? (
+                <ItemDescription>@{account.handle}</ItemDescription>
+              ) : null}
+            </>
+          )}
         </ItemContent>
         <ItemActions>
           <Button

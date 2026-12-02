@@ -20,6 +20,7 @@ import {
   settingsBody,
 } from "./admin-settings-api";
 import { marksPlugin } from "./marks-plugin";
+import { still } from "./page-still";
 
 /**
  * A team's models, set by an admin and read by anybody, in a real browser.
@@ -79,6 +80,10 @@ const LISTING: ModelCatalogue = {
   default: "gpt-5.6-terra",
   listed: true,
   choosable: true,
+  imageModels: [
+    { id: "gpt-image-2", label: "GPT Image 2", vendor: "openai", edits: true },
+  ],
+  imageModel: "gpt-image-2",
   models: [
     { id: "gpt-6-sol", label: "GPT-6 Sol", vendor: "openai" },
     { id: "gpt-5.6-terra", label: "GPT-5.6 Terra", vendor: "openai" },
@@ -470,12 +475,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const pathname = new URL(route.request().url()).pathname;
     if (pathname === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, pathname.split("/").pop() ?? "");
+    const font = join(figtree, pathname.split("/").pop() ?? "");
     if (pathname.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (pathname.startsWith("/api/")) {
@@ -505,7 +510,7 @@ async function restyle(page: Page) {
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   // Rows ease in and a dialog scales up: looked at once they are still.
-  await page.waitForTimeout(400);
+  await still(page);
 }
 
 /** What a person would see wrong: sideways scroll, a control cut off, words under a button. */
@@ -739,7 +744,7 @@ describe.skipIf(!asked)("a team's models", () => {
           });
           const page = await open(
             world,
-            "/teams/team_sales",
+            "/settings/teams/team_sales",
             engine,
             theme,
             window,
@@ -750,9 +755,7 @@ describe.skipIf(!asked)("a team's models", () => {
               await modelsRow(page).evaluate((row) => row.tagName),
             ).not.toBe("BUTTON");
             expect(
-              await modelsRow(page)
-                .locator("svg.tabler-icon-chevron-right")
-                .count(),
+              await modelsRow(page).locator("svg.icon-chevron-right").count(),
             ).toBe(0);
             await look(page, `team-page-member-${tag}`);
           } finally {
@@ -910,7 +913,7 @@ describe.skipIf(!asked)("a team's models", () => {
               .locator("[data-slot=item]")
               .filter({ hasText: "Teams with their own list" });
             await line.scrollIntoViewIfNeeded();
-            await page.waitForTimeout(200);
+            await still(page);
             expect(
               await line
                 .getByRole("link")
@@ -934,7 +937,7 @@ describe.skipIf(!asked)("a team's models", () => {
               .locator("section")
               .filter({ has: page.getByRole("heading", { name: "Usage" }) });
             await usage.scrollIntoViewIfNeeded();
-            await page.waitForTimeout(200);
+            await still(page);
             expect(
               await usage
                 .locator("[data-slot=item-title]")

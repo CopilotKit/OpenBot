@@ -1,5 +1,4 @@
 import type { ListedRecorderConnection } from "@openbot/shared/recorder-api";
-import { IconBrowser } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import {
@@ -21,11 +20,10 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { loadFailure, failureSaid } from "@/lib/load-failure";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { revokeRecorderConnectionMutationOptions } from "@/lib/recorder/mutations";
 import { recorderConnectionsQueryOptions } from "@/lib/recorder/queries";
 import { relativeTime } from "@/lib/relative-time";
@@ -106,9 +104,6 @@ function ConnectedBrowserRow({
   return (
     <>
       <Item size="sm">
-        <ItemMedia variant="icon">
-          <IconBrowser />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>{name}</ItemTitle>
           <ItemDescription>

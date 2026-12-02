@@ -455,7 +455,10 @@ async def test_anthropic_answers_a_conversation_in_which_a_skill_was_picked(
     )
 
     assert result["messages"][0].content == "anthropic proof"
-    assert captured[0]["body"]["system"] == "You are Ada, Analyst."
+    # One system prompt, marked as the end of the instructions for Anthropic's prompt cache.
+    assert captured[0]["body"]["system"] == [
+        {"type": "text", "text": "You are Ada, Analyst.", "cache_control": {"type": "ephemeral"}}
+    ]
     assert captured[0]["body"]["messages"] == [
         {"role": "user", "content": "Summarise the Q3 filing."},
         {"role": "assistant", "content": "Revenue rose 4%."},
@@ -503,8 +506,8 @@ async def test_openai_keeps_a_skill_turn_beside_the_message_it_was_picked_for(
         ("google", ""),
         ("google_genai", None),
         ("google_genai", ""),
-        ("google", "gemini-2.5-flash"),
-        ("openai", "google_genai:gemini-2.5-flash"),
+        ("google", "gemini-3.8-flash"),
+        ("openai", "google_genai:gemini-3.8-flash"),
     ],
 )
 async def test_google_provider_reaches_google_genai_boundary(
@@ -525,7 +528,7 @@ async def test_google_provider_reaches_google_genai_boundary(
     assert result["messages"][0].content == "google loopback proof"
     assert captured == [
         {
-            "path": "/v1beta/models/gemini-2.5-flash:generateContent",
+            "path": "/v1beta/models/gemini-3.8-flash:generateContent",
             "x_goog_api_key_present": True,
             "body": {
                 "contents": [
@@ -534,10 +537,9 @@ async def test_google_provider_reaches_google_genai_boundary(
                         "role": "user",
                     }
                 ],
-                "generationConfig": {
-                    "candidateCount": 1,
-                    "temperature": 0.7,
-                },
+                # No temperature: langchain-google-genai leaves it unset for Gemini 3 and later, as
+                # Google advises, where it sends its own 0.7 to earlier models.
+                "generationConfig": {"candidateCount": 1},
                 "safetySettings": [],
             },
         }

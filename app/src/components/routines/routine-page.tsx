@@ -1,20 +1,17 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
+import { Fragment, useState } from "react";
 import {
   IconCalendarTime,
   IconChevronRight,
   IconClock,
   IconHistory,
-  IconMessage,
-  IconMessageOff,
   IconPencil,
-  IconPlayerPlay,
-  IconRobot,
   IconWorld,
-} from "@tabler/icons-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
-import { Fragment, useState } from "react";
+} from "@/components/icons";
 import { LoadingRows } from "@/components/layout/loading-rows";
 import {
+  PageCard,
   PageRows,
   PageSection,
   PageShell,
@@ -26,6 +23,7 @@ import {
   RoutineDetailMissing,
   useDeletedHere,
 } from "@/components/routines/routine-detail-missing";
+import { MoreRuns } from "@/components/routines/routine-runs";
 import { useRoutineRuns } from "@/components/routines/use-routine-runs";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,14 +40,13 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
 import { deleteQuestion } from "@/lib/delete-question";
-import { loadFailure, failureSaid } from "@/lib/load-failure";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { relativeTime } from "@/lib/relative-time";
 import { routineDoes } from "@/lib/routines/merged";
@@ -64,63 +61,20 @@ import {
   type RoutineRunRecord,
   routinesQueryOptions,
 } from "@/lib/routines/queries";
+import { runSourceLabel } from "@/lib/routines/run-source";
+import {
+  lastRunLabel,
+  scheduleWords,
+  viewerTimeZone,
+} from "@/lib/routines/words";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
-/** The browser's own time zone, for saying a schedule's only where it differs. */
-export function viewerTimeZone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone;
-  } catch {
-    return "UTC";
-  }
-}
-
-/**
- * When a routine starts, as its row says it: the schedule, with its time zone only where it isn't
- * the reader's own. "Weekdays at 09:00" in Madrid, read in Madrid, needs no zone; read in New York
- * it does. The details always name the zone.
- */
-export function scheduleWords(
-  routine: Pick<RoutineRecord, "schedule" | "timezone">,
-  localZone: string = viewerTimeZone(),
-): string {
-  return routine.timezone === localZone
-    ? routine.schedule
-    : `${routine.schedule} · ${routine.timezone}`;
-}
-
-/**
- * What the last-run cell says, and in what tone.
- *
- * `lastRun === null` and `lastRun.status === null` are different facts, and saying the wrong one
- * invents news: the first is "this routine has never finished a run," the second is "one is open
- * right now" — which is also what a run stuck open after repeated dispatch failures looks like from
- * here. Neither is a failure, so neither gets the destructive tone; only `status: "failed"` does.
- */
-export function lastRunLabel(lastRun: RoutineRecord["lastRun"]): {
-  text: string;
-  className: string;
-} {
-  if (lastRun === null)
-    return { text: "Hasn't run yet", className: "text-muted-foreground" };
-  if (lastRun.status === null)
-    return { text: "Running…", className: "text-muted-foreground" };
-  const when = lastRun.at ? relativeTime(lastRun.at) : "recently";
-  if (lastRun.status === "failed")
-    return { text: `Failed ${when}`, className: "text-destructive" };
-  if (lastRun.status === "skipped")
-    return {
-      text: `Skipped ${when}`,
-      className: "text-warning",
-    };
-  if (lastRun.status === "succeeded")
-    return { text: `Ran ${when}`, className: "text-muted-foreground" };
-  // An outcome this DTO doesn't recognise degrades to a neutral label rather than an invented
-  // success: the contract typing makes a fourth outcome a build-time error, and this is the runtime
-  // fallback if that ever slips through.
-  return { text: `Finished ${when}`, className: "text-muted-foreground" };
-}
+export {
+  lastRunLabel,
+  scheduleWords,
+  viewerTimeZone,
+} from "@/lib/routines/words";
 
 /**
  * When it runs next. Enabled only: the store recomputes nextRunAt on a schedule change or
@@ -141,7 +95,7 @@ const RUN_STATUS: Record<
   RoutineRunRecord["status"],
   { text: string; className: string }
 > = {
-  running: { text: "Running", className: "" },
+  running: { text: "Running now", className: "" },
   succeeded: {
     text: "Succeeded",
     className: "text-success",
@@ -158,16 +112,11 @@ export function runStatusOf(status: string) {
   return known[status] ?? null;
 }
 
-const RUN_SOURCE: Record<RoutineRunRecord["source"], string> = {
-  run_now: "Run now",
-  trigger: "Triggered",
-  schedule: "Scheduled",
-};
-
 /**
  * Every firing of one routine, newest first, each linking to the conversation it ran in. A run's
  * reason, a skipped one's included, is the server's own words under it; nothing is inferred from a
- * status. Polled with the routine's runs read, so the one Run now started appears without a reload.
+ * status. The newest page, read again when the server says a run started or ended, so the one Run now
+ * started appears without a reload; older runs on Show more.
  */
 function RoutineRuns({ routine }: { routine: RoutineRecord }) {
   const runs = useRoutineRuns(routine.id);
@@ -198,9 +147,6 @@ function RoutineRuns({ routine }: { routine: RoutineRecord }) {
               <Fragment key={run.id}>
                 {index > 0 ? <Separator /> : null}
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <IconHistory />
-                  </ItemMedia>
                   <ItemContent>
                     {status ? (
                       <ItemTitle className={status.className}>
@@ -208,7 +154,7 @@ function RoutineRuns({ routine }: { routine: RoutineRecord }) {
                       </ItemTitle>
                     ) : null}
                     <ItemDescription>
-                      {RUN_SOURCE[run.source] ?? "Scheduled"} ·{" "}
+                      {runSourceLabel(run.source)} ·{" "}
                       {relativeTime(run.startedAt)}
                     </ItemDescription>
                     {run.error ? (
@@ -236,6 +182,7 @@ function RoutineRuns({ routine }: { routine: RoutineRecord }) {
       ) : (
         <p className="mt-4 text-muted-foreground text-sm">No runs yet.</p>
       )}
+      <MoreRuns runs={runs} />
     </PageSection>
   );
 }
@@ -263,6 +210,21 @@ export function RoutineRoutePage({
   );
   const back = routinesOf(agentId);
   const routine = routines.data?.routines.find((row) => row.id === routineId);
+  // A routine outlives hiding its Bot, so a hidden Bot still names it.
+  const listed = [...(bots.data ?? []), ...(hidden.data ?? [])].find(
+    (bot) => bot.id === routine?.botId,
+  )?.name;
+  // A Bot neither list has is read on its own, so the page still says its real name.
+  const alone = useQuery({
+    ...agentQueryOptions(routine?.botId ?? ""),
+    enabled:
+      routine !== undefined &&
+      agentId === undefined &&
+      bots.isSuccess &&
+      hidden.isSuccess &&
+      listed === undefined,
+    retry: false,
+  });
   if (!routine)
     return (
       <RoutineDetailMissing
@@ -273,10 +235,7 @@ export function RoutineRoutePage({
         read={routines}
       />
     );
-  // A routine outlives hiding its Bot, so a hidden Bot still names it.
-  const botName = [...(bots.data ?? []), ...(hidden.data ?? [])].find(
-    (bot) => bot.id === routine.botId,
-  )?.name;
+  const botName = listed ?? alone.data?.name;
   return (
     <RoutinePage
       back={back}
@@ -293,9 +252,10 @@ export function RoutineRoutePage({
 
 /**
  * Everything about one scheduled routine: switched, run, changed, read back and deleted, each the
- * same write it always was. The switch takes effect when switched, Run now does real work, Edit
- * routine opens the fields New routine asks for, and Delete, the last row of the actions, asks first,
- * then returns to the list.
+ * same write it always was. The switch and Edit sit on the title's line: the switch takes effect
+ * when switched, and Edit opens the fields New routine asks for. What it does comes first, then
+ * Run now, which does real work, with where it posts, then its details and runs. Delete is its own section at the bottom, away from the
+ * everyday controls; it asks first, then returns to the list.
  */
 export function RoutinePage({
   routine,
@@ -319,6 +279,8 @@ export function RoutinePage({
   const does = routineDoes(routine);
   // What the page's heading and the Routines list call it.
   const named = routine.title ?? does;
+  // The zone only where it isn't the reader's own: the schedule's words already say the time.
+  const otherZone = routine.timezone !== viewerTimeZone();
   const facts = [
     {
       key: "schedule",
@@ -326,12 +288,14 @@ export function RoutinePage({
       label: "Schedule",
       value: routine.schedule,
     },
-    {
-      key: "zone",
-      icon: IconWorld,
-      label: "Time zone",
-      value: routine.timezone,
-    },
+    otherZone
+      ? {
+          key: "zone",
+          icon: IconWorld,
+          label: "Time zone",
+          value: routine.timezone,
+        }
+      : null,
     {
       key: "next",
       icon: IconClock,
@@ -346,45 +310,59 @@ export function RoutinePage({
       value: lastRun.text,
       className: lastRun.className,
     },
-  ];
+  ].filter((fact) => fact !== null);
   return (
     <PageShell
+      action={
+        <div className="flex shrink-0 items-center gap-2">
+          {/* Binary and immediate: it takes effect when switched, there is no save. */}
+          <Switch
+            aria-label={`Enable the routine scheduled ${routine.schedule}`}
+            checked={routine.enabled}
+            disabled={setEnabled.isPending}
+            onCheckedChange={(enabled) =>
+              setEnabled.mutate({ id: routine.id, enabled })
+            }
+          />
+          <span
+            aria-hidden="true"
+            className="-order-1 w-12 text-right text-muted-foreground text-sm"
+          >
+            {routine.enabled ? "On" : "Paused"}
+          </span>
+          {/* More than one value, so a dialog: the same fields New routine asks for. */}
+          <Button
+            aria-label="Edit routine"
+            className="ml-2"
+            onClick={() => setEditing(true)}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            <IconPencil />
+            <span className="max-sm:sr-only">Edit</span>
+          </Button>
+        </div>
+      }
       backButton={{ label: "Routines", linkProps: back }}
       description={
         routine.enabled
-          ? `${routine.schedule} · ${routine.timezone} · Acts`
+          ? scheduleWords(routine)
           : "Paused. Nothing starts it until you turn it on."
       }
       title={named}
     >
-      {/* What can be done to it now. The page title names it, so this section has no heading. */}
+      {/* What it does, word for word: New routine's What to do. */}
+      <PageSection title="What it does">
+        <PageCard className="mt-4">
+          <p className="whitespace-pre-wrap text-sm leading-relaxed">{does}</p>
+        </PageCard>
+      </PageSection>
+
+      {/* What can be done with it besides switching and editing. The page title names it, so this
+          section has no heading. */}
       <PageSection>
         <PageRows>
-          <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconClock />
-            </ItemMedia>
-            <ItemContent>
-              <ItemTitle>On</ItemTitle>
-              <ItemDescription>
-                {routine.enabled
-                  ? "It runs on its schedule."
-                  : "Paused. It won't run on its schedule."}
-              </ItemDescription>
-            </ItemContent>
-            <ItemActions>
-              {/* Binary and immediate: it takes effect when switched, there is no save. */}
-              <Switch
-                aria-label={`Enable the routine scheduled ${routine.schedule}`}
-                checked={routine.enabled}
-                disabled={setEnabled.isPending}
-                onCheckedChange={(enabled) =>
-                  setEnabled.mutate({ id: routine.id, enabled })
-                }
-              />
-            </ItemActions>
-          </Item>
-          <Separator />
           <Item
             render={
               <button
@@ -400,9 +378,6 @@ export function RoutinePage({
             }
             size="sm"
           >
-            <ItemMedia variant="icon">
-              <IconPlayerPlay />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>
                 {runNow.isPending ? "Starting…" : "Run now"}
@@ -415,30 +390,8 @@ export function RoutinePage({
             </ItemContent>
           </Item>
           <Separator />
-          {/* More than one value, so a dialog: the same fields New routine asks for. */}
-          <Item
-            render={<button onClick={() => setEditing(true)} type="button" />}
-            size="sm"
-          >
-            <ItemMedia variant="icon">
-              <IconPencil />
-            </ItemMedia>
-            <ItemContent>
-              <ItemTitle>Edit routine</ItemTitle>
-              <ItemDescription>
-                Change its name, what it does, or when it runs.
-              </ItemDescription>
-            </ItemContent>
-            <ItemActions>
-              <IconChevronRight className="size-4 text-muted-foreground" />
-            </ItemActions>
-          </Item>
-          <Separator />
           {routine.conversation.gone ? (
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconMessageOff />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle className="text-destructive">
                   Conversation deleted
@@ -458,9 +411,6 @@ export function RoutinePage({
               }
               size="sm"
             >
-              <ItemMedia variant="icon">
-                <IconMessage />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Open conversation</ItemTitle>
                 <ItemDescription>
@@ -484,9 +434,6 @@ export function RoutinePage({
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconRobot />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{bot.name}</ItemTitle>
                   <ItemDescription>
@@ -499,26 +446,14 @@ export function RoutinePage({
               </Item>
             </>
           ) : null}
-          <Separator />
-          <DeleteRow
-            description="It stops for good."
-            label={`Delete the routine scheduled ${routine.schedule}`}
-            onClick={() => {
-              remove.reset();
-              setConfirming(true);
-            }}
-            title="Delete routine"
-          />
         </PageRows>
         {setEnabled.error || runNow.error ? (
           <p className="mt-3 text-destructive text-sm" role="alert">
             {failureSaid(setEnabled.error ?? runNow.error)}
           </p>
         ) : null}
-        {/*
-         * The press is answered here, as the check-in page answers its own Run now: it started, and
-         * where to watch it. The link sits outside the Run now row, which is a button.
-         */}
+        {/* The press is answered here, as the check-in page answers its own Run now: it started, and
+            where to watch it. */}
         {runNow.isSuccess ? (
           <p className="mt-3 text-sm" role="status">
             {routine.conversation.gone ? (
@@ -541,13 +476,10 @@ export function RoutinePage({
 
       <PageSection title="Details">
         <PageRows>
-          {facts.map(({ key, icon: Icon, label, value, className }, index) => (
+          {facts.map(({ key, label, value, className }, index) => (
             <Fragment key={key}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <Icon />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{label}</ItemTitle>
                 </ItemContent>
@@ -557,24 +489,25 @@ export function RoutinePage({
               </Item>
             </Fragment>
           ))}
-          {routine.title && routine.title !== does ? (
-            <>
-              <Separator />
-              <Item size="sm">
-                <ItemContent>
-                  {/* New routine's word for it. */}
-                  <ItemTitle>What to do</ItemTitle>
-                  <ItemDescription className="line-clamp-none">
-                    {does}
-                  </ItemDescription>
-                </ItemContent>
-              </Item>
-            </>
-          ) : null}
         </PageRows>
       </PageSection>
 
       <RoutineRuns routine={routine} />
+
+      {/* Away from the everyday controls, at the bottom, as Delete is on every other settings page. */}
+      <PageSection>
+        <PageRows>
+          <DeleteRow
+            description="It stops for good."
+            label={`Delete the routine scheduled ${routine.schedule}`}
+            onClick={() => {
+              remove.reset();
+              setConfirming(true);
+            }}
+            title="Delete routine"
+          />
+        </PageRows>
+      </PageSection>
 
       <EditRoutineDialog
         onOpenChange={setEditing}

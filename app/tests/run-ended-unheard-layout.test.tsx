@@ -8,6 +8,7 @@ import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { RUN_ENDED_UNHEARD } from "@/lib/copilot/quiet-run";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { still } from "./page-still";
 
 /**
  * A run whose end never reached this browser is shown as it ended on the server, in a real browser.
@@ -528,7 +529,7 @@ let origin = "";
 beforeAll(async () => {
   if (!asked) return;
   const script = await bundle();
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -540,7 +541,7 @@ beforeAll(async () => {
         return new Response(script, {
           headers: { "content-type": "text/javascript" },
         });
-      const font = join(inter, path.split("/").pop() ?? "");
+      const font = join(figtree, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
@@ -608,10 +609,45 @@ async function sent(
 async function shoot(page: Page, name: string) {
   await style(page);
   await page.evaluate(() => document.fonts.ready);
-  await page.waitForTimeout(400);
+  await still(page);
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: join(shots, `${name}.png`) });
+}
+
+/**
+ * Opens the closed lines on screen, a level at a time, as a person opens them, until `said` is
+ * drawn, and no further: the step whose own line says it stays closed, for the test to open. A Bot's
+ * steps are folded once the turn is over: into "Worked through N steps" (`foldTurnWork`,
+ * chat-transcript.tsx), or, with a command among them, into the line that names its commands, "Ran 2
+ * commands" (#2432). Which one depends on the turn. A folded line draws what it holds only once it
+ * is opened (`useDrawnOnceOpened`, tool-line.tsx, #2782), so the steps are not on the page until then.
+ */
+async function openTo(page: Page, said: string) {
+  const found = page.getByText(said).first();
+  for (let level = 0; level < 6; level += 1) {
+    if (await found.count()) return;
+    // The closed lines a person can see now, marked for this level's clicks.
+    const count = await page.evaluate((level) => {
+      const closed = [
+        ...document.querySelectorAll("details:not([open]) > summary"),
+      ].filter((summary) => summary.getBoundingClientRect().height > 0);
+      closed.forEach((summary) => {
+        (summary as HTMLElement).dataset.openAt = String(level);
+      });
+      return closed.length;
+    }, level);
+    for (let index = 0; index < count; index += 1)
+      await page.locator(`summary[data-open-at="${level}"]`).nth(index).click();
+    // Nothing to open yet: the finished turn is still being drawn, so wait for its line or `said`.
+    if (count === 0)
+      await page
+        .locator("details:not([open]) > summary")
+        .or(found)
+        .first()
+        .waitFor({ state: "attached", timeout: 15_000 });
+  }
+  await found.waitFor({ state: "attached", timeout: 15_000 });
 }
 
 describe.skipIf(!asked)("a run whose end never reached this browser", () => {
@@ -661,6 +697,7 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
             // The command ran here once, and its step says what ran and what it printed.
             expect(scene.steps).toBe(1);
             expect(scene.runs).toBe(3);
+            await openTo(page, "Ran a command");
             const step = page
               .locator("details")
               .filter({
@@ -682,10 +719,15 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
             expect(
               await page.getByRole("button", { name: "Carry on" }).count(),
             ).toBe(0);
-            // The command the phone never ran reads as not run, never as blocked.
-            expect(await page.getByText("Didn't run a command").count()).toBe(
-              1,
-            );
+            // The command the phone never ran reads as not run, never as blocked: as one row of a run
+            // of steps it is named by what was tried, "Run a command", never "Ran", with "Didn't
+            // work" beside it (`commandStepWords`, terminal-block.tsx).
+            expect(
+              await page
+                .locator("summary", { hasText: /^Run a command(?!, not done)/ })
+                .filter({ hasText: "Didn't work" })
+                .count(),
+            ).toBe(1);
             expect(await page.getByText(/Blocked/).count()).toBe(0);
             expect(
               await page.evaluate(
@@ -706,6 +748,7 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
               .getByRole("button", { name: "Stop the Bot" })
               .waitFor({ state: "detached", timeout: 15_000 });
             // The file it saved, drawn from the server's result as a step this page took is.
+            await openTo(page, "Saved a file");
             await page.getByText("Saved a file").first().waitFor();
             // The build the server ran, with what it printed, in the same terminal block.
             const step = page

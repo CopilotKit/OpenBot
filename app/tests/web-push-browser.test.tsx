@@ -1,11 +1,13 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Browser, BrowserContext, Page } from "playwright-core";
+import type { Browser, BrowserContext, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { servedHeaders } from "../serve";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { notificationsResponse } from "./notifications-api";
+import { still } from "./page-still";
+import { test } from "./renderer-crash";
 import {
   WEB_PUSH_KEY,
   WEB_PUSH_SUBSCRIPTIONS_PATH,
@@ -148,7 +150,7 @@ async function style(page: Page) {
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
-  await page.waitForTimeout(400);
+  await still(page);
 }
 
 /** Every request the API was sent, as the server saw it. */
@@ -164,6 +166,7 @@ const browsers: Browser[] = [];
 beforeAll(async () => {
   if (!asked) return;
   script = await bundle();
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -177,6 +180,10 @@ beforeAll(async () => {
         return new Response(Bun.file(join(APP, "public", "sw.js")), {
           headers: servedHeaders("/sw.js"),
         });
+      // Figtree, which the app's stylesheet asks for at ./files/: the widths are the app's own.
+      const font = join(figtree, url.pathname.split("/").pop() ?? "");
+      if (url.pathname.startsWith("/files/") && existsSync(font))
+        return new Response(Bun.file(font));
       if (url.pathname.startsWith("/api/")) {
         const text = await request.text();
         const body = text ? JSON.parse(text) : undefined;
@@ -537,18 +544,73 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
           registrationId: registrations.get(`${origin}/`) as string,
           data: JSON.stringify(data),
         });
-      const shown = () =>
-        page.evaluate(async () =>
-          (await (await navigator.serviceWorker.ready).getNotifications()).map(
-            (one) => ({
-              title: one.title,
-              body: one.body,
-              tag: one.tag,
-              icon: one.icon,
-              data: one.data,
-            }),
-          ),
-        );
+
+      // WHAT A PUSH SHOWED, READ ONCE IT IS SHOWN. `deliverPushMessage` answers before the worker
+      // has the push. Chromium's `getNotifications()` drops for good any notification it has saved
+      // that its display doesn't list yet, so a call made while a push's `showNotification` is still
+      // on its way to the screen deletes that notification, which then never comes back. Asking the
+      // page for them until one came did exactly that under load: the worker showed the push, and
+      // every read after found nothing. So the worker's own `showNotification` reads what the
+      // browser holds for the tag once it has shown it, and the test waits for that.
+      const worker =
+        context.serviceWorkers()[0] ??
+        (await context.waitForEvent("serviceworker"));
+      expect(worker.url()).toBe(`${origin}/sw.js`);
+      await worker.evaluate(() => {
+        // The worker's own global; the app's types describe a page's.
+        const self = globalThis as unknown as {
+          registration: ServiceWorkerRegistration;
+          testShown: (tag: string) => Promise<Notification[]>;
+        };
+        const registration = self.registration;
+        const show = registration.showNotification.bind(registration);
+        const shown = new Map<string, Promise<Notification[]>>();
+        const settle = new Map<
+          string,
+          {
+            resolve: (all: Notification[]) => void;
+            reject: (e: unknown) => void;
+          }
+        >();
+        const forTag = (tag: string) => {
+          if (!shown.has(tag))
+            shown.set(
+              tag,
+              new Promise((resolve, reject) =>
+                settle.set(tag, { resolve, reject }),
+              ),
+            );
+          return shown.get(tag) as Promise<Notification[]>;
+        };
+        registration.showNotification = async (title, options) => {
+          const tag = options?.tag ?? "";
+          forTag(tag);
+          try {
+            await show(title, options);
+            settle
+              .get(tag)
+              ?.resolve(await registration.getNotifications({ tag }));
+          } catch (error) {
+            settle.get(tag)?.reject(error);
+            throw error;
+          }
+        };
+        self.testShown = forTag;
+      });
+      /** The notifications the browser held for `tag` once the worker showed a push's. */
+      const shown = (tag: string) =>
+        worker.evaluate(async (tag) => {
+          const self = globalThis as unknown as {
+            testShown: (tag: string) => Promise<Notification[]>;
+          };
+          return (await self.testShown(tag)).map((one) => ({
+            title: one.title,
+            body: one.body,
+            tag: one.tag,
+            icon: one.icon,
+            data: one.data,
+          }));
+        }, tag);
 
       // A reply, as the server sends it.
       await push({
@@ -563,13 +625,7 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
           silent: false,
         },
       });
-      let notifications: Awaited<ReturnType<typeof shown>> = [];
-      const deadline = Date.now() + 10_000;
-      while (notifications.length === 0 && Date.now() < deadline) {
-        notifications = await shown();
-        if (notifications.length === 0) await Bun.sleep(100);
-      }
-      expect(notifications).toEqual([
+      expect(await shown("openbot-c-1")).toEqual([
         {
           title: "Research",
           body: "Here are last quarter's freight costs by lane.",
@@ -589,29 +645,19 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
           tag: "elsewhere",
         },
       });
-      const elsewhereDeadline = Date.now() + 10_000;
-      let elsewhere: Awaited<ReturnType<typeof shown>>[number] | undefined;
-      while (!elsewhere && Date.now() < elsewhereDeadline) {
-        elsewhere = (await shown()).find((one) => one.tag === "elsewhere");
-        if (!elsewhere) await Bun.sleep(100);
-      }
+      const [elsewhere] = await shown("elsewhere");
       expect(elsewhere?.data).toEqual({ navigate: `${origin}/` });
 
       // A click: headless, the notification can't be clicked, so the worker's own click handler
       // is called on the notification it showed.
-      const [worker] = context.serviceWorkers();
-      expect(worker?.url()).toBe(`${origin}/sw.js`);
-      await worker?.evaluate(async () => {
-        // The worker's own global; the app's types describe a page's.
+      await worker.evaluate(async () => {
         const self = globalThis as unknown as {
-          registration: ServiceWorkerRegistration;
+          testShown: (tag: string) => Promise<Notification[]>;
           openbotNotifications: {
             openFrom: (notification: Notification) => Promise<void>;
           };
         };
-        const [notification] = await self.registration.getNotifications({
-          tag: "openbot-c-1",
-        });
+        const [notification] = await self.testShown("openbot-c-1");
         if (!notification) throw new Error("no notification");
         await self.openbotNotifications.openFrom(notification);
       });
@@ -799,6 +845,44 @@ describe.skipIf(!asked)("notifications in this browser, on screen", () => {
         }
 });
 
+/**
+ * The offers' windows: those above, and 400px, where the conversation's sentence once read one word
+ * to a line. Its two buttons still fitted beside it there, so they stayed on its line and the
+ * sentence gave up its width to them; at 390px they no longer fitted and went under it.
+ */
+const OFFER_WINDOWS = [...WINDOWS, { width: 400, height: 844 }];
+
+/**
+ * How the offer's sentence is drawn: the width of the column it is set in beside the row's, and
+ * the words on each of its lines, read off the text's own boxes, one count per line it wraps to.
+ */
+function sentenceDrawn(row: Locator) {
+  return row.evaluate((item) => {
+    const title = item.querySelector("[data-slot='item-title']");
+    const column = item.querySelector("[data-slot='item-content']");
+    if (!title || !column) throw new Error("no sentence");
+    const range = document.createRange();
+    const lines = new Map<number, number>();
+    const walker = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent ?? "";
+      for (const word of text.matchAll(/\S+/g)) {
+        range.setStart(node, word.index);
+        range.setEnd(node, word.index + word[0].length);
+        const top = Math.round(range.getBoundingClientRect().top);
+        lines.set(top, (lines.get(top) ?? 0) + 1);
+      }
+    }
+    return {
+      width: column.getBoundingClientRect().width,
+      row: item.getBoundingClientRect().width,
+      words: [...lines.entries()]
+        .sort(([a], [b]) => a - b)
+        .map(([, count]) => count),
+    };
+  });
+}
+
 /** The offer in a conversation and on a Bot's page, as a browser sees them and on an iPhone. */
 const OFFERS = [
   { surface: "conversation", path: "/conversation-offer", shows: OFFER },
@@ -810,7 +894,7 @@ describe.skipIf(!asked)(
   () => {
     for (const engine of engines)
       for (const theme of THEMES)
-        for (const window of WINDOWS)
+        for (const window of OFFER_WINDOWS)
           for (const { surface, path, shows } of OFFERS)
             for (const iphone of [false, true]) {
               const state = iphone ? "iphone" : "offer";
@@ -856,6 +940,14 @@ describe.skipIf(!asked)(
                       rowBox.x + rowBox.width,
                     );
                   }
+                }
+                if (surface === "conversation") {
+                  // The sentence keeps the row's width, never squeezed beside the buttons into a
+                  // column of one word to a line.
+                  const drawn = await sentenceDrawn(row);
+                  expect(drawn.width).toBeGreaterThanOrEqual(drawn.row / 2);
+                  expect(drawn.words.length).toBeLessThanOrEqual(2);
+                  expect(drawn.words.every((count) => count > 1)).toBe(true);
                 }
                 await context.close();
               }, 60_000);

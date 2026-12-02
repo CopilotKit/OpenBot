@@ -25,6 +25,7 @@ describe("Admin's groups", () => {
       "People",
       "Teams",
       "Permissions",
+      "Artifacts",
       "Identity providers",
       "AI providers",
     ]);
@@ -63,6 +64,7 @@ describe("Admin's groups", () => {
     expect(addresses.sort()).toEqual(
       [
         "/admin/approvals",
+        "/admin/artifacts",
         "/admin/audit",
         "/admin/boundaries",
         "/admin/components",

@@ -10,7 +10,7 @@ import {
   IconSearch,
   IconTrash,
   IconX,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useRef, useState } from "react";
@@ -39,7 +39,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { groupRoster } from "@/lib/agents/roster";
-import { signOutMutationOptions } from "@/lib/auth/mutations";
+import {
+  openSignedOutPage,
+  signOutMutationOptions,
+} from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
@@ -346,7 +349,7 @@ function ThreadRow({
             {unread ? (
               <span
                 aria-label="Unread"
-                className="size-1.5 shrink-0 rounded-full bg-(--opendots-teal)"
+                className="size-1.5 shrink-0 rounded-full bg-(--opendots-accent)"
                 role="img"
               />
             ) : null}
@@ -531,7 +534,7 @@ function WorkspaceLinks({
   // No Memories row where memory isn't offered (see `offersMemory`).
   const memory = useOffersMemory();
   const memories = useQuery({ ...memoriesQueryOptions(), enabled: memory });
-  // OpenDots keeps these rows in the chrome's olive ink; the row you are on only gains the tint.
+  // OpenDots keeps these rows in the sidebar's ink; the row you are on only gains the tint.
   const row = (section: string) =>
     cn(
       navItem,
@@ -654,7 +657,7 @@ function UserRow() {
           label="Sign out"
           onClick={async () => {
             const { leaving } = await signOut.mutateAsync();
-            if (!leaving) await navigate({ to: "/sign" });
+            if (!leaving) await openSignedOutPage(navigate);
           }}
         >
           <IconLogout />

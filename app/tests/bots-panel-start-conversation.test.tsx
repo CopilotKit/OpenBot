@@ -1,10 +1,12 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { personBody } from "./accounts-api";
 import { conversationPage } from "./conversations-api";
+import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * A conversation with a Bot starts from the Bots panel, under the Bot.
@@ -217,7 +219,7 @@ async function open(
     deviceScaleFactor: 2,
   });
   page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const url = new URL(route.request().url());
     const at = url.pathname;
@@ -228,7 +230,7 @@ async function open(
       });
     if (at === "/shell.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, at.split("/").pop() ?? "");
+    const font = join(figtree, at.split("/").pop() ?? "");
     if (at.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (at.startsWith("/api/")) {
@@ -398,7 +400,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
             const page = await open(browser, { theme, width });
             try {
               await page.mouse.move(width - 5, 600);
-              await page.waitForTimeout(400);
+              await still(page);
               await page.screenshot({
                 path: join(
                   shots,

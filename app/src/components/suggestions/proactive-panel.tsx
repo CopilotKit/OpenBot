@@ -1,13 +1,13 @@
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment, useId, useState } from "react";
 import {
   IconBulb,
   IconChevronDown,
   IconChevronRight,
   IconPlus,
   IconRadar,
-} from "@tabler/icons-react";
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Fragment, useId, useState } from "react";
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -30,7 +30,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -44,6 +43,7 @@ import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { conversationLabel } from "@/lib/channels/label";
 import { channelListQueryOptions } from "@/lib/channels/queries";
+import { failureSaid } from "@/lib/load-failure";
 import {
   createProactiveSettingMutationOptions,
   type LastCheckIn,
@@ -57,7 +57,6 @@ import { CHECK_IN_INTERVALS, intervalLabel } from "@/lib/routines/merged";
 import { useUserPreferences } from "@/lib/settings/message-list";
 import { queryClient } from "@/query-client";
 import { SuggestionRow } from "./suggestion-row";
-import { failureSaid } from "@/lib/load-failure";
 
 export const intervals = CHECK_IN_INTERVALS;
 /** The label map, so a closed trigger says "Every 4 hours" rather than 240. */
@@ -199,8 +198,11 @@ export function ProactiveResearchSettings({
           {blocked === "Off for all your Bots" ? (
             <>
               You turned off check-ins for all your Bots in{" "}
-              <Link className="underline underline-offset-4" to="/routines">
-                Routines
+              <Link
+                className="underline underline-offset-4"
+                to="/settings/notifications"
+              >
+                Notifications
               </Link>
               .
             </>
@@ -511,9 +513,6 @@ export function SettingRow({
       }
       size="sm"
     >
-      <ItemMedia variant="icon">
-        <IconRadar />
-      </ItemMedia>
       <ItemContent>
         {/* What it watches leads, where it watches one thing; the Bot is who watches it. */}
         <ItemTitle>

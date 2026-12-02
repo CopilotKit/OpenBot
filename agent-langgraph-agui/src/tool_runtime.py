@@ -25,6 +25,9 @@ from langchain_core.messages import (
 )
 from langgraph.graph import END
 
+from .progress_reminder import out_of_sight
+from .progress_updates import ProgressLines, as_lines
+from .thought_signatures import from_thread, sealed_events, with_sealed_calls
 from .whole_thread import WholeThreadAgent, is_server_instruction
 
 logger = logging.getLogger(__name__)
@@ -44,6 +47,13 @@ class RunTools:
     # The server retries this run itself (`openbotSendOnce`): the model is asked once per step and
     # a failure is handed back, where the model's own client would have retried it twice first.
     send_once: bool = False
+    # Gemini's thought signature for each call this run knows of, by call id: those the thread
+    # carried as a call's `encryptedValue`, and those the model gave in this run
+    # (thought_signatures.py).
+    signatures: dict = field(default_factory=dict, compare=False, repr=False)
+    # Whether this run asked its Claude model for progress updates, and what it said in them
+    # (progress_updates.py).
+    progress: ProgressLines = field(default_factory=ProgressLines, compare=False, repr=False)
 
 
 # The reasoning efforts the server sends, in its own spelling. Anything else is not an effort.
@@ -362,6 +372,7 @@ class ToolAwareAgent(WholeThreadAgent):
             model=model,
             effort=effort,
             send_once=props.get("openbotSendOnce") is True,
+            signatures=from_thread(input.messages or []),
         )
         # The maintained endpoint clones this subclass per request. ContextVar
         # also isolates graph tasks across concurrent requests and resets on
@@ -384,6 +395,9 @@ class ToolAwareAgent(WholeThreadAgent):
                         event = event.model_copy(
                             update={"code": "OPENBOT_MODEL_AUTH_REQUIRED"}
                         )
+                    if event.type == EventType.MESSAGES_SNAPSHOT:
+                        event = with_sealed_calls(event, context.signatures)
+                        event = context.progress.in_snapshot(event)
                     if event.type in (EventType.RUN_FINISHED, EventType.RUN_ERROR):
                         ended = True
                     yield event
@@ -442,6 +456,32 @@ class ToolAwareAgent(WholeThreadAgent):
                 yield RunErrorEvent(type=EventType.RUN_ERROR, message=RUN_FAILED)
         finally:
             _current.reset(token)
+
+    def _dispatch_event(self, event):
+        # The LangChain event an AG-UI event carries records what the model was sent: the
+        # reminder to say a line is the model's alone, so it is left out (progress_reminder.py).
+        if event.type == EventType.RAW:
+            event.event = out_of_sight(event.event)
+        elif getattr(event, "raw_event", None):
+            event.raw_event = out_of_sight(event.raw_event)
+        return super()._dispatch_event(event)
+
+    async def _handle_single_event(self, event, state):
+        # A Claude progress update, where the run asked for them, goes on as the Bot's own text.
+        progress = current_tools().progress
+        async for result in super()._handle_single_event(as_lines(event, progress), state):
+            yield result
+        progress.ended(event)
+        if event.get("event") != "on_chat_model_end":
+            return
+        # A finished step's calls have all ended above: each one Gemini signed now gets its
+        # signature, which the caller keeps on the call and sends back with it.
+        message = (event.get("data") or {}).get("output")
+        for sealed in sealed_events(message, self._resolve_public_tool_call_id):
+            current_tools().signatures[sealed.entity_id] = sealed.encrypted_value
+            dispatched = self._dispatch_event(sealed)
+            if dispatched is not None:
+                yield dispatched
 
 
 # What a system row that is not the server's own is introduced with when it reaches the model.
@@ -558,8 +598,19 @@ def _text(content) -> str:
     return ""
 
 
-def bind_tools(model):
+def bind_tools(model, cache: bool = False):
+    """The model with the run's tools; with `cache`, marked for Anthropic's prompt cache.
+
+    Marked, the tools go in Anthropic's own shape with the last one ending the cached tools, and the
+    request carries the top-level mark for the conversation (prompt_cache.py).
+    """
     tools = current_tools().tools
+    if cache:
+        from .prompt_cache import EPHEMERAL, cached_tools
+
+        if not tools:
+            return model.bind(cache_control=dict(EPHEMERAL))
+        return model.bind_tools(cached_tools(tools), cache_control=dict(EPHEMERAL))
     if not tools:
         return model
     return model.bind_tools(

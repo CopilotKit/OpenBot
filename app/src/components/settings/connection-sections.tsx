@@ -1,17 +1,7 @@
-import {
-  IconCloudUpload,
-  IconDeviceLaptop,
-  IconListCheck,
-  IconLogout,
-  IconPlug,
-  IconPlugConnected,
-  IconShieldCheck,
-  IconUserCircle,
-} from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { IconListCheck, IconPlug, IconShieldCheck } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
-import { RowMark } from "@/components/layout/row-mark";
 import {
   LogsRow,
   VersionRow,
@@ -75,9 +65,6 @@ export function ConnectionSections({ address }: { address: string }) {
       <PageSection id={COMPUTER_SECTION.thisComputer} title="Connection">
         <PageRows>
           <Item size="sm">
-            <RowMark>
-              <IconPlugConnected className="size-4" />
-            </RowMark>
             <ItemContent>
               <ItemTitle>Connected to</ItemTitle>
               <ItemDescription className="line-clamp-none break-all">
@@ -89,9 +76,6 @@ export function ConnectionSections({ address }: { address: string }) {
             <>
               <Separator />
               <Item size="sm">
-                <RowMark>
-                  <IconUserCircle className="size-4" />
-                </RowMark>
                 <ItemContent>
                   <ItemTitle>Signed in as</ItemTitle>
                   <ItemDescription className="line-clamp-none break-all">
@@ -134,9 +118,6 @@ function SignOutRow({ host }: { host: string }) {
   return (
     <>
       <Item size="sm">
-        <RowMark>
-          <IconLogout className="size-4" />
-        </RowMark>
         <ItemContent>
           <ItemTitle>Sign out</ItemTitle>
           <ItemDescription className="line-clamp-none">
@@ -210,9 +191,6 @@ export function ConnectInsteadSection({
           </>
         ) : null}
         <Item size="sm">
-          <RowMark>
-            <IconDeviceLaptop className="size-4" />
-          </RowMark>
           <ItemContent>
             <ItemTitle>OpenBot runs on this computer</ItemTitle>
             <ItemDescription className="line-clamp-none">
@@ -275,9 +253,6 @@ function MoveToCloudRow() {
   return (
     <>
       <Item size="sm">
-        <RowMark>
-          <IconCloudUpload className="size-4" />
-        </RowMark>
         <ItemContent>
           <ItemTitle>OpenBot Cloud</ItemTitle>
           <ItemDescription className="line-clamp-none">
@@ -351,9 +326,6 @@ function UseThisComputerRow({ host }: { host: string }) {
   return (
     <>
       <Item size="sm">
-        <RowMark>
-          <IconDeviceLaptop className="size-4" />
-        </RowMark>
         <ItemContent>
           <ItemTitle>Use OpenBot on this computer instead</ItemTitle>
           <ItemDescription className="line-clamp-none">

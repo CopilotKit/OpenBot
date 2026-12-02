@@ -21,7 +21,9 @@ import type {
   RecordAppErrorHeaders,
   RecordNudgeEventHeaders,
   RecordProductEventHeaders,
+  RecordSignedOutAppErrorHeaders,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -92,6 +94,7 @@ export const getRecordProductEventMutationOptions = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -141,6 +144,7 @@ export type RecordProductEventMutationError =
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
   | PayloadTooLargeResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RecordProductEventMutationVariables = {
@@ -160,6 +164,7 @@ export const useRecordProductEvent = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -242,6 +247,7 @@ export const getRecordAppErrorMutationOptions = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -291,6 +297,7 @@ export type RecordAppErrorMutationError =
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
   | PayloadTooLargeResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RecordAppErrorMutationVariables = {
@@ -310,6 +317,7 @@ export const useRecordAppError = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -331,6 +339,146 @@ export const useRecordAppError = <
   TContext
 > => {
   return useMutation(getRecordAppErrorMutationOptions(options), queryClient);
+};
+export const getRecordSignedOutAppErrorUrl = () => {
+  return `/api/v2/app-errors`;
+};
+
+/**
+ * Tell OpenBot about an error the app hit and did not handle before anyone is signed in to an organization: while signing in, or on the sign-in page. A signed-in app keeps using recordAppError. Nobody is signed in here, so the report names nobody: OpenBot attaches no person and no organization to it. As with recordAppError, OpenBot forwards it with the rest of its product telemetry and takes out of its message and stack anything that could name a person, quote what they wrote, or carry a secret before it leaves. It is best effort: a client sends one per error, waits on nothing, and sends it with keepalive. Where this OpenBot has product telemetry switched off, it is accepted and dropped. OpenBot limits how many it takes from one address and in all, and answers 429 past either. The Idempotency-Key is required as on every write, and the answer is never kept.
+ * @summary Report an error the app hit before anyone signed in
+ */
+export const recordSignedOutAppError = async (
+  appError: AppError,
+  headers: RecordSignedOutAppErrorHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<void>(getRecordSignedOutAppErrorUrl(), {
+    ...options,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...getHeaders(options?.headers),
+    },
+    body: JSON.stringify(appError),
+  });
+};
+
+export const getRecordSignedOutAppErrorMutationKey = () =>
+  ["recordSignedOutAppError"] as const;
+
+export const getRecordSignedOutAppErrorMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recordSignedOutAppError>>,
+    TError,
+    RecordSignedOutAppErrorMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof recordSignedOutAppError>>,
+  TError,
+  RecordSignedOutAppErrorMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRecordSignedOutAppErrorMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof recordSignedOutAppError>>,
+    RecordSignedOutAppErrorMutationVariables
+  > = (props) => {
+    const { data, headers } = props ?? {};
+
+    return recordSignedOutAppError(data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RecordSignedOutAppErrorMutationResult = NonNullable<
+  Awaited<ReturnType<typeof recordSignedOutAppError>>
+>;
+export type RecordSignedOutAppErrorMutationBody = AppError;
+export type RecordSignedOutAppErrorMutationError =
+  | InvalidRequestResponse
+  | PayloadTooLargeResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RecordSignedOutAppErrorMutationVariables = {
+  data: AppError;
+  headers: RecordSignedOutAppErrorHeaders;
+};
+
+/**
+ * @summary Report an error the app hit before anyone signed in
+ */
+export const useRecordSignedOutAppError = <
+  TError =
+    | InvalidRequestResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof recordSignedOutAppError>>,
+      TError,
+      RecordSignedOutAppErrorMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof recordSignedOutAppError>>,
+  TError,
+  RecordSignedOutAppErrorMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getRecordSignedOutAppErrorMutationOptions(options),
+    queryClient,
+  );
 };
 export const getRecordNudgeEventUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/nudge-events`;
@@ -390,6 +538,7 @@ export const getRecordNudgeEventMutationOptions = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -439,6 +588,7 @@ export type RecordNudgeEventMutationError =
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
   | PayloadTooLargeResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RecordNudgeEventMutationVariables = {
@@ -458,6 +608,7 @@ export const useRecordNudgeEvent = <
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

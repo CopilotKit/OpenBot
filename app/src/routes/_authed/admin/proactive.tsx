@@ -1,10 +1,4 @@
 import {
-  IconBellRinging,
-  IconChevronRight,
-  IconGauge,
-  IconRadar,
-} from "@tabler/icons-react";
-import {
   keepPreviousData,
   type UseQueryResult,
   useMutation,
@@ -14,6 +8,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { ForATeam, useEdition } from "@/components/edition/for-a-team";
+import { IconChevronRight, IconRadar } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -199,9 +194,6 @@ function CheckInSettings({ data }: { data: EnterpriseOverview }) {
     >
       <PageRows>
         <Item size="sm">
-          <ItemMedia variant="icon">
-            <IconRadar />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Check-ins for everybody</ItemTitle>
             <ItemDescription>
@@ -234,9 +226,6 @@ function CheckInSettings({ data }: { data: EnterpriseOverview }) {
           render={<button onClick={() => setLimitOpen(true)} type="button" />}
           size="sm"
         >
-          <ItemMedia variant="icon">
-            <IconGauge />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Daily limit</ItemTitle>
             <ItemDescription>
@@ -321,9 +310,6 @@ function Activity({
         <>
           <PageRows>
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconBellRinging />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Pings sent</ItemTitle>
                 <ItemDescription>

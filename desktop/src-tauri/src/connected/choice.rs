@@ -27,16 +27,22 @@ pub struct Choice {
     /// this computer, so it can be offered again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
-    /// The organisation the person picked in the app at that address, which the relay names on
-    /// every request. Not a secret. Kept through a sign-out, so signing in again at the same
-    /// address works where the person left off (an app's token carries no memory of it, so the
-    /// app is what remembers). Gone with a new address and back on this computer.
+    /// The organisation the person picked in the app's switcher at that address, which the relay
+    /// names on every request. Not a secret. Not carried into a new sign-in: the person picks an
+    /// organisation as they sign in, the token keeps it, and the app works there until they pick
+    /// another in the switcher (`signed_in_at`). Gone back on this computer.
     #[serde(
         default,
         rename = "organizationId",
         skip_serializing_if = "Option::is_none"
     )]
     pub organization_id: Option<String>,
+    /// The origin the window signed in at with OpenBot's own session cookie
+    /// (`connected::window`), when it did: the window loads it, and keeps the sign-in there. None
+    /// for a sign-in of this app's own, in the credential store, which the relay shows. An app
+    /// from before ignores it, finds no sign-in in the store, and asks to sign in again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<String>,
 }
 
 /// Whether `id` can be an organisation's id: letters, digits, `_` and `-`, at most 128.
@@ -57,18 +63,32 @@ impl Choice {
     }
 }
 
-/// The choice once signed in at `address`: connected there, with the organisation picked earlier
-/// kept only when it was picked at that same address. An organisation belongs to the OpenBot it
-/// was picked at, and one the person has since left is answered as not found there, which the app
-/// turns back into their own.
-pub fn signed_in_at(earlier: &Choice, address: &str) -> Choice {
+/// The choice once signed in at `address`: connected there, naming no organisation, so the app
+/// works in the one the person signed in to. They pick it in the browser as they sign in (on
+/// OpenBot Cloud, at OpenBot by CopilotKit's sign-in), and the token keeps it; an organisation
+/// picked in the app before, at this address or another, would put them somewhere else.
+pub fn signed_in_at(address: &str) -> Choice {
     Choice {
         mode: Mode::Connected,
         address: Some(address.to_owned()),
-        organization_id: earlier
-            .organization_id
-            .clone()
-            .filter(|_| earlier.address.as_deref() == Some(address)),
+        organization_id: None,
+        window: None,
+    }
+}
+
+/// The choice once the window signed in at `origin` for the OpenBot at `address`
+/// (`connected::window`): connected there, with the window's own sign-in.
+pub fn window_signed_in_at(address: &str, origin: &str) -> Choice {
+    Choice {
+        window: Some(origin.to_owned()),
+        ..signed_in_at(address)
+    }
+}
+
+impl Choice {
+    /// The window's origin, when the choice is to be connected and the window signed in there.
+    pub fn window_origin(&self) -> Option<&str> {
+        self.connected_to().and(self.window.as_deref())
     }
 }
 
@@ -116,6 +136,7 @@ mod tests {
             mode: Mode::Connected,
             address: Some("https://openbot.example.com".into()),
             organization_id: None,
+            window: None,
         };
         write(&dir, &connected).unwrap();
         assert_eq!(read(&dir), connected);
@@ -157,6 +178,7 @@ mod tests {
             mode: Mode::Connected,
             address: Some("https://openbot.example.com".into()),
             organization_id: Some("org_9fK2-a".into()),
+            window: None,
         };
         write(&dir, &chosen).unwrap();
         assert_eq!(read(&dir), chosen);
@@ -178,6 +200,44 @@ mod tests {
             read(&dir).connected_to(),
             Some("https://openbot.example.com")
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The window's own sign-in is kept as the origin it signed in at, beside the address; a sign-in
+    /// of this app's own names none, and its file is as it always was.
+    #[test]
+    fn a_window_sign_in_is_kept_as_its_origin_and_an_older_file_reads_as_before() {
+        let dir = temp_root("connection-choice-window");
+        let chosen =
+            window_signed_in_at("https://api.openbot.example", "https://my.openbot.example");
+        write(&dir, &chosen).unwrap();
+        assert_eq!(read(&dir), chosen);
+        assert_eq!(
+            read(&dir).window_origin(),
+            Some("https://my.openbot.example")
+        );
+        let file: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join(FILE)).unwrap()).unwrap();
+        assert_eq!(
+            file,
+            serde_json::json!({
+                "mode": "connected",
+                "address": "https://api.openbot.example",
+                "window": "https://my.openbot.example",
+            })
+        );
+        // Back on this computer, no window is shown.
+        let local = Choice {
+            mode: Mode::Local,
+            ..chosen
+        };
+        assert_eq!(local.window_origin(), None);
+        // A sign-in of this app's own: no window, and the file names none.
+        write(&dir, &signed_in_at("https://api.openbot.example")).unwrap();
+        assert_eq!(read(&dir).window_origin(), None);
+        let file: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join(FILE)).unwrap()).unwrap();
+        assert!(file.get("window").is_none());
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -50,6 +50,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -94,6 +96,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/ConnectionNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -173,6 +177,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -230,6 +236,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -287,6 +295,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -310,7 +320,11 @@ paths:
         OpenBot forgets the connection. Other apps that share the same sign-in
         at the app end with it, as getConnectionDisconnectPreview names them.
         Safe to repeat. revocationRequested is false where the app had nothing
-        to end. Only the person themselves may disconnect their apps.
+        to end. For an app OpenBot signs the person in to itself, OpenBot
+        forgets the sign-in even where the app can't be asked to end it (it
+        offers no way to, or doesn't answer). revocationRequested is then
+        false, and the access is ended in the app's own settings. Only the
+        person themselves may disconnect their apps.
       security:
         - webSession: []
         - appOAuth: [connections:write]
@@ -342,6 +356,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -394,6 +410,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -450,6 +468,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -515,6 +535,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -572,6 +594,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -615,6 +639,8 @@ paths:
           $ref: '#/components/responses/ConnectedAccountNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -667,6 +693,8 @@ paths:
           $ref: '#/components/responses/ConnectedAccountNotFound'
         '409':
           $ref: '#/components/responses/ConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -718,6 +746,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/SharedConnectionNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -784,6 +814,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/SharedConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -837,6 +869,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/SharedConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -890,6 +924,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/SharedConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -943,6 +979,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/SharedConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -994,6 +1032,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/SharedConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1056,6 +1096,8 @@ paths:
           $ref: './common.yaml#/components/responses/AppNotFound'
         '409':
           $ref: '#/components/responses/SharedConnectionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -1334,7 +1376,8 @@ components:
           description: >-
             Whether the app was asked to end the access. False where the app
             had nothing to end, such as a connection already gone or a key the
-            app never kept a sign-in for.
+            app never kept a sign-in for, and where the app couldn't be asked:
+            it offers no way to end a sign-in, or didn't answer.
     DisconnectPreview:
       type: object
       required: [alsoEnds, uncheckedCount]

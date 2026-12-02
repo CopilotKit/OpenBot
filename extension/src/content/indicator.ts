@@ -12,9 +12,11 @@
  * from the first spot that covers nothing of the kind: right of the middle, left of it, then the middle of the bottom
  * edge (`MARK_SPOTS`). OpenBot's own pages show why one fixed spot is not enough: the bar that offers help self-hosting
  * it has its link and its close button in the middle of the top edge on a laptop's screen. The page is looked at again
- * when its size changes and every couple of seconds, since an app draws its banners and launchers late, but the mark
- * never moves while the person points at it or it has the keyboard, and never for nothing: it stays where it is while
- * it covers nothing there, or while no spot covers less.
+ * in the next frame when its size changes, and when its DOM changes, since an app draws its banners and launchers late:
+ * at most once every couple of seconds for those, as a busy page changes its DOM all the time. Each look is about 150 hit
+ * tests, so a page that changes nothing is never looked at again, and a hidden one only once it is shown. The mark never
+ * moves while the person points at it or it has the keyboard, and never for nothing: it stays where it is while it
+ * covers nothing there, or while no spot covers less.
  *
  * Drawn like the notice: OpenBot's colours, from its scheme (notice.ts), marked `data-copilotkit-ignore` so
  * a click on it is never one of the person's steps, and acting only on trusted events, so a page script cannot press its
@@ -28,8 +30,8 @@
  *   outrank, when important, every important rule of the page's and every inline style on the host (CSS Cascade 5,
  *   "context": https://www.w3.org/TR/css-cascade-5/#cascade-context; measured in Chromium against a page rule and an
  *   inline style, both `display: none !important`). Where it hangs is set on the mark inside, which the page cannot reach.
- * - Removed, or the document replaced, it is put back at once (a `MutationObserver` on the document), and the look it
- *   takes every couple of seconds puts it back too. It is kept the last child of the root element, so nothing the page
+ * - Removed, or the document replaced, it is put back at once (a `MutationObserver` on the document), and each look it
+ *   takes puts it back too. It is kept the last child of the root element, so nothing the page
  *   adds there later is drawn over it at the same z-index, and `hidden` or `inert` set on it is taken off again. Kept last
  *   at most a few times a second, so another script that also wants to be last cannot make the two trade places forever.
  * A page can still put something of the browser's own top layer (a modal dialog) over it, as it can over anything.
@@ -63,8 +65,8 @@ export type Box = { left: number; top: number; width: number; height: number };
 
 /** How far the mark keeps from the page's sides. */
 const SIDE_GAP = 16;
-/** How often the page is looked at again for what the mark covers. */
-const LOOK_MS = 2_000;
+/** How often, at most, a change to the page's DOM has the page looked at again for what the mark covers. */
+export const LOOK_MS = 2_000;
 
 /** The box the mark takes at `spot`, `size` its own, on a page `page` wide and high, kept inside the page's sides. */
 export function spotBox(
@@ -165,6 +167,12 @@ type Timers = {
   clear(handle: unknown): void;
 };
 
+/** The browser's frames: a look runs in the next one, which a hidden page does not get. */
+type Frames = {
+  request(fn: () => void): unknown;
+  cancel(handle: unknown): void;
+};
+
 /** How many times the mark moves itself back to the end of the root element in one look (`LOOK_MS`), at most. */
 const MOVES_PER_LOOK = 10;
 
@@ -207,7 +215,7 @@ const STYLE = `
   background: var(--card);
   color: var(--card-foreground);
   box-shadow: 0 4px 12px oklch(0 0 0 / 12%), 0 1px 3px oklch(0 0 0 / 8%);
-  font-family: "Inter Variable", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: "Figtree Variable", Figtree, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 13px;
   line-height: 1;
   white-space: nowrap;
@@ -291,6 +299,8 @@ export function showIndicator(options: {
   /** What the page shows at a point, under the mark: the browser's own hit test unless a test gives one. */
   under?: (x: number, y: number) => Element | null;
   timers?: Timers;
+  frames?: Frames;
+  now?: () => number;
 }): {
   host: HTMLElement;
   /** Inside the mark, for this content script and its tests alone: the page sees no shadow root. */
@@ -443,16 +453,26 @@ export function showIndicator(options: {
             ) ?? null)
         : null);
   const timers: Timers = options.timers ?? {
-    set: (fn, ms) => setInterval(fn, ms),
-    clear: (handle) => clearInterval(handle as ReturnType<typeof setInterval>),
+    set: (fn, ms) => setTimeout(fn, ms),
+    clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
   };
+  const frames: Frames = options.frames ?? {
+    request: (fn) => requestAnimationFrame(fn),
+    cancel: (handle) => cancelAnimationFrame(handle as number),
+  };
+  const now = options.now ?? (() => performance.now());
   let spot: MarkSpot | undefined;
   let held = 0;
+  let lookedAt = Number.NEGATIVE_INFINITY;
   const place = () => {
     moves = 0;
+    lookedAt = now();
     keep();
     // A replaced root element is a new one to watch.
-    if (host.parentNode !== null) observe();
+    if (host.parentNode !== null) {
+      observe();
+      watchPage();
+    }
     if (held > 0) return;
     const rect = mark.getBoundingClientRect();
     const size = { width: rect.width, height: rect.height };
@@ -470,20 +490,82 @@ export function showIndicator(options: {
     mark.style.top = `${box.top}px`;
     mark.dataset.edge = spot.edge;
   };
+  /*
+   * When it looks again. `lookNow` in the next frame (the page's size or the mark's words changed, the person moved away
+   * from it, the page was shown again): one look however many asked during the frame. `lookSoon` for a change to the
+   * page's DOM: the next frame too, but no sooner than LOOK_MS after the last look. A hidden page gets no frames, and a
+   * look that comes while it is hidden waits until it is shown.
+   */
+  let frame: unknown = null;
+  let later: unknown = null;
+  const hidden = () => document.visibilityState === "hidden";
+  const lookNow = () => {
+    if (removed || frame !== null) return;
+    if (later !== null) timers.clear(later);
+    later = null;
+    frame = frames.request(() => {
+      frame = null;
+      if (removed) return;
+      if (hidden()) {
+        stale = true;
+        return;
+      }
+      place();
+    });
+  };
+  let stale = false;
+  const lookSoon = () => {
+    if (removed || frame !== null || later !== null) return;
+    if (hidden()) {
+      stale = true;
+      return;
+    }
+    const wait = lookedAt + LOOK_MS - now();
+    if (wait <= 0) {
+      lookNow();
+      return;
+    }
+    later = timers.set(() => {
+      later = null;
+      lookNow();
+    }, wait);
+  };
+  const shown = () => {
+    if (hidden() || !stale) return;
+    stale = false;
+    lookNow();
+  };
+  // What the page draws: elements added or taken away, and those shown, hidden or restyled. The mark's own inside is
+  // in its closed shadow root, which this does not see.
+  const pageChanges = new MutationObserver(lookSoon);
+  const watchPage = () => {
+    pageChanges.disconnect();
+    if (!document.documentElement) return;
+    pageChanges.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class", "style", "hidden", "open"],
+    });
+  };
+  watchPage();
+
   // Never away from under the person's pointer, nor while the button has the keyboard.
   const hold = () => {
     held += 1;
   };
   const release = () => {
     held = Math.max(0, held - 1);
+    // Whatever the page did meanwhile, the mark may move now.
+    if (held === 0) lookNow();
   };
   host.addEventListener("pointerenter", hold);
   host.addEventListener("pointerleave", release);
   root.addEventListener("focusin", hold);
   root.addEventListener("focusout", release);
   place();
-  const looking = timers.set(place, LOOK_MS);
-  window.addEventListener("resize", place);
+  window.addEventListener("resize", lookNow);
+  document.addEventListener("visibilitychange", shown);
 
   return {
     host,
@@ -491,13 +573,18 @@ export function showIndicator(options: {
     update: (view) => {
       update(view);
       // Its words changed, and with them its width.
-      place();
+      lookNow();
     },
     remove: () => {
       removed = true;
       watch.disconnect();
-      timers.clear(looking);
-      window.removeEventListener("resize", place);
+      pageChanges.disconnect();
+      if (frame !== null) frames.cancel(frame);
+      if (later !== null) timers.clear(later);
+      frame = null;
+      later = null;
+      window.removeEventListener("resize", lookNow);
+      document.removeEventListener("visibilitychange", shown);
       host.remove();
     },
   };

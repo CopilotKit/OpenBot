@@ -1,13 +1,12 @@
 import type { LearningPersonalReview } from "@openbot/shared/learning";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Fragment, type ReactNode, useState } from "react";
 import {
   IconCheck,
   IconChevronRight,
   IconShare,
   IconSparkles,
-  IconUserCheck,
-} from "@tabler/icons-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Fragment, type ReactNode, useState } from "react";
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -15,7 +14,6 @@ import {
 } from "@/components/layout/page-shell";
 import { LearnedSkillDialog } from "@/components/learning/learned-skill-dialog";
 import { ProposalDialog } from "@/components/learning/proposal-dialog";
-import { skillTitle } from "@/lib/learning/display";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -30,10 +28,10 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { skillTitle } from "@/lib/learning/display";
 import {
   decideSharingMutationOptions,
   reviewPersonProposalMutationOptions,
@@ -46,8 +44,8 @@ import {
   personProposalQueryOptions,
   sharingRequestsQueryOptions,
 } from "@/lib/learning/queries";
-import { queryClient } from "@/query-client";
 import { failureSaid } from "@/lib/load-failure";
+import { queryClient } from "@/query-client";
 
 const CHOICES: {
   value: LearningPersonalReview;
@@ -98,9 +96,6 @@ export function WhoApprovesSection() {
           render={<button onClick={() => setOpen(true)} type="button" />}
           size="sm"
         >
-          <ItemMedia variant="icon">
-            <IconUserCheck />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>{LABEL}</ItemTitle>
             <ItemDescription>
@@ -280,9 +275,6 @@ export function PeopleProposalsSection() {
                     }
                     size="sm"
                   >
-                    <ItemMedia variant="icon">
-                      <IconSparkles />
-                    </ItemMedia>
                     <ItemContent>
                       <ItemTitle>
                         {skillTitle(proposal.title, proposal.description)}
@@ -399,9 +391,6 @@ export function SharingRequestsSection() {
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconShare />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{skillTitle(request.skillName)}</ItemTitle>
                   <ItemDescription>{request.name}</ItemDescription>

@@ -323,6 +323,34 @@ export const getRevokeBotCallbackTokenResponseMock = (): BotResponse => ({
   },
 });
 
+export const getRemoveBotKeyResponseMock = (): BotResponse => ({
+  bot: {
+    id: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+    name: "Expense Review",
+    title: "Finance Operations",
+    roleDescription:
+      "Review receipts, categorize expenses, and prepare reimbursement reports.",
+    avatarSeed: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+    visibility: "private",
+    hidden: false,
+    pinned: false,
+    systemOwned: false,
+    endpoint: null,
+    hasAuth: false,
+    hasCallbackToken: false,
+    isolated: false,
+    framework: "OpenBot",
+    canManage: true,
+    mine: true,
+    assignedToMe: false,
+    builtIn: false,
+    runsOnOpenBotModel: true,
+    keyFromOpenBot: false,
+    isolationActive: false,
+    isolationOffReason: null,
+  },
+});
+
 export const getGetBotHandoffResponseMock = (): BotHandoff => ({
   enabled: true,
   canGrant: false,
@@ -821,6 +849,36 @@ export const getRevokeBotCallbackTokenMockHandler = (
   );
 };
 
+export const getRemoveBotKeyMockHandler = (
+  overrideResponse?:
+    | BotResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; botId: string }>
+        >[0],
+      ) => Promise<BotResponse> | BotResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/bots/:botId/remove-key",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; botId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getRemoveBotKeyResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getReportBotDeclineMockHandler = (
   overrideResponse?:
     | void
@@ -1119,6 +1177,7 @@ export const getBotsMock = () => [
   getUnpinBotMockHandler(),
   getIssueBotCallbackTokenMockHandler(),
   getRevokeBotCallbackTokenMockHandler(),
+  getRemoveBotKeyMockHandler(),
   getReportBotDeclineMockHandler(),
   getGetBotHandoffMockHandler(),
   getGetBotLifecycleMockHandler(),

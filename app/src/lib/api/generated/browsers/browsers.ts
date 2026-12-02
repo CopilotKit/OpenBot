@@ -49,6 +49,7 @@ import type {
   PersonBrowserOpened,
   RecordInBotBrowserHeaders,
   RecordInPersonBrowserHeaders,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -114,6 +115,7 @@ export const getGetBotBrowserQueryOptions = <
     | UnauthenticatedResponse
     | BrowserForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserNotAnsweringResponse
     | UnexpectedErrorResponse,
@@ -160,6 +162,7 @@ export type GetBotBrowserQueryError =
   | UnauthenticatedResponse
   | BrowserForbiddenResponse
   | BotNotFoundResponse
+  | TooManyRequestsResponse
   | BrowserUnfinishedResponse
   | BrowserNotAnsweringResponse
   | UnexpectedErrorResponse;
@@ -171,6 +174,7 @@ export function useGetBotBrowser<
     | UnauthenticatedResponse
     | BrowserForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserNotAnsweringResponse
     | UnexpectedErrorResponse,
@@ -202,6 +206,7 @@ export function useGetBotBrowser<
     | UnauthenticatedResponse
     | BrowserForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserNotAnsweringResponse
     | UnexpectedErrorResponse,
@@ -233,6 +238,7 @@ export function useGetBotBrowser<
     | UnauthenticatedResponse
     | BrowserForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserNotAnsweringResponse
     | UnexpectedErrorResponse,
@@ -260,6 +266,7 @@ export function useGetBotBrowser<
     | UnauthenticatedResponse
     | BrowserForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserNotAnsweringResponse
     | UnexpectedErrorResponse,
@@ -356,6 +363,7 @@ export const getChangeBotBrowserTabsMutationOptions = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -415,6 +423,7 @@ export type ChangeBotBrowserTabsMutationError =
   | BrowserConflictResponse
   | PayloadTooLargeResponse
   | BrowserRequestNotJsonResponse
+  | TooManyRequestsResponse
   | BrowserUnfinishedResponse
   | BrowserUnreachableResponse
   | BrowserUnavailableResponse
@@ -439,6 +448,7 @@ export const useChangeBotBrowserTabs = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -533,6 +543,7 @@ export const getNavigateBotBrowserMutationOptions = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -592,6 +603,7 @@ export type NavigateBotBrowserMutationError =
   | BrowserConflictResponse
   | PayloadTooLargeResponse
   | BrowserRequestNotJsonResponse
+  | TooManyRequestsResponse
   | BrowserUnfinishedResponse
   | BrowserUnreachableResponse
   | BrowserUnavailableResponse
@@ -616,6 +628,7 @@ export const useNavigateBotBrowser = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -890,6 +903,7 @@ export const getNarrateInBotBrowserMutationOptions = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -949,6 +963,7 @@ export type NarrateInBotBrowserMutationError =
   | BrowserConflictResponse
   | PayloadTooLargeResponse
   | BrowserRequestNotJsonResponse
+  | TooManyRequestsResponse
   | BrowserUnfinishedResponse
   | BrowserUnreachableResponse
   | BrowserUnavailableResponse
@@ -973,6 +988,7 @@ export const useNarrateInBotBrowser = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -1055,6 +1071,7 @@ export const getClearBotBrowserMutationOptions = <
     | BrowserForbiddenResponse
     | BotNotFoundResponse
     | BrowserConflictResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -1106,6 +1123,7 @@ export type ClearBotBrowserMutationError =
   | BrowserForbiddenResponse
   | BotNotFoundResponse
   | BrowserConflictResponse
+  | TooManyRequestsResponse
   | BrowserUnfinishedResponse
   | BrowserUnreachableResponse
   | BrowserUnavailableResponse
@@ -1127,6 +1145,7 @@ export const useClearBotBrowser = <
     | BrowserForbiddenResponse
     | BotNotFoundResponse
     | BrowserConflictResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -1193,6 +1212,7 @@ export const getGetPersonBrowserQueryOptions = <
     | UnauthenticatedResponse
     | BrowserForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | UnexpectedErrorResponse,
 >(
@@ -1244,6 +1264,7 @@ export type GetPersonBrowserQueryError =
   | UnauthenticatedResponse
   | BrowserForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | BrowserUnfinishedResponse
   | UnexpectedErrorResponse;
 
@@ -1254,6 +1275,7 @@ export function useGetPersonBrowser<
     | UnauthenticatedResponse
     | BrowserForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | UnexpectedErrorResponse,
 >(
@@ -1288,6 +1310,7 @@ export function useGetPersonBrowser<
     | UnauthenticatedResponse
     | BrowserForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | UnexpectedErrorResponse,
 >(
@@ -1322,6 +1345,7 @@ export function useGetPersonBrowser<
     | UnauthenticatedResponse
     | BrowserForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | UnexpectedErrorResponse,
 >(
@@ -1352,6 +1376,7 @@ export function useGetPersonBrowser<
     | UnauthenticatedResponse
     | BrowserForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | UnexpectedErrorResponse,
 >(
@@ -1609,6 +1634,7 @@ export const getChangePersonBrowserTabsMutationOptions = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -1668,6 +1694,7 @@ export type ChangePersonBrowserTabsMutationError =
   | BrowserConflictResponse
   | PayloadTooLargeResponse
   | BrowserRequestNotJsonResponse
+  | TooManyRequestsResponse
   | BrowserUnfinishedResponse
   | BrowserUnreachableResponse
   | BrowserUnavailableResponse
@@ -1692,6 +1719,7 @@ export const useChangePersonBrowserTabs = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -1786,6 +1814,7 @@ export const getNavigatePersonBrowserMutationOptions = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -1845,6 +1874,7 @@ export type NavigatePersonBrowserMutationError =
   | BrowserConflictResponse
   | PayloadTooLargeResponse
   | BrowserRequestNotJsonResponse
+  | TooManyRequestsResponse
   | BrowserUnfinishedResponse
   | BrowserUnreachableResponse
   | BrowserUnavailableResponse
@@ -1869,6 +1899,7 @@ export const useNavigatePersonBrowser = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -2143,6 +2174,7 @@ export const getNarrateInPersonBrowserMutationOptions = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -2202,6 +2234,7 @@ export type NarrateInPersonBrowserMutationError =
   | BrowserConflictResponse
   | PayloadTooLargeResponse
   | BrowserRequestNotJsonResponse
+  | TooManyRequestsResponse
   | BrowserUnfinishedResponse
   | BrowserUnreachableResponse
   | BrowserUnavailableResponse
@@ -2226,6 +2259,7 @@ export const useNarrateInPersonBrowser = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse

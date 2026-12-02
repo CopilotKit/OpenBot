@@ -3177,7 +3177,7 @@ dependencies = [
 
 [[package]]
 name = "openbot-desktop"
-version = "1.2.1"
+version = "1.2.8"
 dependencies = [
  "base64 0.22.1",
  "block2",
@@ -3200,6 +3200,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-speech",
  "oci-client",
+ "psl",
  "rand 0.9.5",
  "regex",
  "reqwest 0.12.28",
@@ -3226,8 +3227,10 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "uuid",
+ "webview2-com",
  "windows 0.62.2",
  "windows-registry",
+ "zeroize",
  "zip 2.4.2",
 ]
 
@@ -3569,6 +3572,21 @@ checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
 ]
+
+[[package]]
+name = "psl"
+version = "2.1.262"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "89f289b4224facea23965f0a12e265f3f18b2019f2e042cd18a79b42df282485"
+dependencies = [
+ "psl-types",
+]
+
+[[package]]
+name = "psl-types"
+version = "2.0.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33cb294fe86a74cbcf50d4445b37da762029549ebeea341421c7c70370f86cac"
 
 [[package]]
 name = "pxfm"
@@ -6790,6 +6808,9 @@ name = "zeroize"
 version = "1.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e13c156562582aa81c60cb29407084cdb54c4164760106ab78e6c5b0858cf64e"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "zerotrie"

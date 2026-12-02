@@ -25,6 +25,24 @@ type Workflow = { name?: string; jobs: Record<string, Job> };
 const read = (file: string) =>
   Bun.YAML.parse(readFileSync(join(WORKFLOWS, file), "utf8")) as Workflow;
 
+/** A pull request from a fork, the condition ci.yml picks a fork's standard runner by. */
+const FORK =
+  "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository";
+
+/**
+ * A job's time limit on the runs CI watches. A limit chosen by where the pull request comes from
+ * (`${{ FORK && <fork's> || <ours> }}`) is held to ours: CI watch leaves runs from forks alone.
+ * Any other expression is no number, and fails.
+ */
+function limitOf(timeout: Job["timeout-minutes"]): number {
+  if (typeof timeout === "number") return timeout;
+  if (timeout !== undefined && /^\d+$/.test(timeout)) return Number(timeout);
+  const ours = new RegExp(
+    `^\\$\\{\\{ ${FORK.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} && \\d+ \\|\\| (\\d+) \\}\\}$`,
+  ).exec(timeout ?? "")?.[1];
+  return Number(ours ?? Number.NaN);
+}
+
 const files = readdirSync(WORKFLOWS).filter((file) => /\.ya?ml$/.test(file));
 const budgets = JSON.parse(
   readFileSync(join(ROOT, ".github/ci-budgets.json"), "utf8"),
@@ -84,7 +102,7 @@ describe("every job CI watches has a budget under its time limit", () => {
       const problems: string[] = [];
       for (const [id, job] of Object.entries(read(file as string).jobs)) {
         if (job["runs-on"] === undefined) continue;
-        const limit = Number(job["timeout-minutes"]);
+        const limit = limitOf(job["timeout-minutes"]);
         for (const name of names(id, job)) {
           const allowed = budget?.jobs[name];
           if (allowed === undefined) problems.push(`${name}: no budget`);

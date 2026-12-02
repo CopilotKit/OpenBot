@@ -554,7 +554,12 @@ pub struct CloudAccount {
 pub struct Limits {
     pub export: Duration,
     pub import: Duration,
+    /// How often the export here is asked about.
     pub poll: Duration,
+    /// The import on Cloud is asked about first after about this long, then less and less often
+    /// up to `import_poll_cap`: an import can take the whole hour, against production.
+    pub import_poll: Duration,
+    pub import_poll_cap: Duration,
     /// Tries for one part: a drop or a damaged part is fetched and sent again.
     pub part_tries: u32,
 }
@@ -565,6 +570,8 @@ impl Default for Limits {
             export: Duration::from_secs(60 * 60),
             import: Duration::from_secs(60 * 60),
             poll: Duration::from_secs(1),
+            import_poll: Duration::from_secs(2),
+            import_poll_cap: Duration::from_secs(30),
             part_tries: 4,
         }
     }
@@ -832,13 +839,40 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// The clock a wait reads and sleeps on: the real one, or a test's.
+pub(crate) trait Clock {
+    fn now(&self) -> Instant;
+    fn sleep(&mut self, wait: Duration);
+}
+
+struct RealClock;
+
+impl Clock for RealClock {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+    fn sleep(&mut self, wait: Duration) {
+        std::thread::sleep(wait);
+    }
+}
+
 /// The import, once Cloud has imported it: its `carried` names the apps connected there.
 fn wait_for_import(cloud: &mut dyn Cloud, id: &str, limits: Limits) -> Result<Import, Failure> {
+    wait_for_import_on(cloud, id, limits, &mut RealClock)
+}
+
+fn wait_for_import_on(
+    cloud: &mut dyn Cloud,
+    id: &str,
+    limits: Limits,
+    clock: &mut dyn Clock,
+) -> Result<Import, Failure> {
     let failed = |detail: String| Failure::Failed {
         stage: Stage::Import,
         detail,
     };
-    let deadline = Instant::now() + limits.import;
+    let deadline = clock.now() + limits.import;
+    let mut backoff = crate::backoff::Backoff::new(limits.import_poll, limits.import_poll_cap);
     // Applying a failed import goes on from where it stopped: once more, then it is a failure.
     let mut applies = 0;
     let mut import = cloud.apply(id).map_err(failed)?;
@@ -862,13 +896,13 @@ fn wait_for_import(cloud: &mut dyn Cloud, id: &str, limits: Limits) -> Result<Im
             }
             _ => {}
         }
-        if Instant::now() >= deadline {
+        if clock.now() >= deadline {
             return Err(failed(format!(
                 "the import hadn't finished after {:?}",
                 limits.import
             )));
         }
-        std::thread::sleep(limits.poll);
+        clock.sleep(backoff.next_wait());
         import = cloud.import(id).map_err(failed)?;
     }
 }
@@ -879,9 +913,102 @@ fn wait_for_import(cloud: &mut dyn Cloud, id: &str, limits: Limits) -> Result<Im
 /// How a request proves it is the person's.
 pub trait Credentials: Send + Sync {
     /// The header to send, by name.
-    fn header(&self) -> Result<(&'static str, String), String>;
+    fn header(&self) -> Result<(&'static str, String), CredentialFailure>;
     /// After a 401 for `used`: a fresh value to send once more, or Err when there is none.
-    fn after_refused(&self, used: &str) -> Result<(&'static str, String), String>;
+    fn after_refused(&self, used: &str) -> Result<(&'static str, String), CredentialFailure>;
+
+    /**
+    `header`, by `until` when there is one: credentials that may wait (a token refresh) stop
+    waiting then, as `Unreachable`. The default waits as `header` does, which is right only for
+    credentials that never wait (`SignedIn` overrides it).
+    */
+    fn header_by(
+        &self,
+        until: Option<Instant>,
+    ) -> Result<(&'static str, String), CredentialFailure> {
+        let _ = until;
+        self.header()
+    }
+
+    /// `after_refused`, by `until` when there is one, as `header_by`.
+    fn after_refused_by(
+        &self,
+        used: &str,
+        until: Option<Instant>,
+    ) -> Result<(&'static str, String), CredentialFailure> {
+        let _ = until;
+        self.after_refused(used)
+    }
+
+    /// The `Origin` every request carries, for credentials a page holds (the OpenBot window's
+    /// session cookie, `connected::window::WindowCredentials`). None for a token.
+    fn origin(&self) -> Option<String> {
+        None
+    }
+}
+
+/// The person's sign-in to an OpenBot (`connected::sign_in::Session`), sent as a Bearer token. A
+/// deadline ends a refresh, and the wait for another one, by then.
+pub struct SignedIn(pub std::sync::Arc<crate::connected::sign_in::Session>);
+
+impl Credentials for SignedIn {
+    fn header(&self) -> Result<(&'static str, String), CredentialFailure> {
+        self.header_by(None)
+    }
+
+    fn after_refused(&self, used: &str) -> Result<(&'static str, String), CredentialFailure> {
+        self.after_refused_by(used, None)
+    }
+
+    fn header_by(
+        &self,
+        until: Option<Instant>,
+    ) -> Result<(&'static str, String), CredentialFailure> {
+        let token = self
+            .0
+            .access_by(until)
+            .map_err(CredentialFailure::of_sign_in)?;
+        Ok(("Authorization", format!("Bearer {token}")))
+    }
+
+    fn after_refused_by(
+        &self,
+        used: &str,
+        until: Option<Instant>,
+    ) -> Result<(&'static str, String), CredentialFailure> {
+        let used = used.strip_prefix("Bearer ").unwrap_or(used);
+        let token = self
+            .0
+            .after_refused_by(used, until)
+            .map_err(CredentialFailure::of_sign_in)?;
+        Ok(("Authorization", format!("Bearer {token}")))
+    }
+}
+
+/// Why credentials have no header to send. The reason is for the log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CredentialFailure {
+    /// There is none: never signed in, signed out, or a sign-in the server ended. Not signed in.
+    NoCredential(String),
+    /// There may be one, but it couldn't be fetched now (a token refresh that got no answer). The
+    /// request was never sent, so trying again is safe.
+    Unreachable(String),
+}
+
+impl CredentialFailure {
+    /// What a sign-in's failure to give a token means here (`connected::sign_in::Session`): a
+    /// refresh that got no answer, or that the server couldn't answer, is `Unreachable`; a sign-in
+    /// that has ended is `NoCredential`. The reason is the problem's detail, for the log.
+    pub fn of_sign_in(problem: crate::problem::Problem) -> Self {
+        let reason = problem
+            .detail
+            .clone()
+            .unwrap_or_else(|| problem.said.clone());
+        match crate::connected::kind_of(&problem) {
+            Some(crate::connected::Kind::Unreachable) => CredentialFailure::Unreachable(reason),
+            _ => CredentialFailure::NoCredential(reason),
+        }
+    }
 }
 
 /// An OpenBot's API, in one organization.
@@ -892,6 +1019,49 @@ pub struct Api {
     organization_name: Option<String>,
     credentials: Box<dyn Credentials>,
     client: reqwest::blocking::Client,
+}
+
+/// Why a request has no whole answer. Each reason is for the log.
+enum Unanswered {
+    /// Its credentials had nothing to send, at first or after a 401. Nothing was sent then.
+    NoCredential(String),
+    /// It was never sent: no connection, credentials that couldn't be fetched, or no time left.
+    Unsent(String),
+    /// It was sent, or may have been, but its answer was lost: a send that failed after
+    /// connecting (a timeout included), or a body that could not be read. The server may have
+    /// acted on it.
+    SentUnknown(String),
+}
+
+impl Unanswered {
+    fn reason(self) -> String {
+        match self {
+            Unanswered::NoCredential(reason)
+            | Unanswered::Unsent(reason)
+            | Unanswered::SentUnknown(reason) => reason,
+        }
+    }
+}
+
+impl From<CredentialFailure> for Unanswered {
+    fn from(failure: CredentialFailure) -> Self {
+        match failure {
+            CredentialFailure::NoCredential(reason) => Unanswered::NoCredential(reason),
+            CredentialFailure::Unreachable(reason) => Unanswered::Unsent(reason),
+        }
+    }
+}
+
+/// Why `json_or_problem` has no `T`.
+#[derive(Debug)]
+pub(crate) enum CallFailed {
+    /// The server refused it, or the credentials had nothing to send (a 401).
+    Problem(Problem),
+    /// It was never sent, so trying again is safe. The reason is for the log.
+    Unsent(String),
+    /// It was sent, or may have been, and no answer could be read: the server may have acted on
+    /// it. The reason is for the log.
+    SentUnknown(String),
 }
 
 /// A request's answer: its status and its body, read whole.
@@ -954,12 +1124,44 @@ impl Api {
         credentials: Box<dyn Credentials>,
         choose: impl FnOnce(&[Organization]) -> Result<String, Failure>,
     ) -> Result<Api, Failure> {
+        Api::open_by(base, credentials, None, choose)
+    }
+
+    /**
+    `open`, for a caller that holds something until it returns (a 1Password fill holds its gate
+    and the page's promise): listing the caller's organizations ends `budget` from now, the
+    credentials' own refresh, connecting, sending, reading and any 429 wait included (see
+    `answer`). `open` keeps the client's own 10-minute timeout and its 429 waits.
+    */
+    pub fn open_within(
+        base: &str,
+        credentials: Box<dyn Credentials>,
+        pick: fn(&[Organization]) -> Option<String>,
+        budget: Duration,
+    ) -> Result<Api, String> {
+        let deadline = Instant::now() + budget;
+        Api::open_by(base, credentials, Some(deadline), |list| {
+            pick(list).ok_or_else(|| Failure::Failed {
+                stage: Stage::SignIn,
+                detail: "the caller belongs to no organization there".to_owned(),
+            })
+        })
+        .map_err(|failure| failure.detail().to_owned())
+    }
+
+    /// `open_in`, with the organization listing ended by `deadline` when there is one.
+    fn open_by(
+        base: &str,
+        credentials: Box<dyn Credentials>,
+        deadline: Option<Instant>,
+        choose: impl FnOnce(&[Organization]) -> Result<String, Failure>,
+    ) -> Result<Api, Failure> {
         let failed = |detail: String| Failure::Failed {
             stage: Stage::SignIn,
             detail,
         };
         let mut api = Api::at(base, credentials, "").map_err(failed)?;
-        let organizations = api.organizations().map_err(failed)?;
+        let organizations = api.organizations_by(deadline).map_err(failed)?;
         api.organization = choose(&organizations)?;
         api.organization_name = organizations
             .iter()
@@ -976,11 +1178,17 @@ impl Api {
 
     /// The caller's own organizations (`listMyOrganizations`), as the API lists them.
     pub fn organizations(&self) -> Result<Vec<Organization>, String> {
-        let page: OrganizationPage = self.json(
-            reqwest::Method::GET,
-            "/api/v2/people/me/organizations",
-            None,
-        )?;
+        self.organizations_by(None)
+    }
+
+    /// `organizations`, every attempt ended by `deadline` when there is one (see `answer`).
+    fn organizations_by(&self, deadline: Option<Instant>) -> Result<Vec<Organization>, String> {
+        let method = reqwest::Method::GET;
+        let path = "/api/v2/people/me/organizations";
+        let answered = self
+            .answer(method.clone(), path, deadline, &|request| request)
+            .map_err(Unanswered::reason)?;
+        let page: OrganizationPage = parse(&method, path, answered)?;
         Ok(page.organizations)
     }
 
@@ -1013,7 +1221,7 @@ impl Api {
         })
     }
 
-    fn in_organization(&self, path: &str) -> String {
+    pub(crate) fn in_organization(&self, path: &str) -> String {
         format!("/api/v2/organizations/{}{path}", self.organization)
     }
 
@@ -1034,19 +1242,57 @@ impl Api {
         path: &str,
         build: &dyn Fn(reqwest::blocking::RequestBuilder) -> reqwest::blocking::RequestBuilder,
     ) -> Result<Answered, String> {
+        self.answer(method, path, None, build)
+            .map_err(Unanswered::reason)
+    }
+
+    /**
+    `send`, telling apart credentials with nothing to send, a request that was never sent, and one
+    that was sent but whose answer was lost.
+
+    With a `deadline`, the credentials (`Credentials::header_by`, and `after_refused_by` after a
+    401) and every attempt (connecting, sending and reading the answer) end by it, and a 429 is
+    waited out only when its wait ends before it. Credentials out of time are `Unsent`: nothing was
+    sent with them. Without one, the client's own 10-minute timeout holds, and a 429 is waited out
+    up to five times, 60 seconds at most each.
+    */
+    fn answer(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        deadline: Option<Instant>,
+        build: &dyn Fn(reqwest::blocking::RequestBuilder) -> reqwest::blocking::RequestBuilder,
+    ) -> Result<Answered, Unanswered> {
         let url = format!("{}{path}", self.base);
-        let mut header = self.credentials.header()?;
+        let mut header = self.credentials.header_by(deadline)?;
         let mut refused_once = false;
         let mut throttled = 0;
         loop {
-            let request = build(
-                self.client
-                    .request(method.clone(), &url)
-                    .header(header.0, &header.1),
-            );
-            let response = request
-                .send()
-                .map_err(|error| format!("{method} {path}: {error}"))?;
+            let mut request = self
+                .client
+                .request(method.clone(), &url)
+                .header(header.0, &header.1);
+            if let Some(origin) = self.credentials.origin() {
+                request = request.header(reqwest::header::ORIGIN, origin);
+            }
+            if let Some(deadline) = deadline {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return Err(Unanswered::Unsent(format!(
+                        "{method} {path}: out of time before it was sent"
+                    )));
+                }
+                request = request.timeout(left);
+            }
+            let response = build(request).send().map_err(|error| {
+                let reason = format!("{method} {path}: {error}");
+                // Only a connection that was never made is known not to have carried the request.
+                if error.is_connect() || error.is_builder() {
+                    Unanswered::Unsent(reason)
+                } else {
+                    Unanswered::SentUnknown(reason)
+                }
+            })?;
             let status = response.status().as_u16();
             let retry_after = response
                 .headers()
@@ -1057,16 +1303,23 @@ impl Api {
             response
                 .take(64 * 1024 * 1024)
                 .read_to_end(&mut body)
-                .map_err(|error| format!("{method} {path}: {error}"))?;
+                .map_err(|error| {
+                    Unanswered::SentUnknown(format!(
+                        "{method} {path}: answered {status}, and its body couldn't be read: {error}"
+                    ))
+                })?;
             if status == 401 && !refused_once {
                 refused_once = true;
-                header = self.credentials.after_refused(&header.1)?;
+                header = self.credentials.after_refused_by(&header.1, deadline)?;
                 continue;
             }
             if status == 429 && throttled < 5 {
-                throttled += 1;
-                std::thread::sleep(Duration::from_secs(retry_after.unwrap_or(5).min(60)));
-                continue;
+                let wait = Duration::from_secs(retry_after.unwrap_or(5).min(60));
+                if deadline.is_none_or(|deadline| Instant::now() + wait < deadline) {
+                    throttled += 1;
+                    std::thread::sleep(wait);
+                    continue;
+                }
             }
             return Ok(Answered {
                 status,
@@ -1082,21 +1335,188 @@ impl Api {
         path: &str,
         body: Option<serde_json::Value>,
     ) -> Result<T, String> {
-        let idempotent = method == reqwest::Method::POST;
+        let body = body
+            .map(|body| serde_json::to_vec(&body))
+            .transpose()
+            .map_err(|error| format!("{method} {path}: {error}"))?
+            .map(bytes::Bytes::from);
         let key = idempotency_key();
-        let answered = self.send(method.clone(), path, &|request| {
-            let request = if idempotent {
-                request.header("Idempotency-Key", &key)
-            } else {
-                request
-            };
-            match &body {
-                Some(body) => request.json(body),
-                None => request,
-            }
-        })?;
+        let answered = self.send(
+            method.clone(),
+            path,
+            &with_key_and_body(&method, &key, body.as_ref()),
+        )?;
         parse(&method, path, answered)
     }
+
+    /**
+    Like `json`, but for a caller that tells the person itself, within `budget` (see `answer`).
+
+    - A refusal is a `CallFailed::Problem`, with its status, code and own sentence (`detail`), and
+      the safe `refusal` line for the log. Credentials with nothing to send, at first or after a
+      401, are a 401, as a 401 that outlasted the retry is.
+    - A request that was never sent is `Unsent`.
+    - A request that was sent and whose answer was lost, or a success whose body isn't a `T`, is
+      `SentUnknown`: the server may have acted on it.
+
+    `body` is sent as it is, as JSON, the same bytes on every attempt. A POST carries one
+    Idempotency-Key, the same on every attempt.
+
+    `body` is copied once, into the one buffer every attempt sends (a sign-in submit's holds a
+    password). That buffer is zeroed when the last handle to it is dropped, whoever drops it: this
+    call, or reqwest's runtime thread when it lets go later. Buffers inside reqwest and hyper are
+    not wiped.
+    */
+    pub(crate) fn json_or_problem<T: serde::de::DeserializeOwned>(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&[u8]>,
+        budget: Duration,
+    ) -> Result<T, CallFailed> {
+        let key = idempotency_key();
+        let deadline = Instant::now() + budget;
+        let sent = body.map(ZeroedWhenDropped::bytes);
+        let answered = self.answer(
+            method.clone(),
+            path,
+            Some(deadline),
+            &with_key_and_body(&method, &key, sent.as_ref()),
+        );
+        drop(sent);
+        let answered = match answered {
+            Ok(answered) => answered,
+            Err(Unanswered::NoCredential(reason)) => {
+                return Err(CallFailed::Problem(Problem {
+                    status: 401,
+                    code: None,
+                    detail: None,
+                    logged: format!("{method} {path}: no credentials to send: {reason}"),
+                }));
+            }
+            Err(Unanswered::Unsent(reason)) => return Err(CallFailed::Unsent(reason)),
+            Err(Unanswered::SentUnknown(reason)) => return Err(CallFailed::SentUnknown(reason)),
+        };
+        if !(200..300).contains(&answered.status) {
+            let (code, detail) = problem_code_and_detail(&answered.body);
+            return Err(CallFailed::Problem(Problem {
+                status: answered.status,
+                code,
+                detail,
+                logged: refusal(&method, path, &answered),
+            }));
+        }
+        parse(&method, path, answered).map_err(CallFailed::SentUnknown)
+    }
+}
+
+/// The one copy `json_or_problem` makes of its body. It is zeroed when it is dropped, and the
+/// `Bytes` it is handed out as drops it when its last handle goes, on whichever thread that is.
+struct ZeroedWhenDropped {
+    copy: Box<[u8]>,
+    #[cfg(test)]
+    made_on: std::thread::ThreadId,
+}
+
+impl ZeroedWhenDropped {
+    /// A copy of `body`, in a `Bytes` that zeroes it when its last handle is dropped.
+    fn bytes(body: &[u8]) -> bytes::Bytes {
+        bytes::Bytes::from_owner(ZeroedWhenDropped {
+            copy: Box::from(body),
+            #[cfg(test)]
+            made_on: std::thread::current().id(),
+        })
+    }
+}
+
+impl AsRef<[u8]> for ZeroedWhenDropped {
+    fn as_ref(&self) -> &[u8] {
+        &self.copy
+    }
+}
+
+impl Drop for ZeroedWhenDropped {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.copy[..]);
+        #[cfg(test)]
+        wiped::saw(self.made_on, &self.copy);
+    }
+}
+
+/// Each copy `ZeroedWhenDropped` held, as it was just after it was zeroed, by the thread that
+/// made it, for a test to check. The drop may happen on reqwest's runtime thread.
+#[cfg(test)]
+pub(crate) mod wiped {
+    use std::sync::Mutex;
+    use std::thread::ThreadId;
+    use std::time::{Duration, Instant};
+
+    static SEEN: Mutex<Vec<(ThreadId, Vec<u8>)>> = Mutex::new(Vec::new());
+
+    pub(super) fn saw(made_on: ThreadId, copy: &[u8]) {
+        SEEN.lock().unwrap().push((made_on, copy.to_vec()));
+    }
+
+    /// The copies this thread made that were dropped since the last call, and forgets them.
+    pub(crate) fn taken() -> Vec<Vec<u8>> {
+        let me = std::thread::current().id();
+        let mut seen = SEEN.lock().unwrap();
+        let (mine, others) = std::mem::take(&mut *seen)
+            .into_iter()
+            .partition(|(made_on, _)| *made_on == me);
+        *seen = others;
+        mine.into_iter().map(|(_, copy)| copy).collect::<Vec<_>>()
+    }
+
+    /// Like `taken`, but waits up to `within` for at least one copy this thread made to be
+    /// dropped, by whoever held it last.
+    pub(crate) fn taken_within(within: Duration) -> Vec<Vec<u8>> {
+        let until = Instant::now() + within;
+        loop {
+            let mine = taken();
+            if !mine.is_empty() || Instant::now() >= until {
+                return mine;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+/// What every JSON request adds to itself: a POST's Idempotency-Key, the same on every attempt,
+/// and the body, if there is one. Each attempt sends a new handle to the one `body` buffer, not a
+/// copy of it.
+fn with_key_and_body<'a>(
+    method: &reqwest::Method,
+    key: &'a str,
+    body: Option<&'a bytes::Bytes>,
+) -> impl Fn(reqwest::blocking::RequestBuilder) -> reqwest::blocking::RequestBuilder + 'a {
+    let idempotent = method == reqwest::Method::POST;
+    move |request| {
+        let request = if idempotent {
+            request.header("Idempotency-Key", key)
+        } else {
+            request
+        };
+        match body {
+            Some(body) => request
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(body.clone()),
+            None => request,
+        }
+    }
+}
+
+/// The problem a refused request answered, for a caller that shows its sentence on its own. Never a
+/// body.
+#[derive(Debug)]
+pub(crate) struct Problem {
+    pub(crate) status: u16,
+    /// The problem's stable `code`, such as `SIGN_IN_REQUEST_NOT_FOUND`.
+    pub(crate) code: Option<String>,
+    /// The problem's sentence for the person, as the server wrote it.
+    pub(crate) detail: Option<String>,
+    /// The `refusal` line for the log: method, path, status, code, detail and wait.
+    pub(crate) logged: String,
 }
 
 fn parse<T: serde::de::DeserializeOwned>(
@@ -1139,17 +1559,21 @@ fn refusal(method: &reqwest::Method, path: &str, answered: &Answered) -> String 
     .to_owned()
 }
 
-/// A problem's own sentence for the person (`detail`), when it has one.
-fn problem_detail(body: &[u8]) -> Option<String> {
+/// A problem's stable `code` and its own sentence for the person (`detail`), each when it has one.
+fn problem_code_and_detail(body: &[u8]) -> (Option<String>, Option<String>) {
     #[derive(Deserialize)]
     struct Problem {
+        code: Option<String>,
         detail: Option<String>,
     }
-    serde_json::from_slice::<Problem>(body)
-        .ok()?
-        .detail
-        .map(|detail| detail.trim().to_owned())
-        .filter(|detail| !detail.is_empty())
+    let Ok(problem) = serde_json::from_slice::<Problem>(body) else {
+        return (None, None);
+    };
+    let kept = |text: Option<String>| {
+        text.map(|text| text.trim().to_owned())
+            .filter(|text| !text.is_empty())
+    };
+    (kept(problem.code), kept(problem.detail))
 }
 
 fn idempotency_key() -> String {
@@ -1339,7 +1763,7 @@ impl Cloud for Api {
         // The organization doesn't let the person use Bots (MOVE_NOT_ALLOWED), or they can't
         // reach it as they signed in: Cloud's own sentence is what they read.
         if answered.status == 403 {
-            if let Some(said) = problem_detail(&answered.body) {
+            if let (_, Some(said)) = problem_code_and_detail(&answered.body) {
                 log::warn!("{}", refusal(&reqwest::Method::POST, &path, &answered));
                 return Err(Failure::Stopped { said });
             }
@@ -1392,15 +1816,17 @@ impl Cloud for Api {
 pub struct InstallToken(pub Option<String>);
 
 impl Credentials for InstallToken {
-    fn header(&self) -> Result<(&'static str, String), String> {
+    fn header(&self) -> Result<(&'static str, String), CredentialFailure> {
         Ok((
             crate::install_token::HEADER,
             self.0.clone().unwrap_or_default(),
         ))
     }
 
-    fn after_refused(&self, _used: &str) -> Result<(&'static str, String), String> {
-        Err("the OpenBot on this computer didn't accept its own token".into())
+    fn after_refused(&self, _used: &str) -> Result<(&'static str, String), CredentialFailure> {
+        Err(CredentialFailure::NoCredential(
+            "the OpenBot on this computer didn't accept its own token".into(),
+        ))
     }
 }
 

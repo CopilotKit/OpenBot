@@ -1,0 +1,151 @@
+import {
+  type ComponentProps,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import {
+  BotMarkdown,
+  markdownComponents,
+  markdownPlugins,
+  replyRemarkPlugins,
+} from "@/lib/markdown";
+import { hasMaths, withMathDelimiters } from "@/lib/maths";
+import { cn } from "@/lib/utils";
+import { ImagePlaceholder } from "./image-placeholder";
+import { useArtifactMedium, usePrintHold } from "./medium";
+import { ArtifactAssetsContext } from "./theme";
+
+/**
+ * Markdown in an artifact (a document's prose, a slide's text, a dashboard's note), drawn by the
+ * same renderer as a Bot's reply: the same Streamdown, components, plugins and sanitising.
+ *
+ * STORED PICTURES. Streamdown's sanitising keeps only web addresses, so a picture stored with the
+ * artifact (`asset:<sha256>`) or written inline (`data:image/...`) is given a stand-in address
+ * first and turned back into the stored picture here.
+ *
+ * ON PAPER (the export's print page) nothing is fetched and nothing is pressed: a picture from the
+ * web is its placeholder, tables and code have no Copy or Download, and code is drawn plain rather
+ * than waiting on the highlighter. A formula holds the page until the maths renderer is in.
+ */
+const STAND_IN = "https://artifact-image.openbot.invalid/";
+const STORED_IMAGE =
+  /asset:[0-9a-f]{64}|data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+/g;
+
+export function ArtifactMarkdown({
+  children,
+  className,
+}: {
+  children: string | undefined;
+  className?: string;
+}) {
+  const medium = useArtifactMedium();
+  const onPaper = medium === "print";
+  const text = children ?? "";
+  const { markdown, sources } = useMemo(() => {
+    const found: string[] = [];
+    const rewritten = text.replace(STORED_IMAGE, (source) => {
+      found.push(source);
+      return `${STAND_IN}${found.length - 1}`;
+    });
+    return { markdown: rewritten, sources: found };
+  }, [text]);
+  const components = useMemo(
+    () => ({
+      ...markdownComponents,
+      img: ({ src, alt }: ComponentProps<"img">) => (
+        <MarkdownImage
+          alt={alt ?? ""}
+          onPaper={onPaper}
+          sources={sources}
+          src={src}
+        />
+      ),
+    }),
+    [sources, onPaper],
+  );
+  useMathsOnPaper(onPaper ? text : "");
+  if (!children) return null;
+  return (
+    <BotMarkdown
+      className={cn("break-words", onPaper && "print-markdown", className)}
+      components={components}
+      controls={!onPaper}
+      lineNumbers={onPaper ? false : undefined}
+      mode="static"
+      plugins={onPaper ? undefined : markdownPlugins}
+      remarkPlugins={replyRemarkPlugins}
+    >
+      {markdown}
+    </BotMarkdown>
+  );
+}
+
+/** On paper, hold the page until the maths renderer has drawn, when there is a formula. */
+function useMathsOnPaper(markdown: string) {
+  const wants = markdown !== "" && hasMaths(withMathDelimiters(markdown));
+  const [loaded, setLoaded] = useState(false);
+  usePrintHold(wants && !loaded);
+  useEffect(() => {
+    if (!wants) return;
+    let alive = true;
+    void import("@/lib/math-plugin")
+      .then(
+        () =>
+          new Promise<void>((done) =>
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => requestAnimationFrame(() => done())),
+            ),
+          ),
+      )
+      .catch(() => {})
+      .then(() => {
+        if (alive) setLoaded(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [wants]);
+}
+
+function MarkdownImage({
+  src,
+  alt,
+  sources,
+  onPaper,
+}: {
+  src: unknown;
+  alt: string;
+  sources: string[];
+  onPaper: boolean;
+}) {
+  const resolve = useContext(ArtifactAssetsContext);
+  const address = typeof src === "string" ? src : undefined;
+  let shown: string | undefined;
+  if (address?.startsWith(STAND_IN)) {
+    const stored = sources[Number(address.slice(STAND_IN.length))] ?? "";
+    shown = stored.startsWith("asset:")
+      ? resolve?.(stored.slice("asset:".length))
+      : stored;
+  } else if (address && /^https:\/\//i.test(address) && !onPaper) {
+    shown = address;
+  }
+  if (!shown)
+    return (
+      <ImagePlaceholder
+        alt={alt || "A picture from the web"}
+        className="my-4 rounded-lg"
+      />
+    );
+  return (
+    <img
+      alt={alt}
+      className="my-4 block max-w-full rounded-lg"
+      decoding="async"
+      loading={onPaper ? "eager" : "lazy"}
+      referrerPolicy="no-referrer"
+      src={shown}
+    />
+  );
+}

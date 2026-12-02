@@ -1,4 +1,3 @@
-import { IconBell } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
@@ -10,7 +9,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
@@ -87,9 +85,6 @@ export function BrowserNotifications() {
     <PageSection title="This browser">
       <PageRows>
         <Item size="sm">
-          <ItemMedia variant="icon">
-            <IconBell />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>{TITLE}</ItemTitle>
             <ItemDescription className="line-clamp-none">

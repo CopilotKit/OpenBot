@@ -1,7 +1,7 @@
-import { IconChecklist } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
+import { IconChecklist } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -9,7 +9,7 @@ import {
 } from "@/components/layout/page-shell";
 import { Separator } from "@/components/ui/separator";
 import {
-  approvalInboxOptions,
+  approvalSettingsOptions,
   createApprovalRuleMutationOptions,
   revokeApprovalRuleMutationOptions,
   ruleCoversBot,
@@ -25,7 +25,7 @@ import { RuleForm, RuleRow } from "./rules";
  * `botId` is the Bot's id, or a pattern covering it.
  */
 export function BotApprovalRules({ agentId }: { agentId: string }) {
-  const inbox = useQuery(approvalInboxOptions());
+  const inbox = useQuery(approvalSettingsOptions());
   const addRule = useMutation(createApprovalRuleMutationOptions(queryClient));
   const changeRule = useMutation(
     updateApprovalRuleMutationOptions(queryClient),

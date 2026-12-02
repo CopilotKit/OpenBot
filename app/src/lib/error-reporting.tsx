@@ -1,13 +1,16 @@
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { BeingDeletedPage } from "@/components/auth/being-deleted-page";
 import { CompanySignInPage } from "@/components/auth/company-sign-in-page";
-import { PendingDeletionPage } from "@/components/auth/pending-deletion-page";
 import { RouteError } from "@/components/layout/route-error";
 import { UnavailablePage } from "@/components/layout/unavailable-page";
 import { NoOrganizationPage } from "@/components/organizations/no-organization-page";
-import { pendingDeletionRefusal } from "@/lib/account-deletion/queries";
-import type { AppErrorSource } from "@/lib/api/generated/model";
-import { recordAppError } from "@/lib/api/generated/product-events/product-events";
+import { beingDeletedRefusal } from "@/lib/account-deletion/queries";
+import type { AppError, AppErrorSource } from "@/lib/api/generated/model";
+import {
+  recordAppError,
+  recordSignedOutAppError,
+} from "@/lib/api/generated/product-events/product-events";
 import { idempotencyKey } from "@/lib/api/request";
 import { heldOutBySso } from "@/lib/auth/held-out";
 import { recordProblem } from "@/lib/desktop/problems";
@@ -29,7 +32,9 @@ import { inNoOrganization } from "@/lib/organizations/in-no-organization";
  * Best effort and bounded: a report is sent with keepalive and waited on by nobody, the same error
  * is sent once however many times it surfaces (React's development mode draws an error screen
  * twice, and a caught render error can also reach `window`), and a page sends at most ten. Before
- * the person's organization is known (signing in) there is nobody to send it for, so nothing is.
+ * the person's organization is known (signing in, the sign-in page) the report goes to the address
+ * that names no organization (recordSignedOutAppError), under the same bounds: signing in can break
+ * too, and the server attaches nobody to it.
  */
 
 const MAX_REPORTS = 10;
@@ -134,8 +139,6 @@ export function reportAppError(
   where?: string,
 ): void {
   recordForTroubleshooting(source, error, where);
-  const organization = currentOrganizationId();
-  if (organization === undefined) return;
   if (typeof error === "object" && error !== null) {
     if (seenErrors.has(error)) return;
     seenErrors.add(error);
@@ -146,17 +149,20 @@ export function reportAppError(
   seenKinds.add(kind);
   sentCount += 1;
   const version = appVersion();
-  recordAppError(
-    organization,
-    {
-      source,
-      ...report,
-      surface: desktopShell() ? "desktop" : "web",
-      ...(version ? { appVersion: version } : {}),
-    },
-    { "Idempotency-Key": idempotencyKey() },
-    { keepalive: true },
-  ).catch(() => {
+  const appError: AppError = {
+    source,
+    ...report,
+    surface: desktopShell() ? "desktop" : "web",
+    ...(version ? { appVersion: version } : {}),
+  };
+  const headers = { "Idempotency-Key": idempotencyKey() };
+  const organization = currentOrganizationId();
+  // Before an organization is known (signing in), to the address that names none.
+  const sent =
+    organization === undefined
+      ? recordSignedOutAppError(appError, headers, { keepalive: true })
+      : recordAppError(organization, appError, headers, { keepalive: true });
+  sent.catch(() => {
     // A report that could not be delivered is not the person's problem, and is not retried.
   });
 }
@@ -192,19 +198,19 @@ export function ReportedErrorComponent(props: ErrorComponentProps) {
   const { error } = props;
   const none = inNoOrganization(error);
   const heldOut = heldOutBySso(error);
-  // The person's account is scheduled to be deleted: every request but reading and cancelling it says so.
-  const pending = pendingDeletionRefusal(error);
+  // The person's account is being deleted: every request but reading and finishing it says so.
+  const beingDeleted = beingDeletedRefusal(error);
   // OpenBot holding off for now (an organization being moved, its database out of reach), in its own words.
   const unavailable = unavailableSaid(error);
-  const answer = none || heldOut || pending || unavailable !== undefined;
+  const answer = none || heldOut || beingDeleted || unavailable !== undefined;
   useEffect(() => {
-    // Somebody in no organization, or held out until they sign in through their company, or whose account is to be
+    // Somebody in no organization, or held out until they sign in through their company, or whose account is being
     // deleted, or an organization that is briefly unavailable, is an answer, not a fault: there is nothing to tell
     // OpenBot.
     if (!answer) reportAppError("error_boundary", error);
   }, [error, answer]);
   // Wherever it was found, it is answered with its own page, never the router's error screen.
-  if (pending) return <PendingDeletionPage />;
+  if (beingDeleted) return <BeingDeletedPage />;
   if (heldOut) return <CompanySignInPage refusal={error.message} />;
   if (none) return <NoOrganizationPage />;
   if (unavailable !== undefined)

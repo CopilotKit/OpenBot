@@ -1,4 +1,3 @@
-import { IconLock, IconLockOpen } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useEdition } from "@/components/edition/for-a-team";
@@ -19,7 +18,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
@@ -73,9 +71,6 @@ export function OpenAppsSection() {
             ) : null}
             <PageRows>
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  {open ? <IconLockOpen /> : <IconLock />}
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Open apps</ItemTitle>
                   <ItemDescription className="line-clamp-none">

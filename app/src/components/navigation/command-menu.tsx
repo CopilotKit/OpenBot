@@ -1,4 +1,4 @@
-import { IconMessage, IconPlus, IconSearch } from "@tabler/icons-react";
+import { IconMessage, IconPlus, IconSearch } from "@/components/icons";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -26,7 +26,7 @@ import {
   channelSearchInfiniteQueryOptions,
   isChannelSearchable,
 } from "@/lib/channels/queries";
-import { formatHotkey, getHotkey } from "@/lib/hotkeys/hotkeys";
+import { formatHotkey, getHotkey, type HotkeyId } from "@/lib/hotkeys/hotkeys";
 import { useHotkey } from "@/lib/hotkeys/use-hotkey";
 import { loadFailure, loadFailureText } from "@/lib/load-failure";
 import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
@@ -84,9 +84,20 @@ export function useBeforeCommandNavigate(handler: () => void) {
  * Hidden from a screen reader, which reads the entry's name; the shortcut is in `aria-keyshortcuts`.
  */
 export function CommandMenuKeys({ className }: { className?: string }) {
+  return <HotkeyKeys className={className} hotkey="command-menu" />;
+}
+
+/** Any app shortcut as keycaps, drawn as `CommandMenuKeys` draws ⌘K: ⇧N for New conversation. */
+export function HotkeyKeys({
+  hotkey,
+  className,
+}: {
+  hotkey: HotkeyId;
+  className?: string;
+}) {
   return (
     <span aria-hidden="true" className={cn("flex gap-0.5", className)}>
-      {formatHotkey(getHotkey("command-menu").combo).map((part) => (
+      {formatHotkey(getHotkey(hotkey).combo).map((part) => (
         <kbd
           className="rounded border border-border bg-muted px-1 font-sans text-[10px] text-muted-foreground leading-4"
           key={part}

@@ -1,12 +1,8 @@
-import {
-  IconChevronRight,
-  IconListSearch,
-  IconPlus,
-  IconShieldX,
-} from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { IconChevronRight, IconPlus, IconShieldX } from "@/components/icons";
 import {
+  PageAddButton,
   PageEmpty,
   PageRows,
   PageSection,
@@ -19,7 +15,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -52,14 +47,9 @@ function BoundariesPage() {
   const policy = savePolicy.data ?? stored.data ?? null;
 
   const addRule = (
-    <Button
-      render={(props) => <Link {...props} to="/admin/boundaries/new" />}
-      size="sm"
-      variant="ghost"
-    >
-      <IconPlus />
+    <PageAddButton link={{ to: "/admin/boundaries/new" }}>
       Add rule
-    </Button>
+    </PageAddButton>
   );
 
   if (!policy) {
@@ -117,9 +107,6 @@ function BoundariesPage() {
                     )}
                     size="sm"
                   >
-                    <ItemMedia variant="icon">
-                      <IconShieldX />
-                    </ItemMedia>
                     <ItemContent className="min-w-0">
                       <ItemTitle>{label.name}</ItemTitle>
                       {label.description ? (
@@ -171,9 +158,6 @@ function BoundariesPage() {
             render={(props) => <Link {...props} to="/admin/audit" />}
             size="sm"
           >
-            <ItemMedia variant="icon">
-              <IconListSearch />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Stopped actions</ItemTitle>
               <ItemDescription>

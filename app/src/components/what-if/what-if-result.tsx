@@ -5,22 +5,15 @@ import type {
   WhatIfResult,
   WhatIfVerdict,
 } from "@openbot/shared/what-if";
+import { Link } from "@tanstack/react-router";
+import type * as React from "react";
 import {
   IconBan,
-  IconChecks,
   IconCircleCheck,
   IconHandStop,
   IconInfoCircle,
-  IconLifebuoy,
-  IconLockAccess,
   IconMessageQuestion,
-  IconPlug,
-  IconPuzzle,
-  IconShieldCheck,
-  IconWorld,
-} from "@tabler/icons-react";
-import { Link } from "@tanstack/react-router";
-import type * as React from "react";
+} from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
 import {
   Item,
@@ -28,7 +21,6 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -41,20 +33,6 @@ import { cn } from "@/lib/utils";
  * and its verdict as a pill. The control that settles the action is tinted; the ones a real action
  * would never reach are faded and say so. Each row links to the Admin page its setting lives on.
  */
-
-/** The same icons the Admin sidebar gives the pages these controls are set on. */
-const ICONS: Record<
-  WhatIfLayerId,
-  React.ComponentType<{ className?: string }>
-> = {
-  grant: IconPuzzle,
-  app_allowlist: IconPlug,
-  capabilities: IconLockAccess,
-  network: IconWorld,
-  boundaries: IconShieldCheck,
-  safety: IconLifebuoy,
-  approvals: IconChecks,
-};
 
 /** What the row's detail line is about, by control. */
 const BASIS_WORDS: Record<WhatIfLayerId, string> = {
@@ -154,7 +132,6 @@ export function VerdictPill({ verdict }: { verdict: WhatIfVerdict }) {
 }
 
 function LayerRow({ layer }: { layer: WhatIfLayer }) {
-  const Icon = ICONS[layer.id];
   const hasFooter = layer.basis || layer.rule || layer.caveat || layer.page;
   return (
     <Item
@@ -167,9 +144,6 @@ function LayerRow({ layer }: { layer: WhatIfLayer }) {
       data-unreached={layer.unreached ? "true" : undefined}
       size="sm"
     >
-      <ItemMedia variant="icon">
-        <Icon />
-      </ItemMedia>
       <ItemContent className="min-w-0">
         {/* `line-clamp-none` makes the title a block, so the tag keeps its own space. */}
         <ItemTitle className="line-clamp-none">
@@ -192,7 +166,7 @@ function LayerRow({ layer }: { layer: WhatIfLayer }) {
         <VerdictPill verdict={layer.verdict} />
       </ItemActions>
       {hasFooter ? (
-        <ItemFooter className="flex-col items-start gap-1 pl-11 text-muted-foreground text-xs">
+        <ItemFooter className="flex-col items-start gap-1 text-muted-foreground text-xs">
           {layer.basis ? (
             <span className="[overflow-wrap:anywhere]">
               <span className="font-medium text-foreground/80">
@@ -244,12 +218,6 @@ export function WhatIfResultView({
     <div className="flex flex-col" data-what-if-result={result.outcome}>
       <PageRows className={cn(rows, inDialog && "mt-0")}>
         <Item size="sm" data-what-if-headline>
-          <ItemMedia
-            className={cn("rounded-full", outcome.tone)}
-            variant="icon"
-          >
-            <outcome.icon />
-          </ItemMedia>
           <ItemContent className="min-w-0">
             <ItemTitle className="line-clamp-none">{outcome.label}</ItemTitle>
             <ItemDescription className="line-clamp-none">

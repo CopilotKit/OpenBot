@@ -1,13 +1,13 @@
 import type { BrowserApiState } from "@openbot/shared/openbot-browser";
-import { IconArrowLeft, IconPlayerRecordFilled } from "@tabler/icons-react";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { ComputerBlocked } from "@/components/computer/computer-blocked";
+import { IconArrowLeft } from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Item, ItemContent, ItemMedia } from "@/components/ui/item";
+import { Item, ItemContent } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { openBrowserMutationOptions } from "@/lib/browser/mutations";
 import { atComputerLimit, settledRefusal } from "@/lib/computers/refusal";
@@ -135,9 +135,6 @@ export function TeachSteps({ state }: { state: BrowserApiState }) {
               />
             }
           >
-            <ItemMedia variant="icon">
-              <IconPlayerRecordFilled className="text-destructive" />
-            </ItemMedia>
             <ItemContent>
               <Input
                 aria-label="Task name"

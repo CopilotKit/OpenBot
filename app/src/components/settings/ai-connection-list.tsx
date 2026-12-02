@@ -1,13 +1,12 @@
-import { IconChevronRight, IconPlus } from "@tabler/icons-react";
 import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
+import { IconChevronRight } from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -94,9 +93,6 @@ export function AiConnectionRows({
           <>
             {connections.length > 0 ? <Separator /> : null}
             <Item render={<Link {...paths.connect(scope)} />} size="sm">
-              <ItemMedia variant="icon">
-                <IconPlus />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>
                   {connections.length > 0

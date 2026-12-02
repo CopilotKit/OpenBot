@@ -1,11 +1,11 @@
+import type { ReactNode } from "react";
+import { Badge, type Tone } from "@/components/gallery/frame";
 import {
+  type Icon,
   IconArrowDown,
   IconSettings,
   IconUsers,
-  type TablerIcon,
-} from "@tabler/icons-react";
-import type { ReactNode } from "react";
-import { Badge, type Tone } from "@/components/gallery/frame";
+} from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { ScreenLink, type SettingsScreenLink } from "./screen-link";
 
@@ -296,10 +296,16 @@ export function SettingsChangeCard({
   link,
   lead,
   children,
+  stateLabels,
 }: {
   /** What was changed, as its screen is titled: "Your settings", "Organization settings". */
   title: string;
-  icon?: TablerIcon;
+  /**
+   * The badge's words where a card's change is not a change to a setting: an app added reads
+   * "Added", not "Changed". Each state left out keeps the shared word.
+   */
+  stateLabels?: Partial<Record<SettingsChangeState, string>>;
+  icon?: Icon;
   /** What the rows are about, drawn over them: the app a Bot's actions are in. */
   lead?: ReactNode;
   /** Null while it runs, or when it was refused before a change was worked out. */
@@ -310,7 +316,10 @@ export function SettingsChangeCard({
   link?: SettingsScreenLink;
   children?: ReactNode;
 }) {
-  const badge = STATE[state];
+  const badge = {
+    ...STATE[state],
+    label: stateLabels?.[state] ?? STATE[state].label,
+  };
   // Nothing under the header yet (a change still running): the header is the whole card.
   const body = Boolean(reason || change || lead || children || link);
   return (

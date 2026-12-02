@@ -1,16 +1,20 @@
 import { queryOptions } from "@tanstack/react-query";
+import { olderOpenBot } from "@/lib/account-deletion/queries";
 import { everyPage } from "@/lib/api/every-page";
 import { listAppAccessRequests } from "@/lib/api/generated/app-access-requests/app-access-requests";
 import {
   getBotApp,
   listBotApps,
   listGiveableApps,
+  readBotApp,
 } from "@/lib/api/generated/bot-grants/bot-grants";
 import type {
   AppAccessRequest as ApiAppAccessRequest,
+  AppRestriction,
   BotApp,
 } from "@/lib/api/generated/model";
-import { organizationId } from "@/lib/api/request";
+import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { HINTED_STALE_MS, hintsSent } from "@/lib/live/hinted";
 
 /**
  * What each work app is for the person looking, on one Bot, and the requests they file when only an
@@ -108,6 +112,16 @@ export type AppAccess = {
   requestKind: AppAccessRequestKind | null;
   /** This person's pending request of exactly that kind — drawn as "Requested". */
   request: { id: string; kind: AppAccessRequestKind; createdAt: string } | null;
+  /**
+   * Why only an admin can take the next step, for the person looking (the server's verdict, which
+   * the screens pick their sentence and button from): a Bot nobody owns (`bot_ownerless`), somebody
+   * else's Bot, an app kept to admins, apps locked down, an admin's rule on giving one's own Bots
+   * apps, an admin's set-up, or the shared account. Null where the step is the person's own or
+   * nothing is needed, as it always is for an admin. A reason this browser doesn't know is an admin's
+   * step all the same. Undefined from an OpenBot from before the server said: the screens then
+   * decide from the state and the Bot, as they did.
+   */
+  restrictedBy?: AppRestriction | null;
 };
 
 /** A request as the person who filed it and the administrator answering it both read it. */
@@ -116,8 +130,15 @@ export type AppAccessRequest = {
   appKey: string;
   appTitle: string;
   kind: AppAccessRequestKind;
-  /** `pending`, `approved`, `dismissed` or `cancelled`. The list can grow. */
+  /**
+   * `pending`, `approved`, `dismissed`, `cancelled`, or `superseded` (closed by OpenBot once nothing
+   * was left for an admin to do). The list can grow.
+   */
   status: string;
+  /** What the person said they need the app for, for the admin who answers, or null. */
+  note: string | null;
+  /** Whether the person marked it urgent. */
+  urgent: boolean;
   agentId: string | null;
   botName: string | null;
   requestedBy: string;
@@ -172,6 +193,10 @@ export function appAccessOf(app: BotApp): AppAccess {
     connectedAt: app.connectedAt,
     requestKind: app.requestKind,
     request: app.pendingRequest,
+    // An OpenBot from before it said answers without the field: left undefined, not read as null.
+    ...(app.restrictedBy !== undefined
+      ? { restrictedBy: app.restrictedBy }
+      : {}),
   };
 }
 
@@ -185,6 +210,9 @@ export function accessRequestOf(
     appTitle: request.appTitle,
     kind: request.kind,
     status: request.status,
+    // A server from before requests carried a note answers without either.
+    note: request.note?.trim() ? request.note : null,
+    urgent: request.urgent === true,
     agentId: request.botId,
     botName: request.botName,
     requestedBy: request.requestedBy,
@@ -271,19 +299,44 @@ export function botAppQueryOptions(
     queryKey: named
       ? ([...appAccessKeys.app(agentId, app), { actions: named }] as const)
       : appAccessKeys.app(agentId, app),
-    queryFn: async ({ signal }): Promise<AppAccess> =>
-      appAccessOf(
-        await getBotApp(
-          organizationId(),
-          agentId,
-          app,
-          named ? { actions: named } : undefined,
-          {
-            signal,
-            fallback: `What ${app} is for this Bot could not be loaded.`,
-          },
-        ),
-      ),
+    queryFn: async ({ signal }): Promise<AppAccess> => {
+      const options = {
+        signal,
+        fallback: `What ${app} is for this Bot could not be loaded.`,
+      };
+      if (!named)
+        return appAccessOf(
+          await getBotApp(organizationId(), agentId, app, undefined, options),
+        );
+      /*
+       * The actions in a body (readBotApp): fifty of them of 300 characters each made an address
+       * past the 8 KB proxies carry. An OpenBot from before readBotApp doesn't serve it, and is asked
+       * the old way, with the actions in the address.
+       */
+      try {
+        return appAccessOf(
+          await readBotApp(
+            organizationId(),
+            agentId,
+            app,
+            { actions: named },
+            { "Idempotency-Key": idempotencyKey() },
+            options,
+          ),
+        );
+      } catch (error) {
+        if (!olderOpenBot(error)) throw error;
+        return appAccessOf(
+          await getBotApp(
+            organizationId(),
+            agentId,
+            app,
+            { actions: named },
+            options,
+          ),
+        );
+      }
+    },
   });
 }
 
@@ -352,5 +405,26 @@ export function appAccessInboxQueryOptions(enabled: boolean, app?: string) {
       };
     },
     enabled,
+  });
+}
+
+/** How often an admin's open OpenBot asks whether a request has arrived. */
+export const INBOX_POLL_MS = 30_000;
+
+/**
+ * Every waiting request, kept fresh for as long as OpenBot is open: read again when the server says a
+ * request was made or decided (its `grants` hint, heard out of sight too, which is when a notice is
+ * worth raising), and when the window comes back to the front. On a server that sends no such hint
+ * it is read on a timer, out of sight too, as before. The same key as the whole inbox, so the Admin
+ * sidebar's count, the Requests on Admin, Apps, and the notice for a new request read one answer. One
+ * watcher holds it (`AccessRequestWatch`); everything else reads what it keeps.
+ */
+export function liveAppAccessInboxQueryOptions(enabled: boolean) {
+  return queryOptions({
+    ...appAccessInboxQueryOptions(enabled),
+    staleTime: HINTED_STALE_MS,
+    refetchInterval: () => (hintsSent("grants") ? false : INBOX_POLL_MS),
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: true,
   });
 }

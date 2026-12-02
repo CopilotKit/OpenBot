@@ -1,6 +1,6 @@
 import { installOnDeviceSpeech } from "@openbot/shared/on-device-speech";
 import type { LearningSpaceState } from "@openbot/shared/recorder-api";
-import { IconAlertTriangle } from "@tabler/icons-react";
+import { IconAlertTriangle } from "@/components/icons";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type {
@@ -33,7 +33,42 @@ type PopupDeps = {
   microphoneState: () => Promise<PermissionState | null>;
   /** The browser's speech recognition, which downloads a language for on-device recognition on the person's click. */
   Recognition: unknown;
+  /** Calls `changed` whenever something page.state answers with changes; returns how to stop. */
+  watchState: (changed: () => void) => () => void;
 };
+
+/** What page.state reads (recording.ts `pageState`), by storage area; every managed key (the policy) counts. */
+const STATE_KEYS: Record<string, ReadonlySet<string> | "all"> = {
+  session: new Set(["recorder", "me"]),
+  local: new Set([
+    "connection",
+    "drains",
+    "notice",
+    "narration",
+    "excludedSites",
+  ]),
+  managed: "all",
+};
+
+/**
+ * The service worker keeps everything page.state answers with in storage, writing it as it changes (the recorder's
+ * state after every transition), so the popup hears each change from chrome.storage.onChanged and asks again then. It
+ * used to ask every second while a recording ran, a message to the service worker each time whether anything had
+ * changed or not. The held steps and the rest, which page.state never reads, change nothing here.
+ */
+function watchStoredState(changed: () => void): () => void {
+  const listener = (
+    changes: Record<string, chrome.storage.StorageChange>,
+    area: string,
+  ) => {
+    const keys = STATE_KEYS[area];
+    if (keys === undefined) return;
+    if (keys === "all" || Object.keys(changes).some((key) => keys.has(key)))
+      changed();
+  };
+  chrome.storage.onChanged.addListener(listener);
+  return () => chrome.storage.onChanged.removeListener(listener);
+}
 
 /** The active tab; in the e2e variant only, the tab named by RECORDER_E2E_TARGET_TAB (Playwright cannot click the toolbar). */
 async function activeTabId(): Promise<number> {
@@ -66,6 +101,7 @@ export function Popup({ deps }: { deps?: Partial<PopupDeps> }) {
   const tabId = deps?.activeTabId ?? activeTabId;
   const readPageLanguage = deps?.pageLanguage ?? defaultPageLanguage;
   const browserLanguage = deps?.browserLanguage ?? (() => navigator.language);
+  const watchState = deps?.watchState ?? watchStoredState;
   const [readMicrophone] = useState(
     () => deps?.microphoneState ?? defaultMicrophoneState,
   );
@@ -109,21 +145,36 @@ export function Popup({ deps }: { deps?: Partial<PopupDeps> }) {
     refresh();
   }, [refresh]);
 
-  // While a recording runs or the last of one is still sending, the state keeps changing under the popup.
-  const live =
-    view !== null && (view.state.phase !== "idle" || view.state.draining > 0);
+  // The state changes under the popup (a recording runs, the last of one is still sending, a page's Keep going): asked
+  // again when storage says it changed, one answer at a time, the last change always asked about.
   useEffect(() => {
-    if (!live) return;
     let alive = true;
-    const timer = setInterval(async () => {
-      const answer = await ask<PageResponse>({ type: "page.state" });
-      if (alive && answer.ok && "state" in answer) setView(answer);
-    }, 1000);
+    let asking = false;
+    let again = false;
+    const reread = async () => {
+      if (asking) {
+        again = true;
+        return;
+      }
+      asking = true;
+      try {
+        do {
+          again = false;
+          const answer = await ask<PageResponse>({ type: "page.state" });
+          if (alive && answer.ok && "state" in answer) setView(answer);
+        } while (again && alive);
+      } catch {
+        // The service worker could not answer this once: the next change asks again.
+      } finally {
+        asking = false;
+      }
+    };
+    const stop = watchState(() => void reread());
     return () => {
       alive = false;
-      clearInterval(timer);
+      stop();
     };
-  }, [live, ask]);
+  }, [ask, watchState]);
 
   // Read when the popup opens: the Record form offers the setup page when the microphone is not allowed.
   useEffect(() => {

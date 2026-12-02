@@ -13,6 +13,7 @@ These run the real Claude Code this harness ships, through the harness's own rou
 
 import importlib
 import json
+import logging
 import socket
 import sys
 import threading
@@ -44,7 +45,9 @@ def _free_port() -> int:
 
 
 def _serve(app, port):
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
+    # As the image runs it (Dockerfile): uvicorn's defaults, which write an access log line for
+    # every request, its path included.
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     deadline = time.monotonic() + 10
@@ -98,6 +101,102 @@ def harness(monkeypatch, tmp_path):
         finally:
             server.should_exit = True
             thread.join(timeout=10)
+
+
+class _Lines(logging.Handler):
+    def __init__(self):
+        super().__init__()
+        self.lines = []
+
+    def emit(self, record):
+        self.lines.append(record.getMessage())
+
+
+def test_the_way_back_in_keeps_its_secret_out_of_the_log_and_the_gateway(harness):
+    """The secret that lets a query's model calls back in is in no log line and never leaves.
+
+    FOUND IN THE WASTE AUDIT. It was the last part of the path Claude Code was pointed at
+    (`/_run-model/<secret>/v1/messages`), and uvicorn, as the image runs it, writes the path of
+    every request to its access log: every model call of every query put the secret in the logs.
+    It now travels in a header of its own, which the harness reads and does not pass on.
+    """
+    from src import run_model_proxy
+
+    port, keys, bodies = harness
+    access = _Lines()
+    logging.getLogger("uvicorn.access").addHandler(access)
+    sent_on = []
+
+    async def record(request):
+        sent_on.append(dict(request.headers))
+
+    run_model_proxy._client = httpx.AsyncClient(
+        timeout=httpx.Timeout(None, connect=30.0), event_hooks={"request": [record]}
+    )
+    try:
+        _run(port, "thread-quiet", RUN_KEY)
+    finally:
+        logging.getLogger("uvicorn.access").removeHandler(access)
+        run_model_proxy._client = None
+    secret = run_model_proxy._by_thread["thread-quiet"].secret
+    assert any("/_run-model/" in line for line in access.lines), (
+        "the query's model calls came back through the harness",
+        access.lines,
+    )
+    assert not [line for line in access.lines if secret in line], access.lines
+    # Passed on with the run's token, and without the secret.
+    assert sent_on and set(_messages_keys(keys, 0)) == {RUN_KEY}
+    assert not [headers for headers in sent_on if secret in json.dumps(headers)]
+    assert secret not in json.dumps(bodies)
+
+
+def test_a_model_call_coming_back_in_is_not_read_for_a_run(harness):
+    """Claude Code's model calls, often megabytes each, are not read, parsed and rewritten for a run.
+
+    `RunModelKey` reads a POST's body whole and parses it to take the server's props out of a run.
+    The model calls a query sends back through this harness are POSTs too, carrying the whole
+    conversation every step, so each one was buffered and parsed for props it never has. The
+    harness's own handler reads only what it passes on: a call that names no query of this
+    process is turned away before its body is read at all.
+    """
+    import asyncio
+    import sys as system
+
+    app = system.modules["src.main"].app
+    chunk = json.dumps({"role": "user", "content": "x" * 1_000_000}).encode()
+    chunks = [b'{"model":"claude-sonnet-5-5","messages":[', *([chunk + b","] * 39), chunk, b"]}"]
+    read = []
+    sent = []
+
+    async def receive():
+        read.append(1)
+        index = len(read) - 1
+        return {
+            "type": "http.request",
+            "body": chunks[index] if index < len(chunks) else b"",
+            "more_body": index < len(chunks) - 1,
+        }
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/_run-model/v1/messages",
+        "raw_path": b"/_run-model/v1/messages",
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"content-type", b"application/json"), (b"x-openbot-run-model", b"made-up")],
+        "client": ("127.0.0.1", 50000),
+        "server": ("127.0.0.1", harness[0]),
+    }
+    asyncio.run(app(scope, receive, send))
+    assert sent[0]["status"] == 404
+    assert read == [], f"a 40 MB model call was read ({len(read)} chunks) before it was turned away"
 
 
 def _messages_keys(keys, start):

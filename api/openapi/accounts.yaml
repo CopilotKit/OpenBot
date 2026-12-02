@@ -55,6 +55,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -100,6 +102,8 @@ paths:
           $ref: './common.yaml#/components/responses/PersonForbidden'
         '404':
           $ref: './common.yaml#/components/responses/PersonNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -160,6 +164,8 @@ paths:
           $ref: './common.yaml#/components/responses/PersonNotFound'
         '409':
           $ref: '#/components/responses/PersonConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -220,6 +226,8 @@ paths:
           $ref: './common.yaml#/components/responses/PersonNotFound'
         '409':
           $ref: '#/components/responses/PersonConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -272,6 +280,8 @@ paths:
           $ref: './common.yaml#/components/responses/PersonNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -334,6 +344,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -384,6 +396,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -442,6 +456,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/PersonNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -505,6 +521,8 @@ paths:
           $ref: './common.yaml#/components/responses/PersonNotFound'
         '409':
           $ref: '#/components/responses/ServiceTermsConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -549,6 +567,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -602,6 +622,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -646,6 +668,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -699,6 +723,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -714,9 +740,10 @@ paths:
       description: >-
         Return one page of the API keys a person made, newest first. Never a
         key itself: start is its first characters, enough to tell keys apart.
-        Only the person themselves may list them, signed in to OpenBot rather
-        than with a key or an app's sign-in. A missing cursor starts at the
-        first page and nextCursor null ends the list.
+        Only the person themselves may list them, from the signed-in web app
+        or their local personal edition. API keys and app OAuth tokens can't
+        list keys. A missing cursor starts at the first page and nextCursor
+        null ends the list.
       security:
         - webSession: []
       parameters:
@@ -745,6 +772,8 @@ paths:
           $ref: '#/components/responses/SignedInOwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -760,9 +789,10 @@ paths:
         organization only: the one it was made in. In any other organization
         it is refused as if the organization did not exist. The key itself is in this answer and never again:
         OpenBot keeps only a hash of it. Only the person themselves may make
-        one, signed in to OpenBot: a key can never make another key, and
-        neither can an app's sign-in. A key ends when it expires, when it is
-        deleted, or when an administrator removes the person.
+        one, from the signed-in web app or their local personal edition.
+        API keys and app OAuth tokens can't make keys. A key ends when it
+        expires, when it is deleted, or when an administrator removes the
+        person.
       security:
         - webSession: []
       parameters:
@@ -807,6 +837,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -823,9 +855,9 @@ paths:
       operationId: deleteApiKey
       summary: Delete an API key
       description: >-
-        End an API key: from now on every request it signs is refused. Only
-        the person who made it may delete it, signed in to OpenBot. A key
-        already deleted is not found.
+        End an API key so it can no longer authenticate requests. Only the
+        person who made it may delete it, from the signed-in web app or their
+        local personal edition. A key already deleted is not found.
       security:
         - webSession: []
       parameters:
@@ -846,6 +878,8 @@ paths:
           $ref: '#/components/responses/ApiKeyNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -894,6 +928,8 @@ paths:
           $ref: '#/components/responses/SignedInOwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -934,6 +970,8 @@ paths:
           $ref: '#/components/responses/SessionNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -984,6 +1022,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1050,6 +1090,8 @@ paths:
           $ref: '#/components/responses/LinkProviderUnavailable'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1092,6 +1134,8 @@ paths:
           $ref: '#/components/responses/LinkedAccountNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1141,6 +1185,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1196,6 +1242,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1262,6 +1310,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/IdentityProviderConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1307,6 +1357,8 @@ paths:
           $ref: '#/components/responses/IdentityProviderNotFound'
         '409':
           $ref: '#/components/responses/IdentityProviderRemovalConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1360,6 +1412,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1438,6 +1492,8 @@ paths:
           $ref: '#/components/responses/CompanySignInProviderNotFound'
         '409':
           $ref: '#/components/responses/CompanySignInTicketConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1448,11 +1504,11 @@ paths:
     get:
       tags: [People]
       operationId: getAccountDeletion
-      summary: Read where deleting the caller's account stands
+      summary: Read what stops the caller's account being deleted
       description: >-
-        Return whether the caller's account is scheduled to be deleted, and
-        when, and what stops it being deleted now. An account belongs to the
-        person, not to an organization, so this sits outside every
+        Return what stops the caller's account being deleted now, and whether
+        a deletion they confirmed is still finishing. An account belongs to
+        the person, not to an organization, so this sits outside every
         organization's address. blockers lists each organization the person
         has to deal with first, as GitHub does: one where they are the only
         owner (only_owner), which they hand to another owner or delete, and
@@ -1461,14 +1517,15 @@ paths:
         (only_admin, as a self-hosted OpenBot's one organization is run),
         where they make another member an admin. Other memberships end with
         the account and block nothing; so does the person's own organization
-        when they are its only member. Once a deletion is scheduled, every other
-        operation answers 403 with the code ACCOUNT_PENDING_DELETION until it
-        is cancelled or the account is gone; this one,
-        cancelAccountDeletion and requestAccountDeletion still answer, so the
-        apps can say when the account goes and offer to cancel it or to
-        delete it now, and so do listOrganizations and getPerson for the
-        person themselves, so an app opened afresh knows who they are. Only the person themselves may read
-        it, signed in to OpenBot or its app, never with an API key.
+        when they are its only member. status is deleting only when a
+        deletion stopped partway (the server was interrupted): the server
+        finishes it on its own, and requestAccountDeletion finishes it at
+        once. While it is deleting, every other operation answers 403 with
+        the code ACCOUNT_PENDING_DELETION; this one and requestAccountDeletion
+        still answer, and so do listOrganizations and getPerson for the
+        person themselves, so an app opened afresh knows who they are. Only
+        the person themselves may read it, signed in to OpenBot or its app,
+        never with an API key.
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -1490,12 +1547,14 @@ paths:
                   $ref: '#/components/examples/AccountDeletionBlockedExample'
                 clear:
                   $ref: '#/components/examples/AccountDeletionClearExample'
-                scheduled:
-                  $ref: '#/components/examples/AccountDeletionScheduledExample'
+                deleting:
+                  $ref: '#/components/examples/AccountDeletionDeletingExample'
         '401':
           $ref: './common.yaml#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/AccountDeletionSignInOnly'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1505,28 +1564,36 @@ paths:
       operationId: requestAccountDeletion
       summary: Delete the caller's account
       description: >-
-        Schedule the caller's account to be deleted, 14 days from now, or at
-        once with immediate true. From this moment the person is signed out everywhere,
-        their API keys, app sign-ins and connections end, their Bots,
-        routines and computers stop, and nothing runs for them. Their
-        memberships read as deactivated. Signing in again before the
-        deletion is allowed only to see when it happens, to cancel it
-        (cancelAccountDeletion), or to delete it now: asked again with
-        immediate true, the deletion already scheduled is made due at once;
-        asked again without it, the deletion is answered as it stands. When
-        the wait ends, the account is deleted
-        on its own, with everything the person owns. What they wrote in
-        organizations shared with others stays, shown as from a deleted
-        user, and security log entries are kept for 180 days without their
-        name or email. The person confirms by sending the email address they
-        sign in with and the words delete my account; either one wrong is
-        refused with 422. The session must have signed in within the last 10
-        minutes: an older one is refused with 403 and the code REAUTHENTICATE,
-        and the apps send the person through sign-in again. An organization
-        that blocks it (getAccountDeletion's blockers) refuses it with 409
-        and the code ACCOUNT_DELETION_BLOCKED, listing them. Only the person
-        themselves may do this, signed in to OpenBot or its
-        app, never with an API key.
+        Delete the caller's account now, in this request. There is no wait
+        and nothing to cancel: when it answers 200 the account is gone, with
+        every sign-in, API key and app sign-in it had, and nothing of the
+        person's is kept to restore it. Their conversations nobody else is
+        in, memory, Bots nobody else uses, skills, routines, saved logins,
+        connections, files and computers are deleted for good. What other
+        people still need stays without their name: what they said in
+        conversations others are in, shown as from Deleted user; a Bot
+        others use, which passes to the organization's owner; and the
+        organization's security log, kept for 180 days. The person
+        confirms by sending the email address they sign in with and the
+        words delete my account, both typed by them, with immediate true;
+        either one missing or wrong is refused with 422 and deletes nothing.
+        A request without immediate true is an app from before deleting was
+        immediate, whose person may have chosen a 14-day wait: it is refused
+        with 422 and the code ACCOUNT_DELETION_NOT_CONFIRMED, saying to
+        update OpenBot, and deletes nothing. The session must have
+        signed in within the last 10 minutes: an older one is refused with
+        403 and the code REAUTHENTICATE, and the apps send the person
+        through sign-in again. An organization that blocks it
+        (getAccountDeletion's blockers) refuses it with 409 and the code
+        ACCOUNT_DELETION_BLOCKED, listing them. Safe to send again: a
+        deletion that stopped partway answers 503 with the code
+        ACCOUNT_DELETION_INCOMPLETE, and sending it again (or the server, on
+        its own) finishes it from where it stopped. While another request is
+        deleting the account it answers 409 with the code
+        ACCOUNT_DELETION_UNDER_WAY; send it again in a moment. An answer
+        lost on the way back is followed by 401 on the next request, because
+        the account is gone. Only the person themselves may do this, signed
+        in to OpenBot or its app, never with an API key.
       security:
         - webSession: []
         - appOAuth: [people:write]
@@ -1539,18 +1606,16 @@ paths:
             schema:
               $ref: '#/components/schemas/RequestAccountDeletionRequest'
             examples:
-              inFourteenDays:
-                value:
-                  confirmEmail: dana@acme.com
-                  confirmPhrase: delete my account
-              now:
+              confirmed:
                 value:
                   confirmEmail: dana@acme.com
                   confirmPhrase: delete my account
                   immediate: true
       responses:
-        '202':
-          description: The deletion is scheduled. With immediate true it has already started.
+        '200':
+          description: >-
+            The account is deleted. Every sign-in it had has ended, so the
+            app signs out and goes to sign-in.
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
@@ -1559,10 +1624,11 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ScheduledAccountDeletion'
+                $ref: '#/components/schemas/DeletedAccount'
               examples:
-                scheduled:
-                  $ref: '#/components/examples/ScheduledAccountDeletionExample'
+                deleted:
+                  value:
+                    status: deleted
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
@@ -1573,46 +1639,36 @@ paths:
           $ref: '#/components/responses/AccountDeletionConflict'
         '422':
           $ref: '#/components/responses/AccountDeletionNotConfirmed'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/AccountDeletionIncomplete'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/people/me/account-deletion/cancel:
     post:
       tags: [People]
       operationId: cancelAccountDeletion
-      summary: Cancel deleting the caller's account
+      summary: Cancel deleting the caller's account (deprecated)
+      deprecated: true
+      x-deprecation-date: 2026-11-30
+      x-sunset: 2027-12-01
       description: >-
-        Cancel a scheduled deletion of the caller's account, any time before
-        it starts. The account is the person's again: they use OpenBot as
-        before, their memberships are active again, and they sign in afresh
-        on their other devices, make new API keys and reconnect what was
-        ended when they asked. Cancelling when nothing is scheduled changes
-        nothing. A deletion already under way can't be cancelled: that
-        answers 409 with the code ACCOUNT_DELETION_UNDER_WAY. Only the person
-        themselves may cancel, signed in to OpenBot or its app, never with an
-        API key.
+        Deprecated: deleting an account is immediate, so there is nothing to
+        cancel. Kept for apps from 1.2.1 to 1.2.3, whose page for a deletion
+        still finishing offers Cancel deletion. It always answers 409 with the
+        code ACCOUNT_DELETION_UNDER_WAY and changes nothing; such an app shows
+        the answer's words. Use requestAccountDeletion to finish a deletion
+        that stopped partway. Only the person themselves may call it, signed
+        in to OpenBot or its app, never with an API key.
       security:
         - webSession: []
         - appOAuth: [people:write]
       parameters:
         - $ref: './common.yaml#/components/parameters/IdempotencyKey'
       responses:
-        '200':
-          description: Nothing is scheduled any more.
-          headers:
-            Cache-Control:
-              $ref: './common.yaml#/components/headers/PrivateNoStore'
-            X-Request-Id:
-              $ref: './common.yaml#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CancelledAccountDeletion'
-              examples:
-                cancelled:
-                  value:
-                    status: none
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
@@ -1621,6 +1677,8 @@ paths:
           $ref: '#/components/responses/AccountDeletionSignInOnly'
         '409':
           $ref: '#/components/responses/AccountDeletionUnderWay'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -2293,12 +2351,13 @@ components:
             account is linked. Nothing else is a place to go back to.
     AccountDeletionStatus:
       type: string
-      x-extensible-enum: [none, scheduled]
+      x-extensible-enum: [none, deleting]
       description: >-
-        Whether the account is to be deleted. none: nothing is scheduled.
-        scheduled: it is deleted at deleteAfter, unless the person cancels
-        first. A later OpenBot may add a state; read one you don't know as
-        scheduled.
+        Whether a deletion of the account is still finishing. none: no
+        deletion has started. deleting: one was confirmed and stopped
+        partway; the server finishes it on its own, and
+        requestAccountDeletion finishes it at once. A later OpenBot may add a
+        state; read one you don't know as deleting.
     AccountDeletionBlocker:
       type: object
       description: >-
@@ -2331,14 +2390,6 @@ components:
       properties:
         status:
           $ref: '#/components/schemas/AccountDeletionStatus'
-        requestedAt:
-          type: string
-          format: date-time
-          description: When the person asked. Only while a deletion is scheduled.
-        deleteAfter:
-          type: string
-          format: date-time
-          description: When the account is deleted. Only while a deletion is scheduled.
         blockers:
           type: array
           description: >-
@@ -2369,34 +2420,21 @@ components:
             regard to case or the spaces around it.
         immediate:
           type: boolean
-          default: false
           description: >-
-            true deletes the account now instead of after the wait, and it
-            can't be cancelled.
-    ScheduledAccountDeletion:
+            Must be true: the person confirmed the account is deleted now.
+            Deleting is always immediate. Absent or false, the request is
+            refused with 422 (ACCOUNT_DELETION_NOT_CONFIRMED) and deletes
+            nothing: it comes from an app from before deleting was immediate,
+            whose Delete in 14 days sent no immediate.
+    DeletedAccount:
       type: object
-      description: A deletion, scheduled.
-      required: [status, requestedAt, deleteAfter]
-      properties:
-        status:
-          $ref: '#/components/schemas/AccountDeletionStatus'
-        requestedAt:
-          type: string
-          format: date-time
-          description: When the person asked.
-        deleteAfter:
-          type: string
-          format: date-time
-          description: >-
-            When the account is deleted. Now, for immediate true, when the
-            deletion has already started.
-    CancelledAccountDeletion:
-      type: object
-      description: Nothing is scheduled any more.
+      description: The account is deleted.
       required: [status]
       properties:
         status:
-          $ref: '#/components/schemas/AccountDeletionStatus'
+          type: string
+          x-extensible-enum: [deleted]
+          description: deleted.
     AccountDeletionProblem:
       description: >-
         A refused account deletion: the shared problem details, with the
@@ -2584,9 +2622,8 @@ components:
     AccountDeletionForbidden:
       description: >-
         The session signed in more than 10 minutes ago, so the person signs in
-        again first (REAUTHENTICATE). Or the account is already scheduled to
-        be deleted (ACCOUNT_PENDING_DELETION). Or the request was signed with
-        an API key.
+        again first (REAUTHENTICATE). Or the request was signed with an API
+        key.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -2606,17 +2643,6 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
-            pendingDeletion:
-              value:
-                type: https://open.bot/errors/account-pending-deletion
-                title: Your account is being deleted.
-                status: 403
-                detail: Your account is scheduled to be deleted. Cancel the deletion to use OpenBot again.
-                code: ACCOUNT_PENDING_DELETION
-                category: permission
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
             key:
               value:
                 type: https://open.bot/errors/permission-denied
@@ -2631,8 +2657,10 @@ components:
     AccountDeletionConflict:
       description: >-
         An organization stops the account being deleted
-        (ACCOUNT_DELETION_BLOCKED): blockers lists each. Or the
-        Idempotency-Key was already used for a different request.
+        (ACCOUNT_DELETION_BLOCKED): blockers lists each. Or another request
+        is deleting the account right now (ACCOUNT_DELETION_UNDER_WAY): send
+        it again in a moment. Or the Idempotency-Key was already used for a
+        different request.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -2656,6 +2684,17 @@ components:
                   - organizationId: org_acme
                     organizationName: Acme
                     reason: only_owner
+            underWay:
+              value:
+                type: https://open.bot/errors/account-deletion-under-way
+                title: Your account is already being deleted.
+                status: 409
+                detail: Your account is already being deleted. Try again in a moment.
+                code: ACCOUNT_DELETION_UNDER_WAY
+                category: conflict
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
             reused:
               value:
                 type: https://open.bot/errors/idempotency-key-conflict
@@ -2670,7 +2709,8 @@ components:
     AccountDeletionNotConfirmed:
       description: >-
         The email address isn't the one the person signs in with, or the
-        words aren't delete my account.
+        words aren't delete my account, or immediate isn't true (an app from
+        before deleting was immediate: update OpenBot).
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -2701,9 +2741,20 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+            updateOpenBot:
+              value:
+                type: https://open.bot/errors/account-deletion-not-confirmed
+                title: The confirmation doesn't match.
+                status: 422
+                detail: Update OpenBot to delete your account. Deleting is now immediate.
+                code: ACCOUNT_DELETION_NOT_CONFIRMED
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     AccountDeletionUnderWay:
       description: >-
-        The account is already being deleted, so it's too late to cancel
+        Deleting an account is immediate, so it can't be cancelled
         (ACCOUNT_DELETION_UNDER_WAY). Or the Idempotency-Key was already used
         for a different request.
       headers:
@@ -2723,6 +2774,35 @@ components:
                 code: ACCOUNT_DELETION_UNDER_WAY
                 category: conflict
                 retryable: false
+                requestId: req_example
+                traceId: trace_example
+    AccountDeletionIncomplete:
+      description: >-
+        The deletion stopped partway (ACCOUNT_DELETION_INCOMPLETE). What was
+        deleted stays deleted. Send the request again to finish it; the
+        server also finishes it on its own.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+        Retry-After:
+          description: Seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            incomplete:
+              value:
+                type: https://open.bot/errors/account-deletion-incomplete
+                title: Your account isn't fully deleted yet.
+                status: 503
+                detail: Your account is partly deleted. Try again to finish deleting it.
+                code: ACCOUNT_DELETION_INCOMPLETE
+                category: internal
+                retryable: true
                 requestId: req_example
                 traceId: trace_example
             reused:
@@ -2808,9 +2888,9 @@ components:
                 traceId: trace_example
     SignedInOwnOnly:
       description: >-
-        The caller asked about somebody else's API keys or sessions, or signed
-        the request with an API key or an app's sign-in rather than signing
-        in to OpenBot.
+        The caller asked about somebody else's API keys or sessions, or
+        authenticated with an API key or app OAuth token. Only the person
+        themselves can make this request from OpenBot.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -3140,9 +3220,8 @@ components:
                 traceId: trace_example
     SignInUnavailable:
       description: >-
-        This deployment signs nobody in, as OpenBot Desktop runs for one
-        person, so it has no API keys, no sessions and no single sign-on to set
-        up.
+        This OpenBot signs nobody in, so it doesn't offer the API keys,
+        sign-in sessions or single sign-on this operation needs.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -3156,7 +3235,7 @@ components:
                 type: https://open.bot/errors/sign-in-unavailable
                 title: This OpenBot signs nobody in.
                 status: 503
-                detail: This OpenBot signs nobody in, so it has no API keys.
+                detail: This OpenBot signs nobody in, so it has no sessions.
                 code: SIGN_IN_UNAVAILABLE
                 category: dependency
                 retryable: false
@@ -3304,18 +3383,11 @@ components:
       value:
         status: none
         blockers: []
-    AccountDeletionScheduledExample:
-      summary: Scheduled
+    AccountDeletionDeletingExample:
+      summary: A deletion that stopped partway, still finishing
       value:
-        status: scheduled
-        requestedAt: '2026-11-25T10:00:00.000Z'
-        deleteAfter: '2026-12-09T10:00:00.000Z'
+        status: deleting
         blockers: []
-    ScheduledAccountDeletionExample:
-      value:
-        status: scheduled
-        requestedAt: '2026-11-25T10:00:00.000Z'
-        deleteAfter: '2026-12-09T10:00:00.000Z'
     ServiceTermsToAgreeExample:
       summary: OpenBot Cloud, for somebody who hasn't agreed yet.
       value:

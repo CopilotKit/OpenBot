@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ExternalLink } from "./ExternalLink";
 import { asProblem, type Problem } from "./Problem";
 import { StatusLine } from "./SetupProgress";
+import { type ConnectScreen, recordSetupEvent } from "./telemetry";
 import {
   APP_TOO_OLD,
   APP_TOO_OLD_SECURITY,
@@ -34,6 +35,8 @@ function offerFor(kind: string | null | undefined): Offer {
       return "update";
     case "sign-in-cancelled":
     case "sign-in-failed":
+    // The window's own sign-in didn't go through: a new one gets a new code.
+    case "sign-in-expired":
     case "access-refused":
     case "session-ended":
       return "sign-in";
@@ -64,12 +67,19 @@ export type Connecting = ReturnType<typeof useConnectToOpenBot>;
  * connect to at the address, and gives it back as it understood it. `connect_to_openbot` opens the
  * browser, waits for the sign-in and then shows that OpenBot in this window. Nothing is installed
  * or started on this computer.
+ *
+ * `screen` names the screen in usage data: a go at connecting says `started` when the person
+ * presses the button, then `failed` or `cancelled` (their own Cancel) with how long it took. The
+ * shell says `completed`, with the time since the press, since this page has gone by then.
+ * Opening again with the sign-in this computer already has (`reopen`) says nothing, and a go left
+ * behind by leaving the screen says nothing when it ends.
  */
 export function useConnectToOpenBot({
   address: remembered = "",
   problem: found = null,
   reopen,
   onThisComputer,
+  screen,
 }: {
   /** The address connected to before, when there is one. */
   address?: string;
@@ -82,6 +92,8 @@ export function useConnectToOpenBot({
   reopen?: () => Promise<void>;
   /** Back to OpenBot on this computer. May fail, when a saved connection has to be switched. */
   onThisComputer: () => void | Promise<void>;
+  /** The screen this connection is made on, for usage data. */
+  screen?: ConnectScreen;
 }) {
   const [address, setAddress] = useState(remembered);
   const [phase, setPhase] = useState<Phase>("idle");
@@ -91,6 +103,8 @@ export function useConnectToOpenBot({
   const [reopens, setReopens] = useState(Boolean(reopen));
   // Each go at connecting: one that was cancelled or left behind says nothing when it ends.
   const attempt = useRef(0);
+  // When the go at connecting now under way was started, for usage data. Null once it has ended.
+  const startedAt = useRef<number | null>(null);
   const waiting = useRef(false);
   const alive = useRef(true);
   const field = useRef<HTMLInputElement>(null);
@@ -101,6 +115,22 @@ export function useConnectToOpenBot({
     if (!focus) return;
     (focus.on === "field" ? field : action).current?.focus();
   }, [focus]);
+
+  /**
+   * How the go at connecting ended, with how long it took. Said once for each go. `completed` is
+   * the shell's to say (`connect_to_openbot`).
+   */
+  function ended(outcome: "failed" | "cancelled") {
+    const began = startedAt.current;
+    startedAt.current = null;
+    if (!screen || began === null) return;
+    recordSetupEvent({
+      kind: "openbot_connect",
+      screen,
+      outcome,
+      duration_ms: Math.max(0, Math.round(Date.now() - began)),
+    });
+  }
 
   useEffect(() => {
     alive.current = true;
@@ -127,6 +157,13 @@ export function useConnectToOpenBot({
         await reopen();
         return;
       }
+      startedAt.current = Date.now();
+      if (screen)
+        recordSetupEvent({
+          kind: "openbot_connect",
+          screen,
+          outcome: "started",
+        });
       setPhase("checking");
       const checked = await invoke<{ address: string }>(
         "check_openbot_address",
@@ -136,14 +173,26 @@ export function useConnectToOpenBot({
       setAddress(checked.address);
       setPhase("waiting");
       waiting.current = true;
-      await invoke("connect_to_openbot", { address: checked.address });
+      await invoke("connect_to_openbot", {
+        address: checked.address,
+        // The shell counts a connection that worked, since this page has gone to OpenBot by
+        // the time it answers: which screen asked, and how long since the button was pressed.
+        ...(screen && startedAt.current !== null
+          ? {
+              screen,
+              waitedMs: Math.max(0, Math.round(Date.now() - startedAt.current)),
+            }
+          : {}),
+      });
       if (!current()) return;
       waiting.current = false;
-      // Signed in: the shell is showing that OpenBot in this window.
+      // Signed in: the shell is showing that OpenBot in this window, and has counted it.
+      startedAt.current = null;
       setPhase("opening");
     } catch (error) {
       if (!current()) return;
       waiting.current = false;
+      ended("failed");
       const problem = asProblem(error);
       const offer = offerFor(problem.kind);
       setTrouble({ problem, offer });
@@ -156,8 +205,11 @@ export function useConnectToOpenBot({
     }
   }
 
-  /** Stops the sign-in the browser is waited on for. The person chose it, so nothing is said. */
+  /**
+   * Stops the sign-in the browser is waited on for. The person chose it, so no problem is shown.
+   */
   async function cancel() {
+    ended("cancelled");
     attempt.current += 1;
     waiting.current = false;
     setPhase("idle");

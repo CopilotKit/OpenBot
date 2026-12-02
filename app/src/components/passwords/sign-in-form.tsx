@@ -1,12 +1,12 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useId, useState } from "react";
 import {
   IconKey,
   IconLock,
   IconPointer,
   IconShieldCheck,
-} from "@tabler/icons-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { useId, useState } from "react";
+} from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -16,10 +16,13 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import {
+  fillFromOnePasswordMutationOptions,
+  onePasswordAvailableQueryOptions,
+} from "@/lib/desktop/onepassword";
 import { failureSaid } from "@/lib/load-failure";
 import {
   cancelSignInMutationOptions,
@@ -41,9 +44,11 @@ import { queryClient } from "@/query-client";
  * Outside the conversation on purpose: what is typed here goes to the server in one request and from
  * there straight into the Bot's browser. It is never a chat message, a tool argument or a tool
  * result, so the model never sees it, and the transcript never holds it. The password lives in this
- * component's state until it is sent and is cleared the moment it is.
+ * component's state until the server answers the request, and is cleared then, not before.
  *
- * Four answers: type a login, confirm a saved one, take over the browser, or decline.
+ * Four answers: type a login, confirm a saved one, take over the browser, or decline. Inside OpenBot
+ * Desktop that can, a fifth: fill from 1Password. The desktop does that fill itself; this form hands
+ * it the request's id alone, never a login, then reads the request again and shows where it stands.
  *
  * A verification code is never asked for here up front. If the site, once it has the password, sends
  * one, the server reports `code_required` and this form asks for that code alone, then sends it on
@@ -73,6 +78,10 @@ export function SignInForm({
   const takeOver = useMutation(takeOverSignInMutationOptions(queryClient));
   const finish = useMutation(finishSignInMutationOptions(queryClient));
   const cancel = useMutation(cancelSignInMutationOptions(queryClient));
+  const onePassword = useQuery(onePasswordAvailableQueryOptions());
+  const fillFromOnePassword = useMutation(
+    fillFromOnePasswordMutationOptions(queryClient),
+  );
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -92,20 +101,25 @@ export function SignInForm({
       </p>
     );
   const data = request.data;
-  const busy =
-    submit.isPending ||
-    submitCode.isPending ||
-    confirmSaved.isPending ||
-    takeOver.isPending ||
-    finish.isPending ||
-    cancel.isPending;
-  const failure =
-    submitCode.error ??
-    submit.error ??
-    confirmSaved.error ??
-    takeOver.error ??
-    finish.error ??
-    cancel.error;
+  const answers = [
+    submit,
+    submitCode,
+    confirmSaved,
+    takeOver,
+    finish,
+    cancel,
+    fillFromOnePassword,
+  ];
+  const busy = answers.some((answer) => answer.isPending);
+  /*
+   * Only the answer pressed last speaks. A mutation keeps its error until it runs again, so pressing
+   * one clears the others' first: an old refusal would otherwise hide the new one, or follow the
+   * person onto the code step or the take-over step.
+   */
+  const pressing = (pressed: { reset: () => void }) => {
+    for (const answer of answers) if (answer !== pressed) answer.reset();
+  };
+  const failure = answers.find((answer) => answer.error)?.error ?? null;
 
   if (FINAL_SIGN_IN.includes(data.status))
     return (
@@ -133,6 +147,7 @@ export function SignInForm({
             event.preventDefault();
             const value = code.trim();
             if (!value) return;
+            pressing(submitCode);
             submitCode.mutate(
               { id: requestId, code: value },
               // Cleared whatever happened: a code is good once, and a wrong one is retyped.
@@ -164,7 +179,10 @@ export function SignInForm({
               type="button"
               variant="ghost"
               disabled={busy}
-              onClick={() => cancel.mutate(requestId)}
+              onClick={() => {
+                pressing(cancel);
+                cancel.mutate(requestId);
+              }}
             >
               Cancel
             </Button>
@@ -173,7 +191,10 @@ export function SignInForm({
               type="button"
               variant="outline"
               disabled={busy}
-              onClick={() => takeOver.mutate(requestId)}
+              onClick={() => {
+                pressing(takeOver);
+                takeOver.mutate(requestId);
+              }}
             >
               <IconPointer />
               Take over to finish
@@ -199,7 +220,10 @@ export function SignInForm({
             size="sm"
             variant="ghost"
             disabled={busy}
-            onClick={() => cancel.mutate(requestId)}
+            onClick={() => {
+              pressing(cancel);
+              cancel.mutate(requestId);
+            }}
           >
             Cancel
           </Button>
@@ -215,7 +239,10 @@ export function SignInForm({
           <Button
             size="sm"
             disabled={busy}
-            onClick={() => finish.mutate(requestId)}
+            onClick={() => {
+              pressing(finish);
+              finish.mutate(requestId);
+            }}
           >
             {finish.isPending ? "Finishing…" : "I've signed in"}
           </Button>
@@ -246,9 +273,6 @@ export function SignInForm({
               <div key={login.id}>
                 {index > 0 ? <Separator /> : null}
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <IconKey />
-                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle>{login.username}</ItemTitle>
                     <ItemDescription>{data.origin}</ItemDescription>
@@ -257,12 +281,13 @@ export function SignInForm({
                     <Button
                       size="sm"
                       disabled={busy}
-                      onClick={() =>
+                      onClick={() => {
+                        pressing(confirmSaved);
                         confirmSaved.mutate({
                           id: requestId,
                           loginId: login.id,
-                        })
-                      }
+                        });
+                      }}
                     >
                       Confirm and sign in
                     </Button>
@@ -271,6 +296,30 @@ export function SignInForm({
               </div>
             ))}
           </PageRows>
+        </PageSection>
+      ) : null}
+      {onePassword.data === true ? (
+        <PageSection
+          className={section}
+          title="Fill from 1Password"
+          description={`OpenBot Desktop asks 1Password for your login for ${data.origin}. You pick it and confirm in OpenBot Desktop, and it goes straight into the Bot's browser.`}
+        >
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                pressing(fillFromOnePassword);
+                fillFromOnePassword.mutate(requestId);
+              }}
+            >
+              <IconKey />
+              {fillFromOnePassword.isPending
+                ? "Waiting for you in OpenBot Desktop…"
+                : "Fill from 1Password"}
+            </Button>
+          </div>
         </PageSection>
       ) : null}
       <PageSection
@@ -283,6 +332,7 @@ export function SignInForm({
           onSubmit={(event) => {
             event.preventDefault();
             if (!password) return;
+            pressing(submit);
             submit.mutate(
               {
                 id: requestId,
@@ -351,7 +401,10 @@ export function SignInForm({
               type="button"
               variant="ghost"
               disabled={busy}
-              onClick={() => cancel.mutate(requestId)}
+              onClick={() => {
+                pressing(cancel);
+                cancel.mutate(requestId);
+              }}
             >
               Decline
             </Button>
@@ -360,7 +413,10 @@ export function SignInForm({
               type="button"
               variant="outline"
               disabled={busy}
-              onClick={() => takeOver.mutate(requestId)}
+              onClick={() => {
+                pressing(takeOver);
+                takeOver.mutate(requestId);
+              }}
             >
               <IconPointer />
               Take over to sign in

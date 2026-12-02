@@ -62,6 +62,7 @@ import type {
   RemoveOrganizationMemberHeaders,
   SeatRequiredResponse,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UpdateOrganizationHeaders,
@@ -113,7 +114,7 @@ export const getListOrganizationsUrl = (params?: ListOrganizationsParams) => {
 };
 
 /**
- * Return one page of the organizations the caller is a member of, the one they joined first at the top, each with the caller's role in it. active marks the one the caller's session is working in, which is where every address outside /api/v2 reads and writes. A request signed in with an API key has no session, so none is active. An app's token has no session either: for it, active marks the organization its OpenBot-Organization header names, or the caller's own when it sends none. The header is checked against the caller's membership, as on every address that names no organization, so one they are not in answers not found. A session and an API key ignore it. To work in another one, set it as the session's active organization (POST /api/auth/organization/set-active). Made with an app's token, that call checks that the caller is a member, stores nothing and answers the organization. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the organizations the caller is a member of, the one they joined first at the top, each with the caller's role in it. active marks the one the caller's session is working in, which is where every address outside /api/v2 reads and writes. A request signed in with an API key has no session, so none is active. An app's token has no session either: for it, active marks the organization its OpenBot-Organization header names; when it sends none, the one the token was signed in to, while the caller is a member of it, else the caller's own. The header is checked against the caller's membership, as on every address that names no organization, so one they are not in answers not found. A session and an API key ignore it. To work in another one, set it as the session's active organization (POST /api/auth/organization/set-active). Made with an app's token, that call checks that the caller is a member, stores nothing and answers the organization. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the caller's organizations
  */
 export const listOrganizations = async (
@@ -165,6 +166,7 @@ export const getListOrganizationsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -206,6 +208,7 @@ export type ListOrganizationsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -216,6 +219,7 @@ export function useListOrganizations<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -250,6 +254,7 @@ export function useListOrganizations<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -284,6 +289,7 @@ export function useListOrganizations<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -314,6 +320,7 @@ export function useListOrganizations<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -402,6 +409,7 @@ export const getCreateOrganizationMutationOptions = <
     | UnauthenticatedResponse
     | OrganizationNotAllowedResponse
     | OrganizationConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | OrganizationNotCreatedResponse
     | UnexpectedErrorResponse,
@@ -450,6 +458,7 @@ export type CreateOrganizationMutationError =
   | UnauthenticatedResponse
   | OrganizationNotAllowedResponse
   | OrganizationConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | OrganizationNotCreatedResponse
   | UnexpectedErrorResponse;
@@ -467,6 +476,7 @@ export const useCreateOrganization = <
     | UnauthenticatedResponse
     | OrganizationNotAllowedResponse
     | OrganizationConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | OrganizationNotCreatedResponse
     | UnexpectedErrorResponse,
@@ -547,6 +557,7 @@ export const getListOrganizationMembersQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -597,6 +608,7 @@ export type ListOrganizationMembersQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -607,6 +619,7 @@ export function useListOrganizationMembers<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -641,6 +654,7 @@ export function useListOrganizationMembers<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -675,6 +689,7 @@ export function useListOrganizationMembers<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -705,6 +720,7 @@ export function useListOrganizationMembers<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -798,6 +814,7 @@ export const getUpdateOrganizationMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -846,6 +863,7 @@ export type UpdateOrganizationMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateOrganizationMutationVariables = {
@@ -864,6 +882,7 @@ export const useUpdateOrganization = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -940,6 +959,7 @@ export const getDeleteOrganizationMutationOptions = <
     | OwnerOnlyResponse
     | OrganizationNotFoundResponse
     | OrganizationStaysResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | OrganizationNotDeletedResponse
     | UnexpectedErrorResponse,
@@ -989,6 +1009,7 @@ export type DeleteOrganizationMutationError =
   | OwnerOnlyResponse
   | OrganizationNotFoundResponse
   | OrganizationStaysResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | OrganizationNotDeletedResponse
   | UnexpectedErrorResponse;
@@ -1007,6 +1028,7 @@ export const useDeleteOrganization = <
     | OwnerOnlyResponse
     | OrganizationNotFoundResponse
     | OrganizationStaysResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | OrganizationNotDeletedResponse
     | UnexpectedErrorResponse,
@@ -1097,6 +1119,7 @@ export const getUpdateOrganizationMemberMutationOptions = <
     | AdminOnlyResponse
     | PersonNotFoundResponse
     | OwnerStaysResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1152,6 +1175,7 @@ export type UpdateOrganizationMemberMutationError =
   | AdminOnlyResponse
   | PersonNotFoundResponse
   | OwnerStaysResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateOrganizationMemberMutationVariables = {
@@ -1171,6 +1195,7 @@ export const useUpdateOrganizationMember = <
     | AdminOnlyResponse
     | PersonNotFoundResponse
     | OwnerStaysResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1254,6 +1279,7 @@ export const getRemoveOrganizationMemberMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | OwnerStaysResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1307,6 +1333,7 @@ export type RemoveOrganizationMemberMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | OwnerStaysResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RemoveOrganizationMemberMutationVariables = {
@@ -1325,6 +1352,7 @@ export const useRemoveOrganizationMember = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | OwnerStaysResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1404,6 +1432,7 @@ export const getListOrganizationInvitationsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1454,6 +1483,7 @@ export type ListOrganizationInvitationsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1464,6 +1494,7 @@ export function useListOrganizationInvitations<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1498,6 +1529,7 @@ export function useListOrganizationInvitations<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1532,6 +1564,7 @@ export function useListOrganizationInvitations<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1562,6 +1595,7 @@ export function useListOrganizationInvitations<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1656,6 +1690,7 @@ export const getCreateOrganizationInvitationMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | OrganizationInvitationConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1711,6 +1746,7 @@ export type CreateOrganizationInvitationMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | OrganizationInvitationConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateOrganizationInvitationMutationVariables = {
@@ -1730,6 +1766,7 @@ export const useCreateOrganizationInvitation = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | OrganizationInvitationConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1812,6 +1849,7 @@ export const getCancelOrganizationInvitationMutationOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationOrInvitationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1864,6 +1902,7 @@ export type CancelOrganizationInvitationMutationError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationOrInvitationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CancelOrganizationInvitationMutationVariables = {
@@ -1881,6 +1920,7 @@ export const useCancelOrganizationInvitation = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationOrInvitationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1938,6 +1978,7 @@ export const getGetOrganizationPlanQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1983,6 +2024,7 @@ export type GetOrganizationPlanQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1993,6 +2035,7 @@ export function useGetOrganizationPlan<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2026,6 +2069,7 @@ export function useGetOrganizationPlan<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2059,6 +2103,7 @@ export function useGetOrganizationPlan<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2088,6 +2133,7 @@ export function useGetOrganizationPlan<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2162,6 +2208,7 @@ export const getListInvitationsQueryOptions = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2199,6 +2246,7 @@ export type ListInvitationsQueryError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | ForbiddenResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2208,6 +2256,7 @@ export function useListInvitations<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2240,6 +2289,7 @@ export function useListInvitations<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2272,6 +2322,7 @@ export function useListInvitations<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2300,6 +2351,7 @@ export function useListInvitations<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2356,6 +2408,7 @@ export const getGetInvitationQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | InvitationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2395,6 +2448,7 @@ export type GetInvitationQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | InvitationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2404,6 +2458,7 @@ export function useGetInvitation<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | InvitationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2432,6 +2487,7 @@ export function useGetInvitation<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | InvitationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2460,6 +2516,7 @@ export function useGetInvitation<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | InvitationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2484,6 +2541,7 @@ export function useGetInvitation<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | InvitationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2562,6 +2620,7 @@ export const getAcceptInvitationMutationOptions = <
     | ForbiddenResponse
     | InvitationNotFoundResponse
     | InvitationNotWaitingResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2610,6 +2669,7 @@ export type AcceptInvitationMutationError =
   | ForbiddenResponse
   | InvitationNotFoundResponse
   | InvitationNotWaitingResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type AcceptInvitationMutationVariables = {
@@ -2627,6 +2687,7 @@ export const useAcceptInvitation = <
     | ForbiddenResponse
     | InvitationNotFoundResponse
     | InvitationNotWaitingResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2700,6 +2761,7 @@ export const getDeclineInvitationMutationOptions = <
     | ForbiddenResponse
     | InvitationNotFoundResponse
     | InvitationNotWaitingResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2748,6 +2810,7 @@ export type DeclineInvitationMutationError =
   | ForbiddenResponse
   | InvitationNotFoundResponse
   | InvitationNotWaitingResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeclineInvitationMutationVariables = {
@@ -2765,6 +2828,7 @@ export const useDeclineInvitation = <
     | ForbiddenResponse
     | InvitationNotFoundResponse
     | InvitationNotWaitingResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

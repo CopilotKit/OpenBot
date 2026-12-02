@@ -6,11 +6,12 @@ import {
   IconCloud,
   IconCpu,
   IconCube,
-} from "@tabler/icons-react";
+  IconPlus,
+} from "@/components/icons";
 import { useMemo, useRef, useState } from "react";
 import { HarnessMark } from "@/components/agents/harness-mark";
 import { reconnectPath } from "@/components/channels/stopped-connection-notice";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Combobox,
   ComboboxCollection,
@@ -26,8 +27,10 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useCanConnectProviders } from "@/lib/ai-connection/can-connect";
 import { connectionName } from "@/lib/ai-connection/describe";
-import { providerById } from "@/lib/ai-connection/providers";
+import { PROVIDERS_ADDRESS } from "@/lib/ai-connection/paths";
+import { providerById, providerRetired } from "@/lib/ai-connection/providers";
 import { markFor } from "@/lib/marks";
 import {
   canChoose,
@@ -47,6 +50,9 @@ import type {
   ModelOption,
 } from "@/lib/models/queries";
 import { cn } from "@/lib/utils";
+
+/** The plus beside the search, and its tooltip. */
+const CONNECT_MORE = "Connect more providers";
 
 /** The composer's message box around `inside`, if it is in one. */
 function messageBox(inside: HTMLElement | null): HTMLElement | null {
@@ -171,10 +177,16 @@ export function ModelPicker({
   disabled,
   saving,
   stopped = false,
+  connectMore = true,
   className,
 }: {
   catalogue: ModelCatalogue | undefined;
   allowSingle?: boolean;
+  /**
+   * Whether the popup may offer "Connect more providers" (to whoever can connect one). Off where
+   * leaving the page would lose work, as in the New Bot sheet.
+   */
+  connectMore?: boolean;
   defaultModel?: string;
   /** The settings field displays the value on its trigger. */
   showValue?: boolean;
@@ -192,21 +204,24 @@ export function ModelPicker({
 }) {
   if (!catalogue || (!canChoose(catalogue) && !allowSingle)) return null;
   const groups = pickerGroups(catalogue);
+  const fallback = connectionOf(catalogue, null);
   if (groups.length > 0) {
+    // A provider OpenBot no longer offers is never offered: nothing on it runs, or fixes it here.
+    const selectable = groups.filter((group) => !providerRetired(group));
+    if (selectable.length === 0) return null;
     // Several connections: the pick's own, and nothing selected while there is no default.
     const on = value ? connectionOf(catalogue, value.connection) : undefined;
     // A stopped connection may list nothing: its pick is still named, by its id.
     const selected =
       on?.models.find((model) => model.id === value?.model) ??
-      (on && !on.ready && value
+      (on && !on.ready && value?.model
         ? { id: value.model, label: value.model }
         : undefined);
-    const fallback = connectionOf(catalogue, null);
     return (
       <Picker
         catalogue={catalogue}
         className={className}
-        connections={groups}
+        connections={selectable}
         defaultConnection={fallback?.id}
         defaultModel={defaultModel ?? fallback?.default ?? catalogue.default}
         disabled={disabled || saving}
@@ -214,6 +229,7 @@ export function ModelPicker({
         onChange={onChange}
         selected={selected}
         selectedConnection={selected ? on?.id : undefined}
+        connectMore={connectMore}
         showValue={showValue}
         stopped={stopped}
       />
@@ -234,9 +250,73 @@ export function ModelPicker({
       effort={value.model === selected.id ? value.effort : null}
       onChange={onChange}
       selected={selected}
+      connectMore={connectMore}
       showValue={showValue}
       stopped={stopped}
     />
+  );
+}
+
+/**
+ * The search over the models and, at its right end for whoever can connect another AI, a plus to
+ * Settings → AI providers. Drawn inside the open popup only, so who may connect is asked when the
+ * person opens the picker, not by every composer on every page. Two of the popup's grid cells
+ * rather than a wrapper, since the popup styles its search as its own direct child.
+ */
+function SearchRow({
+  effortsOnly,
+  modelsColumn,
+  offerConnect,
+}: {
+  effortsOnly: boolean;
+  modelsColumn: string;
+  offerConnect: boolean;
+}) {
+  const canConnect = useCanConnectProviders(offerConnect && !effortsOnly);
+  const plus = offerConnect && !effortsOnly && canConnect;
+  return (
+    <>
+      <ComboboxInput
+        // On the efforts alone there is no model to search for: it stays only to keep the keys.
+        className={
+          effortsOnly
+            ? // Out of the popup's flow, so it takes no row: as `sr-only` it still held one, a
+              // blank band under the last effort.
+              "pointer-events-none absolute! m-0! h-0! w-0! overflow-hidden border-0! opacity-0"
+            : cn(modelsColumn, "row-start-1", plus && "mr-11!")
+        }
+        placeholder="Search models"
+        showTrigger={false}
+      />
+      {plus ? (
+        /*
+         * In the search's own cell, at its right end: not an option, so the arrows never land on
+         * it, and pressing it doesn't take the focus from the search first. Tab from the search
+         * reaches it, and the popup stays open. A page of its own, so it leaves the conversation as
+         * a link does.
+         */
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              // A link that looks like the row's icon buttons: it opens a page, not an action.
+              <a
+                aria-label={CONNECT_MORE}
+                className={cn(
+                  buttonVariants({ variant: "ghost", size: "icon" }),
+                  modelsColumn,
+                  "row-start-1 mt-2 mr-2 justify-self-end text-muted-foreground",
+                )}
+                href={PROVIDERS_ADDRESS}
+                onMouseDown={(event) => event.preventDefault()}
+              />
+            }
+          >
+            <IconPlus aria-hidden />
+          </TooltipTrigger>
+          <TooltipContent side="right">{CONNECT_MORE}</TooltipContent>
+        </Tooltip>
+      ) : null}
+    </>
   );
 }
 
@@ -258,9 +338,11 @@ function Picker({
   onChange,
   disabled,
   stopped,
+  connectMore,
   className,
 }: {
   catalogue: ModelCatalogue;
+  connectMore: boolean;
   /** Several connections, the default first; empty with one, which draws no headings. */
   connections: CatalogueConnection[];
   /** The default connection's id, whose default model is tagged. */
@@ -277,6 +359,7 @@ function Picker({
   className?: string;
 }) {
   const grouped = connections.length > 0;
+  const selectedTab = connections.find(({ id }) => id === selectedConnection);
   const { contains } = ComboboxPrimitive.useFilter();
   /** What is typed in the search, to say when no model matches: the efforts always do. */
   const [query, setQuery] = useState("");
@@ -335,7 +418,8 @@ function Picker({
           ])
         : catalogue.models.map((model) => ({ kind: "model", model })),
     };
-    if (!selected || !thinks(selected)) return [models];
+    if (!selected || (grouped && !selectedTab) || !thinks(selected))
+      return [models];
     const efforts: Choice[] = (selected.efforts ?? []).map((level) => ({
       kind: "effort",
       effort: level,
@@ -346,7 +430,15 @@ function Picker({
       efforts.unshift({ kind: "effort", effort: null, label: "Default" });
     const thinking: ChoiceGroup = { value: "thinking", items: efforts };
     return effortStep ? [thinking] : [models, thinking];
-  }, [catalogue.models, connections, listed, grouped, selected, effortStep]);
+  }, [
+    catalogue.models,
+    connections,
+    listed,
+    grouped,
+    selected,
+    selectedTab,
+    effortStep,
+  ]);
 
   const matches = (model: ModelOption, typed: string) =>
     contains(model.label, typed) || contains(model.id, typed);
@@ -409,8 +501,8 @@ function Picker({
         // Opened: on the connection in use, the default's while nothing is picked.
         if (next)
           setTab(
-            selectedConnection ??
-              defaultConnection ??
+            selectedTab?.id ??
+              connections.find(({ id }) => id === defaultConnection)?.id ??
               connections[0]?.id ??
               null,
           );
@@ -570,17 +662,10 @@ function Picker({
             })}
           </fieldset>
         ) : null}
-        <ComboboxInput
-          // On the efforts alone there is no model to search for: it stays only to keep the keys.
-          className={
-            effortsOnly
-              ? // Out of the popup's flow, so it takes no row: as `sr-only` it still held one, a
-                // blank band under the last effort.
-                "pointer-events-none absolute! m-0! h-0! w-0! overflow-hidden border-0! opacity-0"
-              : cn(modelsColumn, "row-start-1")
-          }
-          placeholder="Search models"
-          showTrigger={false}
+        <SearchRow
+          effortsOnly={effortsOnly}
+          modelsColumn={modelsColumn}
+          offerConnect={connectMore}
         />
         {noModels && !effortsOnly ? (
           <p

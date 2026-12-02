@@ -1,6 +1,6 @@
-import { IconRoute } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
+import { IconInbox, IconRoute } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -12,14 +12,22 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import type {
+  AppAccessRequestChannel,
+  AppAccessRequestRoute,
+} from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { setUpdateRoutingMutationOptions } from "@/lib/bot-lifecycle/mutations";
+import { isOrganizationAdmin } from "@/lib/auth/roles";
 import {
+  setAppAccessRequestRouteMutationOptions,
+  setUpdateRoutingMutationOptions,
+} from "@/lib/bot-lifecycle/mutations";
+import {
+  appAccessRequestRoutingQueryOptions,
   type UpdateKind,
   type UpdateTransport,
   updateRoutingQueryOptions,
@@ -110,11 +118,7 @@ export function UpdateRoutingSection() {
   return (
     <PageSection
       // Said only above the switches: above the empty state it would point at nothing to choose.
-      description={
-        choosing
-          ? "Choose where to receive each type of update when you’re away. All updates remain available in the web app."
-          : undefined
-      }
+      description={choosing ? "Every update also stays in OpenBot." : undefined}
       title="Where updates go"
     >
       {routing.isPending || transports.isPending ? null : routing.error ? (
@@ -160,16 +164,13 @@ export function UpdateRoutingSection() {
               <Fragment key={kind}>
                 {index > 0 ? <Separator /> : null}
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <IconRoute />
-                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle>{KIND_LABEL[kind].title}</ItemTitle>
                     <ItemDescription>
                       {KIND_LABEL[kind].description}
                     </ItemDescription>
                   </ItemContent>
-                  <ItemFooter className="flex-wrap justify-start gap-x-6 gap-y-3 pl-8">
+                  <ItemFooter className="flex-wrap justify-start gap-x-6 gap-y-3">
                     {shown.map((transport) => (
                       <div
                         className="flex items-center gap-2 text-sm"
@@ -210,4 +211,150 @@ export function UpdateRoutingSection() {
       )}
     </PageSection>
   );
+}
+
+/** Every way OpenBot knows to tell an admin about a request, in the server's order. */
+const APP_REQUEST_CHANNELS: readonly AppAccessRequestChannel[] = [
+  "push",
+  "email",
+  "slack",
+  "teams",
+  "sms",
+];
+
+const APP_REQUESTS_ROW = {
+  title: "Someone asks for an app",
+  description: "Who asked, for which app and Bot, and whether it's urgent.",
+};
+
+/**
+ * For an admin of an organization: where they hear that someone asked for access to an app, in the
+ * same row as each kind of update above. The switches are the ways the server says it can tell them
+ * (`appAccessRequestChannels`), each named as the server names it, so one this browser doesn't know
+ * yet still shows. Every way until they choose (`all`), which also takes in a way set up later.
+ *
+ * Not drawn for a member, whom nobody asks, nor in the personal edition, where nobody else can ask.
+ */
+export function AppRequestRoutingSection() {
+  const user = useQuery(currentUserQueryOptions());
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  const admin =
+    isOrganizationAdmin(user.data?.role) &&
+    capabilities.data !== undefined &&
+    capabilities.data.edition !== "personal";
+  const routing = useQuery({
+    ...appAccessRequestRoutingQueryOptions(),
+    enabled: admin,
+  });
+  const save = useMutation(
+    setAppAccessRequestRouteMutationOptions(queryClient),
+  );
+  const desktop = desktopShell() !== null;
+  if (!admin) return null;
+  const channels = routing.data?.channels ?? [];
+  return (
+    <PageSection
+      description={
+        channels.length > 0
+          ? "Every request for an app also waits in Admin, under Apps."
+          : undefined
+      }
+      title="Requests for apps"
+    >
+      {routing.isPending ? null : routing.error ? (
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {loadFailure(
+            routing.error,
+            "Couldn't load where you hear about requests for apps. Try again in a moment.",
+          )}
+        </p>
+      ) : channels.length === 0 ? (
+        <PageEmpty
+          action={
+            desktop ? undefined : (
+              // An anchor rather than Button, as above: this is a link.
+              <a
+                className={cn(
+                  buttonVariants({ size: "sm", variant: "outline" }),
+                )}
+                href={CHANNEL_SETUP_DOCS}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                How to set them up
+              </a>
+            )
+          }
+          icon={IconInbox}
+          title="Requests stay in OpenBot"
+        >
+          {desktop
+            ? "Requests wait in Admin, under Apps. Push, email, Slack, Microsoft Teams and text messages need OpenBot running on a server."
+            : "Requests wait in Admin, under Apps. Push, email, Slack, Microsoft Teams and text messages show up here once they're set up where OpenBot runs."}
+        </PageEmpty>
+      ) : (
+        <PageRows>
+          <Item size="sm">
+            <ItemContent>
+              <ItemTitle>{APP_REQUESTS_ROW.title}</ItemTitle>
+              <ItemDescription>{APP_REQUESTS_ROW.description}</ItemDescription>
+            </ItemContent>
+            <ItemFooter className="flex-wrap justify-start gap-x-6 gap-y-3">
+              {channels.map((channel) => (
+                <div
+                  className="flex items-center gap-2 text-sm"
+                  key={channel.id}
+                >
+                  <Switch
+                    aria-label={`${APP_REQUESTS_ROW.title} by ${channel.title}`}
+                    checked={allowedBy(routing.data.route, channel.id)}
+                    disabled={save.isPending}
+                    onCheckedChange={(checked) =>
+                      save.mutate(
+                        nextAppRequestRoute(
+                          routing.data.route,
+                          channels.map((each) => each.id),
+                          channel.id,
+                          checked,
+                        ),
+                      )
+                    }
+                    size="sm"
+                  />
+                  <span className="leading-tight whitespace-nowrap">
+                    {channel.title}
+                  </span>
+                </div>
+              ))}
+            </ItemFooter>
+          </Item>
+        </PageRows>
+      )}
+    </PageSection>
+  );
+}
+
+function allowedBy(route: AppAccessRequestRoute, channel: string): boolean {
+  return route === "all" || (route as readonly string[]).includes(channel);
+}
+
+/**
+ * The route after one switch changes. Every way the admin could be told, known to this browser or
+ * offered by the server, keeps its answer; the one switched takes the new one. Every way on is
+ * `all` again, which also takes in a way set up later.
+ */
+export function nextAppRequestRoute(
+  route: AppAccessRequestRoute,
+  offered: readonly string[],
+  channel: string,
+  on: boolean,
+): AppAccessRequestRoute {
+  const every = [...new Set<string>([...APP_REQUEST_CHANNELS, ...offered])];
+  const next = every.filter((id) =>
+    id === channel ? on : allowedBy(route, id),
+  );
+  // A way the server offers that this browser doesn't know is the server's to name; it is sent back.
+  return next.length === every.length
+    ? "all"
+    : (next as AppAccessRequestChannel[]);
 }

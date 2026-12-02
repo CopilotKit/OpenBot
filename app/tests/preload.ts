@@ -33,10 +33,34 @@
 import "./react-teardown";
 import { beforeEach, mock } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { onlineManager } from "@tanstack/react-query";
+import { forgetTranscripts } from "../src/lib/copilot/kept-transcripts";
+import { noteAnswer } from "../src/lib/desktop/reachability";
 import { setCurrentOrganization } from "../src/lib/organizations/current";
 
 setCurrentOrganization("default");
 beforeEach(() => setCurrentOrganization("default"));
+
+/*
+ * NOTHING KEPT OF A CONVERSATION FROM ONE TEST TO THE NEXT. What a conversation showed is kept in
+ * memory for the page (src/lib/copilot/kept-transcripts.ts), and every test file here is one page:
+ * a conversation one test opened would be drawn, from memory, in the next test that opens it, before
+ * that test's own history answered. Each test starts as a page just loaded, with nothing kept.
+ */
+beforeEach(() => forgetTranscripts());
+
+/*
+ * EVERY TEST STARTS WITH OPENBOT ANSWERING. Whether OpenBot answered the last request is one fact for
+ * the page (src/lib/desktop/reachability.ts), and in a browser a request that got no answer shows
+ * the connection line and holds every read until OpenBot answers again
+ * (src/lib/desktop/connection-lost.ts). A test that failed a request at the network would leave
+ * every later test's reads waiting. So before each test, the last request was answered and the
+ * client is online, as on a page just loaded.
+ */
+beforeEach(() => {
+  void noteAnswer(new Response(null, { status: 204 }));
+  onlineManager.setOnline(true);
+});
 
 /*
  * msw's `HttpResponse` extends its `FetchResponse`, and `setupServer().listen()` re-parents that

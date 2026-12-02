@@ -29,13 +29,18 @@ import { deploymentKeys } from "@/lib/deployment/queries";
 import { organizationKeys } from "@/lib/organizations/queries";
 import { SectionProvider } from "@/lib/sections";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
+import {
+  chooseInSubmenu,
+  ORGANIZATION_ROW,
+  openAccountSubmenu,
+} from "./account-menu";
 import { settleReactWork } from "./settle-react-work";
 
 /*
  * In a narrow window (under 768px) the sidebar is a sheet over the page. Picking a conversation in
  * it opened that conversation behind the sheet, and the sheet stayed open until the person clicked
  * outside it, so it looked as if nothing had happened. Every way out of the sheet to a page closes
- * it; typing in its search box and opening its menus does not.
+ * it; typing in its search field or opening its menus keeps it open.
  */
 
 class OfflineWebSocket extends EventTarget {
@@ -236,7 +241,6 @@ test.each([
     "/channel/models",
   ],
   ["Apps (Connections)", "link", /^Apps/, "/connections"],
-  // A link drawn as a button: it still goes somewhere.
   ["New conversation", "button", /^New conversation$/, "/channel/new"],
 ] as const)(
   "picking %s in the narrow sheet closes it and opens the page",
@@ -301,13 +305,20 @@ test("New organization in the account menu closes the sheet and opens its dialog
   expect(account.textContent).toContain("Acme");
   await app.user.click(account);
   const menu = await app.view.findByRole("menu");
+  const switcher = await openAccountSubmenu(
+    app.view,
+    app.user,
+    menu,
+    ORGANIZATION_ROW,
+  );
   expect(
-    within(menu)
+    within(switcher)
       .getAllByRole("menuitemradio")
       .map((choice) => choice.textContent),
   ).toEqual(["Acme", "Acme Research"]);
-  await app.user.click(
-    within(menu).getByRole("menuitem", { name: "New organization" }),
+  await chooseInSubmenu(
+    app.user,
+    within(switcher).getByRole("menuitem", { name: "New organization" }),
   );
   await app.sheetCloses();
   const dialog = await app.view.findByRole("dialog", {

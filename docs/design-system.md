@@ -47,16 +47,18 @@ A screen is a few surfaces, one on another. Each level has its token, and the to
 | --- | --- | --- | --- |
 | Frame | `sidebar` | The sidebar and the window's edge. The darkest. | None |
 | Panel | `background` | What the page sits in. | None |
-| Card | `card` | A group on the panel: rows, a form, a table. The lightest. | A hairline border, no shadow |
+| Card | `card` | A group on the panel: a form, a table, one thing such as a Bot's tile. The lightest. | A hairline border, no shadow |
 | Beside | `popover` | What opens beside what opened it: menus, selects, popovers. | A border and `shadow-lg` |
 | Over | `popover` | What sits over the app: dialogs, sheets, the command menu. | A border and `shadow-2xl` |
 
 On a surface, a fill marks a part of it: `secondary` and `muted` for a button, a badge or a tile,
 `accent` for the highlighted row of a menu. Each surface and fill has a `-foreground` for the text
-on it. Every line is `border`, the text color at one strength, so no line is fainter than another.
+on it. Every line is `border`, the text color at one strength (10% in light, 12% in dark), so no
+line is fainter than another.
 
-- **Choose the level by what the thing is,** never by the shade you want. A group of rows is a
-  card. If a card looks wrong where you put it, the layout is wrong, not the token.
+- **Choose the level by what the thing is,** never by the shade you want. A form is a card. A
+  list of rows sits on the panel, split by lines, with no card. If a card looks wrong where you
+  put it, the layout is wrong, not the token.
 - **In the page, the level is the color. Above it, the level is the shadow.** Nothing in the page
   has a shadow, and a shadow never decorates: it says how far something floats.
 - **Neighbors never match.** The frame is darker than the panel and the panel darker than a card,
@@ -101,8 +103,8 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
 - **The shared scales keep their meaning.** `rounded-lg`, `text-sm`, `p-4` and `shadow-lg` mean
   what they mean in Tailwind and shadcn. Corners all come from the one `--radius`: to make the app
   rounder or sharper, change that one value, as the look did. Don't set `--radius-lg` and its
-  neighbors to pixel values of your own. The type scale and the spacing grid in `theme.css` are
-  not redefined to match a design.
+  neighbors to pixel values of your own. The type scale and the spacing grid are Tailwind's own,
+  and are not redefined to match a design.
 - **Names are a contract.** A customer's theme sets tokens by name. A token is never renamed or
   removed; change its value.
 
@@ -118,10 +120,16 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
 - **A variant or a size keeps its meaning.** `default`, `secondary`, `outline`, `ghost`,
   `destructive` and `link`, and `xs`, `sm`, `default` and `lg`, look and measure as they do today
   and as a shadcn user expects. Moving `sm` by 4px, or making every button a pill, redraws every
-  screen at once. A new look is a new variant, agreed first.
+  screen at once. A new look is a new variant, agreed first. A size of our own goes beside
+  shadcn's, never in place of one: `SidebarMenuButton`'s `page` (36px) is for a page's own menu,
+  Settings and Admin, and the app's main sidebar keeps `default` (32px).
 - **One system.** No second kit beside the first, no "legacy" mode, no variant that switches
-  between two looks. A skin sets the scheme's tokens under `:root[data-skin]` and nothing more. If
-  a change needs a switch to keep old screens as they were, it is the wrong change.
+  between two looks. A skin keeps its own layout and wears the scheme's colors: it sets none of
+  them under `:root[data-skin]`, and each color role of its own reads the scheme's token that means
+  the same (`--opendots-label: var(--muted-foreground)`). A state it draws is made from those
+  tokens, as any state is: a hover is half the fill it leads to
+  (`color-mix(in oklab, var(--secondary) 50%, transparent)`). If a change needs a switch to keep old
+  screens as they were, it is the wrong change.
 - **Every state, both modes.** A primitive is done when rest, hover, focus, pressed, disabled and
   invalid are all drawn, in light and in dark, and the keyboard reaches it.
 
@@ -131,11 +139,12 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
 icons a screen draws with. What it leaves to this page:
 
 - **No pixel value copied from a design** (`w-[91px]`, `h-[43px]`). Use the nearest step of the
-  scale, never a smaller one. Sizes stay: a new look changes how things are drawn, not how big they
-  are.
-- **One typeface and one icon set, in every app.** Inter and Tabler today, in the web app, OpenBot
-  Desktop and the extension. Changing either is a change for all three at once, agreed first. It
-  never lands in one app.
+  scale, never a smaller one. A look changes how things are drawn. A change of size is a change to
+  a scale, for every screen at once, agreed first.
+- **One typeface and one icon set, in every app.** Figtree and Hugeicons' free set today, in the
+  web app, OpenBot Desktop and the extension. Changing either is a change for all three at once,
+  agreed first. It never lands in one app. Figtree covers Latin only: Cyrillic, Greek and other
+  scripts are drawn in the system's face, and nothing loads a second face for them.
 - **Draw with tokens, not with pictures.** A picture has one set of colors: it can't follow dark
   mode, a skin or a customer's theme. Draw interface parts in CSS or as an SVG that takes
   `currentColor`. A picture that is content, such as a screenshot or a photo, is a dependency like
@@ -147,8 +156,10 @@ icons a screen draws with. What it leaves to this page:
   onboarding and empty states included. If a design hands you a video of an animation, build the
   animation.
 - **Check contrast before you choose a color,** in light and in dark: 4.5:1 for text, 3:1 for the
-  edge of a control that has no other cue, such as a checkbox, and for the focus ring. A color that
-  fails as text is not rescued with a second token for "the same color, as text".
+  edge of a control that has no other cue, such as a checkbox, and for the focus ring. A line
+  (`border`, `input`) is about 1.25:1 against a card in light and 1.38:1 in dark, so such an edge,
+  and a mark like the scrollbar's thumb, is `muted-foreground`, never a line. A color that fails as
+  text is not rescued with a second token for "the same color, as text".
 - **Motion stops when less motion is asked for.** An animation in code can stand still. Don't
   swap in a picture of one frame.
 
@@ -194,8 +205,10 @@ A change to a token or a primitive changes every screen, so it lands differently
 | [`app/tests/ui-look-guard.test.ts`](../app/tests/ui-look-guard.test.ts) | No corner, shadow, text size, `dark:` color or hand-drawn card of a screen's own. |
 | [`app/tests/ui-primitives-look.test.ts`](../app/tests/ui-primitives-look.test.ts) | Every primitive keeps the look's corner and shadow steps, a copied shadcn one included. |
 | [`app/tests/ui-look-theme.test.ts`](../app/tests/ui-look-theme.test.ts) | The one radius, the icons' line, and every line at one strength. |
+| [`app/tests/icon-set.test.ts`](../app/tests/icon-set.test.ts) | One icon set in the web app, the extension and OpenBot Desktop, taken from its module. |
 | [`tokens/tests/slate.test.ts`](../tokens/tests/slate.test.ts) | The grays are one family, in light and in dark. |
-| [`app/tests/skins.test.ts`](../app/tests/skins.test.ts) | A skin sets every light token for dark too. |
+| [`tokens/tests/contrast.test.ts`](../tokens/tests/contrast.test.ts) | Text reads on the surfaces it is set on (4.5:1) and the focus ring shows (3:1), in light and in dark. |
+| [`app/tests/skins.test.ts`](../app/tests/skins.test.ts) | A skin sets every light token for dark too, sets none of the scheme's colors and no radius of its own, and draws each state apart from, and stronger than, the one before. |
 | [`app/tests/checkbox-contrast.test.tsx`](../app/tests/checkbox-contrast.test.tsx) | A checkbox's edge can be seen. |
 
 ## Before you ask for a review

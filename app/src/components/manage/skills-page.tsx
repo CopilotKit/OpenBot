@@ -1,8 +1,9 @@
-import { IconChevronRight, IconFileText, IconPlus } from "@tabler/icons-react";
+import { IconChevronRight, IconFileText, IconPlus } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import * as React from "react";
 import {
+  PageAddButton,
   PageEmpty,
   PageRows,
   PageSection,
@@ -47,11 +48,12 @@ export function SkillsPage() {
   const { data: hiddenAgents } = useQuery(agentListQueryOptions(true, scope));
 
   const skills = skillList.data ?? [];
-  const newSkill = (size: "lg" | "sm") => (
+  // The empty state's; the page's own is `PageAddButton`, so the page has one filled button.
+  const newSkill = () => (
     <Button
       render={(props) => <Link {...props} {...paths.newSkill()} />}
-      size={size}
-      variant={size === "lg" ? "default" : "outline"}
+      size="sm"
+      variant="outline"
     >
       <IconPlus />
       New skill
@@ -60,7 +62,7 @@ export function SkillsPage() {
 
   return (
     <PageShell
-      action={newSkill("lg")}
+      action={<PageAddButton link={paths.newSkill()}>New skill</PageAddButton>}
       description="Write instructions a Bot follows when someone picks a skill from the / menu. A skill only uses what a Bot can already do, and you choose which Bots offer it."
       title="Skills"
     >
@@ -76,7 +78,7 @@ export function SkillsPage() {
           </p>
         ) : skills.length === 0 ? (
           <PageEmpty
-            action={newSkill("sm")}
+            action={newSkill()}
             icon={IconFileText}
             title="No skills yet"
           >

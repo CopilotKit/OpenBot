@@ -51,6 +51,8 @@ fn quick() -> Limits {
         export: Duration::from_secs(5),
         import: Duration::from_secs(5),
         poll: Duration::from_millis(1),
+        import_poll: Duration::from_millis(1),
+        import_poll_cap: Duration::from_millis(1),
         part_tries: 3,
     }
 }
@@ -1385,10 +1387,10 @@ fn cloud_openbot_in(
 struct Bearer;
 
 impl Credentials for Bearer {
-    fn header(&self) -> Result<(&'static str, String), String> {
+    fn header(&self) -> Result<(&'static str, String), CredentialFailure> {
         Ok(("Authorization", "Bearer expired".into()))
     }
-    fn after_refused(&self, used: &str) -> Result<(&'static str, String), String> {
+    fn after_refused(&self, used: &str) -> Result<(&'static str, String), CredentialFailure> {
         assert_eq!(used, "Bearer expired");
         Ok(("Authorization", format!("Bearer {BEARER}")))
     }
@@ -2118,4 +2120,669 @@ fn a_move_cloud_refuses_as_not_allowed_says_its_sentence_and_removes_nothing() {
     assert_eq!(answered(&home.join("config")), None);
     assert!(root.join("engine/machine/disk.vhdx").exists());
     let _ = std::fs::remove_dir_all(home);
+}
+
+// ------------------------------------------------------------------------------------------------
+// `json`'s refusals, word for word, and `json_or_problem` beside it.
+
+/// A server that refuses each path its own way: a problem with a code, a detail and a wait; a 404
+/// with no body; a 500 whose body isn't JSON. It answers by the path's last part, so no whole
+/// address outside the API is written here (api/client-boundary.test.ts).
+fn refusing_openbot() -> String {
+    serve(|request| match request.path.rsplit('/').next() {
+        Some("conflict") => Response {
+            status: 409,
+            headers: vec![
+                ("Content-Type".into(), "application/problem+json".into()),
+                ("Retry-After".into(), "7".into()),
+            ],
+            body: serde_json::json!({"code": "CONFLICT", "detail": "It changed."})
+                .to_string()
+                .into_bytes(),
+        },
+        Some("broken") => Response {
+            status: 500,
+            headers: vec![("Content-Type".into(), "text/html".into())],
+            body: b"<html>Internal Server Error</html>".to_vec(),
+        },
+        _ => Response {
+            status: 404,
+            headers: Vec::new(),
+            body: Vec::new(),
+        },
+    })
+}
+
+fn refusing_api() -> Api {
+    Api::at(
+        &refusing_openbot(),
+        Box::new(InstallToken(Some(TOKEN.into()))),
+        "o",
+    )
+    .unwrap()
+}
+
+#[test]
+fn json_says_a_refusal_as_it_always_has() {
+    let api = refusing_api();
+    let said = |method: reqwest::Method, path: &str| {
+        api.json::<serde_json::Value>(method, &api.in_organization(path), None)
+            .unwrap_err()
+    };
+    assert_eq!(
+        said(reqwest::Method::POST, "/conflict"),
+        "POST /api/v2/organizations/o/conflict answered 409 CONFLICT It changed. (retry after 7s)"
+    );
+    assert_eq!(
+        said(reqwest::Method::GET, "/missing"),
+        "GET /api/v2/organizations/o/missing answered 404"
+    );
+    assert_eq!(
+        said(reqwest::Method::GET, "/broken"),
+        "GET /api/v2/organizations/o/broken answered 500"
+    );
+}
+
+#[test]
+fn json_or_problem_answers_a_refusal_with_its_own_sentence_and_status() {
+    let api = refusing_api();
+    let refused = |method: reqwest::Method, path: &str| match api
+        .json_or_problem::<serde_json::Value>(method, &api.in_organization(path), None, BUDGET)
+        .unwrap_err()
+    {
+        CallFailed::Problem(problem) => problem,
+        other => panic!("the server answered: {other:?}"),
+    };
+    let conflict = refused(reqwest::Method::POST, "/conflict");
+    assert_eq!(conflict.status, 409);
+    assert_eq!(conflict.code.as_deref(), Some("CONFLICT"));
+    assert_eq!(conflict.detail.as_deref(), Some("It changed."));
+    assert_eq!(
+        conflict.logged,
+        "POST /api/v2/organizations/o/conflict answered 409 CONFLICT It changed. (retry after 7s)"
+    );
+    let missing = refused(reqwest::Method::GET, "/missing");
+    assert_eq!(missing.status, 404);
+    assert_eq!((missing.code, missing.detail), (None, None));
+    let broken = refused(reqwest::Method::GET, "/broken");
+    assert_eq!(broken.status, 500);
+    assert_eq!(broken.detail, None);
+}
+
+/// Enough for any request to a server on this computer.
+const BUDGET: Duration = Duration::from_secs(10);
+
+fn reason_unsent(failed: CallFailed) -> String {
+    match failed {
+        CallFailed::Unsent(reason) => reason,
+        other => panic!("never sent: {other:?}"),
+    }
+}
+
+fn reason_sent_unknown(failed: CallFailed) -> String {
+    match failed {
+        CallFailed::SentUnknown(reason) => reason,
+        other => panic!("sent, answer unknown: {other:?}"),
+    }
+}
+
+/// A server that reads each whole request, then writes `answer` raw (if any) and hangs up.
+fn hangs_up(answer: &'static [u8]) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                if let Some(value) = line.to_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap_or(0);
+                }
+            }
+            let mut body = vec![0u8; length];
+            let _ = std::io::Read::read_exact(&mut reader, &mut body);
+            let mut stream = stream;
+            let _ = stream.write_all(answer);
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+        }
+    });
+    address
+}
+
+fn token_api(address: &str) -> Api {
+    Api::at(address, Box::new(InstallToken(Some(TOKEN.into()))), "o").unwrap()
+}
+
+#[test]
+fn json_or_problem_tells_a_request_never_sent_from_one_whose_answer_was_lost() {
+    let post = |api: &Api| {
+        api.json_or_problem::<serde_json::Value>(
+            reqwest::Method::POST,
+            "/anything",
+            Some(b"{}"),
+            BUDGET,
+        )
+        .unwrap_err()
+    };
+    let never = reason_unsent(post(&token_api(&crate::connected::fake_openbot::nowhere())));
+    assert!(never.starts_with("POST /anything: "), "{never}");
+
+    // Read whole, then no answer at all.
+    let lost = reason_sent_unknown(post(&token_api(&hangs_up(b""))));
+    assert!(lost.starts_with("POST /anything: "), "{lost}");
+
+    // Answered, then cut off inside the body.
+    let cut = reason_sent_unknown(post(&token_api(&hangs_up(
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{",
+    ))));
+    assert!(
+        cut.contains("answered 200, and its body couldn't be read"),
+        "{cut}"
+    );
+
+    // Answered a success that isn't what was asked for.
+    let garbled = serve(|_| Response {
+        status: 200,
+        headers: Vec::new(),
+        body: b"not json".to_vec(),
+    });
+    let unreadable = reason_sent_unknown(post(&token_api(&garbled)));
+    assert!(
+        unreadable.starts_with("POST /anything: the answer wasn't what was expected"),
+        "{unreadable}"
+    );
+}
+
+#[test]
+fn json_or_problem_ends_by_its_budget() {
+    let slow = serve(|_| {
+        std::thread::sleep(Duration::from_secs(3));
+        json_response(200, serde_json::json!({}))
+    });
+    let started = Instant::now();
+    let failed = token_api(&slow)
+        .json_or_problem::<serde_json::Value>(
+            reqwest::Method::POST,
+            "/x",
+            Some(b"{}"),
+            Duration::from_millis(300),
+        )
+        .unwrap_err();
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    reason_sent_unknown(failed);
+}
+
+#[test]
+fn a_429_is_waited_out_only_when_the_wait_fits_the_budget() {
+    let asked = Arc::new(Mutex::new(0));
+    let address = {
+        let asked = asked.clone();
+        serve(move |_| {
+            let mut asked = asked.lock().unwrap();
+            *asked += 1;
+            if *asked == 1 {
+                Response {
+                    status: 429,
+                    headers: vec![("Retry-After".into(), "1".into())],
+                    body: Vec::new(),
+                }
+            } else {
+                json_response(200, serde_json::json!({"ok": true}))
+            }
+        })
+    };
+    let api = token_api(&address);
+    let get =
+        |budget| api.json_or_problem::<serde_json::Value>(reqwest::Method::GET, "/x", None, budget);
+
+    let started = Instant::now();
+    match get(Duration::from_millis(500)).unwrap_err() {
+        CallFailed::Problem(problem) => assert_eq!(problem.status, 429),
+        other => panic!("the 429 itself: {other:?}"),
+    }
+    assert!(
+        started.elapsed() < Duration::from_millis(250),
+        "it waited: {:?}",
+        started.elapsed()
+    );
+    assert_eq!(*asked.lock().unwrap(), 1);
+
+    *asked.lock().unwrap() = 0;
+    assert_eq!(get(BUDGET).unwrap(), serde_json::json!({"ok": true}));
+    assert_eq!(*asked.lock().unwrap(), 2);
+}
+
+/// Each request the server saw: its method, its idempotency key, and its body.
+type SeenRequests = Arc<Mutex<Vec<(String, Option<String>, Vec<u8>)>>>;
+
+fn seeing(
+    seen: &SeenRequests,
+    answer: impl Fn(usize) -> Response + Send + Sync + 'static,
+) -> String {
+    let seen = seen.clone();
+    serve(move |request| {
+        let mut seen = seen.lock().unwrap();
+        seen.push((
+            request.method.clone(),
+            request.headers.get("idempotency-key").cloned(),
+            request.body.clone(),
+        ));
+        answer(seen.len())
+    })
+}
+
+#[test]
+fn a_post_sent_again_after_a_401_keeps_its_key_and_its_body() {
+    let seen: SeenRequests = Arc::default();
+    let address = seeing(&seen, |nth| match nth {
+        1 => json_response(401, serde_json::json!({"code": "UNAUTHENTICATED"})),
+        _ => json_response(200, serde_json::json!({"ok": true})),
+    });
+    let api = Api::at(&address, Box::new(Bearer), "o").unwrap();
+    let posted: serde_json::Value = api
+        .json_or_problem(reqwest::Method::POST, "/x", Some(b"{\"a\":1}"), BUDGET)
+        .unwrap_or_else(|failed| panic!("{failed:?}"));
+    assert_eq!(posted, serde_json::json!({"ok": true}));
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2);
+    assert!(seen[0].1.as_deref().is_some_and(|key| !key.is_empty()));
+    assert_eq!(seen[0].1, seen[1].1, "the same key");
+    assert_eq!(seen[0].2, b"{\"a\":1}");
+    assert_eq!(seen[0].2, seen[1].2, "the same body");
+}
+
+#[test]
+fn a_redirect_is_a_refusal_not_an_answer() {
+    let address = serve(|_| Response {
+        status: 302,
+        headers: vec![("Location".into(), "/elsewhere".into())],
+        body: b"{}".to_vec(),
+    });
+    match token_api(&address)
+        .json_or_problem::<serde_json::Value>(reqwest::Method::POST, "/x", Some(b"{}"), BUDGET)
+        .unwrap_err()
+    {
+        CallFailed::Problem(problem) => assert_eq!(problem.status, 302),
+        other => panic!("a refusal: {other:?}"),
+    }
+}
+
+/// Credentials that fail the same way every time.
+struct Failing(CredentialFailure);
+
+impl Credentials for Failing {
+    fn header(&self) -> Result<(&'static str, String), CredentialFailure> {
+        Err(self.0.clone())
+    }
+    fn after_refused(&self, _used: &str) -> Result<(&'static str, String), CredentialFailure> {
+        Err(self.0.clone())
+    }
+}
+
+#[test]
+fn credentials_with_nothing_to_send_are_a_401_and_ones_out_of_reach_are_unsent() {
+    let seen: SeenRequests = Arc::default();
+    let address = seeing(&seen, |_| json_response(200, serde_json::json!({})));
+    let get = |failure: CredentialFailure| {
+        Api::at(&address, Box::new(Failing(failure)), "o")
+            .unwrap()
+            .json_or_problem::<serde_json::Value>(reqwest::Method::GET, "/x", None, BUDGET)
+            .unwrap_err()
+    };
+    match get(CredentialFailure::NoCredential("signed out".into())) {
+        CallFailed::Problem(problem) => {
+            assert_eq!(problem.status, 401);
+            assert!(problem
+                .logged
+                .ends_with("no credentials to send: signed out"));
+        }
+        other => panic!("a 401: {other:?}"),
+    }
+    assert_eq!(
+        reason_unsent(get(CredentialFailure::Unreachable("no answer".into()))),
+        "no answer"
+    );
+    assert!(seen.lock().unwrap().is_empty(), "nothing was sent");
+}
+
+#[test]
+fn json_or_problem_sends_a_post_with_its_key_and_body_and_a_get_with_neither() {
+    let seen: SeenRequests = Arc::default();
+    let address = seeing(&seen, |_| {
+        json_response(200, serde_json::json!({"ok": true}))
+    });
+    let api = token_api(&address);
+    let posted: serde_json::Value = api
+        .json_or_problem(reqwest::Method::POST, "/x", Some(b"{\"k\":false}"), BUDGET)
+        .unwrap_or_else(|failed| panic!("{failed:?}"));
+    assert_eq!(posted, serde_json::json!({"ok": true}));
+    let _: serde_json::Value = api
+        .json_or_problem(reqwest::Method::GET, "/x", None, BUDGET)
+        .unwrap_or_else(|failed| panic!("{failed:?}"));
+    let seen = seen.lock().unwrap();
+    let (method, key, body) = &seen[0];
+    assert_eq!(method, "POST");
+    assert!(key.as_deref().is_some_and(|key| !key.is_empty()), "{key:?}");
+    assert_eq!(body, b"{\"k\":false}");
+    let (method, key, body) = &seen[1];
+    assert_eq!(method, "GET");
+    assert_eq!(key, &None);
+    assert!(body.is_empty());
+}
+
+/// A submit's body holds a password. `with_key_and_body` gives each request it builds a handle to
+/// the one buffer it was given, never a copy of its own. Only the request building is checked
+/// here; `the_copy_of_a_body_json_or_problem_sent_is_zeroed_after_the_call` runs the real calls.
+#[test]
+fn every_attempt_sends_the_same_body_buffer_not_a_copy() {
+    let client = reqwest::blocking::Client::new();
+    let body = bytes::Bytes::copy_from_slice(b"{\"password\":\"p\"}");
+    let add = with_key_and_body(&reqwest::Method::POST, "k", Some(&body));
+    let sent = |_| {
+        let request = add(client.post("http://127.0.0.1:9/x")).build().unwrap();
+        let bytes = request.body().and_then(|sent| sent.as_bytes()).unwrap();
+        assert_eq!(bytes, &body[..]);
+        bytes.as_ptr()
+    };
+    let attempts: Vec<*const u8> = (0..3).map(sent).collect();
+    assert!(
+        attempts.iter().all(|&at| at == body.as_ptr()),
+        "an attempt copied the body"
+    );
+}
+
+/// Checks that the call's one copy of its body was dropped and zeroed once every holder let go of
+/// it. reqwest's runtime thread may still hold a handle when `send` returns and drop it a moment
+/// later, so this waits up to 2 s for the drop; then it must have happened, zeroed.
+fn wiped_once(case: &str, length: usize) {
+    match wiped::taken_within(Duration::from_secs(2)).as_slice() {
+        [copy] => assert!(
+            copy.len() == length && copy.iter().all(|&byte| byte == 0),
+            "{case}: the copy wasn't zeroed"
+        ),
+        [] => panic!("{case}: the copy was never dropped, so never zeroed"),
+        other => panic!("{case}: {} copies were made, not one", other.len()),
+    }
+}
+
+/// A submit's body holds a password. The one copy `json_or_problem` makes of it is zeroed when the
+/// call is over, however many attempts sent it: one answered 200, one sent again after a 401, and
+/// one sent again after a 429 it waited out. Each attempt sent the body whole. A handle reqwest
+/// still holds when the call returns only delays the zeroing to its drop (see `wiped_once`).
+#[test]
+fn the_copy_of_a_body_json_or_problem_sent_is_zeroed_after_the_call() {
+    const BODY: &[u8] = b"{\"password\":\"correct-horse-battery-staple\",\"save\":false}";
+    let answered_at_once: fn(usize) -> Response =
+        |_| json_response(200, serde_json::json!({"ok": true}));
+    let after_a_401: fn(usize) -> Response = |nth| match nth {
+        1 => json_response(401, serde_json::json!({"code": "UNAUTHENTICATED"})),
+        _ => json_response(200, serde_json::json!({"ok": true})),
+    };
+    let after_a_429: fn(usize) -> Response = |nth| match nth {
+        1 => Response {
+            status: 429,
+            headers: vec![("Retry-After".into(), "0".into())],
+            body: b"{}".to_vec(),
+        },
+        _ => json_response(200, serde_json::json!({"ok": true})),
+    };
+    for (case, answer, attempts) in [
+        ("answered at once", answered_at_once, 1),
+        ("after a 401", after_a_401, 2),
+        ("after a 429", after_a_429, 2),
+    ] {
+        let seen: SeenRequests = Arc::default();
+        let address = seeing(&seen, answer);
+        let api = Api::at(&address, Box::new(Bearer), "o").unwrap();
+        wiped::taken();
+        let posted: serde_json::Value = api
+            .json_or_problem(reqwest::Method::POST, "/x", Some(BODY), BUDGET)
+            .unwrap_or_else(|failed| panic!("{case}: {failed:?}"));
+        assert_eq!(posted, serde_json::json!({"ok": true}), "{case}");
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), attempts, "{case}");
+        assert!(
+            seen.iter().all(|(_, _, body)| body == BODY),
+            "{case}: a body sent changed"
+        );
+        wiped_once(case, BODY.len());
+    }
+}
+
+/// How a call that `json_or_problem` could not complete ended.
+#[derive(Debug, Clone, Copy)]
+enum Ended {
+    /// Answered with this status, which is not a success.
+    Refused(u16),
+    /// Sent, and its answer lost.
+    Lost,
+    /// Out of time before it was sent.
+    NeverSent,
+}
+
+/// A submit's body holds a password, and a failed call is where a copy of it is most likely to
+/// be left behind. The one copy `json_or_problem` makes is wiped when the call fails as when it
+/// succeeds: refused with a 4xx, answered with a 5xx or a status past 599, hung up on with no
+/// answer, out of time while the server is silent, and out of time before it was sent at all. A
+/// handle reqwest still holds when the call returns only delays the zeroing (see `wiped_once`).
+#[test]
+fn the_copy_of_a_body_json_or_problem_sent_is_wiped_when_the_call_fails() {
+    const BODY: &[u8] = b"{\"password\":\"correct-horse-battery-staple\",\"save\":false}";
+    let seen: SeenRequests = Arc::default();
+    let answering = |status: u16| {
+        seeing(&seen, move |_| {
+            json_response(
+                status,
+                serde_json::json!({"code": "CONFLICT", "detail": "No."}),
+            )
+        })
+    };
+    let silent = seeing(&seen, |_| {
+        std::thread::sleep(Duration::from_secs(3));
+        json_response(200, serde_json::json!({"ok": true}))
+    });
+    let unasked = Arc::new(Mutex::new(0));
+    let never_reached = {
+        let unasked = unasked.clone();
+        serve(move |_| {
+            *unasked.lock().unwrap() += 1;
+            json_response(200, serde_json::json!({"ok": true}))
+        })
+    };
+    for (case, address, budget, ended) in [
+        (
+            "refused with a 409",
+            answering(409),
+            BUDGET,
+            Ended::Refused(409),
+        ),
+        (
+            "answered a 500",
+            answering(500),
+            BUDGET,
+            Ended::Refused(500),
+        ),
+        (
+            "answered a 600",
+            answering(600),
+            BUDGET,
+            Ended::Refused(600),
+        ),
+        (
+            "hung up on with no answer",
+            hangs_up(b""),
+            BUDGET,
+            Ended::Lost,
+        ),
+        (
+            "out of time, the server silent",
+            silent,
+            Duration::from_millis(300),
+            Ended::Lost,
+        ),
+        (
+            "out of time before it was sent",
+            never_reached,
+            Duration::ZERO,
+            Ended::NeverSent,
+        ),
+    ] {
+        wiped::taken();
+        let failed = token_api(&address)
+            .json_or_problem::<serde_json::Value>(reqwest::Method::POST, "/x", Some(BODY), budget)
+            .unwrap_err();
+        match (ended, failed) {
+            (Ended::Refused(status), CallFailed::Problem(problem)) => {
+                assert_eq!(problem.status, status, "{case}")
+            }
+            (Ended::Lost, CallFailed::SentUnknown(_)) => {}
+            (Ended::NeverSent, CallFailed::Unsent(reason)) => {
+                assert!(
+                    reason.ends_with("out of time before it was sent"),
+                    "{case}: {reason}"
+                )
+            }
+            (_, other) => panic!("{case}: ended {ended:?}, not {other:?}"),
+        }
+        wiped_once(case, BODY.len());
+    }
+    assert_eq!(
+        *unasked.lock().unwrap(),
+        0,
+        "a request out of time was sent"
+    );
+    let seen = seen.lock().unwrap();
+    assert!(seen.len() >= 3, "{}", seen.len());
+    assert!(
+        seen.iter().all(|(_, _, body)| body == BODY),
+        "a body sent changed"
+    );
+}
+
+/// A caller that holds something until the API is open (a 1Password fill holds its gate) opens it
+/// within a budget: the organization listing gives up by then, whether the server never answers
+/// or keeps asking to wait a minute. `open` would hold on for minutes in both.
+#[test]
+fn opening_within_a_budget_ends_when_the_organizations_never_come() {
+    let silent = serve(|_| {
+        std::thread::sleep(Duration::from_secs(120));
+        json_response(200, serde_json::json!({"organizations": []}))
+    });
+    let throttling = serve(|_| Response {
+        status: 429,
+        headers: vec![("Retry-After".into(), "60".into())],
+        body: b"{}".to_vec(),
+    });
+    for (case, address) in [("silent", silent), ("throttling", throttling)] {
+        let started = Instant::now();
+        let opened = Api::open_within(
+            &address,
+            Box::new(Bearer),
+            their_own_organization,
+            Duration::from_secs(2),
+        );
+        let took = started.elapsed();
+        assert!(opened.is_err(), "{case}");
+        assert!(took < Duration::from_secs(4), "{case}: took {took:?}");
+    }
+}
+
+/// Within its budget, `open_within` opens the API as `open` does: in the organization `pick`
+/// chooses from the caller's list, with its name.
+#[test]
+fn opening_within_a_budget_picks_the_organization_as_open_does() {
+    let address = serve(|request| match request.path.as_str() {
+        "/api/v2/people/me/organizations" => json_response(
+            200,
+            serde_json::json!({"organizations": [
+                {"id": "org_mine", "slug": "sam", "name": "Sam", "role": "owner", "active": true, "personal": true}
+            ]}),
+        ),
+        _ => json_response(404, serde_json::json!({"code": "NOT_FOUND"})),
+    });
+    let api = Api::open_within(
+        &address,
+        Box::new(Bearer),
+        their_own_organization,
+        Duration::from_secs(5),
+    )
+    .unwrap();
+    assert_eq!(api.organization(), "org_mine");
+    assert_eq!(api.organization_name.as_deref(), Some("Sam"));
+}
+
+/// A clock that moves only when the wait sleeps, and remembers every sleep.
+struct FakeClock {
+    now: Instant,
+    slept: Vec<Duration>,
+}
+
+impl FakeClock {
+    fn new() -> Self {
+        Self {
+            now: Instant::now(),
+            slept: Vec::new(),
+        }
+    }
+}
+
+impl Clock for FakeClock {
+    fn now(&self) -> Instant {
+        self.now
+    }
+    fn sleep(&mut self, wait: Duration) {
+        self.now += wait;
+        self.slept.push(wait);
+    }
+}
+
+/// An import Cloud takes the whole hour over was asked about once a second: 3,600 reads of its
+/// status against production. Now the asks start about 2 s apart and spread to 15-30 s.
+#[test]
+fn an_import_that_takes_the_whole_hour_asks_cloud_a_few_hundred_times_not_thousands() {
+    let mut cloud = MemoryCloud {
+        polls_before_imported: u32::MAX,
+        ..MemoryCloud::default()
+    };
+    let mut clock = FakeClock::new();
+    let failure =
+        wait_for_import_on(&mut cloud, "imp_1", Limits::default(), &mut clock).unwrap_err();
+    assert!(matches!(
+        failure,
+        Failure::Failed {
+            stage: Stage::Import,
+            ..
+        }
+    ));
+    let asked = u32::MAX - cloud.polls_before_imported;
+    assert!(asked < 260, "{asked} status reads in an hour");
+    assert!(clock.slept[0] <= Duration::from_secs(2));
+    assert!(clock
+        .slept
+        .iter()
+        .rev()
+        .take(50)
+        .all(|wait| *wait >= Duration::from_secs(15) && *wait <= Duration::from_secs(30)));
+}
+
+/// An import that finishes in seconds is still seen in seconds.
+#[test]
+fn an_import_that_finishes_soon_is_seen_within_seconds() {
+    let mut cloud = MemoryCloud {
+        polls_before_imported: 2,
+        ..MemoryCloud::default()
+    };
+    let mut clock = FakeClock::new();
+    let import = wait_for_import_on(&mut cloud, "imp_1", Limits::default(), &mut clock).unwrap();
+    assert_eq!(import.status, "imported");
+    let waited: Duration = clock.slept.iter().sum();
+    assert!(waited <= Duration::from_secs(14), "waited {waited:?}");
 }

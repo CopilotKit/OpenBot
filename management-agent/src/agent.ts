@@ -22,13 +22,14 @@ import {
   type ReleaseIdentity,
   runPromotion,
   selectedImage,
-  serverDeployment,
   verifyDeployment,
 } from "../../shared/kubernetes-promotion";
 import {
+  type AcceptedDesiredState,
   type Command,
   type CommandResult,
   type DesiredState,
+  type HeldManifest,
   type MaintenanceWindow,
   ROLLBACK_REFUSED_REASON,
   readCommands,
@@ -44,10 +45,18 @@ import {
 } from "../../shared/release-manifest";
 import { BackupTargetRefused, confirmBackupTarget } from "./backup-target";
 import type { ManagementClient } from "./client";
+import { AgentCluster } from "./cluster";
 import { heartbeatIntervalMs, type ReadyAgent, upgradesOn } from "./config";
-import { ChartRefused, Flux } from "./flux";
+import { ChartRefused, Flux, type FluxView, pinnedOf } from "./flux";
 import { operationId, runJob } from "./jobs";
-import { CommandFailed, type Kube, run } from "./kube";
+import {
+  DEPLOYMENT,
+  type Kind,
+  type Kube,
+  KubeApiError,
+  POD,
+  STATEFUL_SET,
+} from "./kube";
 import { internalStatusPins } from "./pins";
 import {
   type AcceptedRelease,
@@ -55,7 +64,12 @@ import {
   journalBlocks,
   StateStore,
 } from "./state";
-import { collectHeartbeat, productTarget, readIdentity } from "./status";
+import {
+  collectHeartbeat,
+  internalIdentity,
+  productTarget,
+  readIdentity,
+} from "./status";
 import { upgradeAllowedNow } from "./window";
 
 const PHASE_STATE: Record<PromotionJournal["phase"], UpgradeState> = {
@@ -108,9 +122,20 @@ interface Pod {
   status?: { conditions?: { type: string; status: string }[] };
 }
 
+/** What one heartbeat read, shared by every step of it: the agent's state ConfigMap once and the
+ * product's Flux objects once (null when they could not be read, or without upgrades). */
+interface TickView {
+  state: AgentState;
+  journal: PromotionJournal | null;
+  flux: FluxView | null;
+  /** Whether a person suspended the HelmRelease, worked out once from the above. */
+  suspendedByPerson: boolean;
+}
+
 export class ManagementAgent {
   readonly store: StateStore;
   readonly flux: Flux;
+  readonly cluster: AgentCluster;
   /** Called after every failed heartbeat (main.ts: has OpenBot connected a new install?). */
   onHeartbeatFailure?: (error: unknown) => Promise<void>;
   /** The upgrade, rollback or support bundle running now, if any. */
@@ -123,6 +148,9 @@ export class ManagementAgent {
   private message: string | null = null;
   /** Why the last reply's desired state was refused, if it was; logged when it changes. */
   private refusal: string | null = null;
+  /** The release manifest of the last signed desired state accepted, named in each heartbeat so
+   * the reply can leave its text out. In memory only: after a restart the next reply carries it. */
+  private held: HeldManifest | null = null;
   private stateLock: Promise<unknown> = Promise.resolve();
   /** The release whose last attempt was undone, and when. */
   private lastFailure: { digest: string; at: number; error: string } | null =
@@ -148,6 +176,7 @@ export class ManagementAgent {
       config.stateConfigMap,
     );
     this.flux = new Flux(kube, config);
+    this.cluster = new AgentCluster(kube, () => internalIdentity(config));
   }
 
   private get config() {
@@ -166,20 +195,14 @@ export class ManagementAgent {
     return next;
   }
 
-  private async upgradeStatus(
-    state: AgentState,
-    journal: PromotionJournal | null,
-  ) {
+  private upgradeStatus(view: TickView) {
+    const { state, journal } = view;
     const live = this.liveJournal ?? journal;
     let upgradeState: UpgradeState = "idle";
     if (this.operation && this.liveJournal)
       upgradeState = PHASE_STATE[this.liveJournal.phase];
     else if (journalBlocks(journal)) upgradeState = "recovery-required";
-    else if (
-      state.paused ||
-      this.servicePaused ||
-      (await this.suspendedByPerson(state))
-    )
+    else if (state.paused || this.servicePaused || view.suspendedByPerson)
       upgradeState = "paused";
     else if (this.waitingWindow) upgradeState = "waiting-window";
     const line =
@@ -197,44 +220,94 @@ export class ManagementAgent {
   }
 
   /** A person suspended the product's HelmRelease (off level 1): the agent leaves it alone. */
-  private async suspendedByPerson(state: AgentState) {
-    if (!upgradesOn(this.config)) return false;
-    const release = await this.flux.helmRelease().catch(() => null);
+  private suspendedByPerson(state: AgentState, flux: FluxView | null) {
+    if (!upgradesOn(this.config) || !flux) return false;
     return (
-      release?.spec.suspend === true &&
+      flux.helmRelease?.spec.suspend === true &&
       !state.suspendedByAgent &&
-      (await this.flux.pinnedDigest().catch(() => null)) !== null
+      pinnedOf(flux.ociRepository) !== null
     );
   }
 
-  /** The product's Flux objects, then one heartbeat, then commands, then the desired version. */
+  /** The product's Flux objects, read once for the whole heartbeat; null when they cannot be read
+   * (logged), as reading one failed before. Without upgrades there is no Flux to read. */
+  private async readFlux() {
+    if (!upgradesOn(this.config)) return null;
+    try {
+      return await this.flux.view();
+    } catch (error) {
+      this.log("could not read the product's Flux objects", {
+        error: String(error),
+      });
+      return null;
+    }
+  }
+
+  /** One read of the state ConfigMap and the Flux objects, for a heartbeat to share. */
+  private async readView(): Promise<
+    TickView & { desired: () => AcceptedDesiredState | null }
+  > {
+    const [snapshot, flux] = await Promise.all([
+      this.store.snapshot(),
+      this.readFlux(),
+    ]);
+    return {
+      ...snapshot,
+      flux,
+      suspendedByPerson: this.suspendedByPerson(snapshot.state, flux),
+    };
+  }
+
+  /**
+   * One heartbeat: read the agent's state and the product's Flux objects once, bring the Flux
+   * objects to the chart's settings where they have drifted (or create them, at the first one),
+   * report, run the reply's commands, then move towards the desired version. A heartbeat where
+   * nothing changed writes nothing and starts no process.
+   */
   async tick() {
+    let view = await this.readView();
     // Without upgrades set up there is no Flux beside the agent, and nothing of Flux's to create.
     if (upgradesOn(this.config))
       try {
-        const created = await this.flux.ensure();
+        const { created, updated } = await this.flux.ensure(
+          view.flux ?? undefined,
+        );
         if (created.length > 0)
           this.log("created the product's Flux objects", { created });
+        if (updated.length > 0)
+          this.log(
+            "brought the product's Flux objects back to the chart's settings",
+            {
+              updated,
+            },
+          );
+        // What it just wrote is read again by the steps below.
+        if (created.length > 0 || updated.length > 0)
+          view = await this.readView();
       } catch (error) {
         this.log("could not create or update the product's Flux objects", {
           error: String(error),
         });
       }
-    const { state, journal } = await this.store.read();
     const heartbeat = await collectHeartbeat({
       config: this.config,
       kube: this.kube,
-      flux: this.flux,
-      upgrade: await this.upgradeStatus(state, journal),
-      acceptedVersion: state.accepted?.version ?? null,
+      cluster: this.cluster,
+      helmRelease: view.flux?.helmRelease ?? null,
+      upgrade: this.upgradeStatus(view),
+      acceptedVersion: view.state.accepted?.version ?? null,
     });
-    const reply = await this.client.heartbeat(heartbeat);
+    const reply = await this.client.heartbeat(
+      heartbeat,
+      this.held?.sha256 ?? null,
+    );
     // The window and the pause come from the signed desired state too; with none, nothing moves.
-    const signed = await this.signedDesired(reply.commands);
+    const signed = await this.signedDesired(reply.commands, view.desired);
     this.serviceWindow = signed?.window ?? null;
     this.servicePaused = signed?.paused ?? false;
-    await this.handleCommands(reply.commands);
-    await this.reconcile(signed);
+    const handled = await this.handleCommands(reply.commands);
+    // A command may have changed the state or the HelmRelease (a pause, a resume): read again.
+    await this.reconcile(signed, handled ? undefined : view);
   }
 
   /**
@@ -243,15 +316,28 @@ export class ManagementAgent {
    */
   private async signedDesired(
     commands: unknown[],
+    last: () => AcceptedDesiredState | null,
   ): Promise<SignedDesiredState | null> {
     let reason: string;
     try {
       const reading = await readDesiredState(commands, {
         publicKey: this.config.commandPublicKey,
         installId: this.config.installId,
-        last: await this.store.readDesired(),
+        last: last(),
+        held: this.held,
         now: this.clock(),
       });
+      // Held only from a desired state that was accepted, its manifest checked against the signed
+      // digest; a refused one names none, so the next reply carries the manifest again.
+      this.held =
+        reading.ok && reading.signed.desired
+          ? {
+              sha256: reading.signed.desired.releaseManifestSha256,
+              manifest: reading.signed.desired.releaseManifest,
+            }
+          : reading.ok
+            ? this.held
+            : null;
       if (reading.ok) {
         if (reading.newer)
           await this.store.saveDesired({
@@ -264,6 +350,7 @@ export class ManagementAgent {
       }
       reason = reading.reason;
     } catch (error) {
+      this.held = null;
       reason = `the last one accepted could not be read or kept: ${error instanceof Error ? error.message : error}`;
     }
     if (reason !== this.refusal) this.log("desired state refused", { reason });
@@ -322,8 +409,9 @@ export class ManagementAgent {
     );
   }
 
-  /** Moves towards the signed desired state; `signed` is null when the reply's was refused. */
-  async reconcile(signed: SignedDesiredState | null) {
+  /** Moves towards the signed desired state; `signed` is null when the reply's was refused.
+   * `read` is what this heartbeat already read, when nothing has changed it since. */
+  async reconcile(signed: SignedDesiredState | null, read?: TickView) {
     this.waitingWindow = false;
     if (this.operation) return;
     if (!signed) {
@@ -337,9 +425,10 @@ export class ManagementAgent {
         : null;
       return;
     }
-    const { state, journal } = await this.store.read();
+    const view = read ?? (await this.readView());
+    const { state, journal } = view;
     if (journalBlocks(journal) || state.paused || signed.paused) return;
-    if (await this.suspendedByPerson(state)) return;
+    if (view.suspendedByPerson) return;
     const desired = signed.desired;
     if (!desired) {
       this.message = null;
@@ -370,7 +459,7 @@ export class ManagementAgent {
     }
     if (this.chartRefused(candidate.digest)) return;
     if (state.accepted?.digest === candidate.digest) {
-      await this.converge(state.accepted, candidate.manifest);
+      await this.converge(state.accepted, candidate.manifest, view.flux);
       return;
     }
     const release: AcceptedRelease = {
@@ -379,7 +468,7 @@ export class ManagementAgent {
       digest: candidate.digest,
     };
     if (!state.accepted) {
-      await this.firstRelease(release, candidate.manifest, state);
+      await this.firstRelease(release, candidate.manifest, state, view.flux);
       return;
     }
     const current = parseReleaseManifest(JSON.parse(state.accepted.manifest));
@@ -434,8 +523,14 @@ export class ManagementAgent {
    * (`forcedRollback`), as Kubernetes asks. Then every workload of the release is restarted, so
    * none keeps the address of the database the person restored away from.
    */
-  private async converge(accepted: AcceptedRelease, manifest: ReleaseManifest) {
-    const pinned = await this.flux.pinnedDigest();
+  private async converge(
+    accepted: AcceptedRelease,
+    manifest: ReleaseManifest,
+    flux: FluxView | null,
+  ) {
+    const pinned = flux
+      ? pinnedOf(flux.ociRepository)
+      : await this.flux.pinnedDigest();
     if (pinned === accepted.digest) {
       this.message = null;
       return;
@@ -463,11 +558,11 @@ export class ManagementAgent {
         journal.previousReplicas = 1;
         await runPromotion({
           target,
-          run,
+          cluster: this.cluster,
           candidate: manifest,
           journal,
           save: (entry) => this.saveJournal(entry),
-          before: await serverDeployment(target, run),
+          before: await this.cluster.serverDeployment(target),
           maintenance: false,
           backup: async () => {},
           apply: async () => {
@@ -506,7 +601,7 @@ export class ManagementAgent {
       try {
         const sets = await this.kube.list<StatefulSet>(
           target.namespace,
-          "statefulset",
+          STATEFUL_SET,
           `app.kubernetes.io/instance=${target.release}`,
         );
         for (const set of sets) {
@@ -520,7 +615,7 @@ export class ManagementAgent {
             continue;
           const pods = await this.kube.list<Pod>(
             target.namespace,
-            "pod",
+            POD,
             labels.map(([key, value]) => `${key}=${value}`).join(","),
           );
           for (const pod of pods) {
@@ -543,14 +638,7 @@ export class ManagementAgent {
               pod: pod.metadata.name,
               revision: hash,
             });
-            await this.kube.kubectl([
-              "--namespace",
-              target.namespace,
-              "delete",
-              "pod",
-              pod.metadata.name,
-              "--wait=false",
-            ]);
+            await this.kube.delete(target.namespace, POD, pod.metadata.name);
           }
         }
       } catch (error) {
@@ -653,10 +741,16 @@ export class ManagementAgent {
     release: AcceptedRelease,
     manifest: ReleaseManifest,
     state: AgentState,
+    flux: FluxView | null,
   ) {
     const target = productTarget(this.config);
-    const server = await serverDeployment(target, run).catch(() => null);
-    if (!server && (await this.flux.pinnedDigest()) === null) {
+    const server = await this.cluster
+      .serverDeployment(target)
+      .catch(() => null);
+    const pinned = flux
+      ? pinnedOf(flux.ociRepository)
+      : await this.flux.pinnedDigest();
+    if (!server && pinned === null) {
       this.start(release.version, () =>
         this.install(release, manifest, "install"),
       );
@@ -674,7 +768,7 @@ export class ManagementAgent {
       );
       return;
     }
-    const identity = await readIdentity(this.config);
+    const identity = await readIdentity(this.config, this.cluster);
     if (!identity || !identityMatches(identity, manifest)) {
       this.message = `the running release (${identity?.version ?? "unknown"}) is not ${release.version}, and the agent has no record of it to plan an upgrade from; set the desired version to the running one first`;
       return;
@@ -829,22 +923,16 @@ export class ManagementAgent {
 
   private async verify(manifest: ReleaseManifest) {
     const target = productTarget(this.config);
-    await run(
-      [
-        "kubectl",
-        "--namespace",
-        target.namespace,
-        "rollout",
-        "status",
-        "deployment",
-        "--selector",
-        `app.kubernetes.io/instance=${target.release},app.kubernetes.io/component=server`,
-        `--timeout=${PROMOTION_TIMEOUT_SECONDS}s`,
-      ],
-      { cwd: target.cwd },
+    await this.cluster.waitForServerRollout(target, PROMOTION_TIMEOUT_SECONDS);
+    verifyDeployment(
+      await this.cluster.serverDeployment(target),
+      manifest,
+      true,
     );
-    verifyDeployment(await serverDeployment(target, run), manifest, true);
-    const identity: ReleaseIdentity | null = await readIdentity(this.config);
+    const identity: ReleaseIdentity | null = await readIdentity(
+      this.config,
+      this.cluster,
+    );
     if (!identity || !identityMatches(identity, manifest))
       throw new Error(
         "Running server release identity does not match the candidate",
@@ -863,7 +951,7 @@ export class ManagementAgent {
       ...productTarget(this.config),
       timeoutSeconds: PROMOTION_TIMEOUT_SECONDS,
     };
-    const before = await serverDeployment(target, run);
+    const before = await this.cluster.serverDeployment(target);
     verifyDeployment(before, current, false);
     const operation = operationId(this.clock());
     const maintenance =
@@ -877,7 +965,7 @@ export class ManagementAgent {
     if (maintenance) await this.confirmBackupTarget(journal, operation);
     await runPromotion({
       target,
-      run,
+      cluster: this.cluster,
       candidate,
       journal,
       save: (journal) => this.saveJournal(journal),
@@ -921,7 +1009,7 @@ export class ManagementAgent {
         template: this.agent.jobs.backupTarget,
         operation,
         timeoutSeconds: Math.min(this.config.backup.timeoutSeconds, 900),
-        identity: await readIdentity(this.config),
+        identity: await readIdentity(this.config, this.cluster),
       });
       if (confirmation.verified)
         this.log("backup target confirmed", {
@@ -951,25 +1039,34 @@ export class ManagementAgent {
 
   // --- commands ------------------------------------------------------------------------------
 
+  /** Runs the reply's commands; says whether there were any. */
   async handleCommands(commands: unknown[]) {
-    if (!commands.length) return;
-    const { state } = await this.store.read();
+    // The signed desired state rides among the commands; it is not one to run.
     const { accepted, ignored } = await readCommands(
       commands,
       this.config.commandPublicKey,
       this.clock(),
     );
+    if (!accepted.length && !ignored.length) return false;
+    const { state } = await this.store.read();
+    // Ids already handled, plus the ones taken in this reply: `state` is read once, so a repeated
+    // id would otherwise look fresh again.
+    const seen = new Set(state.handledCommands);
     const fresh = (id: string | null): id is string =>
-      id !== null && !state.handledCommands.includes(id);
+      id !== null && !seen.has(id);
     for (const entry of ignored) {
       this.log("command ignored", { ...entry });
-      if (!fresh(entry.id) || entry.reason === "signature does not verify")
-        continue;
+      // Only a command that was signed and has terminally expired is recorded: any other reason
+      // (malformed, unknown, not yet issued) could otherwise use up an id a later, correctly
+      // signed command still needs.
+      if (!fresh(entry.id) || entry.reason !== "expired") continue;
+      seen.add(entry.id);
       await this.markHandled(entry.id);
       await this.report(entry.id, false, `ignored: ${entry.reason}`);
     }
     for (const command of accepted) {
       if (!fresh(command.id)) continue;
+      seen.add(command.id);
       await this.markHandled(command.id);
       this.log("command", { id: command.id, kind: command.kind });
       try {
@@ -982,6 +1079,7 @@ export class ManagementAgent {
         );
       }
     }
+    return true;
   }
 
   private markHandled(id: string) {
@@ -1074,8 +1172,8 @@ export class ManagementAgent {
       (typeof workload !== "string" || !WORKLOAD.test(workload))
     )
       throw new Error("restart: workload must be a workload name");
-    const names: string[] = [];
-    for (const kind of ["deployment", "statefulset"]) {
+    const workloads: { kind: Kind; name: string }[] = [];
+    for (const kind of [DEPLOYMENT, STATEFUL_SET]) {
       const items = await this.kube.list<{ metadata: { name: string } }>(
         target.namespace,
         kind,
@@ -1083,31 +1181,21 @@ export class ManagementAgent {
       );
       for (const item of items)
         if (workload === undefined || item.metadata.name === workload)
-          names.push(`${kind}/${item.metadata.name}`);
+          workloads.push({ kind, name: item.metadata.name });
     }
-    if (!names.length)
+    if (!workloads.length)
       throw new Error(
         `restart: no workload of release ${target.release} named ${workload ?? "(any)"}`,
       );
-    for (const name of names)
-      await this.kube.kubectl([
-        "--namespace",
+    const now = this.clock();
+    for (const { kind, name } of workloads)
+      await this.cluster.restart(target.namespace, kind, name, now);
+    for (const { kind, name } of workloads)
+      await this.cluster.waitForRollout(
         target.namespace,
-        "rollout",
-        "restart",
+        kind,
         name,
-      ]);
-    for (const name of names)
-      await this.kube.kubectl(
-        [
-          "--namespace",
-          target.namespace,
-          "rollout",
-          "status",
-          name,
-          `--timeout=${PROMOTION_TIMEOUT_SECONDS}s`,
-        ],
-        { timeoutMs: (PROMOTION_TIMEOUT_SECONDS + 30) * 1000 },
+        PROMOTION_TIMEOUT_SECONDS,
       );
   }
 
@@ -1135,11 +1223,11 @@ export class ManagementAgent {
         };
         await runPromotion({
           target,
-          run,
+          cluster: this.cluster,
           candidate: manifest,
           journal: this.newJournal(from.version, previous.version),
           save: (entry) => this.saveJournal(entry),
-          before: await serverDeployment(target, run),
+          before: await this.cluster.serverDeployment(target),
           maintenance: false,
           backup: async () => {},
           apply: () => this.applyRelease(previous, manifest),
@@ -1183,7 +1271,7 @@ export class ManagementAgent {
         await this.report(
           command.id,
           false,
-          error instanceof CommandFailed ? error.message : String(error),
+          error instanceof KubeApiError ? error.message : String(error),
         );
       }
     })();

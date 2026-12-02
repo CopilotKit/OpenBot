@@ -1,9 +1,9 @@
-import { IconHandStop } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ASK_FIRST_DESCRIPTION,
   ASK_FIRST_TITLE,
 } from "@/components/approvals/ask-first-copy";
+import { IconHandStop } from "@/components/icons";
 import {
   Item,
   ItemActions,
@@ -14,8 +14,8 @@ import {
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
 import {
-  approvalInboxOptions,
   approvalPreferencesMutationOptions,
+  approvalSettingsOptions,
 } from "@/lib/approvals";
 import { loadFailure } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
@@ -29,8 +29,8 @@ import { queryClient } from "@/query-client";
  * picture's frame, because it is the one real control here.
  */
 export function AskFirstSwitch() {
-  // Read once: the inbox's own polling is for the approvals page, not for a single switch.
-  const inbox = useQuery({ ...approvalInboxOptions(), refetchInterval: false });
+  // The person's settings, read once and kept.
+  const inbox = useQuery(approvalSettingsOptions());
   const preferences = useMutation(
     approvalPreferencesMutationOptions(queryClient),
   );

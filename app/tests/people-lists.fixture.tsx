@@ -71,11 +71,11 @@ const router = createRouter({
       frame(() => <OrganizationSettingsPage />),
     ),
     page(
-      "/teams",
+      "/settings/teams",
       frame(() => <TeamsPage />),
     ),
     page(
-      "/teams/$teamId",
+      "/settings/teams/$teamId",
       frame(() => <TeamDetail />),
     ),
     page("/admin/people", frame(component(PeopleRoute))),

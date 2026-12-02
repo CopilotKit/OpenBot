@@ -1,6 +1,5 @@
 import type { BotBrowserApiState } from "@openbot/shared/bot-browser";
 import { RECORDER_COLLECTS_SHORT } from "@openbot/shared/recorder-disclosure";
-import { IconLock, IconPlayerStop } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useId } from "react";
 import {
@@ -21,7 +20,6 @@ import {
 } from "@/components/browser/narration-choice";
 import {
   narrationLanguage,
-  RecordingMark,
   RecordingRow,
   StoppedRow,
   useRecordingWith,
@@ -32,7 +30,6 @@ import {
   Item,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -306,9 +303,6 @@ export function BotRecordPanel(props: {
         <h2 className="font-semibold text-sm">Record a task</h2>
         <PageRows className="mt-3">
           <Item size="sm" role="status">
-            <ItemMedia variant="icon">
-              <IconLock className="text-muted-foreground" />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Recording isn't available here</ItemTitle>
               <ItemDescription className="line-clamp-none">
@@ -375,9 +369,6 @@ function RecordPanel({
         <PageRows className="mt-3 @xl:mt-0">
           {recording.theirs ? (
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <RecordingMark live={false} />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Someone is recording</ItemTitle>
                 <ItemDescription>
@@ -410,9 +401,6 @@ function RecordPanel({
             <>
               <Separator />
               <Item size="sm" role="status">
-                <ItemMedia variant="icon">
-                  <IconPlayerStop className="text-muted-foreground" />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{recording.unreported.title}</ItemTitle>
                   <ItemDescription className="line-clamp-none">

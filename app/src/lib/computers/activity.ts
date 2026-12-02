@@ -13,8 +13,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import {
   type ApprovalDecision,
-  type ApprovalInboxData,
-  approvalInboxOptions,
+  type ApprovalQueueData,
+  approvalQueueOptions,
 } from "@/lib/approvals";
 import type { ToolOutcome } from "./call";
 import { followView, latestView } from "./panel-view";
@@ -138,7 +138,7 @@ const NO_DECISIONS: StepDecisions = new Map();
  * no line in Activity, and a step declined there had no time once the conversation was opened again.
  */
 export function decisionsIn(
-  inbox: ApprovalInboxData | undefined,
+  inbox: ApprovalQueueData | undefined,
 ): StepDecisions {
   const decisions = new Map<string, StepDecision>();
   for (const request of inbox?.requests ?? []) {
@@ -628,7 +628,13 @@ export function readOutcome(content: unknown): ToolOutcome | null {
       (outcome.status === "stopped" || outcome.status === "error") &&
       typeof outcome.message === "string"
     )
-      return { ...outcome, ok: false, reason: outcome.message };
+      return {
+        ...outcome,
+        ok: false,
+        reason: outcome.message,
+        // The person's Stop: a command reads as stopped under way (`commandCall`).
+        ...(outcome.status === "stopped" ? { runStopped: true } : {}),
+      };
     /*
      * A STEP CUT OFF INSIDE THE SERVER'S OWN RUN, as the server answers it there: `{ ok: false,
      * error: "Outcome unknown: ..." }`. Read as the sentence on its own is (below): not run, and
@@ -1121,7 +1127,7 @@ export function useConversationActivity(
   const { copilotkit } = useCopilotKit();
   // The person's answers on the steps' cards: the same inbox the conversation's cards read.
   const decisions = useQuery({
-    ...approvalInboxOptions(),
+    ...approvalQueueOptions(),
     select: decisionsIn,
   }).data;
   useEffect(

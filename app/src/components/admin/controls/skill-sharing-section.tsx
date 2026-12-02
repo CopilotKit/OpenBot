@@ -1,11 +1,9 @@
-import { IconShare } from "@tabler/icons-react";
 import { PageRows } from "@/components/layout/page-shell";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
@@ -21,9 +19,6 @@ export function SkillSharingSection() {
       {({ data, setSetting, saving }) => (
         <PageRows>
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconShare />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Skill sharing</ItemTitle>
               <ItemDescription className="line-clamp-none">

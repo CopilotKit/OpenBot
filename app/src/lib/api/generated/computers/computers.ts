@@ -44,6 +44,7 @@ import type {
   ComputerKey,
   ComputerNavigate,
   ComputerNavigation,
+  ComputerNotReadyForPictureResponse,
   ComputerPage,
   ComputerPageFrameAnswer,
   ComputerPageText,
@@ -67,6 +68,8 @@ import type {
   ComputerUpdated,
   ForbiddenResponse,
   GetComputerControlParams,
+  GetComputerScreenshotImageParams,
+  GetComputerScreenshotParams,
   GetWorkspaceSnapshotsParams,
   IdempotencyConflictResponse,
   InvalidRequestResponse,
@@ -91,6 +94,7 @@ import type {
   StopComputerHeaders,
   SupplyComputerSecretHeaders,
   TakeComputerControlHeaders,
+  TooManyRequestsResponse,
   TypeComputerHeaders,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
@@ -178,6 +182,7 @@ export const getListComputersQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -220,6 +225,7 @@ export type ListComputersQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -231,6 +237,7 @@ export function useListComputers<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -262,6 +269,7 @@ export function useListComputers<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -293,6 +301,7 @@ export function useListComputers<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -320,6 +329,7 @@ export function useListComputers<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -406,6 +416,7 @@ export const getStopComputerMutationOptions = <
     | AdminOnlyResponse
     | OrganizationComputerNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -455,6 +466,7 @@ export type StopComputerMutationError =
   | AdminOnlyResponse
   | OrganizationComputerNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -474,6 +486,7 @@ export const useStopComputer = <
     | AdminOnlyResponse
     | OrganizationComputerNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -553,6 +566,7 @@ export const getResetComputerMutationOptions = <
     | AdminOnlyResponse
     | OrganizationComputerNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -602,6 +616,7 @@ export type ResetComputerMutationError =
   | AdminOnlyResponse
   | OrganizationComputerNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -621,6 +636,7 @@ export const useResetComputer = <
     | AdminOnlyResponse
     | OrganizationComputerNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -700,6 +716,7 @@ export const getUpdateComputerMutationOptions = <
     | AdminOnlyResponse
     | OrganizationComputerNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -749,6 +766,7 @@ export type UpdateComputerMutationError =
   | AdminOnlyResponse
   | OrganizationComputerNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -768,6 +786,7 @@ export const useUpdateComputer = <
     | AdminOnlyResponse
     | OrganizationComputerNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -826,6 +845,7 @@ export const getGetComputerQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -872,6 +892,7 @@ export type GetComputerQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ComputerBotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -883,6 +904,7 @@ export function useGetComputer<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -914,6 +936,7 @@ export function useGetComputer<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -945,6 +968,7 @@ export function useGetComputer<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -972,6 +996,7 @@ export function useGetComputer<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1053,6 +1078,7 @@ export const getWakeComputerMutationOptions = <
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1102,6 +1128,7 @@ export type WakeComputerMutationError =
   | ForbiddenResponse
   | ComputerBotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1121,6 +1148,7 @@ export const useWakeComputer = <
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1201,6 +1229,7 @@ export const getGetWorkspaceSnapshotsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1257,6 +1286,7 @@ export type GetWorkspaceSnapshotsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ComputerBotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1268,6 +1298,7 @@ export function useGetWorkspaceSnapshots<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1304,6 +1335,7 @@ export function useGetWorkspaceSnapshots<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1340,6 +1372,7 @@ export function useGetWorkspaceSnapshots<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1372,6 +1405,7 @@ export function useGetWorkspaceSnapshots<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1471,6 +1505,7 @@ export const getRestoreComputerMutationOptions = <
     | ForbiddenResponse
     | WorkspaceSnapshotNotFoundResponse
     | ComputerRestoreConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1526,6 +1561,7 @@ export type RestoreComputerMutationError =
   | ForbiddenResponse
   | WorkspaceSnapshotNotFoundResponse
   | ComputerRestoreConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1546,6 +1582,7 @@ export const useRestoreComputer = <
     | ForbiddenResponse
     | WorkspaceSnapshotNotFoundResponse
     | ComputerRestoreConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1572,21 +1609,35 @@ export const useRestoreComputer = <
 export const getGetComputerScreenshotUrl = (
   organizationId: string,
   botId: string,
+  params?: GetComputerScreenshotParams,
 ) => {
-  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/screenshot`;
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/screenshot?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/screenshot`;
 };
 
 /**
- * Return a picture of the Bot's screen as it is now, as a base64 PNG in JSON. A computer that is asleep or starting is not woken: the answer is ready false with its state.
+ * Return a picture of the Bot's screen as it is now, in base64 in JSON: a PNG at the screen's own size unless format or maxWidth ask for less. A computer that is asleep or starting is not woken: the answer is ready false with its state. getComputerScreenshotImage answers the same picture as bytes, without base64, which is what a client that draws the screen again and again should read.
  * @summary Read one frame of a Bot's screen
  */
 export const getComputerScreenshot = async (
   organizationId: string,
   botId: string,
+  params?: GetComputerScreenshotParams,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ComputerScreenshot> => {
   return apiRequest<ComputerScreenshot>(
-    getGetComputerScreenshotUrl(organizationId, botId),
+    getGetComputerScreenshotUrl(organizationId, botId, params),
     {
       ...options,
       method: "GET",
@@ -1597,9 +1648,11 @@ export const getComputerScreenshot = async (
 export const getGetComputerScreenshotQueryKey = (
   organizationId: string,
   botId: string,
+  params?: GetComputerScreenshotParams,
 ) => {
   return [
     `/api/v2/organizations/${organizationId}/computers/${botId}/screenshot`,
+    ...(params ? [params] : []),
   ] as const;
 };
 
@@ -1610,12 +1663,14 @@ export const getGetComputerScreenshotQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
   botId: string,
+  params?: GetComputerScreenshotParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -1631,12 +1686,15 @@ export const getGetComputerScreenshotQueryOptions = <
 
   const queryKey =
     queryOptions?.queryKey ??
-    getGetComputerScreenshotQueryKey(organizationId, botId);
+    getGetComputerScreenshotQueryKey(organizationId, botId, params);
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getComputerScreenshot>>
   > = ({ signal }) =>
-    getComputerScreenshot(organizationId, botId, { signal, ...requestOptions });
+    getComputerScreenshot(organizationId, botId, params, {
+      signal,
+      ...requestOptions,
+    });
 
   return {
     queryKey,
@@ -1662,6 +1720,7 @@ export type GetComputerScreenshotQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ComputerBotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1673,12 +1732,14 @@ export function useGetComputerScreenshot<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
   botId: string,
+  params: undefined | GetComputerScreenshotParams,
   options: {
     query: Partial<
       UseQueryOptions<
@@ -1708,12 +1769,14 @@ export function useGetComputerScreenshot<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
   botId: string,
+  params?: GetComputerScreenshotParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -1743,12 +1806,14 @@ export function useGetComputerScreenshot<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
   botId: string,
+  params?: GetComputerScreenshotParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -1774,12 +1839,14 @@ export function useGetComputerScreenshot<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
   botId: string,
+  params?: GetComputerScreenshotParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -1797,6 +1864,283 @@ export function useGetComputerScreenshot<
   const queryOptions = getGetComputerScreenshotQueryOptions(
     organizationId,
     botId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getGetComputerScreenshotImageUrl = (
+  organizationId: string,
+  botId: string,
+  params?: GetComputerScreenshotImageParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/screenshot/image?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/screenshot/image`;
+};
+
+/**
+ * Return a picture of the Bot's screen as it is now, as the picture's own bytes: a JPEG unless format asks for another, no wider than maxWidth when it is given. The screen's own size, which a tap on the picture is scaled back to, is in X-Screen-Width and X-Screen-Height. A computer that is asleep or starting is not woken: there is no picture to answer, so it is refused with 409 COMPUTER_NOT_READY, whose state says which, and the client keeps the last picture it drew. An image view can load the address as it is, with the request's own sign-in.
+ * @summary Read one frame of a Bot's screen as a picture
+ */
+export const getComputerScreenshotImage = async (
+  organizationId: string,
+  botId: string,
+  params?: GetComputerScreenshotImageParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<Blob> => {
+  return apiRequest<Blob>(
+    getGetComputerScreenshotImageUrl(organizationId, botId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetComputerScreenshotImageQueryKey = (
+  organizationId: string,
+  botId: string,
+  params?: GetComputerScreenshotImageParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/computers/${botId}/screenshot/image`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getGetComputerScreenshotImageQueryOptions = <
+  TData = Awaited<ReturnType<typeof getComputerScreenshotImage>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ComputerBotNotFoundResponse
+    | ComputerNotReadyForPictureResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ComputerUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: GetComputerScreenshotImageParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getComputerScreenshotImage>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetComputerScreenshotImageQueryKey(organizationId, botId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getComputerScreenshotImage>>
+  > = ({ signal }) =>
+    getComputerScreenshotImage(organizationId, botId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      botId !== null &&
+      botId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getComputerScreenshotImage>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetComputerScreenshotImageQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getComputerScreenshotImage>>
+>;
+export type GetComputerScreenshotImageQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ComputerBotNotFoundResponse
+  | ComputerNotReadyForPictureResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | ComputerUnavailableResponse
+  | UnexpectedErrorResponse;
+
+export function useGetComputerScreenshotImage<
+  TData = Awaited<ReturnType<typeof getComputerScreenshotImage>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ComputerBotNotFoundResponse
+    | ComputerNotReadyForPictureResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ComputerUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params: undefined | GetComputerScreenshotImageParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getComputerScreenshotImage>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getComputerScreenshotImage>>,
+          TError,
+          Awaited<ReturnType<typeof getComputerScreenshotImage>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetComputerScreenshotImage<
+  TData = Awaited<ReturnType<typeof getComputerScreenshotImage>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ComputerBotNotFoundResponse
+    | ComputerNotReadyForPictureResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ComputerUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: GetComputerScreenshotImageParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getComputerScreenshotImage>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getComputerScreenshotImage>>,
+          TError,
+          Awaited<ReturnType<typeof getComputerScreenshotImage>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetComputerScreenshotImage<
+  TData = Awaited<ReturnType<typeof getComputerScreenshotImage>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ComputerBotNotFoundResponse
+    | ComputerNotReadyForPictureResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ComputerUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: GetComputerScreenshotImageParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getComputerScreenshotImage>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read one frame of a Bot's screen as a picture
+ */
+
+export function useGetComputerScreenshotImage<
+  TData = Awaited<ReturnType<typeof getComputerScreenshotImage>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ComputerBotNotFoundResponse
+    | ComputerNotReadyForPictureResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ComputerUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: GetComputerScreenshotImageParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getComputerScreenshotImage>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetComputerScreenshotImageQueryOptions(
+    organizationId,
+    botId,
+    params,
     options,
   );
 
@@ -1852,6 +2196,7 @@ export const getGetComputerPageFrameQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1909,6 +2254,7 @@ export type GetComputerPageFrameQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ComputerBotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1919,6 +2265,7 @@ export function useGetComputerPageFrame<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1954,6 +2301,7 @@ export function useGetComputerPageFrame<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1989,6 +2337,7 @@ export function useGetComputerPageFrame<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2020,6 +2369,7 @@ export function useGetComputerPageFrame<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2113,6 +2463,7 @@ export const getReadComputerPageQueryOptions = <
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2170,6 +2521,7 @@ export type ReadComputerPageQueryError =
   | ForbiddenResponse
   | ComputerBotNotFoundResponse
   | ComputerActionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -2182,6 +2534,7 @@ export function useReadComputerPage<
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2219,6 +2572,7 @@ export function useReadComputerPage<
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2256,6 +2610,7 @@ export function useReadComputerPage<
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2289,6 +2644,7 @@ export function useReadComputerPage<
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2383,6 +2739,7 @@ export const getGetComputerControlQueryOptions = <
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | ComputerControlConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2440,6 +2797,7 @@ export type GetComputerControlQueryError =
   | ForbiddenResponse
   | ComputerBotNotFoundResponse
   | ComputerControlConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -2452,6 +2810,7 @@ export function useGetComputerControl<
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | ComputerControlConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2489,6 +2848,7 @@ export function useGetComputerControl<
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | ComputerControlConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2526,6 +2886,7 @@ export function useGetComputerControl<
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | ComputerControlConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2559,6 +2920,7 @@ export function useGetComputerControl<
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | ComputerControlConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2659,6 +3021,7 @@ export const getRequestComputerControlMutationOptions = <
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | ComputerControlConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2714,6 +3077,7 @@ export type RequestComputerControlMutationError =
   | ForbiddenResponse
   | ComputerBotNotFoundResponse
   | ComputerControlConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -2734,6 +3098,7 @@ export const useRequestComputerControl = <
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | ComputerControlConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2824,6 +3189,7 @@ export const getTakeComputerControlMutationOptions = <
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | ComputerControlConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2879,6 +3245,7 @@ export type TakeComputerControlMutationError =
   | ForbiddenResponse
   | ComputerBotNotFoundResponse
   | ComputerControlConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -2899,6 +3266,7 @@ export const useTakeComputerControl = <
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | ComputerControlConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2989,6 +3357,7 @@ export const getReleaseComputerControlMutationOptions = <
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | ComputerControlConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3044,6 +3413,7 @@ export type ReleaseComputerControlMutationError =
   | ForbiddenResponse
   | ComputerBotNotFoundResponse
   | ComputerControlConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -3064,6 +3434,7 @@ export const useReleaseComputerControl = <
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | ComputerControlConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3154,6 +3525,7 @@ export const getCancelComputerControlMutationOptions = <
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | ComputerControlConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3209,6 +3581,7 @@ export type CancelComputerControlMutationError =
   | ForbiddenResponse
   | ComputerBotNotFoundResponse
   | ComputerControlConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -3229,6 +3602,7 @@ export const useCancelComputerControl = <
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | ComputerControlConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3319,6 +3693,7 @@ export const getRequestComputerSecretMutationOptions = <
     | ComputerSecretsOffResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3374,6 +3749,7 @@ export type RequestComputerSecretMutationError =
   | ComputerSecretsOffResponse
   | ComputerBotNotFoundResponse
   | ComputerActionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -3394,6 +3770,7 @@ export const useRequestComputerSecret = <
     | ComputerSecretsOffResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3484,6 +3861,7 @@ export const getSupplyComputerSecretMutationOptions = <
     | ComputerSecretsOffResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3539,6 +3917,7 @@ export type SupplyComputerSecretMutationError =
   | ComputerSecretsOffResponse
   | ComputerBotNotFoundResponse
   | ComputerActionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -3559,6 +3938,7 @@ export const useSupplyComputerSecret = <
     | ComputerSecretsOffResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3651,6 +4031,7 @@ export const getSendComputerHumanInputMutationOptions = <
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3707,6 +4088,7 @@ export type SendComputerHumanInputMutationError =
   | ForbiddenResponse
   | ComputerBotNotFoundResponse
   | ComputerActionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -3728,6 +4110,7 @@ export const useSendComputerHumanInput = <
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3818,6 +4201,7 @@ export const getSnapshotComputerMutationOptions = <
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | ComputerAnswerNotKeptResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3873,6 +4257,7 @@ export type SnapshotComputerMutationError =
   | ForbiddenResponse
   | ComputerBotNotFoundResponse
   | ComputerAnswerNotKeptResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -3893,6 +4278,7 @@ export const useSnapshotComputer = <
     | ForbiddenResponse
     | ComputerBotNotFoundResponse
     | ComputerAnswerNotKeptResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3980,6 +4366,7 @@ export const getNavigateComputerMutationOptions = <
     | ComputerActionRefusedResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4035,6 +4422,7 @@ export type NavigateComputerMutationError =
   | ComputerActionRefusedResponse
   | ComputerBotNotFoundResponse
   | ComputerActionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -4055,6 +4443,7 @@ export const useNavigateComputer = <
     | ComputerActionRefusedResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4138,6 +4527,7 @@ export const getClickComputerMutationOptions = <
     | ComputerActionRefusedResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4187,6 +4577,7 @@ export type ClickComputerMutationError =
   | ComputerActionRefusedResponse
   | ComputerBotNotFoundResponse
   | ComputerActionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -4207,6 +4598,7 @@ export const useClickComputer = <
     | ComputerActionRefusedResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4290,6 +4682,7 @@ export const getTypeComputerMutationOptions = <
     | ComputerActionRefusedResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4339,6 +4732,7 @@ export type TypeComputerMutationError =
   | ComputerActionRefusedResponse
   | ComputerBotNotFoundResponse
   | ComputerActionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -4359,6 +4753,7 @@ export const useTypeComputer = <
     | ComputerActionRefusedResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4446,6 +4841,7 @@ export const getPressComputerKeyMutationOptions = <
     | ComputerActionRefusedResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4501,6 +4897,7 @@ export type PressComputerKeyMutationError =
   | ComputerActionRefusedResponse
   | ComputerBotNotFoundResponse
   | ComputerActionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -4521,6 +4918,7 @@ export const usePressComputerKey = <
     | ComputerActionRefusedResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4604,6 +5002,7 @@ export const getScrollComputerMutationOptions = <
     | ComputerActionRefusedResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4653,6 +5052,7 @@ export type ScrollComputerMutationError =
   | ComputerActionRefusedResponse
   | ComputerBotNotFoundResponse
   | ComputerActionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -4673,6 +5073,7 @@ export const useScrollComputer = <
     | ComputerActionRefusedResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4760,6 +5161,7 @@ export const getRunComputerCommandMutationOptions = <
     | ComputerActionRefusedResponse
     | ComputerBotNotFoundResponse
     | ComputerAnswerNotKeptResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4815,6 +5217,7 @@ export type RunComputerCommandMutationError =
   | ComputerActionRefusedResponse
   | ComputerBotNotFoundResponse
   | ComputerAnswerNotKeptResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -4835,6 +5238,7 @@ export const useRunComputerCommand = <
     | ComputerActionRefusedResponse
     | ComputerBotNotFoundResponse
     | ComputerAnswerNotKeptResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4925,6 +5329,7 @@ export const getListComputerFilesMutationOptions = <
     | ComputerActionRefusedResponse
     | ComputerBotNotFoundResponse
     | ComputerAnswerNotKeptResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4980,6 +5385,7 @@ export type ListComputerFilesMutationError =
   | ComputerActionRefusedResponse
   | ComputerBotNotFoundResponse
   | ComputerAnswerNotKeptResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -5000,6 +5406,7 @@ export const useListComputerFiles = <
     | ComputerActionRefusedResponse
     | ComputerBotNotFoundResponse
     | ComputerAnswerNotKeptResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -5087,6 +5494,7 @@ export const getReadComputerFileMutationOptions = <
     | ComputerActionRefusedResponse
     | ComputerBotNotFoundResponse
     | ComputerAnswerNotKeptResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -5142,6 +5550,7 @@ export type ReadComputerFileMutationError =
   | ComputerActionRefusedResponse
   | ComputerBotNotFoundResponse
   | ComputerAnswerNotKeptResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -5162,6 +5571,7 @@ export const useReadComputerFile = <
     | ComputerActionRefusedResponse
     | ComputerBotNotFoundResponse
     | ComputerAnswerNotKeptResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -5249,6 +5659,7 @@ export const getWriteComputerFileMutationOptions = <
     | ComputerActionRefusedResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,
@@ -5304,6 +5715,7 @@ export type WriteComputerFileMutationError =
   | ComputerActionRefusedResponse
   | ComputerBotNotFoundResponse
   | ComputerActionConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ComputerUnavailableResponse
   | UnexpectedErrorResponse;
@@ -5324,6 +5736,7 @@ export const useWriteComputerFile = <
     | ComputerActionRefusedResponse
     | ComputerBotNotFoundResponse
     | ComputerActionConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ComputerUnavailableResponse
     | UnexpectedErrorResponse,

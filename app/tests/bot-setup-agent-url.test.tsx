@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -17,14 +17,14 @@ import {
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
-import { SetupSections } from "@/components/bot-profile/setup";
-import { type AgentProfile, agentQueryOptions } from "@/lib/agents/queries";
+import type { AgentProfile } from "@/lib/agents/queries";
 import {
   getGetBotMockHandler,
   getUpdateBotMockHandler,
 } from "@/lib/api/generated/bots/bots.msw";
 import type { UpdateBotRequest } from "@/lib/api/generated/model";
 import { queryClient } from "@/query-client";
+import { botSetupRoutes } from "./bot-setup-route";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -142,23 +142,21 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-/** The Setup sections as the Setup page draws them: from the Bot the server returns. */
-function SetupOf({ botId }: { botId: string }) {
-  const bot = useQuery(agentQueryOptions(botId));
-  return bot.data ? <SetupSections agent={bot.data} /> : null;
-}
+let router: ReturnType<typeof createRouter>;
 
+/** The Bot's Setup, and the screens under it, from the Bot the server returns. */
 function draw(bot: AgentProfile) {
   stored = bot;
-  const router = createRouter({
-    history: createMemoryHistory({ initialEntries: ["/"] }),
-    routeTree: createRootRoute({
-      component: () => <SetupOf botId={bot.id} />,
+  const rootRoute = createRootRoute();
+  router = createRouter({
+    history: createMemoryHistory({
+      initialEntries: [`/bots/${bot.id}/setup`],
     }),
+    routeTree: rootRoute.addChildren(botSetupRoutes(rootRoute)),
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
 }
@@ -170,6 +168,13 @@ async function connection(view: ReturnType<typeof draw>) {
   return within(section as HTMLElement);
 }
 
+/** Open a row's own screen by pressing the row, as a person does. */
+async function openRow(row: HTMLElement) {
+  await act(async () => {
+    fireEvent.click(row);
+  });
+}
+
 /** A person replacing what the field holds, one key at a time, then pressing Save. */
 async function replaceAndSave(field: HTMLElement, value: string) {
   const user = userEvent.setup({ document: field.ownerDocument });
@@ -177,23 +182,29 @@ async function replaceAndSave(field: HTMLElement, value: string) {
   if (value) await user.type(field, value);
   await act(async () => {
     fireEvent.click(
-      within(field.closest("[role=dialog]") as HTMLElement).getByRole(
-        "button",
-        { name: "Save" },
-      ),
+      within(field.closest("form") as HTMLElement).getByRole("button", {
+        name: "Save",
+      }),
     );
   });
   await settleReactWork();
 }
 
-test("whoever manages a Bot changes its Agent URL on Setup, and the row shows what the server saved", async () => {
+const SETUP = `/bots/${BOT.id}/setup`;
+
+test("whoever manages a Bot changes its Agent URL on a screen of its own, and Setup shows what the server saved", async () => {
   const view = draw(BOT);
   const section = await connection(view);
 
-  fireEvent.click(section.getByRole("button", { name: /Agent URL/ }));
-  const dialog = await view.findByRole("dialog");
-  expect(within(dialog).getByText("Agent URL")).toBeTruthy();
-  const field = within(dialog).getByLabelText("Agent URL");
+  const row = section.getByRole("link", { name: /Agent URL/ });
+  expect(row.getAttribute("href")).toBe(`${SETUP}/agent-url`);
+  await openRow(row);
+  expect(await view.findByRole("heading", { name: "Agent URL" })).toBeTruthy();
+  expect(
+    view.getByText("This Bot’s replies come from the agent at this address."),
+  ).toBeTruthy();
+  expect(view.queryByRole("dialog")).toBeNull();
+  const field = view.getByLabelText("Agent URL");
   expect((field as HTMLInputElement).value).toBe(BOT.endpoint ?? "");
   expect(field.getAttribute("type")).toBe("url");
 
@@ -206,7 +217,8 @@ test("whoever manages a Bot changes its Agent URL on Setup, and the row shows wh
     endpoint: "https://agents.example.com/v2/ag-ui",
   });
   expect(patches[0]?.auth).toBeUndefined();
-  expect(view.queryByRole("dialog")).toBeNull();
+  // Back on Setup, which reads the server's answer.
+  expect(router.state.location.pathname).toBe(SETUP);
   expect(
     await (await connection(view)).findByText(
       "https://agents.example.com/v2/ag-ui",
@@ -214,36 +226,35 @@ test("whoever manages a Bot changes its Agent URL on Setup, and the row shows wh
   ).toBeTruthy();
 });
 
-test("an address the server refuses is shown in the dialog, and nothing changes", async () => {
+test("an address the server refuses is shown under the field, and nothing changes", async () => {
   const view = draw(BOT);
-  fireEvent.click(
-    (await connection(view)).getByRole("button", { name: /Agent URL/ }),
+  await openRow(
+    (await connection(view)).getByRole("link", { name: /Agent URL/ }),
   );
-  const dialog = await view.findByRole("dialog");
-  const field = within(dialog).getByLabelText("Agent URL");
+  const field = await view.findByLabelText("Agent URL");
 
   await replaceAndSave(field, "http://10.0.0.7:8000/ag-ui");
 
-  const alert = within(dialog).getByRole("alert");
+  const alert = view.getByRole("alert");
   expect(alert.textContent).toBe(PRIVATE_REFUSAL);
   expect(field.getAttribute("aria-invalid")).toBe("true");
   expect(field.getAttribute("aria-describedby")).toBe(alert.id);
-  // The dialog stays open with what was typed, and the Bot keeps its address.
+  // The screen stays with what was typed, and the Bot keeps its address.
   expect((field as HTMLInputElement).value).toBe("http://10.0.0.7:8000/ag-ui");
+  expect(router.state.location.pathname).toBe(`${SETUP}/agent-url`);
   expect(stored.endpoint).toBe(BOT.endpoint);
 });
 
 test("an address that is not a web address, or none, is refused before anything is sent", async () => {
   const view = draw(BOT);
-  fireEvent.click(
-    (await connection(view)).getByRole("button", { name: /Agent URL/ }),
+  await openRow(
+    (await connection(view)).getByRole("link", { name: /Agent URL/ }),
   );
-  const dialog = await view.findByRole("dialog");
-  const field = within(dialog).getByLabelText("Agent URL");
+  const field = await view.findByLabelText("Agent URL");
 
   for (const typed of ["agents.example.com/ag-ui", ""]) {
     await replaceAndSave(field, typed);
-    expect(within(dialog).getByRole("alert").textContent).toBe(
+    expect(view.getByRole("alert").textContent).toBe(
       "Enter a web address starting with http:// or https://.",
     );
   }
@@ -252,29 +263,28 @@ test("an address that is not a web address, or none, is refused before anything 
 
 test("the same address saved back sends nothing", async () => {
   const view = draw(BOT);
-  fireEvent.click(
-    (await connection(view)).getByRole("button", { name: /Agent URL/ }),
+  await openRow(
+    (await connection(view)).getByRole("link", { name: /Agent URL/ }),
   );
-  const dialog = await view.findByRole("dialog");
   await replaceAndSave(
-    within(dialog).getByLabelText("Agent URL"),
+    await view.findByLabelText("Agent URL"),
     BOT.endpoint ?? "",
   );
   expect(patches).toEqual([]);
-  expect(view.queryByRole("dialog")).toBeNull();
+  expect(router.state.location.pathname).toBe(SETUP);
 });
 
 test("the Agent URL is read-only to anyone who can't manage the Bot, and a Bot that runs inside OpenBot has no Connection section", async () => {
   const view = draw({ ...BOT, canManage: false, mine: false });
   const section = await connection(view);
   expect(section.getByText(BOT.endpoint ?? "")).toBeTruthy();
-  expect(section.queryByRole("button", { name: /Agent URL/ })).toBeNull();
+  expect(section.queryByRole("link", { name: /Agent URL/ })).toBeNull();
   cleanup();
   queryClient.clear();
 
   // Nothing to connect, and what runs it is not the person's concern: no section, no "Built in".
   const builtIn = draw({ ...BOT, endpoint: null, builtIn: true });
-  expect(await builtIn.findByRole("button", { name: /^Name/ })).toBeTruthy();
+  expect(await builtIn.findByLabelText("Name")).toBeTruthy();
   expect(builtIn.queryByRole("heading", { name: "Connection" })).toBeNull();
   expect(builtIn.queryByText("Built in")).toBeNull();
 });
@@ -283,10 +293,8 @@ test("renaming a Bot whose stored address the rules now refuse does not send tha
   // Saved before the deployment closed private addresses: still stored, and refused if sent again.
   const local = { ...BOT, endpoint: "http://127.0.0.1:8000/ag-ui" };
   const view = draw(local);
-  fireEvent.click(await view.findByRole("button", { name: /^Name/ }));
-  const dialog = await view.findByRole("dialog");
-
-  await replaceAndSave(within(dialog).getByLabelText("Name"), "Sales Desk");
+  // Name is a field on Setup itself, saved with the form's one Save.
+  await replaceAndSave(await view.findByLabelText("Name"), "Sales Desk");
 
   expect(within(view.baseElement).queryByRole("alert")).toBeNull();
   expect(patches).toHaveLength(1);

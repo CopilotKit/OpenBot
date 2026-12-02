@@ -1,7 +1,7 @@
 import type { LearningProposal } from "@openbot/shared/learning";
-import { IconChevronRight, IconSparkles } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
+import { IconChevronRight, IconSparkles } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -14,7 +14,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -37,6 +36,7 @@ import {
   failureOf,
   failureSaid,
   isHeld,
+  tooManyRequests,
 } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 
@@ -201,7 +201,15 @@ export function LearningReview({
       </p>
     );
   }
-  const stale = review.error ? staleSentence(review.error) : null;
+  /*
+   * A 429 is retried quietly while the last review stays on screen (query-client.ts), so it is the
+   * retry's reason, not an error, that says the review may be out of date meanwhile.
+   */
+  const stale = review.error
+    ? staleSentence(review.error)
+    : tooManyRequests(review.failureReason)
+      ? staleSentence(review.failureReason)
+      : null;
   const { canReview, spaces: sources, autoApprove } = review.data;
   // Shown at once while the save is on its way, as a switch is.
   const autoApproveOn =
@@ -361,9 +369,6 @@ export function LearningReview({
                     }
                     size="sm"
                   >
-                    <ItemMedia variant="icon">
-                      <IconSparkles />
-                    </ItemMedia>
                     <ItemContent>
                       <ItemTitle>
                         {skillTitle(proposal.title, proposal.description)}

@@ -23,6 +23,7 @@ import {
   reduceQueue,
 } from "@/components/channels/composer";
 import { StillWorkingError } from "@/components/channels/composer/queue";
+import { ComposerColumn } from "@/components/channels/conversation-columns";
 import {
   NotifyPrompt,
   notifyPromptAnswered,
@@ -44,6 +45,7 @@ export function ConversationView({
   busy = false,
   notice,
   attached,
+  composerPrompt,
   agents = [],
   commands,
   channelId,
@@ -57,18 +59,22 @@ export function ConversationView({
   refusals,
   stoppedNotice,
   onCarryOn,
+  stoppedDismissed,
+  onDismissStopped,
   working,
   stoppable,
   queueWhileBusy = false,
   restoring = false,
+  readOnly = false,
+  kept = false,
   intro,
   starterSuggestions,
   onSubmit,
   onStop,
   voiceCall,
   modelPicker,
-  routine,
   draftKey,
+  composerOpening,
 }: {
   messages: readonly Message[];
   threadId?: string;
@@ -80,6 +86,11 @@ export function ConversationView({
    * the composer, and tucked under it, so the two read as one control.
    */
   attached?: ReactNode;
+  /**
+   * What the empty box says, and what a screen reader calls it, when the next message is not a new
+   * request: an answer to the question in `attached`. Absent, the composer's own "Ask anything".
+   */
+  composerPrompt?: { placeholder: string; label: string };
   agents?: readonly AgentOption[];
   /**
    * The `/` menu for this Bot's granted skills, supplied by the route that owns grant loading.
@@ -121,6 +132,10 @@ export function ConversationView({
   stoppedNotice?: ReactNode;
   /** Carry on with a turn that was cut off part way; a button beside `stopped`. */
   onCarryOn?: () => void;
+  /** `stopped` was dismissed for this turn: see the transcript's `stoppedDismissed`. */
+  stoppedDismissed?: boolean;
+  /** Dismiss `stopped`; see the transcript's `onDismissStopped`. */
+  onDismissStopped?: () => void;
   /** Work the conversation waits on that is not this tab's run. Drawn at the end of the transcript. */
   working?: ReactNode;
   /**
@@ -145,6 +160,16 @@ export function ConversationView({
   /** History has been asked for and has not arrived. Drawn as placeholder rows; see `ChatTranscript`. */
   restoring?: boolean;
   /**
+   * The transcript's message rows are for reading only; queued messages and notices stay live. See
+   * `ChatTranscript`.
+   */
+  readOnly?: boolean;
+  /**
+   * The messages are what this conversation showed the last time it was open, drawn while its history
+   * is read again (`lib/copilot/kept-transcripts.ts`). They do not slide in; see `ChatTranscript`.
+   */
+  kept?: boolean;
+  /**
    * The top of the conversation, drawn above the first message and scrolled away with it. Only
    * where Bots are orbs (`useBotLook`); elsewhere the transcript starts at its first message.
    */
@@ -160,10 +185,13 @@ export function ConversationView({
   voiceCall?: { active: boolean; supported: boolean; onStart(): void };
   /** The composer's model picker. See `Composer`. */
   modelPicker?: ReactNode;
-  /** The Bot and conversation for the composer's routine clock. See `Composer`. */
-  routine?: { agentId: string; channelId: string };
   /** Which conversation's unsent message the composer keeps. See `Composer`. */
   draftKey?: string;
+  /**
+   * Changed to open the composer again, so it reads its draft once more: it reads it only as it
+   * opens, and a message put back in the draft afterwards would not show otherwise.
+   */
+  composerOpening?: number;
 }) {
   /*
    * THE QUEUE LIVES HERE BECAUSE BOTH HALVES OF IT DO.
@@ -557,31 +585,19 @@ export function ConversationView({
           onSendQueuedNow={disabled ? undefined : sendQueuedNow}
           queued={queued}
           restoring={restoring}
+          readOnly={readOnly}
+          kept={kept}
           {...(stopped ? { stopped } : {})}
           {...(refusals ? { refusals } : {})}
           {...((stopped || refusals) && stoppedNotice ? { stoppedNotice } : {})}
           {...(stopped && onCarryOn && !disabled ? { onCarryOn } : {})}
+          {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
+          {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
           working={working}
         />
       </div>
-      {/*
-       * THE TRANSCRIPT'S SIDE INSET IN A NARROW PANE, AND THE SAME 768px COMPOSER IN A WIDE ONE.
-       *
-       * The composer had no inset of its own, so in a pane narrower than its 768px column it ran to
-       * the pane's border, and the starter tasks above it with it, while the transcript kept 16px a
-       * side. Now the column always pads `px-4`, as the transcript's does, and is allowed 2rem more
-       * than `max-w-3xl` to pay for it: from an 800px pane up the composer is 768px wide exactly as
-       * before, and below that it stands 16px off each edge.
-       *
-       * A width, not a breakpoint, on purpose. A viewport breakpoint does not know how much of the
-       * window the sidebar takes, and a container query would need `@container` on an ancestor of
-       * the composer, which is layout containment: it would become the containing block for the @
-       * menu, which is `position: fixed` at the caret (see `DictationSurface`).
-       */}
-      <div
-        className="mx-auto w-full max-w-[calc(var(--container-3xl)+2rem)] shrink-0 px-4 pb-4"
-        data-slot="composer-column"
-      >
+      {/* The composer's column, shared with a group conversation; see `ComposerColumn`. */}
+      <ComposerColumn>
         {notice}
         {/*
          * Notifications are offered once this person has started a task: a Bot is working for them,
@@ -635,8 +651,9 @@ export function ConversationView({
           starterSuggestions
         )}
         <Composer
+          key={composerOpening}
           modelPicker={modelPicker}
-          {...(routine ? { routine } : {})}
+          {...(composerPrompt ?? {})}
           {...(draftKey ? { draftKey } : {})}
           agents={agents}
           autoFocus={autoFocus}
@@ -699,7 +716,7 @@ export function ConversationView({
            */
           stoppable={stoppable ?? pending}
         />
-      </div>
+      </ComposerColumn>
     </div>
   );
 }

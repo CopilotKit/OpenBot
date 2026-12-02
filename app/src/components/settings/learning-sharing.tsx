@@ -1,14 +1,13 @@
 import type { LearningSharingMode } from "@openbot/shared/learning";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import React from "react";
 import {
   IconCheck,
   IconChevronRight,
   IconListCheck,
   IconLock,
-  IconSparkles,
   IconUsersGroup,
-} from "@tabler/icons-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import React from "react";
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -21,7 +20,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -124,7 +122,7 @@ export function SkillMark({ children }: { children: React.ReactNode }) {
  * the Skills learned from their recordings and conversations, each marked Learned.
  *
  * Every recording a person makes goes into their own Learning space, and the Skills learned there
- * reach every Bot they use. In the team edition they also choose, below the list, who else's Bots may
+ * reach every Bot they use. In the team edition they also choose, below the lists, who else's Bots may
  * draw on them: none (the default), all, or the Skills they open one by one. Each change takes effect
  * when it is made; there is no save. Sharing waits for an administrator (Admin, Automatic learning,
  * Skill sharing): until then nothing can be opened, and what was opened can still be closed.
@@ -134,6 +132,7 @@ export function LearningSharing({
   writtenKnown = true,
   heldAbove = false,
   action,
+  afterSkills = null,
 }: {
   /**
    * The page above has already said OpenBot is holding off (a move, or the database out of reach):
@@ -146,6 +145,11 @@ export function LearningSharing({
   writtenKnown?: boolean;
   /** The section's one verb: New skill. */
   action?: React.ReactNode;
+  /**
+   * The page's other lists of skills (Workspace skills), drawn right after Your skills and before
+   * the sharing choice, so every list is read before the setting about them.
+   */
+  afterSkills?: React.ReactNode;
 } = {}) {
   const sharing = useQuery(personalLearningQueryOptions());
   const setMode = useMutation(
@@ -165,9 +169,9 @@ export function LearningSharing({
     </React.Fragment>
   ));
   // Which edition decides the layout, so nothing draws until it is known. A failed read counts as the team edition.
-  if (capabilities.isPending) return null;
+  if (capabilities.isPending) return afterSkills;
   // Nothing to list yet from either read.
-  if (sharing.isPending && !writtenKnown) return null;
+  if (sharing.isPending && !writtenKnown) return afterSkills;
   const personal = capabilities.data?.edition === "personal";
   /*
    * The skills a person wrote don't come from Learning, so they and New skill are drawn whether or
@@ -175,14 +179,17 @@ export function LearningSharing({
    */
   if (sharing.isPending || sharing.error) {
     return (
-      <PageSection action={action} title="Your skills">
-        {sharing.error && !(heldAbove && isHeld(sharing.error)) ? (
-          <p className="text-destructive text-sm" role="alert">
-            {failureSaid(sharing.error)}
-          </p>
-        ) : null}
-        {written.length > 0 ? <PageRows>{writtenRows}</PageRows> : null}
-      </PageSection>
+      <>
+        <PageSection action={action} title="Your skills">
+          {sharing.error && !(heldAbove && isHeld(sharing.error)) ? (
+            <p className="text-destructive text-sm" role="alert">
+              {failureSaid(sharing.error)}
+            </p>
+          ) : null}
+          {written.length > 0 ? <PageRows>{writtenRows}</PageRows> : null}
+        </PageSection>
+        {afterSkills}
+      </>
     );
   }
   const data = sharing.data;
@@ -200,68 +207,68 @@ export function LearningSharing({
     const learned = data.skills ?? [];
     const none = learned.length === 0 && written.length === 0;
     return (
-      <PageSection
-        action={action}
-        title="Your skills"
-        // Said only over skills to open: above the empty state it would point at nothing.
-        description={
-          none
-            ? undefined
-            : "Type / and a skill's name to give a Bot that instruction. Open one to read or change it."
-        }
-      >
-        {none ? (
-          writtenKnown ? (
-            <PageEmpty>
-              {data.skills === null
-                ? emptySentence(data, mode, true)
-                : "No skills yet. Write one with New skill, or teach a Bot a task."}
-            </PageEmpty>
-          ) : null
-        ) : (
-          <PageRows>
-            {writtenRows}
-            {learned.map((skill, index) => (
-              <React.Fragment key={skill.name}>
-                {index > 0 || written.length > 0 ? <Separator /> : null}
-                <Item
-                  size="sm"
-                  render={
-                    <button
-                      onClick={() => setReading(skill.name)}
-                      type="button"
-                    />
-                  }
-                >
-                  <ItemMedia variant="icon">
-                    <IconSparkles />
-                  </ItemMedia>
-                  <ItemContent>
-                    <ItemTitle>
-                      {skillTitle(skill.name, skill.description)}
-                      <SkillMark>Learned</SkillMark>
-                    </ItemTitle>
-                    <ItemDescription>{skill.description}</ItemDescription>
-                  </ItemContent>
-                  <ItemActions>
-                    <IconChevronRight className="size-4 text-muted-foreground" />
-                  </ItemActions>
-                </Item>
-              </React.Fragment>
-            ))}
-          </PageRows>
-        )}
-        <LearnedSkillDialog
-          name={reading}
-          title={readingTitle}
-          onClose={() => setReading(null)}
-          source={{ kind: "personal" }}
-        />
-      </PageSection>
+      <>
+        <PageSection
+          action={action}
+          title="Your skills"
+          // Said only over skills to open: above the empty state it would point at nothing.
+          description={
+            none
+              ? undefined
+              : "Type / and a skill's name to give a Bot that instruction. Open one to read or change it."
+          }
+        >
+          {none ? (
+            writtenKnown ? (
+              <PageEmpty>
+                {data.skills === null
+                  ? emptySentence(data, mode, true)
+                  : "No skills yet. Write one with New skill, or teach a Bot a task."}
+              </PageEmpty>
+            ) : null
+          ) : (
+            <PageRows>
+              {writtenRows}
+              {learned.map((skill, index) => (
+                <React.Fragment key={skill.name}>
+                  {index > 0 || written.length > 0 ? <Separator /> : null}
+                  <Item
+                    size="sm"
+                    render={
+                      <button
+                        onClick={() => setReading(skill.name)}
+                        type="button"
+                      />
+                    }
+                  >
+                    <ItemContent>
+                      <ItemTitle>
+                        {skillTitle(skill.name, skill.description)}
+                        <SkillMark>Learned</SkillMark>
+                      </ItemTitle>
+                      <ItemDescription>{skill.description}</ItemDescription>
+                    </ItemContent>
+                    <ItemActions>
+                      <IconChevronRight className="size-4 text-muted-foreground" />
+                    </ItemActions>
+                  </Item>
+                </React.Fragment>
+              ))}
+            </PageRows>
+          )}
+          <LearnedSkillDialog
+            name={reading}
+            title={readingTitle}
+            onClose={() => setReading(null)}
+            source={{ kind: "personal" }}
+          />
+        </PageSection>
+        {afterSkills}
+      </>
     );
   }
 
-  // Below the list: it is a choice about the learned skills in it.
+  // Below the lists: it is a choice about the learned skills in them.
   const choiceSection = (
     <PageSection
       title="Who else's Bots use your skills"
@@ -288,9 +295,6 @@ export function LearningSharing({
                 />
               }
             >
-              <ItemMedia variant="icon">
-                <choice.icon />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>{choice.title}</ItemTitle>
                 <ItemDescription className="line-clamp-none">
@@ -357,9 +361,6 @@ export function LearningSharing({
                         onClick={() => setReading(skill.name)}
                         type="button"
                       >
-                        <ItemMedia variant="icon">
-                          <IconSparkles />
-                        </ItemMedia>
                         <ItemContent>
                           <ItemTitle>
                             {skillTitle(skill.name, skill.description)}
@@ -449,9 +450,6 @@ export function LearningSharing({
                         />
                       }
                     >
-                      <ItemMedia variant="icon">
-                        <IconSparkles />
-                      </ItemMedia>
                       <ItemContent>
                         <ItemTitle>
                           {skillTitle(skill.name, skill.description)}
@@ -476,6 +474,7 @@ export function LearningSharing({
           source={{ kind: "personal" }}
         />
       </PageSection>
+      {afterSkills}
       {choiceSection}
       {failure ? (
         <p className="mt-4 text-destructive text-sm" role="alert">

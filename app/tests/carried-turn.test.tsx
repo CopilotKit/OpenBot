@@ -15,18 +15,29 @@ import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { z } from "zod";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import { forgetOpenedLines } from "@/components/channels/tool-line";
 import {
   type AgentChannel,
   type ChannelPage,
   type ChannelSummary,
   channelKeys,
 } from "@/lib/channels/queries";
-import { quietRunPeriod, RUN_ENDED_UNHEARD } from "@/lib/copilot/quiet-run";
+import {
+  askTimes,
+  LIVENESS_ANSWER_MS,
+  QUIET_RUN_MS,
+  quietRunPeriod,
+  RUN_ENDED_UNHEARD,
+  RUN_ENDING_RETRY_MS,
+  RUN_UNREACHABLE,
+  UNANSWERED_RETRY_MS,
+} from "@/lib/copilot/quiet-run";
 import { queryClient } from "@/query-client";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { answerBotsList, botPath } from "./bots-api";
 import { botComponentsPath, botComponentsResponse } from "./components-api";
+import { openEveryFold } from "./open-folds";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -88,7 +99,30 @@ let stepsRunHere = 0;
 let stops: string[] = [];
 /** Whether the server refuses a Stop, as it does for a turn that is not the asker's. */
 let stopRefused = false;
+/**
+ * How long the server takes, now, to answer the page's asks about the conversation's run (a join
+ * token, a run's ending). Nothing, unless a test says.
+ */
+let slowAnswers: () => number = () => 0;
+/** Whether the server refuses a join token now, its live channels unavailable. */
+let joinsRefused: () => boolean = () => false;
 let originalFetch: typeof fetch;
+
+/** An answer that takes `ms`, as a slow server's does, given up as a real fetch is when aborted. */
+function after(ms: number, signal: AbortSignal | null | undefined) {
+  return new Promise<void>((resolve, reject) => {
+    if (ms <= 0) return resolve();
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        reject(new DOMException("The operation was aborted.", "AbortError"));
+      },
+      { once: true },
+    );
+  });
+}
 
 const frame = (event: unknown) =>
   encoder.encode(`data: ${JSON.stringify(event)}\n\n`);
@@ -217,14 +251,27 @@ function connect(): Response {
 function emit(event: unknown) {
   if (!live) throw new Error("No run is live");
   live.events.push(event);
-  for (const follower of live.followers) follower.enqueue(frame(event));
+  for (const follower of live.followers) {
+    try {
+      follower.enqueue(frame(event));
+    } catch {
+      // A join the page let go of is no longer listening.
+      live.followers.delete(follower);
+    }
+  }
 }
 function endLive() {
   if (!live) return;
   const followers = live.followers;
   lastRun = live.runId;
   live = null;
-  for (const follower of followers) follower.close();
+  for (const follower of followers) {
+    try {
+      follower.close();
+    } catch {
+      // Let go of already.
+    }
+  }
 }
 
 beforeAll(() => {
@@ -263,13 +310,38 @@ beforeAll(() => {
             )
           : NativeResponse.json({ stopped: true });
       }
-      if (url.pathname.match(/\/threads\/[^/]+\/messages$/))
+      if (url.pathname.match(/\/threads\/[^/]+\/messages$/)) {
+        // As slow as every other answer of a slow server, and read as it stands when it answers.
+        await after(slowAnswers(), request.signal);
         return NativeResponse.json({ messages: stored });
+      }
       // Which run is going in the conversation, as a join token names it.
-      if (
+      const ran = url.pathname.match(
+        /^\/api\/v2\/organizations\/default\/conversations\/[^/]+\/runs\/([^/]+)$/,
+      );
+      const joinTokens =
         url.pathname ===
-        `/api/v2/organizations/default/conversations/${channel.id}/join-tokens`
-      )
+        `/api/v2/organizations/default/conversations/${channel.id}/join-tokens`;
+      // The server answers about the moment it answers, however long that took.
+      if (joinTokens || ran) await after(slowAnswers(), init?.signal ?? null);
+      // The service that carries live channels not answering the server, as the API says so.
+      if (joinTokens && joinsRefused())
+        return NativeResponse.json(
+          {
+            type: "https://open.bot/errors/live-channels-unavailable",
+            title: "Live updates aren't available right now.",
+            status: 502,
+            detail: "Live updates aren't available right now. Try again.",
+            code: "LIVE_CHANNELS_UNAVAILABLE",
+            category: "unavailable",
+            retryable: true,
+          },
+          {
+            status: 502,
+            headers: { "content-type": "application/problem+json" },
+          },
+        );
+      if (joinTokens)
         return NativeResponse.json(
           {
             joinToken: "jt",
@@ -281,15 +353,21 @@ beforeAll(() => {
           { status: 201 },
         );
       // How a run ended, as getConversationRun answers: not found for a run with no ending kept.
-      const ran = url.pathname.match(
-        /^\/api\/v2\/organizations\/default\/conversations\/[^/]+\/runs\/([^/]+)$/,
-      );
       if (ran) {
         const runId = decodeURIComponent(ran[1] ?? "");
         const outcome = endings.get(runId);
         if (outcome)
           return NativeResponse.json({
             run: { id: runId, outcome, endedAt: "2026-11-26T00:01:00.000Z" },
+          });
+        // A run the server started has its row from its start, and no ending until one is written.
+        if (
+          live?.runId === runId ||
+          lastRun === runId ||
+          runs.some((run) => run.runId === runId)
+        )
+          return NativeResponse.json({
+            run: { id: runId, outcome: null, endedAt: null },
           });
         return NativeResponse.json(
           {
@@ -348,9 +426,22 @@ beforeAll(() => {
   );
 });
 let period = quietRunPeriod.ms;
+const times = { ...askTimes };
+/**
+ * Every time the page keeps while it watches a run, at one scale: the quiet period, how long the
+ * server is given to answer, and how soon it is asked again. Over 150, the quiet period is 300 ms.
+ */
+function atScale(scale: number) {
+  quietRunPeriod.ms = QUIET_RUN_MS / scale;
+  askTimes.answerMs = LIVENESS_ANSWER_MS / scale;
+  askTimes.retryMs = UNANSWERED_RETRY_MS / scale;
+  askTimes.endingRetryMs = RUN_ENDING_RETRY_MS / scale;
+}
 beforeEach(() => {
   period = quietRunPeriod.ms;
-  quietRunPeriod.ms = 300;
+  atScale(150);
+  slowAnswers = () => 0;
+  joinsRefused = () => false;
   runs = [];
   stored = [];
   endings = new Map();
@@ -383,8 +474,29 @@ beforeEach(() => {
 });
 afterEach(() => {
   quietRunPeriod.ms = period;
+  Object.assign(askTimes, times);
   cleanup();
+  // A line a test opened is remembered for the page: the next test's starts folded.
+  forgetOpenedLines();
 });
+
+/**
+ * Until the turn's steps, opened as a person opens them, say `words`: a folded step draws what it
+ * holds once it is opened, and the steps come in as the run streams.
+ */
+async function stepSays(
+  view: ReturnType<typeof render>,
+  words: string | RegExp,
+  timeout = 15_000,
+) {
+  await waitFor(
+    () => {
+      openEveryFold(view.container);
+      view.getByText(words, { exact: typeof words === "string" });
+    },
+    { timeout },
+  );
+}
 afterAll(async () => {
   await settleReactWork();
   globalThis.fetch = originalFetch;
@@ -492,9 +604,9 @@ test("a turn the server carried on while this page slept shows every step and th
       expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
     { timeout: 15_000 },
   );
-  // Every step, drawn from the result the server gave it.
-  view.getByText(/computer_write_file answered .*numbers\.txt/);
-  view.getByText(/computer_run_command answered .*1234/);
+  // Every step, drawn from the result the server gave it, as it reads opened.
+  await stepSays(view, SAVED);
+  await stepSays(view, PRINTED);
   // No notice, no Carry on, and nothing run here or asked of the Bot again.
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
   expect(view.queryByText(RUN_ENDED_UNHEARD)).toBeNull();
@@ -554,11 +666,7 @@ test("a turn the server carries on in a run of its own is followed here while it
   await send(view, ASKED);
 
   // The server's run streams in here: its step, drawn from its result, while the Bot still works.
-  await view.findByText(
-    /computer_run_command answered .*1234/,
-    {},
-    { timeout: 15_000 },
-  );
+  await stepSays(view, PRINTED);
   expect(view.getByRole("button", { name: "Stop the Bot" })).toBeTruthy();
   expect(view.queryByText(DONE)).toBeNull();
 
@@ -569,7 +677,7 @@ test("a turn the server carries on in a run of its own is followed here while it
       expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
     { timeout: 15_000 },
   );
-  view.getByText(/computer_write_file answered .*numbers\.txt/);
+  await stepSays(view, SAVED);
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
   expect(stepsRunHere).toBe(0);
   expect(runs).toHaveLength(1);
@@ -630,12 +738,277 @@ test("a run whose stream is lost here while it goes on is rejoined and followed 
       expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
     { timeout: 15_000 },
   );
-  view.getByText(/computer_run_command answered .*1234/);
+  await stepSays(view, PRINTED);
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
   expect(view.queryByText(LOST)).toBeNull();
   expect(stepsRunHere).toBe(0);
   expect(runs).toHaveLength(1);
 }, 30_000);
+
+/*
+ * FOUND ON OPENBOT CLOUD, in a phone's browser. A long answer stopped reaching the page about a
+ * minute in, on a step still "In progress", with Stop up. The stream it came by was never closed and
+ * never failed: it just brought nothing more. The run went on for thirteen minutes on the server and
+ * answered, and all that time the page asked the server, heard "a run is going", and waited on a
+ * stream that would bring nothing. Now a run going that this page cannot hear is joined again: what
+ * it missed is replayed and the rest streams in, while the run is still working.
+ */
+test("a run going on the server whose stream here goes silent is joined again, and shows its steps while it works", async () => {
+  let finish = () => {};
+  const finished = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  onRun = (input) => {
+    const person = input.messages.filter((message) => message.role === "user");
+    const whole = wholeTurn(person);
+    stored = [...person];
+    live = { runId: input.runId, events: [], followers: new Set() };
+    const heard = [
+      { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId },
+      ...said("about", ABOUT_TO),
+      {
+        type: "TOOL_CALL_START",
+        toolCallId: "save",
+        toolCallName: "computer_write_file",
+        parentMessageId: "about",
+      },
+    ];
+    // On the server the run goes on: the step it was on answers, the next one runs. None of it
+    // reaches this page's stream, which stays open and silent.
+    void (async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      stored = whole.slice(0, person.length + 2);
+      for (const event of serverStep(
+        "add",
+        "computer_run_command",
+        { command: COMMAND },
+        "adds",
+        { ok: true, exitCode: 0, stdout: PRINTED },
+      ))
+        emit(event);
+      await finished;
+      for (const event of said("done", DONE)) emit(event);
+      stored = whole;
+      endings.set(input.runId, "succeeded");
+      emit({
+        type: "RUN_FINISHED",
+        threadId: channel.threadId,
+        runId: input.runId,
+      });
+      endLive();
+    })();
+    return streaming((controller) => {
+      for (const event of heard) controller.enqueue(frame(event));
+    });
+  };
+  const view = render(app());
+  await send(view, ASKED);
+
+  // While the server's run still works: both steps, drawn from their results, and Stop still up.
+  await stepSays(view, PRINTED);
+  await stepSays(view, SAVED);
+  expect(view.getByRole("button", { name: "Stop the Bot" })).toBeTruthy();
+  expect(view.queryByText(DONE)).toBeNull();
+  // Nothing said of a stop, and the run was not stopped: it is the server's still.
+  expect(view.queryByTestId("transcript-stopped")).toBeNull();
+  expect(view.queryByText(RUN_ENDED_UNHEARD)).toBeNull();
+  expect(stops).toHaveLength(0);
+
+  finish();
+  expect(await view.findByText(DONE, {}, { timeout: 15_000 })).toBeTruthy();
+  await waitFor(
+    () =>
+      expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+    { timeout: 15_000 },
+  );
+  expect(view.queryByTestId("transcript-stopped")).toBeNull();
+  expect(view.queryByText(RUN_ENDED_UNHEARD)).toBeNull();
+  expect(view.queryByRole("button", { name: "Carry on" })).toBeNull();
+  expect(stepsRunHere).toBe(0);
+  expect(runs).toHaveLength(1);
+}, 30_000);
+
+/*
+ * FOUND ON OPENBOT CLOUD, in OpenBot Desktop's window. A Bot asked to summarize meeting transcripts
+ * handed the work to five subagents at once. Subagents work on the server in threads of their own,
+ * so nothing of the run reached the page for minutes, and while they worked the server took 10 to 30
+ * seconds to answer anything. The run succeeded, twice, and both times the page said "The Bot
+ * stopped before it finished" with Carry on, and never told Desktop the Bot had finished.
+ *
+ * Played here at a hundredth of the time: the page's own times (`atScale`), the subagents' minutes,
+ * and the seconds the server takes to answer.
+ */
+const SCALE = 100;
+const seconds = (count: number) => (count * 1000) / SCALE;
+const PARTS = ["garlic", "leeks", "onions"];
+const SUMMED = "Garlic goes in in October, leeks in April, onions in March.";
+
+/** The run's start as the page hears it: what the Bot says, and a subagent for each part. */
+function handsOut(): unknown[] {
+  return [
+    ...said("about", "I'll give each crop to a subagent."),
+    ...PARTS.flatMap((part) => [
+      {
+        type: "TOOL_CALL_START",
+        toolCallId: `sub-${part}`,
+        toolCallName: "run_subagent",
+        parentMessageId: "about",
+      },
+      {
+        type: "TOOL_CALL_ARGS",
+        toolCallId: `sub-${part}`,
+        delta: JSON.stringify({ task: `When to plant ${part}` }),
+      },
+      { type: "TOOL_CALL_END", toolCallId: `sub-${part}` },
+    ]),
+  ];
+}
+/** What the subagents found, once they have all finished, and the Bot's answer. */
+function reportsBack(): unknown[] {
+  return [
+    ...PARTS.map((part) => ({
+      type: "TOOL_CALL_RESULT",
+      messageId: `result-sub-${part}`,
+      toolCallId: `sub-${part}`,
+      role: "tool",
+      content: JSON.stringify({ report: `Plant ${part} in season.` }),
+    })),
+    ...said("done", SUMMED),
+  ];
+}
+function summedTurn(person: Message[]): Message[] {
+  return [
+    ...person,
+    {
+      id: "about",
+      role: "assistant",
+      content: "I'll give each crop to a subagent.",
+      toolCalls: PARTS.map((part) => ({
+        id: `sub-${part}`,
+        type: "function" as const,
+        function: {
+          name: "run_subagent",
+          arguments: JSON.stringify({ task: `When to plant ${part}` }),
+        },
+      })),
+    },
+    ...PARTS.map((part) => ({
+      id: `result-sub-${part}`,
+      role: "tool" as const,
+      toolCallId: `sub-${part}`,
+      content: JSON.stringify({ report: `Plant ${part} in season.` }),
+    })),
+    { id: "done", role: "assistant", content: SUMMED },
+  ];
+}
+
+/**
+ * A run that hands its work to subagents for `wave`, saying nothing meanwhile, then answers. This
+ * page's own stream of it stays open and follows it, as every join does; `written` is how long after
+ * the run's end the server writes how it ended.
+ */
+/** When the run last handed its work to subagents. */
+let handedOutAt = 0;
+function subagentRun(wave: number, written = 0) {
+  onRun = (input) => {
+    const person = input.messages.filter((message) => message.role === "user");
+    stored = [...person];
+    handedOutAt = Date.now();
+    live = { runId: input.runId, events: handsOut(), followers: new Set() };
+    const following = live;
+    void (async () => {
+      await new Promise((resolve) => setTimeout(resolve, wave));
+      // Over already, when the test is.
+      if (live !== following) return;
+      for (const event of reportsBack()) emit(event);
+      stored = summedTurn(person);
+      emit({
+        type: "RUN_FINISHED",
+        threadId: channel.threadId,
+        runId: input.runId,
+      });
+      endLive();
+      setTimeout(() => endings.set(input.runId, "succeeded"), written);
+    })();
+    return streaming((controller) => {
+      controller.enqueue(
+        frame({
+          type: "RUN_STARTED",
+          threadId: input.threadId,
+          runId: input.runId,
+        }),
+      );
+      for (const event of following.events) controller.enqueue(frame(event));
+      following.followers.add(controller);
+    });
+  };
+}
+
+/** The turn ended on the Bot's answer, with nothing saying it stopped, and nothing run twice. */
+async function answeredWithNoNotice(view: ReturnType<typeof render>) {
+  const notice = () =>
+    view.queryByTestId("transcript-stopped")?.textContent ?? null;
+  await waitFor(
+    () => expect(view.queryByText(SUMMED) ?? notice()).toBeTruthy(),
+    { timeout: 25_000 },
+  );
+  expect(notice()).toBeNull();
+  view.getByText(SUMMED);
+  await waitFor(
+    () =>
+      expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+    { timeout: 15_000 },
+  );
+  // Long enough for anything still deciding how the turn went to have said so.
+  await new Promise((resolve) => setTimeout(resolve, seconds(30)));
+  expect(notice()).toBeNull();
+  expect(view.queryByText(RUN_ENDED_UNHEARD)).toBeNull();
+  expect(view.queryByText(RUN_UNREACHABLE)).toBeNull();
+  expect(view.queryByRole("button", { name: "Carry on" })).toBeNull();
+  expect(stops).toHaveLength(0);
+  expect(runs).toHaveLength(1);
+}
+
+test("a run whose subagents work for minutes on a server slow to answer ends with its answer, and no notice", async () => {
+  atScale(SCALE);
+  // Three minutes of subagents, four quiet periods.
+  subagentRun(seconds(180));
+  // The server answers in 5 seconds for the subagents' first minute, and in 25 after that, until
+  // half a minute after they are done.
+  slowAnswers = () => {
+    const since = Date.now() - handedOutAt;
+    return since > seconds(60) && since < seconds(210)
+      ? seconds(25)
+      : seconds(5);
+  };
+  const view = render(app());
+  await send(view, "When should I plant garlic, leeks and onions?");
+  await answeredWithNoNotice(view);
+}, 60_000);
+
+test("a run heard to its end, whose ending the server writes late, is shown finished", async () => {
+  atScale(SCALE);
+  // A minute of subagents, then the run's end reaches the page at once, and the server's record of
+  // how it ended is written ten seconds after.
+  subagentRun(seconds(60), seconds(10));
+  const view = render(app());
+  await send(view, "When should I plant garlic, leeks and onions?");
+  await answeredWithNoNotice(view);
+}, 60_000);
+
+test("a run the page lost touch with while it went on is followed again, to its answer", async () => {
+  atScale(SCALE);
+  subagentRun(seconds(180));
+  // From the subagents' first minute to their third, the server can't say which run is going (the
+  // service behind live channels is not answering it), though it answers how a run stands.
+  joinsRefused = () => {
+    const since = Date.now() - handedOutAt;
+    return live !== null && since > seconds(60) && since < seconds(150);
+  };
+  const view = render(app());
+  await send(view, "When should I plant garlic, leeks and onions?");
+  await answeredWithNoNotice(view);
+}, 60_000);
 
 /*
  * The server hands a long turn to a fresh run when the server running it leaves, and between the two
@@ -665,11 +1038,7 @@ test("between two runs of a turn the server carries, the conversation stays work
   };
   const view = render(app());
   await send(view, ASKED);
-  await view.findByText(
-    /computer_write_file answered .*numbers\.txt/,
-    {},
-    { timeout: 15_000 },
-  );
+  await stepSays(view, /computer_write_file answered .*numbers\.txt/);
   // The socket says the server is carrying the turn on; no run is going yet.
   view.rerender(app(CARRYING));
   await new Promise((resolve) => setTimeout(resolve, 800));
@@ -701,7 +1070,7 @@ test("between two runs of a turn the server carries, the conversation stays work
   });
   endLive();
   expect(await view.findByText(DONE, {}, { timeout: 15_000 })).toBeTruthy();
-  view.getByText(/computer_run_command answered .*1234/);
+  await stepSays(view, PRINTED);
 
   // The turn is over: the conversation is free again.
   view.rerender(app());
@@ -740,11 +1109,7 @@ async function stopInTheGap() {
   };
   const view = render(app());
   await send(view, ASKED);
-  await view.findByText(
-    /computer_write_file answered .*numbers\.txt/,
-    {},
-    { timeout: 15_000 },
-  );
+  await stepSays(view, /computer_write_file answered .*numbers\.txt/);
   view.rerender(app(CARRYING));
   // No run is going, and the person can still stop the turn.
   const stop = await view.findByRole(
