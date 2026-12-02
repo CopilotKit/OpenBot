@@ -75,7 +75,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.core == 'true'
     # Clippy over the whole crate is CPU-bound: the 16-core larger runner, except for forks.
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    # A standard runner: about 1.2 minutes from the Rust cache on either (scripts/ci-runners.test.ts).
+    runs-on: ubuntu-latest
     timeout-minutes: 30 # usually about a minute from the Rust cache; a cold clippy takes longer
     permissions:
       contents: read

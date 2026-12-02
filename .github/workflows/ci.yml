@@ -116,7 +116,9 @@ jobs:
     name: format, lint, types
     needs: changes
     if: needs.changes.outputs.static == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    # A standard runner: about a minute on 16 cores and the same on a fork's standard runner
+    # (scripts/ci-runners.test.ts), so 16 cores buy nothing here.
+    runs-on: ubuntu-latest
     timeout-minutes: 10 # usually about a minute
     permissions:
       contents: read
@@ -177,7 +179,8 @@ jobs:
     name: API spec
     needs: changes
     if: needs.changes.outputs.api == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    # A standard runner: about 1.7 minutes on either, so 16 cores buy nothing (scripts/ci-runners.test.ts).
+    runs-on: ubuntu-latest
     timeout-minutes: 10 # usually about a minute
     permissions:
       contents: read
@@ -343,7 +346,8 @@ jobs:
     name: native types
     needs: changes
     if: needs.changes.outputs.mobile == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    # A standard runner: under a minute on either (scripts/ci-runners.test.ts).
+    runs-on: ubuntu-latest
     timeout-minutes: 10 # usually under a minute
     permissions:
       contents: read
@@ -742,7 +746,8 @@ jobs:
     name: tests (changed files)
     needs: changes
     if: needs.changes.outputs.partial == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    # A standard runner: a few files, already run there for forks (scripts/ci-runners.test.ts).
+    runs-on: ubuntu-latest
     timeout-minutes: 25 # installs the browsers it needs, then runs a few files
     permissions:
       contents: read
@@ -791,7 +796,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Not macOS in a merge group: the organization has about two macOS runners, and with every
+        # merge group asking for one the merge queue waited on them. A pull request that touches
+        # what this reads runs it on macOS, and main's run of the merged commit runs it there too,
+        # since the queue's run never passed it (scripts/ci-changes.ts).
         os: [macos-latest, windows-latest]
+        exclude:
+          - os: ${{ github.event_name == 'merge_group' && 'macos-latest' || 'none' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -816,7 +827,8 @@ jobs:
     name: typescript langgraph engine
     needs: changes
     if: needs.changes.outputs.langgraph_ts == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    # A standard runner: under a minute on either (scripts/ci-runners.test.ts).
+    runs-on: ubuntu-latest
     timeout-minutes: 10 # usually under a minute
     permissions:
       contents: read
@@ -850,7 +862,9 @@ jobs:
     name: python harness (${{ matrix.harness }})
     needs: changes
     if: needs.changes.outputs.python_harness == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    # A standard runner: about a minute a harness on either, and fifteen of them a run, so on
+    # the 16-core pool they took fifteen of its slots for seconds each (scripts/ci-runners.test.ts).
+    runs-on: ubuntu-latest
     timeout-minutes: 15 # usually under 3 minutes for the slowest harness
     permissions:
       contents: read
@@ -900,7 +914,8 @@ jobs:
     name: compose config
     needs: changes
     if: needs.changes.outputs.python_harness == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    # A standard runner: under a minute on either (scripts/ci-runners.test.ts).
+    runs-on: ubuntu-latest
     timeout-minutes: 10 # usually under a minute
     permissions:
       contents: read
