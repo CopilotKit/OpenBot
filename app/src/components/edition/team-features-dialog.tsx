@@ -39,6 +39,7 @@ import type { NavigationItem } from "@/lib/navigation";
 import {
   type AppBusinessPlace,
   BUSINESS_URL,
+  recordBusiness,
 } from "@/lib/openbot-for-business";
 import { cn } from "@/lib/utils";
 import {
@@ -91,8 +92,9 @@ export const TEAM_FEATURES = TEAM_FEATURE_GROUPS.flatMap(
  * skin (the navigation, the home page's link, a Bot's computer line, the self-host banner) can open
  * it without a provider of its own.
  *
- * With where it was opened from, which its calendar is tagged with and counts (`BookingCalendar`).
- * The calendar is drawn only while the dialog is open, so it reads the entry that opened it.
+ * With where it was opened from, which its calendar is tagged with (`BookingCalendar`) and the
+ * opening and a call booked in it are counted by (`recordBusiness`). The calendar is drawn only
+ * while the dialog is open, so it reads the entry that opened it.
  */
 let open = false;
 let openedFrom: AppBusinessPlace = "account_menu";
@@ -103,7 +105,13 @@ function setOpen(next: boolean) {
   for (const listener of listeners) listener();
 }
 
+/*
+ * The opening is counted here, as the entry is pressed, and never as the dialog draws: so StrictMode's
+ * second run of an effect, or the dialog drawn again, counts nothing more. Closed and opened again is
+ * a new opening; an entry reached while the dialog is already open is not.
+ */
 export function openTeamFeatures(from: AppBusinessPlace) {
+  if (!open) void recordBusiness("opened", from);
   openedFrom = from;
   setOpen(true);
 }
@@ -187,8 +195,15 @@ function BookDemo() {
   const [place] = useState(() => openedFrom);
   const [failed, setFailed] = useState(false);
   const fail = useCallback(() => setFailed(true), []);
-  // Calendly shows its own confirmation in the frame; there is nothing more to say here.
-  const booked = useCallback(() => {}, []);
+  /*
+   * Calendly shows its own confirmation in the frame; there is nothing more to say here, only the
+   * call to count, by the entry that opened the dialog. `BookingCalendar` calls this only for
+   * Calendly's own message, from its origin and this calendar's frame.
+   */
+  const booked = useCallback(
+    () => void recordBusiness("booked", place),
+    [place],
+  );
   return (
     <section
       aria-labelledby="book-a-demo-title"

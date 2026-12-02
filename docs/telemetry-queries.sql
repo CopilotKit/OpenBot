@@ -167,3 +167,25 @@ WHERE event IN ('oss.runtime.openbot.nudge_shown',
            AND coalesce(properties.openbot_version,'unknown')!='unknown'))
   AND properties.event_id IS NOT NULL
 GROUP BY nudge, place, moment;
+
+-- G. OpenBot for Business in the web app, OpenBot Desktop's main window included:
+-- people opening it and people booking a call in its calendar, per place. Each
+-- event_id is one person, action and place, so counts are people. Booked is
+-- Calendly's own message from the calendar; the booking itself is Calendly's
+-- record, which carries the same place as utm_content. OpenBot Cloud's sign-in
+-- screen sends neither. Desktop's setup window counts its own booker
+-- (oss.desktop.business_opened and business_booked), which this leaves out.
+SELECT properties.business_place AS place,
+       count(DISTINCT if(event='oss.runtime.openbot.business_opened',
+                         properties.event_id, NULL)) AS people_opened,
+       count(DISTINCT if(event='oss.runtime.openbot.business_booked',
+                         properties.event_id, NULL)) AS people_booked
+FROM events
+WHERE event IN ('oss.runtime.openbot.business_opened',
+                'oss.runtime.openbot.business_booked')
+  AND properties.app_id='openbot'
+  AND (properties.environment='production'
+       OR (properties.environment='unknown'
+           AND coalesce(properties.openbot_version,'unknown')!='unknown'))
+  AND properties.event_id IS NOT NULL
+GROUP BY place;

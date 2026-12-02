@@ -11,6 +11,7 @@ import type {
 
 import type {
   AppError,
+  BusinessEvent,
   ForbiddenResponse,
   IdempotencyConflictResponse,
   InvalidRequestResponse,
@@ -19,6 +20,7 @@ import type {
   PayloadTooLargeResponse,
   ProductEvent,
   RecordAppErrorHeaders,
+  RecordBusinessEventHeaders,
   RecordNudgeEventHeaders,
   RecordProductEventHeaders,
   RecordSignedOutAppErrorHeaders,
@@ -630,4 +632,158 @@ export const useRecordNudgeEvent = <
   TContext
 > => {
   return useMutation(getRecordNudgeEventMutationOptions(options), queryClient);
+};
+export const getRecordBusinessEventUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/business-events`;
+};
+
+/**
+ * Tell OpenBot that the caller opened OpenBot for Business in the app, or booked a call in its calendar, and from which screen. The booking itself is Calendly's record, which keeps the same screen as its `utm_content`; this counts the opening and the booking by that place, so the two read together. It is best effort: a client sends one per opening or booking and waits on nothing. The event counts for the caller and names nothing else: never the time booked or anything typed into the calendar. Where this OpenBot has product telemetry switched off, it is accepted and dropped.
+ * @summary Record the caller opening OpenBot for Business, or booking a call in it
+ */
+export const recordBusinessEvent = async (
+  organizationId: string,
+  businessEvent: BusinessEvent,
+  headers: RecordBusinessEventHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<void>(getRecordBusinessEventUrl(organizationId), {
+    ...options,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...getHeaders(options?.headers),
+    },
+    body: JSON.stringify(businessEvent),
+  });
+};
+
+export const getRecordBusinessEventMutationKey = () =>
+  ["recordBusinessEvent"] as const;
+
+export const getRecordBusinessEventMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recordBusinessEvent>>,
+    TError,
+    RecordBusinessEventMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof recordBusinessEvent>>,
+  TError,
+  RecordBusinessEventMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRecordBusinessEventMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof recordBusinessEvent>>,
+    RecordBusinessEventMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return recordBusinessEvent(organizationId, data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RecordBusinessEventMutationResult = NonNullable<
+  Awaited<ReturnType<typeof recordBusinessEvent>>
+>;
+export type RecordBusinessEventMutationBody = BusinessEvent;
+export type RecordBusinessEventMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | PayloadTooLargeResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RecordBusinessEventMutationVariables = {
+  organizationId: string;
+  data: BusinessEvent;
+  headers: RecordBusinessEventHeaders;
+};
+
+/**
+ * @summary Record the caller opening OpenBot for Business, or booking a call in it
+ */
+export const useRecordBusinessEvent = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof recordBusinessEvent>>,
+      TError,
+      RecordBusinessEventMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof recordBusinessEvent>>,
+  TError,
+  RecordBusinessEventMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getRecordBusinessEventMutationOptions(options),
+    queryClient,
+  );
 };
