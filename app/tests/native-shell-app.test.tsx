@@ -29,6 +29,7 @@ import userEvent from "@testing-library/user-event";
 import { type ReactNode, useEffect, useState } from "react";
 import { NativeSignedOut } from "@/components/auth/native-signed-out";
 import { ShellAccountMenu } from "@/components/layout/native-shell-account";
+import { CommandMenu } from "@/components/navigation/command-menu";
 import { ShellBackButton } from "@/components/layout/native-shell-back";
 import { ShellBots } from "@/components/layout/native-shell-panels";
 import { PageShell } from "@/components/layout/page-shell";
@@ -193,13 +194,15 @@ function Reports({ children }: { children: ReactNode }) {
 }
 
 /** The app's `_authed/_app` frame around a few pages, as the real route tree nests them. */
-function renderApp(path: string) {
+function renderApp(path: string, { commandMenu = false } = {}) {
   const AppFrame = AppRoute.options.component as () => ReactNode;
   const Conversations = ConversationsRoute.options.component as () => ReactNode;
   const rootRoute = createRootRoute({
     component: () => (
       <Reports>
         <Outlet />
+        {/* Mounted beside every page, as `routes/_authed.tsx` mounts it. */}
+        {commandMenu ? <CommandMenu /> : null}
       </Reports>
     ),
   });
@@ -353,10 +356,18 @@ function newConversationLinks(container: HTMLElement): (string | null)[] {
   return [...container.querySelectorAll("a")]
     .filter(
       (link) =>
-        (link.getAttribute("aria-label") ?? link.textContent?.trim()) ===
+        (link.getAttribute("aria-label") ?? spokenText(link)) ===
         "New conversation",
     )
     .map((link) => link.getAttribute("href"));
+}
+
+/** An element's words as a screen reader reads them: without what is hidden from it (keycaps). */
+function spokenText(element: Element): string {
+  const copy = element.cloneNode(true) as Element;
+  for (const hidden of copy.querySelectorAll('[aria-hidden="true"]'))
+    hidden.remove();
+  return copy.textContent?.trim() ?? "";
 }
 
 describe("the Conversations page", () => {
@@ -383,9 +394,8 @@ describe("the Conversations page", () => {
     expect(
       view.container.querySelectorAll('[data-slot="unread-dot"]'),
     ).toHaveLength(1);
-    expect(
-      view.getByRole("textbox", { name: "Search conversations" }),
-    ).toBeTruthy();
+    // The panel's rows at its top: New conversation, and Search, which opens the command menu.
+    expect(view.getByRole("button", { name: "Search" })).toBeTruthy();
     expect(newConversationLinks(view.container)).toEqual(["/channel/new"]);
   });
 
@@ -397,7 +407,7 @@ describe("the Conversations page", () => {
     expect(view.queryByRole("alert")).toBeNull();
   });
 
-  test("with none, says how one arrives; New conversation is in the title's row", async () => {
+  test("with none, says how one arrives; New conversation is the panel's row", async () => {
     serve([]);
     const { view } = renderApp("/conversations");
     await view.findByText("No conversations yet");
@@ -424,6 +434,46 @@ describe("the Conversations page", () => {
     expect(
       within(header as HTMLElement).getByRole("button", { name: "Account" }),
     ).toBeTruthy();
+  });
+});
+
+describe("Search on the Chats tab", () => {
+  test("opens the command menu; a conversation picked there opens in the Chats tab's stack, the menu gone first", async () => {
+    inShell(true);
+    const heard = listen();
+    serve([
+      channel("c-1", "Quarterly forecast"),
+      channel("c-2", "Trip to Lisbon"),
+    ]);
+    const { view, router } = renderApp("/conversations", { commandMenu: true });
+    await view.findByText("Quarterly forecast");
+    await userEvent
+      .setup({ document: view.container.ownerDocument })
+      .click(view.getByRole("button", { name: "Search" }));
+    const dialog = await within(document.body).findByRole("dialog");
+    const option = await within(dialog).findByRole("option", {
+      name: /Quarterly forecast/,
+    });
+    fireEvent.click(option);
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/channel/c-1"),
+    );
+    await waitFor(() =>
+      expect(within(document.body).queryByRole("dialog")).toBeNull(),
+    );
+    await waitFor(() =>
+      expect(heard).toContainEqual(
+        expect.objectContaining({
+          type: "route",
+          path: "/channel/c-1",
+          tab: "conversations",
+          canGoBack: true,
+          depth: 2,
+        }),
+      ),
+    );
+    // Back goes to the list it was opened from, as for a row of the list.
+    await view.findByRole("button", { name: "Back" });
   });
 });
 

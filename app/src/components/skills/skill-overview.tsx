@@ -1,0 +1,137 @@
+import { RESEARCH_ROLES } from "@openbot/shared/research";
+import { useQuery } from "@tanstack/react-query";
+import { PageCard } from "@/components/layout/page-shell";
+import { toolTitle } from "@/components/skills/skill-tools";
+import { appsQueryOptions } from "@/lib/apps/queries";
+import type { Skill } from "@/lib/skills/queries";
+
+/**
+ * The grey line under a skill's name: who made it, and the command that runs it. Only what the API
+ * gives: a skill has an owner and a slug, and no date it was last changed.
+ */
+export function skillByline(
+  skill: Pick<Skill, "ownerUserId" | "slug">,
+  me: string | undefined,
+  edition: "team" | "personal",
+): string {
+  const who =
+    skill.ownerUserId === null
+      ? edition === "personal"
+        ? "Written for every Bot"
+        : "Written by an admin for everyone"
+      : skill.ownerUserId === me
+        ? "Written by you"
+        : "Written by someone in your organization";
+  return `${who} · /${skill.slug}`;
+}
+
+type ToolGroup = { title: string; tools: string[] };
+
+/**
+ * The tools a skill names, one entry per app, in the names the tool picker shows. A ref no app here
+ * offers is named from the ref itself (`acme-wiki/search_pages` is Acme wiki, Search pages) and kept
+ * apart: it does nothing until that app is connected.
+ */
+function toolGroups(
+  refs: string[],
+  apps: { title: string; tools: { ref: string; name: string }[] }[] | undefined,
+): { connected: ToolGroup[]; missing: ToolGroup[] } {
+  const connected = new Map<string, string[]>();
+  const missing = new Map<string, string[]>();
+  const add = (groups: Map<string, string[]>, title: string, tool: string) =>
+    groups.set(title, [...(groups.get(title) ?? []), tool]);
+  for (const ref of refs) {
+    const research = RESEARCH_ROLES.find((role) => role.ref === ref);
+    if (research) {
+      add(connected, "Web research", research.label);
+      continue;
+    }
+    const app = apps?.find((each) =>
+      each.tools.some((tool) => tool.ref === ref),
+    );
+    const tool = app?.tools.find((each) => each.ref === ref);
+    if (app && tool) {
+      add(connected, app.title, toolTitle(tool.name));
+      continue;
+    }
+    const split = ref.indexOf("/");
+    add(
+      missing,
+      toolTitle(split === -1 ? ref : ref.slice(0, split)),
+      split === -1 ? "" : toolTitle(ref.slice(split + 1)),
+    );
+  }
+  const list = (groups: Map<string, string[]>) =>
+    [...groups].map(([title, tools]) => ({
+      title,
+      tools: tools.filter(Boolean),
+    }));
+  return { connected: list(connected), missing: list(missing) };
+}
+
+function ToolGroups({ groups }: { groups: ToolGroup[] }) {
+  return (
+    <ul className="mt-2 flex flex-col gap-2 text-sm">
+      {groups.map((group) => (
+        <li key={group.title}>
+          <div className="font-medium">{group.title}</div>
+          {group.tools.length > 0 ? (
+            <div className="text-muted-foreground">
+              {group.tools.join(", ")}
+            </div>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function SkillToolList({ refs }: { refs: string[] }) {
+  const apps = useQuery({ ...appsQueryOptions(), enabled: refs.length > 0 });
+  if (refs.length === 0) {
+    return <p className="mt-2 text-muted-foreground text-sm">None</p>;
+  }
+  // Until the apps arrive, nothing: an app would flash as not connected and then move.
+  if (apps.isPending) return null;
+  const { connected, missing } = toolGroups(refs, apps.data);
+  return (
+    <>
+      {connected.length > 0 ? <ToolGroups groups={connected} /> : null}
+      {/* Last: the part that does nothing yet. */}
+      {missing.length > 0 ? (
+        <>
+          <h3 className="mt-4 text-muted-foreground text-xs">
+            Apps not connected
+          </h3>
+          <ToolGroups groups={missing} />
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * A skill read, not edited: the tools it needs, then its instructions as text. The form is one click
+ * away, behind the host's Edit button.
+ *
+ * The tools come first in the markup, so on a narrow window they sit right under the heading.
+ * From `@2xl` they move into a small box beside the instructions, which keep most of the width.
+ */
+export function SkillOverview({ skill }: { skill: Skill }) {
+  return (
+    <div className="@container">
+      <div className="flex flex-col gap-6 @2xl:flex-row-reverse @2xl:items-start">
+        <PageCard className="@2xl:w-48 @2xl:shrink-0">
+          <h2 className="font-medium text-sm">Tools it needs</h2>
+          <SkillToolList refs={skill.tools} />
+        </PageCard>
+        <section className="min-w-0 flex-1">
+          <h2 className="font-medium text-sm">Instructions</h2>
+          <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed">
+            {skill.instructions}
+          </p>
+        </section>
+      </div>
+    </div>
+  );
+}

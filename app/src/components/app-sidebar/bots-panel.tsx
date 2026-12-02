@@ -59,6 +59,7 @@ import {
   isWorking,
   NONE_DELEGATING,
   pinnedFirst,
+  workStatus,
 } from "./conversations-panel";
 
 /** Where a Bot's row hands up that its conversations are held back, by Bot, for the panel to say once. */
@@ -174,6 +175,7 @@ function BotConversations({
       {pinnedFirst(conversations.data).map((channel) => (
         <Channel
           busy={isWorking(channel, delegating)}
+          status={workStatus(channel, delegating) ?? undefined}
           canRename={channel.canRename ?? false}
           channelId={channel.id}
           data-slot="bot-conversation-row"
