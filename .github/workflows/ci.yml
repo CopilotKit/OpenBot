@@ -458,7 +458,7 @@ jobs:
           # One file per line, sorted: pull requests that each add a file then merge cleanly.
           files=(
             app/tests/a2ui-frame.test.tsx
-            app/tests/account-version-layout.test.tsx
+            app/tests/account-row-layout.test.tsx
             app/tests/admin-people-remove-layout.test.tsx
             app/tests/admin-providers-connection.test.tsx
             app/tests/ai-connection-dialog.test.tsx

@@ -27,10 +27,10 @@ import { queryClient } from "@/query-client";
 
 /**
  * The account row as the account menu draws it, as a page of its own for
- * account-version-layout.test.tsx to bundle and load in a browser: the real row, `?width=<px>`
- * wide, and under it the strip's avatar that opens the menu. The person is `?name=` and the server's
- * release `?version=`. With `?organization=<name>` the person works in an organization of that name,
- * on an OpenBot that lists them, as the account row reads it under their name.
+ * account-row-layout.test.tsx to bundle and load in a browser: the real row, `?width=<px>`
+ * wide, and under it the strip's avatar that opens the menu. The person is `?name=` with
+ * `?email=`. With `?organization=<name>` the person works in an organization of that name, on an
+ * OpenBot that lists them, as the avatar's tooltip reads it.
  */
 const params = new URLSearchParams(location.search);
 const width = Number(params.get("width") ?? 340);
@@ -62,11 +62,11 @@ if (organization) {
 
 queryClient.setQueryData(currentUserQueryOptions().queryKey, {
   id: "person",
-  email: "person@example.com",
+  email: params.get("email") ?? "person@example.com",
   name: params.get("name") ?? "",
   role: "admin",
   onboarding: null,
-  openbotVersion: params.get("version"),
+  openbotVersion: null,
 } as AuthenticatedUser);
 
 const root = document.getElementById("root");
