@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useId, useState } from "react";
 import {
+  PageAddButton,
   PageEmpty,
   PageRows,
   PageSection,
@@ -50,34 +51,35 @@ import { failureSaid } from "@/lib/load-failure";
  * rather than a form standing above the list somebody came to read.
  */
 export function RememberFact({
-  variant = "default",
+  variant = "page",
 }: {
-  /** Filled as the page's one add action (`PageShell`'s `action`); a skin's section passes `ghost`. */
-  variant?: "default" | "ghost";
+  /** `page` for `PageShell`'s `action`; a skin that draws its own header passes `ghost`. */
+  variant?: "page" | "ghost";
 } = {}) {
   const [open, setOpen] = useState(false);
   const [content, setContent] = useState("");
   const formId = useId();
   const remember = useMutation(createMemoryMutationOptions(queryClient));
+  // Opening starts clean: no draft or failure left from an earlier attempt.
+  const start = () => {
+    setContent("");
+    remember.reset();
+    setOpen(true);
+  };
   return (
     <>
-      <Button
-        onClick={() => {
-          // Opening starts clean: no draft or failure left from an earlier attempt.
-          setContent("");
-          remember.reset();
-          setOpen(true);
-        }}
-        size="sm"
-        variant={variant}
-      >
-        <IconPlus />
-        Add fact
-      </Button>
+      {variant === "page" ? (
+        <PageAddButton onClick={start}>Add fact</PageAddButton>
+      ) : (
+        <Button onClick={start} size="sm" variant="ghost">
+          <IconPlus />
+          Add fact
+        </Button>
+      )}
       <Dialog onOpenChange={setOpen} open={open}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Remember a fact</DialogTitle>
+            <DialogTitle>Add fact</DialogTitle>
             <DialogDescription>All your Bots will know it.</DialogDescription>
           </DialogHeader>
           <DialogBody className="mt-4">
@@ -152,11 +154,8 @@ export function MemoryList({
   const botName = (id: string | null) =>
     agents.data?.find((agent) => agent.id === id)?.name ?? "your Bot";
   return (
-    <PageSection
-      action={action}
-      description={description}
-      title="Your memories"
-    >
+    // One section, so no title: the page title already names it.
+    <PageSection action={action} description={description}>
       {memories.isPending ? null : memories.error ? (
         <p role="alert" className="mt-4 text-destructive text-sm">
           {failureSaid(memories.error)}
@@ -180,9 +179,7 @@ export function MemoryList({
           })}
         </PageRows>
       ) : (
-        <PageEmpty icon={IconBrain} title="No memories yet">
-          Add one with Remember a fact.
-        </PageEmpty>
+        <PageEmpty icon={IconBrain} title="No memories yet" />
       )}
     </PageSection>
   );

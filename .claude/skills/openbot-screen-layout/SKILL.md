@@ -164,12 +164,12 @@ itself when the screen behind it changes something.
 ### Procedure 4: Sizes and variants
 
 1. `Item size="sm"` for rows inside a card. `default` only for a row standing on its own.
-2. `Button size="sm"` for a control inside a row or a dialog footer, and for a page's own action in
-   `PageShell`'s `action`; `icon-sm` for a control floating over artwork.
-   A list page's one add action goes in `PageShell`'s `action`, never in a section: a filled
-   `Button` (the default variant), `size="sm"`, with `IconPlus` and a short label ("New Bot",
-   "New skill", "Add app"). One filled button per page. The same add in an empty state is
-   `outline`.
+2. `Button size="sm"` for a control inside a row or a dialog footer; `lg` for a page's own actions;
+   `icon-sm` for a control floating over artwork.
+   The page's main add action is one filled button, in the header or in the page's sticky toolbar
+   where one exists (Apps). In the header it is `PageAddButton` in `PageShell`'s `action`: a plus
+   and a short label ("New Bot", "Add fact"). The same add in an empty state is `outline`. Row
+   actions can still be filled.
 3. `Item variant` — pick **one for the whole screen**. `muted` is a fill with no border; `outline` is
    a border with no fill; `default` is neither. Mixing two of them on one screen reads as two
    different kinds of list, and the reader looks for a distinction that is not there.
@@ -180,7 +180,7 @@ itself when the screen behind it changes something.
 
 1. Creating a thing that takes several fields — a credential, a key — is its own screen, not a dialog
    over the list. Put it at `<list>_.new.tsx` (the `_` keeps it from nesting inside the list's route),
-   and make the list's `action` a filled `Button size="sm"` rendering a `Link` to it (Procedure 4).
+   and make the list's `action` a `PageAddButton` linking to it.
 2. `PageShell` with `backButton` pointing at the list, a title that is the verb ("Add credential"),
    and a description saying what happens on save.
 3. The fields go in one `PageCard` inside a `<form>`, stacked in a single column, each a `Field`

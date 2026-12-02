@@ -17,7 +17,6 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { Route as AdminAppsRoute } from "@/routes/_authed/admin/plugins/index";
@@ -34,9 +33,8 @@ import { settleReactWork } from "./settle-react-work";
  *
  * Reported in dogfooding: adding an MCP server by its address was hard to find. An admin looked for
  * it where apps are set up, Admin then Apps, and it wasn't there: its button was only on
- * Connections. Apps now offers it too, as Add custom MCP under Add app, the same words as
- * Connections. It is offered to exactly the people Connections offers it to, and it opens Apps' own
- * add page.
+ * Connections. Apps now offers it too, as Add custom MCP, the same words as Connections. It is
+ * offered to exactly the people Connections offers it to, and it opens Apps' own add page.
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -113,9 +111,7 @@ describe("Admin, Apps", () => {
     test(`offers an ${role} Add custom MCP, which opens its add page`, async () => {
       const view = draw(role, "team");
       await view.findByRole("heading", { name: "Connected" });
-      const user = userEvent.setup({ document });
-      await user.click(view.getByRole("button", { name: "Add app" }));
-      const add = await view.findByRole("menuitem", { name: "Add custom MCP" });
+      const add = view.getByRole("button", { name: "Add custom MCP" });
       expect(add.getAttribute("href")).toBe("/admin/plugins/new");
     });
   }
@@ -123,11 +119,7 @@ describe("Admin, Apps", () => {
   test("offers the one person of a personal OpenBot Add custom MCP", async () => {
     const view = draw("member", "personal");
     await view.findByRole("heading", { name: "Connected" });
-    const user = userEvent.setup({ document });
-    await user.click(view.getByRole("button", { name: "Add app" }));
-    expect(
-      await view.findByRole("menuitem", { name: "Add custom MCP" }),
-    ).toBeTruthy();
+    expect(view.getByRole("button", { name: "Add custom MCP" })).toBeTruthy();
   });
 
   test("offers a member no Add custom MCP, as Connections doesn't", async () => {

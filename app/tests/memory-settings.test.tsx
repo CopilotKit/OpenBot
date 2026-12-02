@@ -148,7 +148,7 @@ test("Edit memory says what the dialog is for", async () => {
   expect(view.queryByText("You told a Bot", { exact: true })).toBeNull();
 });
 
-test("reopening Remember a fact after a failure starts clean", async () => {
+test("reopening Add fact after a failure starts clean", async () => {
   serving();
   refuseWrite = "Memory is full.";
   const view = draw(<RememberFact />);

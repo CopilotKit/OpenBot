@@ -43,7 +43,7 @@ import { settleReactWork } from "./settle-react-work";
  *   Retry-After, never before;
  * - refused again and again, each wait is longer, and once answered it polls as before;
  * - a first load refused 429 keeps loading, then fills in with no failure drawn (Memory);
- * - a press refused 429 says the server's own sentence, calmly (Memory's Remember a fact).
+ * - a press refused 429 says the server's own sentence, calmly (Memory's Add fact).
  */
 
 const NativeResponse = globalThis.Response;
@@ -222,7 +222,7 @@ test("Memory's first load refused 429 keeps loading, then fills in with nothing 
   expect(asked[`GET ${MEMORY.memories}`]?.length).toBe(3);
 }, 10_000);
 
-test("Remember a fact refused 429 says the server's sentence, calmly, and isn't sent again by itself", async () => {
+test("Add fact refused 429 says the server's sentence, calmly, and isn't sent again by itself", async () => {
   serve(`GET ${MEMORY.memories}`, () =>
     page(memoryContract.ListMemoriesResponse, "memories", []),
   );

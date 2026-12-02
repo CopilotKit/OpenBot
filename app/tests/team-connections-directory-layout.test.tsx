@@ -309,7 +309,7 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           const browse = page.getByTestId("account-browse");
           await browse.waitFor({ timeout: 15_000 });
           await page
-            .getByRole("button", { name: "Add app" })
+            .getByRole("button", { name: "Add custom MCP" })
             .waitFor({ timeout: 15_000 });
           expect(await browse.innerText()).not.toContain("admin");
           await style(page);

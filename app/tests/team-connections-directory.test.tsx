@@ -568,27 +568,19 @@ describe("apps open, a member adds and connects in one press", () => {
   test("Add custom MCP is offered to a member with apps open, and not locked down", async () => {
     lockedDown = false;
     const open = draw("member");
-    await open.user.click(
-      await open.view.findByRole("button", { name: "Add app" }),
-    );
-    expect(
-      (
-        await open.view.findByRole("menuitem", { name: "Browse apps" })
-      ).getAttribute("href"),
-    ).toBe("/connections/browse/composio");
-    const add = open.view.getByRole("menuitem", { name: "Add custom MCP" });
+    const add = await open.view.findByRole("button", {
+      name: "Add custom MCP",
+    });
     expect(add.getAttribute("href")).toBe("/connections/new");
     cleanup();
 
-    // Locked down, Add app is the way to the directory alone, where a member asks for an app.
     lockedDown = true;
     const locked = draw("member");
     await locked.view.findByTestId("account-browse");
     await settleReactWork();
     expect(
-      locked.view.getByRole("button", { name: "Add app" }).getAttribute("href"),
-    ).toBe("/connections/browse/composio");
-    expect(locked.view.queryByText("Add custom MCP")).toBeNull();
+      locked.view.queryByRole("button", { name: "Add custom MCP" }),
+    ).toBeNull();
   });
 
   test("locked down, the catalogue's apps nobody has added aren't offered to anybody", async () => {

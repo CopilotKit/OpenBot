@@ -6,6 +6,7 @@ import {
   IconChevronRight,
   IconLock,
   IconPlug,
+  IconPlus,
   IconSearch,
 } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
@@ -22,7 +23,6 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-import { AddAppButton } from "@/components/connections/add-app-button";
 import { RowMark } from "@/components/layout/row-mark";
 import { MovedAppsNotice } from "@/components/moves/moved-apps-notice";
 import { directoryPressMode } from "@/components/plugins/broker-directory";
@@ -632,17 +632,20 @@ function RouteComponent() {
   return (
     <PageShell
       /*
-       * The page's one verb: the directory's apps, and an MCP server OpenBot doesn't list, added by
-       * its address. That one is its own screen, because it takes a name, an address and sometimes a
-       * key (the layout skill's Procedure 5).
+       * The page's one verb: an MCP server OpenBot doesn't list, added by its address. Its own screen,
+       * because it takes a name, an address and sometimes a key (the layout skill's Procedure 5).
        */
       action={
-        <AddAppButton
-          browse={browse ? browseLink : undefined}
-          customServer={
-            mayAddServer ? linkOptions({ to: "/connections/new" }) : undefined
-          }
-        />
+        mayAddServer ? (
+          <Button
+            render={(props) => <Link {...props} to="/connections/new" />}
+            size="sm"
+            variant="outline"
+          >
+            <IconPlus />
+            Add custom MCP
+          </Button>
+        ) : undefined
       }
       className="@container"
       description={
@@ -776,7 +779,7 @@ function RouteComponent() {
             title="No apps yet"
           >
             {openTeam
-              ? "Apps show up here once they're added. Add one with Add app."
+              ? "Apps show up here once they're added. Add one with Add custom MCP."
               : edition === "team"
                 ? "Apps show up here once an admin turns them on."
                 : edition === "personal"

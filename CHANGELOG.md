@@ -51,13 +51,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 **List pages.**
 
-- **One filled add button, top right, on every list page.** Bots, Skills, Memory, Vault, Teams, a
-  Bot's Routines, API keys and Admin's lists each drew their add button their own way: plain,
-  outlined, large, or in a section lower down. Each is now one filled button beside the page title,
-  with a plus and a short label.
-- **Apps: Add app.** The button is named for what most people do. It opens a menu with Browse apps
-  and Add custom MCP. Somebody who can't add a custom server gets a link to Browse apps.
-- **Memory: Add fact** replaces Remember a fact, and Identity providers says Add provider.
+- **One filled add button beside the page title.** Bots, Skills, Memory, the Vault, Teams, a Bot's
+  Routines, API keys, and Admin's Skills, Apps, Vault, Teams, Boundaries and Identity providers
+  each drew their add button their own way: plain, outlined, large, or in a section lower down.
+  Each is now the same filled button with a plus, beside the page title. Empty states keep their
+  outlined button.
+- **Memory says Add fact** on its button and its dialog, and no longer has a "Your memories"
+  heading under the page title.
 
 **Smaller addresses.**
 

@@ -133,6 +133,7 @@ export function LearningSharing({
   written = [],
   writtenKnown = true,
   heldAbove = false,
+  action,
 }: {
   /**
    * The page above has already said OpenBot is holding off (a move, or the database out of reach):
@@ -143,6 +144,8 @@ export function LearningSharing({
   written?: React.ReactNode[];
   /** False while the page is still reading the written skills, or failed to: an empty `written` then means "not known", not "none". */
   writtenKnown?: boolean;
+  /** The section's one verb: New skill. */
+  action?: React.ReactNode;
 } = {}) {
   const sharing = useQuery(personalLearningQueryOptions());
   const setMode = useMutation(
@@ -167,12 +170,12 @@ export function LearningSharing({
   if (sharing.isPending && !writtenKnown) return null;
   const personal = capabilities.data?.edition === "personal";
   /*
-   * The skills a person wrote don't come from Learning, so they are drawn whether or not it
-   * answered. Its failure is said inside the section, above what is still known.
+   * The skills a person wrote don't come from Learning, so they and New skill are drawn whether or
+   * not it answered. Its failure is said inside the section, above what is still known.
    */
   if (sharing.isPending || sharing.error) {
     return (
-      <PageSection title="Your skills">
+      <PageSection action={action} title="Your skills">
         {sharing.error && !(heldAbove && isHeld(sharing.error)) ? (
           <p className="text-destructive text-sm" role="alert">
             {failureSaid(sharing.error)}
@@ -198,6 +201,7 @@ export function LearningSharing({
     const none = learned.length === 0 && written.length === 0;
     return (
       <PageSection
+        action={action}
         title="Your skills"
         // Said only over skills to open: above the empty state it would point at nothing.
         description={
@@ -311,6 +315,7 @@ export function LearningSharing({
   return (
     <>
       <PageSection
+        action={action}
         title="Your skills"
         description={
           learned.length > 0

@@ -9,7 +9,12 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { TeamPage } from "@/components/edition/for-a-team";
-import { PageEmpty, PageRows, PageShell } from "@/components/layout/page-shell";
+import {
+  PageAddButton,
+  PageEmpty,
+  PageRows,
+  PageShell,
+} from "@/components/layout/page-shell";
 import { StaggerItem } from "@/components/layout/stagger";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,11 +54,12 @@ function Teams({ paths }: { paths: TeamPaths }) {
   const teams = list.data?.pages.flatMap((page) => page.teams) ?? [];
   const canCreate = list.data?.pages[0]?.canCreate === true;
 
-  const newTeam = (variant: "default" | "outline" = "default") => (
+  // The empty state's; the page's own is `PageAddButton`, so the page has one filled button.
+  const newTeam = () => (
     <Button
       render={(props) => <Link {...props} {...paths.newTeam()} />}
       size="sm"
-      variant={variant}
+      variant="outline"
     >
       <IconPlus />
       New team
@@ -62,7 +68,11 @@ function Teams({ paths }: { paths: TeamPaths }) {
 
   return (
     <PageShell
-      action={canCreate ? newTeam() : undefined}
+      action={
+        canCreate ? (
+          <PageAddButton link={paths.newTeam()}>New team</PageAddButton>
+        ) : undefined
+      }
       description={TEAMS_DESCRIPTION}
       title="Teams"
     >
@@ -93,7 +103,7 @@ function Teams({ paths }: { paths: TeamPaths }) {
         </PageEmpty>
       ) : teams.length === 0 ? (
         <PageEmpty
-          action={canCreate ? newTeam("outline") : undefined}
+          action={canCreate ? newTeam() : undefined}
           icon={IconUsersGroup}
           title="No teams yet"
         >

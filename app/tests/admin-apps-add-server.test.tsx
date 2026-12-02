@@ -162,10 +162,7 @@ describe("Admin, Apps, Add custom MCP", () => {
     expect(view.getByText("Nothing connected yet")).toBeTruthy();
 
     const user = userEvent.setup({ document });
-    await user.click(view.getByRole("button", { name: "Add app" }));
-    await user.click(
-      await view.findByRole("menuitem", { name: "Add custom MCP" }),
-    );
+    await user.click(view.getByRole("button", { name: "Add custom MCP" }));
 
     // Connections' own form, with its way back named for Apps.
     await view.findByRole("heading", { name: "Add custom MCP", level: 1 });

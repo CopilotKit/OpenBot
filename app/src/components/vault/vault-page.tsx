@@ -1,8 +1,9 @@
-import { IconPlus } from "@/components/icons";
-import { Link } from "@tanstack/react-router";
-import { PageSection, PageShell } from "@/components/layout/page-shell";
+import {
+  PageAddButton,
+  PageSection,
+  PageShell,
+} from "@/components/layout/page-shell";
 import { CredentialsList } from "@/components/manage/credentials-page";
-import { Button } from "@/components/ui/button";
 import { useManagePaths } from "@/lib/manage-paths";
 import { SavedLogins } from "./saved-logins";
 
@@ -19,17 +20,10 @@ export function VaultPage() {
   const personal = paths.edition === "personal";
   return (
     <PageShell
+      // Keys only: a login is saved while signing a Bot in. Its own screen, `vault_.new.tsx`.
       action={
-        // The one add action, for keys: logins are saved while signing a Bot in, not from here.
-        // Its own screen, `vault_.new.tsx`, which says why the form is not on this page.
         personal ? (
-          <Button
-            render={(props) => <Link {...props} {...paths.newCredential()} />}
-            size="sm"
-          >
-            <IconPlus />
-            Add key
-          </Button>
+          <PageAddButton link={paths.newCredential()}>Add key</PageAddButton>
         ) : undefined
       }
       description={
