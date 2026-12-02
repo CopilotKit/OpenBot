@@ -74,7 +74,7 @@ components above; a screen that sets its own is drifting.
 | Section → section | 48px | `PageSection` (`mt-12`) |
 | Label block → section content | 8px | `PageRows` / `PageEmpty` (`mt-2`) |
 | Controls stacked inside a section | 12px | the screen, with `gap-3` |
-| A row in `PageRows` | about 55px with a description, never under 48px | `PageRows` sets each row's `py-2` and `min-h-12` |
+| A row in `PageRows` | about 59px with a description, never under 48px | `PageRows` sets each row's `py-2` and `min-h-12` |
 | Row text → column edge | 0px: the text lines up with the label above | `PageRows` (`-mx-2`, rows `px-2`) |
 | Divider between rows | lined up with the rows' text | `PageRows`, on every horizontal `Separator` inside it |
 

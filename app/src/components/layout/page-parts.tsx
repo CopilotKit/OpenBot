@@ -256,7 +256,7 @@ export function PageRows({
          * screen may wrap each row and its divider, as Admin does to stagger them in.
          *
          * A row here is 8px above and below, where `Item size="sm"` alone is 14px: the dividers do
-         * the separating the padding did. A title over a description comes to about 55px, a lone line
+         * the separating the padding did. A title over a description comes to about 59px, a lone line
          * is held up to 48px so it is not stunted beside a switch, and a description that wraps grows
          * the row. `Item` itself keeps its sizes for rows outside a list.
          */

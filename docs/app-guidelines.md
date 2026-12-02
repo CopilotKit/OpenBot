@@ -220,7 +220,7 @@ changes, for every screen at once, in a change agreed first.
 1. **Colors.** Only the scheme's tokens, as above.
 2. **Type.** Figtree on Tailwind's own type scale, in whole pixels: `text-xs` is 12px, `text-sm`
    14px, `text-base` 16px and a page title's `text-2xl` 24px. Controls, rows and navigation are
-   `text-sm`; labels, times and counts are `text-xs`. The line under a row's name in a card
+   `text-sm`; labels, times and counts are `text-xs`. The line under a row's name
    (`ItemDescription`) is `text-sm` too, in `muted-foreground`: the name's weight and color set it
    apart. No text size written by hand (`text-[13px]`).
 3. **Corners.** All from `--radius`, 10px, the design's radius base. Controls are `rounded-md`
@@ -245,7 +245,7 @@ changes, for every screen at once, in a change agreed first.
 6. **Sizes.** Heights, padding and spacing come from the primitives and `PageShell`. A screen
    writes no size by hand (`h-[43px]`); it uses the nearest Tailwind step, never a smaller one.
 7. **Rows and sections.** A list is flat rows split by hairline dividers (`PageRows`), with no
-   card around it. A row is as tall as its content: about 55px with a description, never under
+   card around it. A row is as tall as its content: about 59px with a description, never under
    48px. A row has no leading icon, unless the icon tells the rows apart: an app's mark, a file's
    kind, an avatar. There the icon is a 16px glyph in `muted-foreground` on a 32px tile with a
    hairline ring (`ItemMedia variant="icon"`). A section's title is a small label above its rows
