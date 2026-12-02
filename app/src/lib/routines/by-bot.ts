@@ -1,4 +1,5 @@
 import type { AgentProfile } from "@/lib/agents/queries";
+import { relativeTime } from "@/lib/relative-time";
 import { intervalLabel, type MergedRoutine, routineDoes } from "./merged";
 import { lastRunLabel, scheduleWords } from "./words";
 
@@ -125,6 +126,22 @@ function nextStart(row: MergedRoutine): number | null {
       return starts.length ? Math.min(...starts) : null;
     }
   }
+}
+
+/**
+ * When a row runs next, in plain words ("Next run in 3 hours", "Next run tomorrow"), or null when the
+ * app doesn't know: paused, running, a goal nothing schedules, or a start already due that the server
+ * has not picked up yet.
+ */
+export function nextRunWords(
+  row: MergedRoutine,
+  now: Date = new Date(),
+): string | null {
+  if (isRunning(row) || isOff(row)) return null;
+  const start = nextStart(row);
+  if (start === null || !Number.isFinite(start) || start <= now.getTime())
+    return null;
+  return `Next run ${relativeTime(new Date(start).toISOString(), now)}`;
 }
 
 /** Running; warning; enabled with a start; goals with no start; off, paused or completed. */
