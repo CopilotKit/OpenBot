@@ -98,6 +98,7 @@ function draw(
   checkIns: readonly unknown[] = [],
   /** Drawn under the Needs you board, as OpenFuse's Activity draws it. */
   boardAbove = false,
+  routines: readonly unknown[] = [],
 ) {
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = pathOf(input);
@@ -107,7 +108,10 @@ function draw(
     if (path === CONVERSATIONS_PATH)
       return Response.json(conversationPage([MAIN]));
     return (
-      answerScheduleLists(input, init, { checkIns }) ??
+      answerScheduleLists(input, init, {
+        checkIns: checkIns as never,
+        routines: routines as never,
+      }) ??
       answerBotsList(input, init, { visible: [{ id: BOT, name: "Scout" }] }) ??
       Response.json({ error: "unexpected" }, { status: 404 })
     );
@@ -472,4 +476,69 @@ test("a working task's row opens its thread and does not offer Mark done", async
     expect(
       (await row(title)).getByRole("button", { name: "Mark done" }),
     ).toBeTruthy();
+});
+
+test("a scheduled routine says when it runs, in words, never how long ago it was due", async () => {
+  const view = draw(
+    {
+      scheduled: [
+        item({
+          id: "routine:r1",
+          kind: "routine",
+          title: "Standup summary",
+          status: "due",
+          // Due two weeks ago: it read "due · 2 weeks ago".
+          at: new Date(Date.now() - 14 * 86_400_000).toISOString(),
+        }),
+      ],
+    },
+    [],
+    [],
+    false,
+    [
+      {
+        id: "r1",
+        botId: BOT,
+        schedule: "Every weekday at 9:00",
+        cron: "0 9 * * 1-5",
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        instruction: "Post the standup summary.",
+        title: "Standup summary",
+        conversation: { id: "c1", name: null, title: "Standup", gone: false },
+        enabled: true,
+        nextRunAt: "2999-01-01T09:00:00.000Z",
+        lastRun: null,
+        goalId: null,
+        createdAt: NOW,
+      },
+    ],
+  );
+  expect(await view.findByText("Routine · Every weekday at 9:00")).toBeTruthy();
+  expect(view.queryByText(/ago/)).toBeNull();
+});
+
+test("every group is in one list, each named by its label, a row apart", async () => {
+  const view = draw({}, [
+    task("ready", "ready_for_review"),
+    task("w", "working"),
+  ]);
+  await view.findByRole("heading", { name: "Done" });
+  const groups = view.container.querySelectorAll("[data-activity-group]");
+  expect(
+    [...groups].map((group) => group.getAttribute("data-activity-group")),
+  ).toEqual(["working", "done"]);
+  // One list holds them all.
+  expect(new Set([...groups].map((group) => group.parentElement)).size).toBe(1);
+});
+
+test("a finished task's Open sits on the right with the row's other actions, not under its text", async () => {
+  const view = draw({}, [task("ready", "ready_for_review")]);
+  const done = within(
+    (await view.findByRole("heading", { name: "Done" })).closest(
+      "section",
+    ) as HTMLElement,
+  );
+  const open = done.getByText("Open");
+  expect(open.closest("[data-slot=item-actions]")).not.toBeNull();
+  expect(open.closest("[data-slot=item-content]")).toBeNull();
 });

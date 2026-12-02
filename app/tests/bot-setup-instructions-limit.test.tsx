@@ -80,6 +80,8 @@ const server = setupServer(
     patches.push(body);
     stored = {
       ...stored,
+      name: body.name ?? stored.name,
+      title: body.title ?? stored.title,
       roleDescription: body.roleDescription,
       ...(body.instructions === undefined
         ? {}
@@ -199,6 +201,41 @@ test(
     await save(view, null, "Instructions", most);
     expect(patches).toHaveLength(1);
     expect(patches[0]?.instructions).toBe(most);
+  },
+  TYPING,
+);
+
+test(
+  "Name and Title are edited in place and sent together with one Save",
+  async () => {
+    const view = draw(BOT);
+    const name = await view.findByLabelText("Name");
+    const title = view.getByLabelText("Title");
+    const form = name.closest("form") as HTMLElement;
+    const save = within(form).getByRole("button", { name: "Save" });
+    // Nothing changed yet, so nothing to save.
+    expect(save.hasAttribute("disabled")).toBe(true);
+    // Examples in the empty fields, so a person sees the kind of answer each takes.
+    expect(title.getAttribute("placeholder")).toBe(
+      "Research, marketing, admin",
+    );
+    expect(
+      view.getByLabelText("What it does").getAttribute("placeholder"),
+    ).toBe("What should this Bot help with?");
+
+    const user = userEvent.setup({ document: name.ownerDocument, delay: null });
+    await user.clear(name);
+    await user.type(name, "Sales Desk");
+    await user.clear(title);
+    await user.type(title, "Sales");
+    await act(async () => {
+      fireEvent.click(save);
+    });
+    await settleReactWork();
+
+    expect(patches).toHaveLength(1);
+    expect(patches[0]).toMatchObject({ name: "Sales Desk", title: "Sales" });
+    expect(await view.findByText("Saved.")).toBeTruthy();
   },
   TYPING,
 );

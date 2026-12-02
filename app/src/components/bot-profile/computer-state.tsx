@@ -69,7 +69,7 @@ export function BotComputerState({ agentId }: { agentId: string }) {
       query.state.data?.state === "starting" ? STARTING_POLL_MS : false,
   });
   const shown = said(status.data?.state);
-  if (!shown) return null;
+  if (noComputers !== false || !shown) return null;
   return (
     <PageRows>
       <Item data-computer-state={status.data?.state} size="sm">
