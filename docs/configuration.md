@@ -784,6 +784,7 @@ is the token contract a host app builds against and the token checker below.
 | `OPENBOT_EMBED_CLAIM_ROLE`      | Claim that holds the role. Default `role`.                                                                                             |
 | `OPENBOT_EMBED_SESSION_SECONDS` | How long a session lasts. Default `3600`.                                                                                              |
 | `OPENBOT_EMBED_COOKIE`          | `lax` or `none-partitioned`. Use `lax` when the host is on the same site as OpenBot and `none-partitioned` when it is on another site. |
+| `OPENBOT_EMBED_HOST_TOKEN_KEY`  | Optional. A P-256 private key (JWK) to sign assertions to the host. Turns on calling an MCP server as the person (below).              |
 
 OpenBot refuses to start when the settings break one of three rules. The JWKS URL must be `https`
 (`http` only on a loopback address). Setting `OPENBOT_EMBED_ISSUER` requires both
@@ -849,8 +850,9 @@ short assertion about the person and swaps it at the host's own token endpoint f
 `Authorization: Bearer <token>`. The server sees the host's own person, with only their access.
 There is no consent screen and no shared key.
 
-An administrator sets it per server, in their own organization, with `hostToken` on `replaceApp`.
-`scope` is optional:
+It is on where `OPENBOT_EMBED_HOST_TOKEN_KEY` is set: OpenBot signs with that key, and publishes its
+public half. Without the key, `hostToken` is refused. An administrator sets it per server, in their
+own organization, with `hostToken` on `replaceApp`. `scope` is optional:
 
 ```http
 PUT /api/v2/organizations/{organizationId}/apps/orders
