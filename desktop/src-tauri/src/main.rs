@@ -21938,6 +21938,7 @@ mod tests {
                 mode: choice::Mode::Connected,
                 address: Some("https://api-staging.open.bot".into()),
                 organization_id: Some("org_mine".into()),
+                window: None,
             },
         )
         .unwrap();
