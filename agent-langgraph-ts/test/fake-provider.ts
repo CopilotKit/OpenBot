@@ -36,7 +36,12 @@ export type Call = {
 export type Thinking = { thinking: string; signature: string };
 export type Turn =
   | { text?: string; calls?: Call[]; stop?: string; thinking?: Thinking[] }
-  | { status: number; body: unknown };
+  | { status: number; body: unknown }
+  /**
+   * A 200 whose stream begins, says `text` if there is any, and then carries the provider's error
+   * as its own wire sends one part way (`streamedError`).
+   */
+  | { streamError: unknown; text?: string };
 export type Recorded = {
   path: string;
   headers: IncomingMessage["headers"];
@@ -478,6 +483,88 @@ function gemini(
   sse(response, frames);
 }
 
+/**
+ * A stream that began with a 200 and then failed, with the provider's error as each wire sends it
+ * part way: Anthropic's `event: error`, Chat Completions' `data: {"error":…}` and the Responses
+ * API's `event: error`. `streamError` is the frame's payload as the provider sends it.
+ */
+function streamedError(
+  response: ServerResponse,
+  path: string,
+  body: Record<string, unknown>,
+  turn: { streamError: unknown; text?: string },
+) {
+  const model = String(body.model ?? "model");
+  const frames: string[] = [];
+  if (path.endsWith("/messages")) {
+    frames.push(
+      named("message_start", {
+        type: "message_start",
+        message: {
+          id: "msg_fake",
+          type: "message",
+          role: "assistant",
+          model,
+          stop_sequence: null,
+          content: [],
+          stop_reason: null,
+          usage: { input_tokens: 3, output_tokens: 0 },
+        },
+      }),
+    );
+    if (turn.text) {
+      frames.push(
+        named("content_block_start", {
+          type: "content_block_start",
+          index: 0,
+          content_block: { type: "text", text: "" },
+        }),
+        named("content_block_delta", {
+          type: "content_block_delta",
+          index: 0,
+          delta: { type: "text_delta", text: turn.text },
+        }),
+      );
+    }
+    frames.push(named("error", turn.streamError));
+  } else if (path.endsWith("/chat/completions")) {
+    const chunk = (delta: Record<string, unknown>) => ({
+      id: "chatcmpl-fake",
+      object: "chat.completion.chunk",
+      created: 0,
+      model,
+      choices: [{ index: 0, delta, finish_reason: null }],
+    });
+    frames.push(data(chunk({ role: "assistant", content: "" })));
+    if (turn.text) frames.push(data(chunk({ content: turn.text })));
+    frames.push(data(turn.streamError));
+  } else if (path.endsWith("/responses")) {
+    frames.push(
+      named("response.created", {
+        type: "response.created",
+        sequence_number: 0,
+        response: {
+          id: "resp_fake",
+          object: "response",
+          created_at: 0,
+          model,
+          status: "in_progress",
+          output: [],
+        },
+      }),
+      named("error", turn.streamError),
+    );
+  } else {
+    /*
+     * Gemini's `data: {"error":…}` part way is not sent here: @langchain/google reads it as an empty
+     * chunk and the run finishes, as the AI SDK's Google provider does for a built-in Bot. Neither
+     * throws it, so there is no refusal to read.
+     */
+    throw new Error(`no streamed error for ${path}`);
+  }
+  sse(response, frames);
+}
+
 /*
  * GEMINI'S THOUGHT-SIGNATURE RULE, as the real API enforces it on Gemini 3 and later
  * (https://ai.google.dev/gemini-api/docs/thought-signatures), on both of Google's wires:
@@ -665,6 +752,8 @@ export async function fakeProvider(respond: Responder): Promise<FakeProvider> {
       response.end(JSON.stringify(turn.body));
       return;
     }
+    if ("streamError" in turn)
+      return streamedError(response, path, recorded.body, turn);
     for (const call of turn.calls ?? []) {
       if (!call.signature) continue;
       issued.all.add(call.signature);

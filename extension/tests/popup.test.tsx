@@ -8,7 +8,13 @@ import {
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { LearningSpaceState } from "@openbot/shared/recorder-api";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { handleConnectionMessage } from "../src/background/connection";
 import { classifyGrantError, PASS_HINTS } from "../src/offscreen/grant";
@@ -147,6 +153,15 @@ function setup(
 
 const NOT_CONNECTED = { connection: null, me: null } as const;
 
+/** The service worker's write of its state after a transition (recording.ts `dispatch`), as Chrome hands it on. */
+async function workerWrites(response: PageStateResponse): Promise<void> {
+  await act(async () => {
+    await chrome.storage.session.set({
+      recorder: structuredClone(response.state),
+    });
+  });
+}
+
 test("not connected shows the connect instructions and no buttons by default", async () => {
   const { findByText, queryByRole } = setup(stateResponse(NOT_CONNECTED));
   await findByText("Connect the Recorder to OpenBot");
@@ -176,7 +191,7 @@ test("a policy address adds an Open <host> button that opens its Browsers settin
 const DESKTOP_OPENBOT = "http://127.0.0.1:9";
 /** The entry address OpenBot Desktop's native host answers for `path` on its own OpenBot. */
 const entryFor = (path: string) =>
-  `${DESKTOP_OPENBOT}/api/install/enter?token=install-token-abc&to=${encodeURIComponent(path)}`;
+  `${DESKTOP_OPENBOT}/api/install/enter?code=one-use-code&to=${encodeURIComponent(path)}`;
 /** OpenBot Desktop's native host, answering an entry for its own OpenBot. */
 function desktopAnswersEntries() {
   fake.native.reply = (message) => {
@@ -783,6 +798,43 @@ const recording = (
     },
   });
 
+/*
+ * The popup asked the service worker for page.state every second while a recording ran or a stopped one was still
+ * sending, whether anything had changed or not. It now asks when storage says what page.state reads changed.
+ */
+test("while a recording runs the popup asks again only when the state changes: nothing while it holds still, once per change, and never for a write page.state does not read", async () => {
+  const response = recording({ actions: 12, draining: 1 });
+  const { findByText, sent } = setup(response);
+  await findByText("1:05 · 12 actions");
+  const asks = () => sent.filter((m) => m.type === "page.state").length;
+  const opened = asks();
+  // Three and a half seconds with nothing changing: the clock moves, and nothing is asked.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 3_500)));
+  await findByText("1:08 · 12 actions");
+  expect(asks()).toBe(opened);
+
+  // The held steps change many times a second while a page talks; page.state reads none of it.
+  await act(async () => {
+    for (let n = 0; n < 20; n++)
+      await chrome.storage.session.set({ heldSteps: { n } });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  expect(asks()).toBe(opened);
+
+  // A click in the tab: the service worker counts it and writes its state, and the popup shows it at once.
+  response.state.actions = 13;
+  await workerWrites(response);
+  await findByText(/· 13 actions$/);
+  expect(asks()).toBe(opened + 1);
+
+  // The last of a stopped recording finishes sending: the drains change, and the popup hears that too.
+  response.state.draining = 0;
+  await act(async () => {
+    await chrome.storage.local.set({ drains: [] });
+  });
+  await waitFor(() => expect(asks()).toBe(opened + 2));
+});
+
 test("the recording view shows the time, the action count and the Learning capture and Network rows, and Voice only for a recording with voice", async () => {
   const { findByText, getByText, queryByText, queryByRole } = setup(
     recording(),
@@ -991,12 +1043,11 @@ test("Keep going on the page takes the card out of the popup at the next page.st
   });
   const { findByText, getByRole, queryByText, sent } = setup(response);
   await findByText("You have recorded 50 or more actions");
-  // The person answers the overlay in the tab: the controller closes the notice, and the popup's poll sees it.
+  // The person answers the overlay in the tab: the controller closes the notice, writes its state, and the popup hears it.
   response.state.noticeOpen = false;
-  await waitFor(
-    () =>
-      expect(queryByText("You have recorded 50 or more actions")).toBeNull(),
-    { timeout: 3000 },
+  await workerWrites(response);
+  await waitFor(() =>
+    expect(queryByText("You have recorded 50 or more actions")).toBeNull(),
   );
   expect(sent.some((m) => m.type === "page.notice")).toBe(false);
   expect(getByRole("button", { name: "Stop" })).toBeTruthy();
@@ -1074,19 +1125,14 @@ test("Keep going hides the card for that recording only: the next one to reach 5
   await waitFor(() =>
     expect(queryByText("You have recorded 50 or more actions")).toBeNull(),
   );
-  // The popup polls page.state while a recording runs: the next answer is another recording whose notice opened.
+  // The service worker writes its state as it changes, and the popup asks again: another recording whose notice opened.
   Object.assign(response.state, {
     recordingId: "r8",
     actions: 50,
     noticeOpen: true,
   });
-  await findByText(
-    "You have recorded 50 or more actions",
-    {},
-    {
-      timeout: 3000,
-    },
-  );
+  await workerWrites(response);
+  await findByText("You have recorded 50 or more actions");
 });
 
 test("Stop and Start over are pinned to the bottom of the popup, so a tall notice never pushes them past Chrome's 600px", async () => {

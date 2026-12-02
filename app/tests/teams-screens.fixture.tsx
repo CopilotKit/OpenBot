@@ -115,9 +115,7 @@ const router = createRouter({
       app("/settings/teams", TeamsPage),
       app("/settings/teams/new", NewTeamPage),
       app("/settings/teams/$teamId", TeamDetail),
-      app("/skills", () => (
-        <SkillsSettingsPage creating={false} editing={undefined} />
-      )),
+      app("/skills", () => <SkillsSettingsPage creating={false} />),
     ]),
     // A Bot's page is in the app's frame, whose sidebar is not this test's business.
     createRoute({

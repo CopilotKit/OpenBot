@@ -184,7 +184,7 @@ test("a goal whose routines couldn't be read doesn't claim it runs when asked", 
     expect(
       view
         .getByRole("heading", { level: 1 })
-        .parentElement?.parentElement?.querySelector("p")?.textContent,
+        .parentElement?.parentElement?.querySelector("p > span")?.textContent,
     ).toBe("Active"),
   );
   fireEvent.click(
@@ -202,19 +202,19 @@ test("a goal whose only schedule is off says the schedule is off", async () => {
   expect(await header(view)).toBe("Active · Schedule off");
 });
 
-test("the Active row says schedules start it when the goal has them", async () => {
+test("the description says schedules start it when the goal has them", async () => {
   const view = open([routine()]);
   await triggersLoaded();
   await view.findByText("Its schedules, events and triggers start it.");
 });
 
-test("the Active row says events and triggers start it when the goal has no schedules", async () => {
+test("the description says events and triggers start it when the goal has no schedules", async () => {
   const view = open([]);
   await triggersLoaded();
   await view.findByText("Its events and triggers start it.");
 });
 
-test("the Active row leaves schedules out when the only schedule is off", async () => {
+test("the description leaves schedules out when the only schedule is off", async () => {
   const view = open([routine({ enabled: false })]);
   expect(await header(view)).toBe("Active · Schedule off");
   await view.findByText("Its events and triggers start it.");
@@ -224,9 +224,7 @@ test("the Active row leaves schedules out when the only schedule is off", async 
 test("a paused goal's schedule rows do not say they start it", async () => {
   const view = open([routine()], "paused");
   await triggersLoaded();
-  await view.findByText(
-    "Paused. Its schedules, events and triggers won't start it.",
-  );
+  await view.findByText("Paused · Nothing starts it until you resume it");
   await view.findByText("Starts it again when you resume it · UTC");
   expect(view.queryByText(/Starts it on a schedule/)).toBeNull();
 });

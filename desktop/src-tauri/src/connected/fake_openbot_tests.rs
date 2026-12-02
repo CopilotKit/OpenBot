@@ -10,7 +10,13 @@ loopback port that answers the addresses the app uses as the real one does.
   back with a code or with `error=access_denied`;
 - the token endpoint: form-encoded, the client's id in the body, the verifier really checked
   against the challenge, a code that burns on its first use (right or wrong), and refresh tokens
-  that rotate, where one used a second time answers `invalid_grant` and ends the family;
+  that rotate as the request arrives. As OpenBot's Better Auth does, a refresh token used again
+  within `REUSE_WINDOW` of its rotation gets the same answer back, so a client whose answer was
+  lost on the way can claim it; used again after that, it answers `invalid_grant` and ends the
+  whole family;
+- on request, a token answer decided and then lost: the connection closed before it is sent
+  (`drop_token_answers`), and the whole server gone from the network and back on the same port
+  (`go_offline`, `come_back_online`);
 - revocation (RFC 7009);
 - `/api/copilotkit/info` and a few `/api/v2` addresses that honour a Bearer access token and nothing else, one
   of them a stream and one a WebSocket;
@@ -37,7 +43,16 @@ use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// How long OpenBot answers a rotated refresh token, used again, with the answer it gave: 120 s at
+/// the real one, a few seconds here so a test can wait it out. Desktop's own replay
+/// (`sign_in::REPLAY_FOR`) is made shorter than this in the same proportion.
+pub const REUSE_WINDOW: Duration = Duration::from_secs(3);
+
+/// The header an answer carries, inside the stand-in only, when its connection is to be closed in
+/// place of sending it (`drop_token_answers`).
+const DROP: &str = "x-fake-drop-the-answer";
 
 /// What is listening at the address.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,9 +90,41 @@ pub enum Shape {
     /// Signs in as `Current` does, and its metadata names an `end_session_endpoint` on another
     /// host.
     EndSessionElsewhere,
+    /// Signs in as `Current` does, and lists every scope but `openbot`, as a release from before
+    /// OpenBot's own apps asked for that one scope does.
+    BeforeOpenbotScope,
+    /// Signs in as `Current` does, and also signs the window itself in with its own session
+    /// cookie, as an OpenBot from 1.2.8 does (`connected::window`): its metadata names the window
+    /// sign-in and the window origin (its own address), and it serves the window sign-in, the code
+    /// redeemed for the cookie, Better Auth's sign-out, and pages a real window can load.
+    Window,
 }
 
-const SCOPES: [&str; 4] = ["openid", "profile", "offline_access", "openbot"];
+/// Every scope the API names (`appOAuth` in `api/openapi/common.yaml`), read from the spec so the
+/// fake lists as many as the real one: more than ninety, too many to fit in a sign-in address.
+fn api_scopes() -> Vec<&'static str> {
+    const COMMON: &str = include_str!("../../../../api/openapi/common.yaml");
+    COMMON
+        .lines()
+        .skip_while(|line| line.trim() != "scopes:")
+        .skip(1)
+        .take_while(|line| line.starts_with("            "))
+        .filter_map(|line| line.trim().split_once(": ").map(|(name, _)| name))
+        .collect()
+}
+
+/// The scope a token answer says it granted: what Desktop asks for.
+pub const GRANTED_SCOPE: &str = "openbot offline_access";
+
+/// What the metadata's `scopes_supported` lists at an OpenBot of this shape.
+pub fn listed_scopes(shape: &Shape) -> Vec<String> {
+    let mut scopes = vec!["openid", "profile", "offline_access"];
+    scopes.extend(api_scopes().into_iter().filter(|scope| *scope != "openbot"));
+    if *shape != Shape::BeforeOpenbotScope {
+        scopes.push("openbot");
+    }
+    scopes.into_iter().map(str::to_owned).collect()
+}
 
 /// Where `Shape::EndSession` says a browser ends its session.
 const END_SESSION_PATH: &str = "/api/auth/end-session";
@@ -135,12 +182,129 @@ struct State {
     gateway_answered: Vec<u16>,
     /// Paths answered 429 for now, with the `Retry-After` each says: see `rate_limit`.
     rate_limited: HashMap<String, u64>,
+    /// Each rotated refresh token, when it was rotated and the answer it got, for a use again
+    /// within `reuse_window`.
+    rotated: HashMap<String, (Instant, serde_json::Value)>,
+    /// `REUSE_WINDOW`, or what a test set (`reuse_window`); zero is an OpenBot from before it.
+    reuse_window: Duration,
+    /// Rotated refresh tokens answered again with the answer they got, in order.
+    replayed: Vec<String>,
+    /// Families ended because a refresh token was used again after its window.
+    families_ended: usize,
+    /// How many more token answers are decided and then lost (`drop_token_answers`).
+    drop_token_answers: usize,
+    /// What `/api/copilotkit/info` answers whatever the token (`info_answers`).
+    info_forced: Option<u16>,
+    /// How `/api/copilotkit/info` says a token it takes lacks a scope it now needs, if it does
+    /// (`info_wants_more_scope`).
+    info_scope: Option<ScopeRefusal>,
+    /// The same, for `/api/v2/echo` (`echo_wants_more_scope`).
+    echo_scope: Option<ScopeRefusal>,
+    /// What `/api/v2/echo` answers a token it takes instead of echoing, if anything
+    /// (`echo_refuses`): a status, and headers and a JSON body.
+    echo_forced: Option<Forced>,
+    /// Window sign-in codes not yet redeemed: the challenge each is bound to.
+    window_codes: HashMap<String, String>,
+    /// Window sign-ins started, in order: what the browser asked with.
+    window_asked: Vec<HashMap<String, String>>,
+    /// The window sessions that still work, by the cookie's value.
+    sessions: HashSet<String>,
+    /// Every window session ever made, in order.
+    sessions_made: Vec<String>,
+    /// Redemptions, in order: the `Origin` each came with and the status it got.
+    redeemed: Vec<(Option<String>, u16)>,
+    /// Sign-outs of a window session, in order: the session each ended, if it was one.
+    signed_out: Vec<Option<String>>,
+    /// Each load of the window's home page (`/`), in order: the session it came with, if any.
+    homes: Vec<Option<String>>,
+    /// Whether the home page, signed in, signs the person out (`sign_out_at_home`).
+    sign_out_at_home: bool,
+}
+
+/// The window's session cookie, as Better Auth names it on an http address (a `__Secure-` name
+/// needs https, which the stand-in does not serve).
+pub const SESSION_COOKIE: &str = "better-auth.session_token";
+
+/// Where the stand-in signs the window in.
+pub const WINDOW_SIGN_IN_PATH: &str = "/api/auth/window/sign-in";
+/// Where the window trades a code for its session cookie.
+pub const WINDOW_SESSION_PATH: &str = "/api/auth/window/session";
+
+/// The page OpenBot serves at `/desktop/signed-in`, as the web app's route does it: the fragment
+/// read and taken off the address, the code traded for the session cookie on the same origin, and
+/// on to `next`; or, refused, the desktop told why (`window_sign_in_failed`).
+const SIGNED_IN_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>OpenBot</title>
+<script>
+(async () => {
+  const given = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, "", location.pathname);
+  const tell = (reason) =>
+    window.__TAURI_INTERNALS__?.invoke("plugin:openbot-desktop|window_sign_in_failed", { reason });
+  let answered;
+  try {
+    answered = await fetch("/api/auth/window/session", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ code: given.get("code"), code_verifier: given.get("code_verifier") }),
+    });
+  } catch {
+    return tell("unreachable");
+  }
+  if (answered.ok) return location.replace(given.get("next") || "/");
+  tell(answered.status === 400 ? "invalid_code" : "refused");
+})();
+</script>"#;
+
+/// The window's home page signed in: it says so, and quits the app a moment later through the
+/// page's own Quit, so a test of the real app can launch it again. Signed out, it says that.
+const HOME_SIGNED_IN: &str = r#"<!doctype html><meta charset="utf-8"><title>OpenBot</title>
+<p id="who">Signed in</p>
+<script>
+setTimeout(() => window.__TAURI_INTERNALS__?.invoke("plugin:openbot-desktop|quit"), 1500);
+</script>"#;
+/// The window's home page signed in, when the person signs out there (`sign_out_at_home`): the
+/// page's own Sign out, as the web app runs it, Better Auth's sign-out on the same origin and then
+/// the desktop's `sign_out`.
+const HOME_SIGNS_OUT: &str = r#"<!doctype html><meta charset="utf-8"><title>OpenBot</title>
+<p id="who">Signing out</p>
+<script>
+setTimeout(async () => {
+  await fetch("/api/auth/sign-out", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    credentials: "same-origin",
+    body: "{}",
+  });
+  await window.__TAURI_INTERNALS__?.invoke("plugin:openbot-desktop|sign_out");
+}, 500);
+</script>"#;
+const HOME_SIGNED_OUT: &str =
+    r#"<!doctype html><meta charset="utf-8"><title>OpenBot</title><p id="who">Signed out</p>"#;
+
+/// An answer given whatever the request: its status, headers and JSON body.
+type Forced = (u16, Vec<(String, String)>, serde_json::Value);
+
+/// The same, as a test gives it (`echo_refuses`).
+pub type Refusal<'a> = (u16, &'a [(&'a str, &'a str)], serde_json::Value);
+
+/// How OpenBot says a token it takes lacks a scope the address needs: 403 `insufficient_scope`,
+/// in RFC 6750's `WWW-Authenticate` header, or only in the JSON body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScopeRefusal {
+    Header,
+    Body,
 }
 
 pub struct FakeOpenBot {
     address: String,
     state: Arc<Mutex<State>>,
-    _runtime: tokio::runtime::Runtime,
+    shape: Shape,
+    /// The task accepting connections, while it is on the network.
+    serving: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// Bumped to close every open connection at once (`go_offline`).
+    cut: tokio::sync::watch::Sender<u64>,
+    runtime: tokio::runtime::Runtime,
 }
 
 type Body = BoxBody<Bytes, Infallible>;
@@ -185,15 +349,38 @@ impl FakeOpenBot {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
-        let state = Arc::new(Mutex::new(State::default()));
+        let state = Arc::new(Mutex::new(State {
+            reuse_window: REUSE_WINDOW,
+            ..State::default()
+        }));
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .build()
             .unwrap();
-        let (serving_state, serving_address) = (state.clone(), address.clone());
-        runtime.spawn(async move {
-            let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+        let (cut, _) = tokio::sync::watch::channel(0);
+        let openbot = Self {
+            address,
+            state,
+            shape,
+            serving: Mutex::new(None),
+            cut,
+            runtime,
+        };
+        let listener = {
+            let _inside = openbot.runtime.enter();
+            tokio::net::TcpListener::from_std(listener).unwrap()
+        };
+        openbot.serve(listener);
+        openbot
+    }
+
+    /// Accept connections on `listener` and answer them, until `go_offline`.
+    fn serve(&self, listener: tokio::net::TcpListener) {
+        let (serving_state, serving_address, shape) =
+            (self.state.clone(), self.address.clone(), self.shape.clone());
+        let cut = self.cut.subscribe();
+        let accepting = self.runtime.spawn(async move {
             loop {
                 let Ok((stream, _)) = listener.accept().await else {
                     return;
@@ -203,6 +390,7 @@ impl FakeOpenBot {
                     serving_address.clone(),
                     shape.clone(),
                 );
+                let mut cut = cut.clone();
                 tokio::spawn(async move {
                     let answered = Arc::new(std::sync::atomic::AtomicUsize::new(0));
                     let closing = Arc::new(tokio::sync::Notify::new());
@@ -224,7 +412,17 @@ impl FakeOpenBot {
                                 closing.notify_one();
                                 std::future::pending::<()>().await;
                             }
-                            answer(request, state, address, shape).await
+                            let answered = answer(request, state, address, shape).await;
+                            if answered
+                                .as_ref()
+                                .is_ok_and(|answer| answer.headers().contains_key(DROP))
+                            {
+                                // Decided, and lost on the way back: the connection closes with
+                                // nothing sent.
+                                closing.notify_one();
+                                std::future::pending::<()>().await;
+                            }
+                            answered
                         }
                     });
                     let connection = hyper::server::conn::http1::Builder::new()
@@ -233,15 +431,164 @@ impl FakeOpenBot {
                     tokio::select! {
                         _ = connection => {}
                         _ = close.notified() => {}
+                        _ = cut.changed() => {}
                     }
                 });
             }
         });
-        Self {
-            address,
-            state,
-            _runtime: runtime,
+        *self.serving.lock().unwrap() = Some(accepting);
+    }
+
+    /// Off the network, as on a train or with the Wi-Fi off: every connection open to it is closed,
+    /// and a new one is refused, so nothing sent reaches it. Returns once a connection is refused.
+    pub fn go_offline(&self) {
+        if let Some(accepting) = self.serving.lock().unwrap().take() {
+            accepting.abort();
         }
+        self.cut.send_modify(|cut| *cut += 1);
+        let at = self.address.trim_start_matches("http://").to_owned();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while std::net::TcpStream::connect(&at).is_ok() {
+            assert!(
+                Instant::now() < deadline,
+                "the stand-in is still on the network"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Back on the network at the same address, with everything it knew.
+    pub fn come_back_online(&self) {
+        let at: std::net::SocketAddr = self.address.trim_start_matches("http://").parse().unwrap();
+        let listener = {
+            let _inside = self.runtime.enter();
+            let socket = tokio::net::TcpSocket::new_v4().unwrap();
+            // The port's closed connections may still be waiting out their time.
+            socket.set_reuseaddr(true).unwrap();
+            socket.bind(at).unwrap();
+            socket.listen(1024).unwrap()
+        };
+        self.serve(listener);
+    }
+
+    /// The next `count` answers of the token endpoint are decided as usual (a refresh token rotated
+    /// as the request arrives), and then lost: the connection closes before the answer is sent, as
+    /// when the network drops at that moment.
+    pub fn drop_token_answers(&self, count: usize) {
+        self.state.lock().unwrap().drop_token_answers = count;
+    }
+
+    /// From now on `/api/copilotkit/info` answers `status` whatever the token: 401 as an OpenBot
+    /// that no longer takes this sign-in's tokens, a 5xx or a 429 as one failing or over its limit.
+    /// `None` brings it back to checking the token.
+    pub fn info_answers(&self, status: Option<u16>) {
+        self.state.lock().unwrap().info_forced = status;
+    }
+
+    /// From now on `/api/copilotkit/info` answers a token it takes with 403 `insufficient_scope`,
+    /// as an OpenBot that needs a scope this sign-in was never given. `None` brings it back.
+    pub fn info_wants_more_scope(&self, how: Option<ScopeRefusal>) {
+        self.state.lock().unwrap().info_scope = how;
+    }
+
+    /// The same for `/api/v2/echo`, an address the window's page asks.
+    pub fn echo_wants_more_scope(&self, how: Option<ScopeRefusal>) {
+        self.state.lock().unwrap().echo_scope = how;
+    }
+
+    /// From now on `/api/v2/echo` answers a token it takes with `status`, these headers and this
+    /// JSON body, instead of echoing. `None` brings it back.
+    pub fn echo_refuses(&self, answer: Option<Refusal<'_>>) {
+        self.state.lock().unwrap().echo_forced = answer.map(|(status, headers, body)| {
+            let headers = headers
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                .collect();
+            (status, headers, body)
+        });
+    }
+
+    /// The window sign-ins the browser started, in order: what each asked with.
+    pub fn window_asked(&self) -> Vec<HashMap<String, String>> {
+        self.state.lock().unwrap().window_asked.clone()
+    }
+
+    /// Redemptions of window codes, in order: the `Origin` each came with, and its status.
+    pub fn redeemed(&self) -> Vec<(Option<String>, u16)> {
+        self.state.lock().unwrap().redeemed.clone()
+    }
+
+    /// Every window session made, in order, by its cookie's value.
+    pub fn sessions_made(&self) -> Vec<String> {
+        self.state.lock().unwrap().sessions_made.clone()
+    }
+
+    /// Whether the window session `value` still works.
+    pub fn session_works(&self, value: &str) -> bool {
+        self.state.lock().unwrap().sessions.contains(value)
+    }
+
+    /// From now on the window's home page, signed in, signs the person out with the page's own
+    /// Sign out, in place of quitting the app.
+    pub fn sign_out_at_home(&self, signs_out: bool) {
+        self.state.lock().unwrap().sign_out_at_home = signs_out;
+    }
+
+    /// Window sign-outs, in order: the session cookie each came with, if any.
+    pub fn signed_out(&self) -> Vec<Option<String>> {
+        self.state.lock().unwrap().signed_out.clone()
+    }
+
+    /// Each load of the window's home page, in order: the session it came with, if one worked.
+    pub fn homes(&self) -> Vec<Option<String>> {
+        self.state.lock().unwrap().homes.clone()
+    }
+
+    /// The window sign-in as the person's browser goes through it, answering as `person` does
+    /// (`approve`, `deny`, `busy`, `refused`), and the redirect back to the app's listener
+    /// followed: what the app opens is `address`. What the tab ended on.
+    pub fn browse_at(address: &str, person: &str) -> String {
+        let address = reqwest::Url::parse(address).unwrap();
+        let answered = no_redirects()
+            .get(address)
+            .header("x-fake-person", person)
+            .send()
+            .unwrap();
+        let Some(back) = answered.headers().get("location") else {
+            return answered.text().unwrap();
+        };
+        let back = reqwest::Url::parse(back.to_str().unwrap()).unwrap();
+        let listener = format!("127.0.0.1:{}", back.port().unwrap());
+        raw_request(
+            &listener,
+            &format!(
+                "GET {}?{} HTTP/1.1\r\nHost: {listener}\r\n\r\n",
+                back.path(),
+                back.query().unwrap_or("")
+            ),
+        )
+    }
+
+    /// How long a rotated refresh token, used again, gets the same answer back. Zero is an OpenBot
+    /// from before that window, where any use again ends the family.
+    pub fn reuse_window(&self, window: Duration) {
+        self.state.lock().unwrap().reuse_window = window;
+    }
+
+    /// The rotated refresh tokens that were used again within the window and answered with the
+    /// answer they got, in order.
+    pub fn replayed(&self) -> Vec<String> {
+        self.state.lock().unwrap().replayed.clone()
+    }
+
+    /// How many sign-ins ended because a refresh token was used again after its window.
+    pub fn families_ended(&self) -> usize {
+        self.state.lock().unwrap().families_ended
+    }
+
+    /// Whether `refresh` is a current refresh token: it would be granted.
+    pub fn refresh_works(&self, refresh: &str) -> bool {
+        self.state.lock().unwrap().refresh.get(refresh) == Some(&true)
     }
 
     pub fn address(&self) -> String {
@@ -340,6 +687,8 @@ impl FakeOpenBot {
         for current in state.refresh.values_mut() {
             *current = false;
         }
+        // Nothing ended is answered again.
+        state.rotated.clear();
     }
 
     /// From now on it behaves as a load balancer or an ingress in front of OpenBot does when it
@@ -507,7 +856,16 @@ async fn answer(
         _ => {}
     }
 
-    let authorized = bearer(&request).filter(|token| state.lock().unwrap().access.contains(token));
+    // The window's session cookie, when it is one that works: OpenBot takes it as it takes a token.
+    let window_session = cookie(&headers, SESSION_COOKIE)
+        .filter(|value| state.lock().unwrap().sessions.contains(value));
+    let authorized = bearer(&request)
+        .filter(|token| state.lock().unwrap().access.contains(token))
+        .or_else(|| window_session.clone());
+    let origin = headers
+        .iter()
+        .find(|(name, _)| name == "origin")
+        .map(|(_, value)| value.clone());
     let refused = || {
         json(
             StatusCode::UNAUTHORIZED,
@@ -552,7 +910,7 @@ async fn answer(
                 "authorization_endpoint": format!("{home}/api/auth/oauth2/authorize"),
                 "token_endpoint": format!("{home}/api/auth/oauth2/token"),
                 "revocation_endpoint": format!("{home}/api/auth/oauth2/revoke"),
-                "scopes_supported": SCOPES,
+                "scopes_supported": listed_scopes(&shape),
                 "response_types_supported": ["code"],
                 "grant_types_supported": ["authorization_code", "refresh_token"],
                 "code_challenge_methods_supported": ["S256"],
@@ -566,7 +924,88 @@ async fn answer(
             if let Some(end_session) = end_session {
                 metadata["end_session_endpoint"] = end_session.into();
             }
+            if shape == Shape::Window {
+                metadata[super::window::SIGN_IN_ENDPOINT_FIELD] =
+                    format!("{address}{WINDOW_SIGN_IN_PATH}").into();
+                metadata[super::window::ORIGIN_FIELD] = address.clone().into();
+            }
             json(StatusCode::OK, metadata)
+        }
+        ("GET", WINDOW_SIGN_IN_PATH) if shape == Shape::Window => {
+            window_sign_in(&form(query.as_bytes()), &headers, &state)
+        }
+        ("POST", WINDOW_SESSION_PATH) if shape == Shape::Window => {
+            let body = request.into_body().collect().await.unwrap().to_bytes();
+            redeem(&body, origin.as_deref(), &address, &state)
+        }
+        ("POST", super::window::SIGN_OUT_PATH) if shape == Shape::Window => {
+            let mut state = state.lock().unwrap();
+            if origin.as_deref() != Some(address.as_str()) {
+                return Ok(json(
+                    StatusCode::FORBIDDEN,
+                    serde_json::json!({ "code": "INVALID_ORIGIN" }),
+                ));
+            }
+            if let Some(ended) = &window_session {
+                state.sessions.remove(ended);
+            }
+            // The cookie it came with, whether or not it still worked.
+            state.signed_out.push(cookie(&headers, SESSION_COOKIE));
+            // The session ends here. Better Auth also clears the cookie in its answer; the stand-in
+            // leaves that to the desktop, whose part of a sign-out is deleting the window's cookies,
+            // so a test sees it do so.
+            json(StatusCode::OK, serde_json::json!({ "success": true }))
+        }
+        ("GET", super::window::SIGNED_IN_PATH) if shape == Shape::Window => Response::builder()
+            .header("content-type", "text/html; charset=utf-8")
+            .header("cache-control", "no-store")
+            .body(full(SIGNED_IN_PAGE))
+            .unwrap(),
+        ("GET", "/") if shape == Shape::Window => {
+            let sign_out = {
+                let mut state = state.lock().unwrap();
+                state.homes.push(window_session.clone());
+                state.sign_out_at_home
+            };
+            Response::builder()
+                .header("content-type", "text/html; charset=utf-8")
+                .header("cache-control", "no-store")
+                .body(full(match (&window_session, sign_out) {
+                    (Some(_), false) => HOME_SIGNED_IN,
+                    (Some(_), true) => HOME_SIGNS_OUT,
+                    (None, _) => HOME_SIGNED_OUT,
+                }))
+                .unwrap()
+        }
+        ("GET", "/api/me") => match authorized {
+            Some(_) => json(
+                StatusCode::OK,
+                serde_json::json!({ "user": { "email": PERSON_EMAIL } }),
+            ),
+            None => refused(),
+        },
+        ("GET", "/api/v2/people/me/organizations") => match authorized {
+            Some(_) => json(
+                StatusCode::OK,
+                serde_json::json!({ "organizations": [{
+                    "id": PERSON_ORGANIZATION,
+                    "name": "Ada's",
+                    "personal": true,
+                    "active": true,
+                }] }),
+            ),
+            None => refused(),
+        },
+        ("GET", people_me)
+            if people_me == format!("/api/v2/organizations/{PERSON_ORGANIZATION}/people/me") =>
+        {
+            match authorized {
+                Some(_) => json(
+                    StatusCode::OK,
+                    serde_json::json!({ "person": { "email": PERSON_EMAIL } }),
+                ),
+                None => refused(),
+            }
         }
         ("GET", "/api/auth/oauth2/authorize") => {
             let asked = form(query.as_bytes());
@@ -591,7 +1030,11 @@ async fn answer(
                     "code, S256 and state are required",
                 ));
             }
-            if !get("scope").split(' ').all(|scope| SCOPES.contains(&scope)) {
+            let listed = listed_scopes(&shape);
+            if !get("scope")
+                .split(' ')
+                .all(|scope| listed.iter().any(|known| known == scope))
+            {
                 return Ok(oauth_error("invalid_scope", "unknown scope"));
             }
             // The person, signed in to OpenBot in their browser, answering the consent screen.
@@ -628,10 +1071,16 @@ async fn answer(
             let (answer, delay) = {
                 let mut state = state.lock().unwrap();
                 state.token_requests.push(sent.clone());
-                let answer = match state.token_forced.clone() {
+                let mut answer = match state.token_forced.clone() {
                     Some((status, error)) => forced_answer(status, error.as_deref()),
                     None => token_answer(&mut state, encoded, &sent),
                 };
+                if state.drop_token_answers > 0 {
+                    state.drop_token_answers -= 1;
+                    answer
+                        .headers_mut()
+                        .insert(DROP, hyper::header::HeaderValue::from_static("1"));
+                }
                 (answer, state.token_delay)
             };
             // Only the answer waits: the grant is decided, and a refresh token rotated, as the
@@ -683,6 +1132,10 @@ async fn answer(
                 return Ok(oauth_error("invalid_request", "a token is required"));
             }
             let mut ended = state.access.remove(token);
+            // A revoked sign-in is never answered again to the token it replaced.
+            state
+                .rotated
+                .retain(|_, (_, given)| given["refresh_token"] != token);
             if state.refresh.get(token) == Some(&true) {
                 state.refresh.insert(token.to_owned(), false);
                 let issued: Vec<String> = state
@@ -699,6 +1152,19 @@ async fn answer(
             state.revoke_ended.push(ended);
             json(StatusCode::OK, serde_json::json!({}))
         }
+        ("GET", "/api/copilotkit/info") if state.lock().unwrap().info_forced.is_some() => {
+            let status = state.lock().unwrap().info_forced.unwrap_or(500);
+            json(
+                StatusCode::from_u16(status).unwrap(),
+                serde_json::json!({ "error": "forced" }),
+            )
+        }
+        ("GET", "/api/copilotkit/info")
+            if authorized.is_some() && state.lock().unwrap().info_scope.is_some() =>
+        {
+            let how = state.lock().unwrap().info_scope;
+            insufficient_scope(how.unwrap_or(ScopeRefusal::Header))
+        }
         ("GET", "/api/copilotkit/info") => match (authorized, &shape) {
             (Some(_), Shape::InfoAnswers(status)) => json(
                 StatusCode::from_u16(*status).unwrap(),
@@ -710,6 +1176,23 @@ async fn answer(
         (_, "/api/v2/echo") => {
             if authorized.is_none() {
                 return Ok(refused());
+            }
+            let (scope, forced) = {
+                let state = state.lock().unwrap();
+                (state.echo_scope, state.echo_forced.clone())
+            };
+            if let Some(how) = scope {
+                return Ok(insufficient_scope(how));
+            }
+            if let Some((status, headers, body)) = forced {
+                let mut answer = json(StatusCode::from_u16(status).unwrap(), body);
+                for (name, value) in headers {
+                    answer.headers_mut().insert(
+                        hyper::header::HeaderName::from_bytes(name.as_bytes()).unwrap(),
+                        value.parse().unwrap(),
+                    );
+                }
+                return Ok(answer);
             }
             let body = request.into_body().collect().await.unwrap().to_bytes();
             json(
@@ -830,8 +1313,9 @@ async fn answer(
     })
 }
 
-/// The token endpoint's answer to `sent`: a code or a refresh token used up, and a refresh token
-/// used a second time ending its whole family, as the real one does.
+/// The token endpoint's answer to `sent`: a code or a refresh token used up as the request arrives.
+/// A refresh token used again gets the answer its rotation got, within `reuse_window` of it, and
+/// after that ends its whole family, as OpenBot's Better Auth does.
 fn token_answer(
     state: &mut State,
     encoded: bool,
@@ -844,50 +1328,227 @@ fn token_answer(
     if get("client_id") != CLIENT_ID {
         return oauth_error("invalid_client", "client_id is required in the body");
     }
-    let granted = match get("grant_type") {
+    let rotating = match get("grant_type") {
         "authorization_code" => {
             // Burned whatever comes next: a code is good for one try.
             let code = state.codes.remove(get("code"));
-            code.is_some_and(|code| {
+            let granted = code.is_some_and(|code| {
                 code.redirect == get("redirect_uri")
                     && code.challenge == pkce_challenge(get("code_verifier"))
-            })
+            });
+            if !granted {
+                return oauth_error("invalid_grant", "the grant is not valid");
+            }
+            None
         }
-        "refresh_token" => match state.refresh.get(get("refresh_token")).copied() {
-            Some(true) => {
-                state.refresh.insert(get("refresh_token").to_owned(), false);
-                true
-            }
-            // Used a second time: the whole family ends.
-            Some(false) => {
-                state.access.clear();
-                for current in state.refresh.values_mut() {
-                    *current = false;
+        "refresh_token" => {
+            let used = get("refresh_token").to_owned();
+            match state.refresh.get(&used).copied() {
+                Some(true) => {
+                    state.refresh.insert(used.clone(), false);
+                    Some(used)
                 }
-                false
+                Some(false) => {
+                    let window = state.reuse_window;
+                    if let Some((_, given)) = state
+                        .rotated
+                        .get(&used)
+                        .filter(|(at, _)| at.elapsed() < window)
+                        .cloned()
+                    {
+                        // The same answer again, for a client that never got it.
+                        state.replayed.push(used);
+                        return json(StatusCode::OK, given);
+                    }
+                    // Used again after its window: the whole family ends.
+                    state.access.clear();
+                    for current in state.refresh.values_mut() {
+                        *current = false;
+                    }
+                    state.rotated.clear();
+                    state.families_ended += 1;
+                    return oauth_error("invalid_grant", "the refresh token was used again");
+                }
+                None => return oauth_error("invalid_grant", "the grant is not valid"),
             }
-            None => false,
-        },
+        }
         _ => return oauth_error("unsupported_grant_type", "unknown grant"),
     };
-    if !granted {
-        return oauth_error("invalid_grant", "the grant is not valid");
-    }
     let access = format!("oba_{}", random());
     let refresh = format!("obr_{}", random());
     state.access.insert(access.clone());
     state.issued_with.insert(access.clone(), refresh.clone());
     state.refresh.insert(refresh.clone(), true);
-    json(
-        StatusCode::OK,
+    let given = serde_json::json!({
+        "access_token": access,
+        "refresh_token": refresh,
+        "token_type": "Bearer",
+        "expires_in": 3600,
+        "scope": GRANTED_SCOPE,
+    });
+    if let Some(used) = rotating {
+        state.rotated.insert(used, (Instant::now(), given.clone()));
+    }
+    json(StatusCode::OK, given)
+}
+
+/// The person the stand-in signs in: their email, and their own organization.
+pub const PERSON_EMAIL: &str = "ada@example.com";
+pub const PERSON_ORGANIZATION: &str = "org_ada";
+
+/// The value of the cookie `name` among a request's headers.
+fn cookie(headers: &[(String, String)], name: &str) -> Option<String> {
+    headers
+        .iter()
+        .filter(|(header, _)| header == "cookie")
+        .flat_map(|(_, value)| value.split(';'))
+        .find_map(|pair| {
+            let (key, value) = pair.trim().split_once('=')?;
+            (key == name).then(|| value.to_owned())
+        })
+}
+
+/// The window sign-in, as OpenBot's backend runs it (`connected::window`): the challenge, the
+/// `state` and an exact loopback callback required, then the person in their browser. They
+/// approve, and the browser goes back with a one-time code bound to the challenge; they cancel,
+/// `access_denied`; OpenBot over its limit, `temporarily_unavailable`; OpenBot refusing them, a
+/// page of its own, and the browser never goes back.
+fn window_sign_in(
+    asked: &HashMap<String, String>,
+    headers: &[(String, String)],
+    state: &Mutex<State>,
+) -> Response<Body> {
+    let get = |name: &str| asked.get(name).map(String::as_str).unwrap_or("");
+    state.lock().unwrap().window_asked.push(asked.clone());
+    let redirect = get("redirect_uri");
+    let exact_loopback = reqwest::Url::parse(redirect).is_ok_and(|url| {
+        url.scheme() == "http"
+            && matches!(url.host_str(), Some("127.0.0.1" | "[::1]"))
+            && url.port().is_some_and(|port| port != 0)
+            && url.path() == "/callback"
+            && url.query().is_none()
+            && url.fragment().is_none()
+            && !redirect.ends_with('/')
+    });
+    let state_given = get("state");
+    let state_ok = (1..=256).contains(&state_given.len())
+        && state_given.bytes().all(|byte| byte.is_ascii_graphic());
+    if !exact_loopback
+        || !state_ok
+        || get("code_challenge").is_empty()
+        || get("code_challenge_method") != "S256"
+    {
+        return Response::builder()
+            .status(StatusCode::BAD_REQUEST)
+            .header("content-type", "text/html")
+            .body(full(
+                "<!doctype html><title>OpenBot</title><p>That sign-in isn't valid.</p>",
+            ))
+            .unwrap();
+    }
+    let person = headers
+        .iter()
+        .find(|(name, _)| name == "x-fake-person")
+        .map(|(_, value)| value.as_str())
+        .unwrap_or("approve");
+    let mut back = reqwest::Url::parse(redirect).unwrap();
+    match person {
+        "approve" => {
+            let code = random();
+            state
+                .lock()
+                .unwrap()
+                .window_codes
+                .insert(code.clone(), get("code_challenge").to_owned());
+            back.query_pairs_mut().append_pair("code", &code);
+        }
+        "busy" => {
+            back.query_pairs_mut()
+                .append_pair("error", "temporarily_unavailable");
+        }
+        "refused" => {
+            return Response::builder()
+                .header("content-type", "text/html")
+                .body(full(
+                    "<!doctype html><title>OpenBot</title><p>You can't sign in here.</p>",
+                ))
+                .unwrap()
+        }
+        _ => {
+            back.query_pairs_mut().append_pair("error", "access_denied");
+        }
+    }
+    back.query_pairs_mut().append_pair("state", state_given);
+    Response::builder()
+        .status(StatusCode::FOUND)
+        .header("location", back.as_str())
+        .body(full(""))
+        .unwrap()
+}
+
+/// `POST /api/auth/window/session`: the code and its verifier traded for a new session cookie,
+/// on the window's own origin only. A wrong `Origin` is refused and spends nothing; any code that
+/// is unknown, used, or bound to another verifier is spent and refused.
+fn redeem(
+    body: &[u8],
+    origin: Option<&str>,
+    address: &str,
+    state: &Mutex<State>,
+) -> Response<Body> {
+    let mut state = state.lock().unwrap();
+    if origin != Some(address) {
+        state.redeemed.push((origin.map(str::to_owned), 403));
+        return json(
+            StatusCode::FORBIDDEN,
+            serde_json::json!({ "error": "invalid_origin" }),
+        );
+    }
+    let sent: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+    let text = |name: &str| {
+        sent.get(name)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+    };
+    let challenge = state.window_codes.remove(text("code"));
+    if challenge.is_none_or(|challenge| challenge != pkce_challenge(text("code_verifier"))) {
+        state.redeemed.push((origin.map(str::to_owned), 400));
+        return json(
+            StatusCode::BAD_REQUEST,
+            serde_json::json!({ "error": "invalid_code" }),
+        );
+    }
+    let value = format!("obs_{}", random());
+    state.sessions.insert(value.clone());
+    state.sessions_made.push(value.clone());
+    state.redeemed.push((origin.map(str::to_owned), 200));
+    let mut answer = json(StatusCode::OK, serde_json::json!({ "ok": true }));
+    answer.headers_mut().insert(
+        "set-cookie",
+        format!("{SESSION_COOKIE}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=15552000")
+            .parse()
+            .unwrap(),
+    );
+    answer
+}
+
+/// 403 `insufficient_scope`, said as `how` says it.
+pub(crate) fn insufficient_scope(how: ScopeRefusal) -> Response<Body> {
+    let mut answer = json(
+        StatusCode::FORBIDDEN,
         serde_json::json!({
-            "access_token": access,
-            "refresh_token": refresh,
-            "token_type": "Bearer",
-            "expires_in": 3600,
-            "scope": SCOPES.join(" "),
+            "error": "insufficient_scope",
+            "error_description": "the token lacks a scope this needs",
         }),
-    )
+    );
+    if how == ScopeRefusal::Header {
+        answer.headers_mut().insert(
+            "www-authenticate",
+            "Bearer error=\"insufficient_scope\", scope=\"openbot openbot:admin\""
+                .parse()
+                .unwrap(),
+        );
+    }
+    answer
 }
 
 /// What the token endpoint answers when `token_endpoint_answers` has set it: the status, and a JSON
@@ -1234,6 +1895,7 @@ enum Person {
 
 #[derive(Default)]
 struct Visit {
+    opened: String,
     asked: HashMap<String, String>,
     tab: String,
     forged: String,
@@ -1278,6 +1940,7 @@ impl Browser {
                 let asked: HashMap<String, String> = address.query_pairs().into_owned().collect();
                 let listener = reqwest::Url::parse(&asked["redirect_uri"]).unwrap();
                 let listener = format!("127.0.0.1:{}", listener.port().unwrap());
+                visit.lock().unwrap().opened = address.to_string();
                 visit.lock().unwrap().asked = asked;
                 let get = |target: &str| {
                     raw_request(
@@ -1315,6 +1978,12 @@ impl Browser {
         if let Some(visit) = self.done.lock().unwrap().take() {
             visit.join().unwrap();
         }
+    }
+
+    /// The authorization address the app opened, whole.
+    pub fn opened(&self) -> String {
+        self.finish();
+        self.visit.lock().unwrap().opened.clone()
     }
 
     /// The authorization request's parameters.

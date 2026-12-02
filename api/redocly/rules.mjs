@@ -31,6 +31,8 @@ const OUTSIDE_AN_ORGANIZATION = [
   "/api/v2/people/me/account-deletion/cancel",
   // An outside person opening an artifact with an invitation's code: they belong to no organization.
   "/api/v2/artifact-invites/redeem",
+  // An error the app hit before anyone is signed in to an organization (signing in): there is none to name.
+  "/api/v2/app-errors",
 ];
 const WRITE_METHODS = ["post", "put", "patch", "delete"];
 const METHODS = ["get", "head", "options", "trace", ...WRITE_METHODS];

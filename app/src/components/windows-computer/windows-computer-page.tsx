@@ -2,14 +2,7 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
 import { LiveScreen } from "@/components/computer/live-screen";
-import {
-  IconDeviceDesktop,
-  IconPlayerRecord,
-  IconPlayerStop,
-  IconPointer,
-  IconRobot,
-  IconX,
-} from "@/components/icons";
+import { IconDeviceDesktop, IconX } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -33,7 +26,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -416,9 +408,6 @@ function ControlRow({
   const changeError = take.error ?? release.error;
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        {control.human ? <IconPointer /> : <IconRobot />}
-      </ItemMedia>
       <ItemContent>
         <ItemTitle>{control.title}</ItemTitle>
         <ItemDescription className="line-clamp-none">
@@ -462,9 +451,6 @@ function RecordingRow({ computer }: { computer: WindowsComputer }) {
   return (
     <PageRows>
       <Item size="sm">
-        <ItemMedia variant="icon">
-          {active ? <IconPlayerStop /> : <IconPlayerRecord />}
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>{active ? "Recording" : "Record a task"}</ItemTitle>
           <ItemDescription className="line-clamp-none">

@@ -13,6 +13,18 @@ fails if it is used again, so one refresh runs at a time and the new token is st
 one is let go. A refresh that was sent always finishes and keeps its answer: a caller with a
 deadline stops waiting for it then, and the refresh goes on without it (`Session::access_by`).
 
+A sign-in ends only when OpenBot says the grant is dead (`invalid_grant` or `invalid_client` to a
+refresh), or answers 401 to an access token it has just issued (`Session::check_refused`). No
+answer, a timeout, a 5xx, a 429 or a page from something in between keeps it.
+
+OpenBot rotates a refresh token as the request arrives, so an answer lost on the way back (the
+network dropping, a gateway's 502) leaves this app with a token OpenBot has already replaced.
+OpenBot answers that token, sent again within 120 seconds of the rotation, with the answer it gave.
+So a refresh that may have reached OpenBot and got no answer is sent again by itself, backing off,
+until it is answered or that window is nearly over (`REPLAY_FOR`), whether or not anything else
+needs a token meanwhile. A refresh that never left this computer (a refused connection, a name that
+did not resolve) changed nothing at OpenBot, and the token is kept as it is for the next use.
+
 Nothing here logs or returns a token, a code or a verifier. A failure's detail is a status, an
 OAuth error code or a transport error.
 */
@@ -26,7 +38,7 @@ use std::io::Write;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// The redirect's path. The OpenBot accepts exactly `http://127.0.0.1:<port>/callback`.
 pub const CALLBACK_PATH: &str = "/callback";
@@ -40,6 +52,30 @@ const REFRESH_BEFORE_END: Duration = Duration::from_secs(60);
 /// An access token the OpenBot refused is replaced at most this often. Without it, an address
 /// that answers 401 whatever the token would use a refresh token on every request.
 const REFUSED_REFRESH_EVERY: Duration = Duration::from_secs(30);
+
+/**
+How long after a refresh that may have reached OpenBot unanswered the same refresh token is sent
+again to claim its answer. OpenBot answers it with the same answer for 120 seconds after it rotated
+the token, which is no earlier than this app sent it; the rest is time for the last request to get
+there. A few seconds in a test, as the stand-in's window is (`fake_openbot::REUSE_WINDOW`).
+*/
+pub(crate) const REPLAY_FOR: Duration = if cfg!(test) {
+    Duration::from_millis(2500)
+} else {
+    Duration::from_secs(110)
+};
+
+/// The first wait before the refresh is sent again, doubled after each try up to `REPLAY_LONGEST`.
+const REPLAY_FIRST: Duration = if cfg!(test) {
+    Duration::from_millis(150)
+} else {
+    Duration::from_secs(1)
+};
+const REPLAY_LONGEST: Duration = if cfg!(test) {
+    Duration::from_millis(600)
+} else {
+    Duration::from_secs(15)
+};
 
 /// The browser tab's heading once the sign-in has come back.
 pub const SIGNED_IN_HEADING: &str = "You're signed in";
@@ -94,12 +130,24 @@ pub struct Session {
     host: String,
     token_endpoint: String,
     revocation_endpoint: Option<String>,
-    /// Where the browser goes at sign-out (`Metadata::end_session_endpoint`).
+    /// Where the browser goes at sign-out (`end_session_address`).
     end_session_endpoint: Option<String>,
     store: Store,
-    live: Mutex<Live>,
+    live: Arc<Mutex<Live>>,
     /// Held for the whole of a refresh, so two requests that both find the token stale make one.
-    refreshing: OneAtATime,
+    refreshing: Arc<OneAtATime>,
+}
+
+/// What a refresh needs, apart from the session that holds it: what the thread that claims a lost
+/// answer takes with it (`Refresher::claim`), so the claim goes on after the caller has gone.
+#[derive(Clone)]
+struct Refresher {
+    address: String,
+    host: String,
+    token_endpoint: String,
+    store: Store,
+    live: Arc<Mutex<Live>>,
+    refreshing: Arc<OneAtATime>,
 }
 
 /// One refresh, or sign-out, at a time. A waiter with a deadline stops waiting at it: a caller that
@@ -166,13 +214,53 @@ impl Drop for HeldBy {
 struct Live {
     access: String,
     refresh: String,
-    expires: Instant,
+    /// When the access token ends, on the wall clock: `Instant` stops while a Mac sleeps, and a
+    /// token that ended during the sleep would look fresh after it. OpenBot's clock is a wall clock.
+    expires: SystemTime,
     /// When a refused access token last led to a refresh (`REFUSED_REFRESH_EVERY`).
     refreshed_after_refusal: Option<Instant>,
     /// Until when the OpenBot asked not to be asked for a refresh again (429 and its
     /// `Retry-After`, `rate_limited`). Until then a refresh is not asked for: the answer is `busy`.
     busy_until: Option<Instant>,
     ended: bool,
+    /// A refresh that may have reached OpenBot and got no answer here: when the refresh token in
+    /// hand was first sent. Until `REPLAY_FOR` after it, the same token is sent again to claim the
+    /// answer OpenBot gave.
+    unanswered_since: Option<Instant>,
+    /// A thread is sending it again now (`Refresher::claim`).
+    claiming: bool,
+    /// The scopes OpenBot last said it granted, space-separated. None until it says.
+    scope: Option<String>,
+    /// How long the computer has slept since, in a test: the wall clock moved on that much and
+    /// `Instant` did not, as on a Mac whose monotonic clock stops while it sleeps.
+    #[cfg(test)]
+    slept: Duration,
+}
+
+impl Live {
+    fn new(access: String, refresh: String, expires: SystemTime) -> Self {
+        Self {
+            access,
+            refresh,
+            expires,
+            refreshed_after_refusal: None,
+            busy_until: None,
+            ended: false,
+            unanswered_since: None,
+            claiming: false,
+            scope: None,
+            #[cfg(test)]
+            slept: Duration::ZERO,
+        }
+    }
+
+    /// The wall clock, which keeps time while the computer sleeps.
+    fn now(&self) -> SystemTime {
+        let now = SystemTime::now();
+        #[cfg(test)]
+        let now = now + self.slept;
+        now
+    }
 }
 
 /// Never the tokens.
@@ -188,10 +276,15 @@ struct Granted {
     access: String,
     refresh: Option<String>,
     expires_in: u64,
+    /// The scopes OpenBot granted, as its answer lists them (RFC 6749 §5.1), when it does.
+    scope: Option<String>,
 }
 
 enum Refused {
-    /// The request never got an answer.
+    /// The request never left this computer: the connection was refused, the name did not resolve,
+    /// the secure connection was not made. Nothing reached the OpenBot.
+    NotSent(String),
+    /// The request went out and no answer came back: the OpenBot may have acted on it.
     Transport(String),
     /// The OpenBot answered no: its status and its OAuth error code.
     Answer { status: u16, error: String },
@@ -203,7 +296,7 @@ enum Refused {
 impl Refused {
     fn detail(&self, what: &str) -> String {
         match self {
-            Refused::Transport(error) => format!("{what}: {error}"),
+            Refused::NotSent(error) | Refused::Transport(error) => format!("{what}: {error}"),
             Refused::Answer { status, error } => format!("{what} answered {status} {error}"),
             Refused::Busy(wait) => {
                 format!("{what} answered 429; retry after {}s", wait.as_secs())
@@ -299,7 +392,7 @@ fn finish(
         ],
     )
     .map_err(|refused| match refused {
-        Refused::Transport(_) => {
+        Refused::NotSent(_) | Refused::Transport(_) => {
             Kind::Unreachable.problem(&host, refused.detail("the token exchange"))
         }
         Refused::Busy(_) => Kind::Busy.problem(&host, refused.detail("the token exchange")),
@@ -313,18 +406,16 @@ fn finish(
         host: host.clone(),
         token_endpoint: metadata.token_endpoint.clone(),
         revocation_endpoint: metadata.revocation_endpoint.clone(),
-        end_session_endpoint: metadata.end_session_endpoint.clone(),
+        end_session_endpoint: end_session_address(metadata),
         store,
-        live: Mutex::new(Live {
-            access: granted.access,
+        live: Arc::new(Mutex::new(Live::new(
+            granted.access,
             refresh,
-            expires: Instant::now() + Duration::from_secs(granted.expires_in),
-            refreshed_after_refusal: None,
-            busy_until: None,
-            ended: false,
-        }),
-        refreshing: OneAtATime::default(),
+            SystemTime::now() + Duration::from_secs(granted.expires_in),
+        ))),
+        refreshing: Arc::default(),
     };
+    session.live.lock().unwrap().scope = granted.scope;
     // The app's screens start here. An OpenBot that refuses its own new token there does not
     // let the app in (`serves_the_app`).
     if let Err(problem) = session.serves_the_app() {
@@ -355,18 +446,15 @@ pub fn resume(address: &str, metadata: &Metadata, store: Store) -> Result<Sessio
         host,
         token_endpoint: metadata.token_endpoint.clone(),
         revocation_endpoint: metadata.revocation_endpoint.clone(),
-        end_session_endpoint: metadata.end_session_endpoint.clone(),
+        end_session_endpoint: end_session_address(metadata),
         store,
-        live: Mutex::new(Live {
-            access: String::new(),
+        // Already over, so the first use refreshes.
+        live: Arc::new(Mutex::new(Live::new(
+            String::new(),
             refresh,
-            // Already over, so the first use refreshes.
-            expires: Instant::now(),
-            refreshed_after_refusal: None,
-            busy_until: None,
-            ended: false,
-        }),
-        refreshing: OneAtATime::default(),
+            SystemTime::UNIX_EPOCH,
+        ))),
+        refreshing: Arc::default(),
     };
     session.access()?;
     Ok(session)
@@ -497,102 +585,110 @@ impl Session {
         }
     }
 
-    /// One refresh, with `OneAtATime` held by the caller: the new tokens kept, or the sign-in ended
-    /// when the OpenBot refuses it. The client's own timeout is the most it waits.
+    /// One refresh, with `OneAtATime` held by the caller (`Refresher::refresh`).
     fn refresh(&self, after_refusal: bool) -> Result<String, Problem> {
-        // Not asked again before the OpenBot said to: every request the window makes would
-        // otherwise ask for a refresh while it is over its limit.
-        if let Some(wait) = self.busy_for() {
-            return Err(Kind::Busy.problem(
-                &self.host,
-                format!("the refresh is asked again in {}s", wait.as_secs().max(1)),
-            ));
+        self.refresher().refresh(after_refusal)
+    }
+
+    fn refresher(&self) -> Refresher {
+        Refresher {
+            address: self.address.clone(),
+            host: self.host.clone(),
+            token_endpoint: self.token_endpoint.clone(),
+            store: self.store.clone(),
+            live: Arc::clone(&self.live),
+            refreshing: Arc::clone(&self.refreshing),
         }
-        let old = self.live.lock().unwrap().refresh.clone();
-        let granted = token_request(
-            &self.token_endpoint,
-            &[
-                ("grant_type", "refresh_token"),
-                ("refresh_token", &old),
-                ("client_id", CLIENT_ID),
-            ],
-        );
-        let granted = match granted {
-            Ok(granted) => granted,
-            Err(Refused::Transport(error)) => {
-                return Err(Kind::Unreachable.problem(&self.host, format!("the refresh: {error}")))
-            }
-            // Over its limit: it answered, and said nothing about the sign-in, which is kept.
-            // Asked again after the wait it gave, and said as busy, never as out of reach.
-            Err(Refused::Busy(wait)) => {
-                self.live.lock().unwrap().busy_until = Some(Instant::now() + wait);
-                log::info!(
-                    "[connect] {} is over its limit; the refresh is asked again in {}s",
-                    self.host,
-                    wait.as_secs()
-                );
-                return Err(
-                    Kind::Busy.problem(&self.host, Refused::Busy(wait).detail("the refresh"))
-                );
-            }
-            // Only the OpenBot saying the grant itself is dead (RFC 6749 §5.2) ends the sign-in.
-            Err(Refused::Answer { status, error })
-                if matches!(status, 400 | 401)
-                    && matches!(error.as_str(), "invalid_grant" | "invalid_client") =>
-            {
-                let refused = Refused::Answer { status, error };
-                // Signed out elsewhere, removed, or expired: this sign-in is over.
-                self.live.lock().unwrap().ended = true;
-                if let Err(problem) = self.store.forget(&self.address) {
-                    log::warn!(
-                        "[connect] could not forget the ended sign-in: {}",
-                        problem.detail.unwrap_or(problem.said)
-                    );
-                }
-                log::info!("[connect] the sign-in to {} has ended", self.host);
-                return Err(self.ended(refused.detail("the refresh")));
-            }
-            // Forbidden, a gateway, a redirect, an unreadable body: the OpenBot did
-            // not say the sign-in is dead, so it is kept and the stored token is left as it is.
-            Err(refused) => {
-                log::warn!(
-                    "[connect] the refresh at {} was not granted, and the sign-in is kept: {}",
-                    self.host,
-                    refused.detail("the refresh")
-                );
-                return Err(Kind::Unreachable.problem(&self.host, refused.detail("the refresh")));
-            }
-        };
-        // The new refresh token is kept before the old one is let go: the old one is already
-        // dead at the OpenBot, so losing the new one here would lose the sign-in.
-        let refresh = granted.refresh.unwrap_or(old);
-        if let Err(problem) = self.store.set(&self.address, &refresh) {
-            // Still signed in for as long as the app runs; the next launch asks again.
-            log::warn!(
-                "[connect] could not keep the refreshed sign-in: {}",
-                problem.detail.unwrap_or(problem.said)
-            );
-        }
-        let mut live = self.live.lock().unwrap();
-        live.access = granted.access.clone();
-        live.refresh = refresh;
-        live.expires = Instant::now() + Duration::from_secs(granted.expires_in);
-        live.busy_until = None;
-        if after_refusal {
-            live.refreshed_after_refusal = Some(Instant::now());
-        }
-        Ok(granted.access)
     }
 
     /// How much longer the OpenBot asked not to be asked for a refresh (`Kind::Busy`), when it
     /// still is that long.
     pub fn busy_for(&self) -> Option<Duration> {
-        self.live
-            .lock()
-            .unwrap()
-            .busy_until
-            .map(|until| until.saturating_duration_since(Instant::now()))
-            .filter(|left| !left.is_zero())
+        self.refresher().busy_for()
+    }
+
+    /// The scopes OpenBot said it granted this sign-in, space-separated, when it said.
+    pub fn scope(&self) -> Option<String> {
+        self.live.lock().unwrap().scope.clone()
+    }
+
+    /**
+    OpenBot refused a request this sign-in made with 403 `insufficient_scope`: the token is good,
+    and lacks a scope OpenBot now needs. A refresh keeps the scopes the sign-in was given, so it is
+    ended (`session-ended`) and the person signs in again, asked for the scopes OpenBot lists now.
+    Its tokens are revoked first.
+    */
+    pub fn lacks_scope(&self, what: &str) -> Problem {
+        let _one_at_a_time = self.refreshing.hold(None);
+        let had = self.scope().unwrap_or_else(|| "unsaid".into());
+        self.revoke();
+        self.refresher().end(format!(
+            "{what} answered 403 insufficient_scope; the sign-in has the scopes: {had}"
+        ))
+    }
+
+    /**
+    OpenBot's page was refused (401) on a request the relay signed: whether this sign-in has really
+    ended, decided here. The page holds no token and cannot tell.
+
+    A refresh first, whatever the token in hand. `invalid_grant` to it ends the sign-in as any
+    refresh does. Then the new access token, which OpenBot has just issued, is shown to OpenBot
+    (`GET /api/copilotkit/info`): a 401 to it ends the sign-in too, and the stored refresh token is
+    forgotten. Both are `session-ended`.
+
+    `Ok` is OpenBot taking the new token: the sign-in is good, and the page asks again. No answer,
+    a 5xx, a 429 or anything else that is not OpenBot refusing it is `unreachable` or `busy`, and
+    the sign-in is kept as it was.
+    */
+    pub fn check_refused(&self) -> Result<(), Problem> {
+        let fresh = {
+            let _one_at_a_time = self.refreshing.hold(None);
+            if self.live.lock().unwrap().ended {
+                return Err(self.ended("the sign-in has ended"));
+            }
+            self.refresh(true)?
+        };
+        let answered = http()
+            .map_err(|error| Kind::Unreachable.problem(&self.host, error))?
+            .get(format!("{}/api/copilotkit/info", self.address))
+            .bearer_auth(&fresh)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .send()
+            .map_err(|error| {
+                Kind::Unreachable.problem(
+                    &self.host,
+                    format!("the check of a refused sign-in: {}", transport(error)),
+                )
+            })?;
+        let status = answered.status().as_u16();
+        match status {
+            200..=299 => {
+                log::info!(
+                    "[connect] {} takes a new token: the page's refusal was not the sign-in's end",
+                    self.host
+                );
+                Ok(())
+            }
+            401 => {
+                let detail = "GET /api/copilotkit/info answered 401 to a token it had just issued";
+                Err(self.refresher().end(detail))
+            }
+            // The token is good and lacks a scope OpenBot now needs. A refresh keeps the scopes
+            // the sign-in was given, so only signing in again can get it.
+            403 if insufficient_scope(answered) => {
+                Err(self.lacks_scope("GET /api/copilotkit/info, with a token it had just issued,"))
+            }
+            429 => Err(Kind::Busy.problem(
+                &self.host,
+                "GET /api/copilotkit/info answered 429 to a new token",
+            )),
+            // A gateway, a portal, a proxy's page, or OpenBot itself failing: it did not say the
+            // sign-in is over.
+            status => Err(Kind::Unreachable.problem(
+                &self.host,
+                format!("GET /api/copilotkit/info answered {status} to a new token"),
+            )),
+        }
     }
 
     /// The access token in hand, when it can be used as it is.
@@ -601,7 +697,7 @@ impl Session {
         if live.ended {
             return Err(self.ended("the sign-in has ended"));
         }
-        let fresh = live.expires > Instant::now() + REFRESH_BEFORE_END;
+        let fresh = live.expires > live.now() + REFRESH_BEFORE_END;
         Ok(match refused {
             None => fresh.then(|| live.access.clone()),
             // Another request has replaced the refused one since.
@@ -656,7 +752,12 @@ impl Session {
     pub fn sign_out(&self, open: impl FnOnce(&str) -> Result<(), String>) -> Result<(), Problem> {
         let _one_at_a_time = self.refreshing.hold(None);
         self.revoke();
-        self.live.lock().unwrap().ended = true;
+        {
+            // Nothing of it is sent again, a lost refresh's claim included.
+            let mut live = self.live.lock().unwrap();
+            live.ended = true;
+            live.unanswered_since = None;
+        }
         log::info!("[connect] signed out of {}", self.host);
         let forgotten = self.store.forget(&self.address);
         end_browser_session(self.end_session_endpoint.as_deref(), &self.host, open);
@@ -699,6 +800,203 @@ impl Session {
     }
 }
 
+impl Refresher {
+    fn ended(&self, detail: impl Into<String>) -> Problem {
+        Kind::SessionEnded.problem(&self.host, detail)
+    }
+
+    /// The sign-in is over, because the OpenBot said so: no token of it is sent again, and the
+    /// stored refresh token is forgotten, so the next launch asks the person to sign in.
+    fn end(&self, detail: impl Into<String>) -> Problem {
+        {
+            let mut live = self.live.lock().unwrap();
+            live.ended = true;
+            live.unanswered_since = None;
+        }
+        if let Err(problem) = self.store.forget(&self.address) {
+            log::warn!(
+                "[connect] could not forget the ended sign-in: {}",
+                problem.detail.unwrap_or(problem.said)
+            );
+        }
+        log::info!("[connect] the sign-in to {} has ended", self.host);
+        self.ended(detail)
+    }
+
+    fn busy_for(&self) -> Option<Duration> {
+        self.live
+            .lock()
+            .unwrap()
+            .busy_until
+            .map(|until| until.saturating_duration_since(Instant::now()))
+            .filter(|left| !left.is_zero())
+    }
+
+    /// One refresh, with `OneAtATime` held by the caller: the new tokens kept, or the sign-in ended
+    /// when the OpenBot refuses it. The client's own timeout is the most it waits. One that may
+    /// have reached the OpenBot and got no answer is sent again by itself (`claim`).
+    fn refresh(&self, after_refusal: bool) -> Result<String, Problem> {
+        // Not asked again before the OpenBot said to: every request the window makes would
+        // otherwise ask for a refresh while it is over its limit.
+        if let Some(wait) = self.busy_for() {
+            return Err(Kind::Busy.problem(
+                &self.host,
+                format!("the refresh is asked again in {}s", wait.as_secs().max(1)),
+            ));
+        }
+        let old = self.live.lock().unwrap().refresh.clone();
+        let sent = Instant::now();
+        let granted = token_request(
+            &self.token_endpoint,
+            &[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", &old),
+                ("client_id", CLIENT_ID),
+            ],
+        );
+        let granted = match granted {
+            Ok(granted) => granted,
+            // Nothing reached the OpenBot: the token in hand is as good as it was.
+            Err(Refused::NotSent(error)) => {
+                return Err(Kind::Unreachable.problem(&self.host, format!("the refresh: {error}")))
+            }
+            // Over its limit: it answered, and said nothing about the sign-in, which is kept.
+            // Asked again after the wait it gave, and said as busy, never as out of reach.
+            Err(Refused::Busy(wait)) => {
+                self.live.lock().unwrap().busy_until = Some(Instant::now() + wait);
+                log::info!(
+                    "[connect] {} is over its limit; the refresh is asked again in {}s",
+                    self.host,
+                    wait.as_secs()
+                );
+                return Err(
+                    Kind::Busy.problem(&self.host, Refused::Busy(wait).detail("the refresh"))
+                );
+            }
+            // Only the OpenBot saying the grant itself is dead (RFC 6749 §5.2) ends the sign-in.
+            // Signed out elsewhere, removed, or expired: this sign-in is over.
+            Err(Refused::Answer { status, error })
+                if matches!(status, 400 | 401)
+                    && matches!(error.as_str(), "invalid_grant" | "invalid_client") =>
+            {
+                return Err(self.end(Refused::Answer { status, error }.detail("the refresh")));
+            }
+            // No answer, a gateway, a redirect, an unreadable body: the OpenBot did not say the
+            // sign-in is dead, so it is kept and the stored token is left as it is. It may have
+            // rotated the token as the request arrived, so the answer is claimed while it can be.
+            Err(refused) => {
+                log::warn!(
+                    "[connect] the refresh at {} was not granted, and the sign-in is kept: {}",
+                    self.host,
+                    refused.detail("the refresh")
+                );
+                self.unanswered(sent);
+                return Err(Kind::Unreachable.problem(&self.host, refused.detail("the refresh")));
+            }
+        };
+        // The new refresh token is kept before the old one is let go: the old one is already
+        // dead at the OpenBot, so losing the new one here would lose the sign-in.
+        let refresh = granted.refresh.unwrap_or(old);
+        if let Err(problem) = self.store.set(&self.address, &refresh) {
+            // Still signed in for as long as the app runs; the next launch asks again.
+            log::warn!(
+                "[connect] could not keep the refreshed sign-in: {}",
+                problem.detail.unwrap_or(problem.said)
+            );
+        }
+        let mut live = self.live.lock().unwrap();
+        live.access = granted.access.clone();
+        live.refresh = refresh;
+        live.expires = live.now() + Duration::from_secs(granted.expires_in);
+        live.busy_until = None;
+        live.unanswered_since = None;
+        if granted.scope.is_some() {
+            live.scope = granted.scope;
+        }
+        if after_refusal {
+            live.refreshed_after_refusal = Some(Instant::now());
+        }
+        Ok(granted.access)
+    }
+
+    /// A refresh sent at `sent` may have reached the OpenBot, and no answer came back. From the
+    /// first such send, the same token is sent again by itself until it is answered or
+    /// `REPLAY_FOR` is over (`claim`), on one thread at a time.
+    fn unanswered(&self, sent: Instant) {
+        let mut live = self.live.lock().unwrap();
+        let open = live
+            .unanswered_since
+            .is_some_and(|since| since.elapsed() < REPLAY_FOR);
+        if !open {
+            live.unanswered_since = Some(sent);
+        }
+        if live.claiming || live.ended {
+            return;
+        }
+        live.claiming = true;
+        drop(live);
+        let claimer = self.clone();
+        let started = std::thread::Builder::new()
+            .name("connected-claim".into())
+            .spawn(move || claimer.claim());
+        if let Err(error) = started {
+            self.live.lock().unwrap().claiming = false;
+            log::warn!(
+                "[connect] could not start claiming the lost refresh at {}: {error}",
+                self.host
+            );
+        }
+    }
+
+    /**
+    The refresh sent again, backing off, until the OpenBot answers it or `REPLAY_FOR` after it was
+    first sent is over. Each try holds `OneAtATime`, as any refresh does, so it and a request's own
+    refresh are never both out, and a refresh that was answered meanwhile ends it.
+
+    Over, and still no answer: the token in hand is kept as it is, and the next use sends it. If no
+    try ever reached the OpenBot, that works. If one did, the OpenBot ends the sign-in then, as it
+    would have anyway: the token it gave was never received.
+    */
+    fn claim(self) {
+        let mut wait = REPLAY_FIRST;
+        loop {
+            std::thread::sleep(wait);
+            wait = (wait * 2).min(REPLAY_LONGEST);
+            let _one_at_a_time = self.refreshing.hold(None);
+            {
+                let mut live = self.live.lock().unwrap();
+                let open = live
+                    .unanswered_since
+                    .filter(|since| since.elapsed() < REPLAY_FOR);
+                if live.ended || open.is_none() {
+                    if live.unanswered_since.take().is_some() {
+                        log::warn!(
+                            "[connect] the lost refresh at {} could not be claimed in time; the \
+                             sign-in is kept, and the next use tries it again",
+                            self.host
+                        );
+                    }
+                    live.claiming = false;
+                    return;
+                }
+            }
+            match self.refresh(false) {
+                Ok(_) => {
+                    log::info!("[connect] claimed the lost refresh at {}", self.host);
+                    self.live.lock().unwrap().claiming = false;
+                    return;
+                }
+                Err(problem) if kind_of(&problem) == Some(Kind::SessionEnded) => {
+                    self.live.lock().unwrap().claiming = false;
+                    return;
+                }
+                // Still no answer, or over its limit: sent again after the next wait.
+                Err(_) => {}
+            }
+        }
+    }
+}
+
 /// Revoke a saved sign-in with no session around it: the stored refresh token, when the OpenBot
 /// can be asked, and then forgotten either way. Then the browser's own session there is ended
 /// through `open`, as `Session::sign_out` does.
@@ -722,7 +1020,7 @@ pub fn sign_out_saved(
     }
     let forgotten = store.forget(address);
     end_browser_session(
-        metadata.and_then(|metadata| metadata.end_session_endpoint.as_deref()),
+        metadata.and_then(end_session_address).as_deref(),
         &host_of(address),
         open,
     );
@@ -739,6 +1037,58 @@ next sign-in on this computer would then come back as this person without asking
 in. An OpenBot that publishes no such address is left as it was. A browser that does not open is
 logged, and the sign-out has still happened.
 */
+/// The page a browser comes back to once its session at the OpenBot has ended: served by the
+/// OpenBot's backend itself, on the origin people's browsers sign in at.
+pub const SIGNED_OUT_PATH: &str = "/api/auth/signed-out";
+
+/**
+Where sign-out sends the person's browser: the `end_session_endpoint`, naming this app
+(`client_id`) and where to come back to (`post_logout_redirect_uri`, `SIGNED_OUT_PATH` on the
+authorization endpoint's origin, where the browser signed in). No `id_token_hint`: the app keeps
+no ID token. None when the OpenBot publishes no such address.
+*/
+pub fn end_session_address(metadata: &Metadata) -> Option<String> {
+    let mut address = reqwest::Url::parse(metadata.end_session_endpoint.as_deref()?).ok()?;
+    let back = reqwest::Url::parse(&metadata.authorization_endpoint)
+        .ok()
+        .map(|signed_in_at| {
+            format!(
+                "{}{SIGNED_OUT_PATH}",
+                signed_in_at.origin().ascii_serialization()
+            )
+        });
+    {
+        let mut query = address.query_pairs_mut();
+        query.append_pair("client_id", CLIENT_ID);
+        if let Some(back) = &back {
+            query.append_pair("post_logout_redirect_uri", back);
+        }
+    }
+    Some(address.into())
+}
+
+/**
+`open`, on a thread of its own: the call answers at once, whatever the browser does. Sign-out opens
+the browser with this, so it never waits on the page there (one that hangs, as a hosted sign-out
+can with no session to end) or on the system's opener.
+*/
+pub fn without_waiting(
+    open: impl FnOnce(&str) -> Result<(), String> + Send + 'static,
+) -> impl FnOnce(&str) -> Result<(), String> {
+    move |address: &str| {
+        let address = address.to_owned();
+        std::thread::Builder::new()
+            .name("end-browser-session".into())
+            .spawn(move || {
+                if let Err(error) = open(&address) {
+                    log::warn!("[connect] could not open the browser to end its session: {error}");
+                }
+            })
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+}
+
 fn end_browser_session(
     endpoint: Option<&str>,
     host: &str,
@@ -789,6 +1139,48 @@ fn revoke_token(endpoint: &str, token: &str, hint: &str) -> Result<(), String> {
     })
 }
 
+/**
+Whether an answer says the token it was sent lacks a scope (RFC 6750 §3.1 `insufficient_scope`):
+in the `WWW-Authenticate` header, or as the `error` of a JSON body. The body is read only to look
+for that code, and none of it is kept.
+*/
+pub fn insufficient_scope(answered: reqwest::blocking::Response) -> bool {
+    let headers = answered.headers().clone();
+    let body = answered.bytes().unwrap_or_default();
+    says_insufficient_scope(&headers, &body)
+}
+
+/// `insufficient_scope`, read from an answer's headers and its body, held whole.
+pub fn says_insufficient_scope(headers: &reqwest::header::HeaderMap, body: &[u8]) -> bool {
+    challenges(headers).any(|error| error == "insufficient_scope")
+        || serde_json::from_slice::<serde_json::Value>(body)
+            .ok()
+            .and_then(|body| body.get("error")?.as_str().map(str::to_owned))
+            .is_some_and(|error| error == "insufficient_scope")
+}
+
+/// The `error` of each Bearer challenge in an answer's `WWW-Authenticate` headers.
+pub fn challenges(headers: &reqwest::header::HeaderMap) -> impl Iterator<Item = String> + '_ {
+    headers
+        .get_all(reqwest::header::WWW_AUTHENTICATE)
+        .iter()
+        .filter_map(|value| challenge_error(value.to_str().ok()?).map(str::to_owned))
+}
+
+/// The `error` a Bearer challenge names (`Bearer error="invalid_token", ...`), when it names one.
+pub fn challenge_error(challenge: &str) -> Option<&str> {
+    let (scheme, params) = challenge.trim().split_once(char::is_whitespace)?;
+    if !scheme.eq_ignore_ascii_case("bearer") {
+        return None;
+    }
+    params.split(',').find_map(|param| {
+        let (name, value) = param.trim().split_once('=')?;
+        name.trim()
+            .eq_ignore_ascii_case("error")
+            .then(|| value.trim().trim_matches('"'))
+    })
+}
+
 /// An OAuth error code as it may be shown and compared: letters, digits and underscore only, at
 /// most 64. Anything else came from a server that may be echoing what it was sent.
 fn plain_code(code: &str) -> bool {
@@ -799,12 +1191,20 @@ fn plain_code(code: &str) -> bool {
 /// client's own timeout.
 fn token_request(endpoint: &str, form: &[(&str, &str)]) -> Result<Granted, Refused> {
     let answered = http()
-        .map_err(Refused::Transport)?
+        .map_err(Refused::NotSent)?
         .post(endpoint)
         .header(reqwest::header::ACCEPT, "application/json")
         .form(form)
         .send()
-        .map_err(|error| Refused::Transport(transport(error)))?;
+        .map_err(|error| {
+            // A connection that was never made (refused, a name that did not resolve, a secure
+            // connection that failed) sent nothing. Anything after it may have reached OpenBot.
+            if error.is_connect() || error.is_builder() {
+                Refused::NotSent(transport(error))
+            } else {
+                Refused::Transport(transport(error))
+            }
+        })?;
     let status = answered.status();
     if crate::rate_limited::is(status.as_u16()) {
         return Err(Refused::Busy(crate::rate_limited::wait(answered.headers())));
@@ -837,6 +1237,7 @@ fn token_request(endpoint: &str, form: &[(&str, &str)]) -> Result<Granted, Refus
     Ok(Granted {
         access,
         refresh: text("refresh_token"),
+        scope: text("scope"),
         expires_in: body
             .get("expires_in")
             .and_then(serde_json::Value::as_u64)
@@ -848,7 +1249,7 @@ fn token_request(endpoint: &str, form: &[(&str, &str)]) -> Result<Granted, Refus
 /// Wait for the browser to come back to the listener with this sign-in's code. The code comes
 /// with the browser's request, still unanswered: the tab's page is chosen once the app knows how
 /// the sign-in ended.
-fn wait_for_code(
+pub(crate) fn wait_for_code(
     listener: &TcpListener,
     state: &str,
     attempt: &Attempt,
@@ -870,6 +1271,11 @@ fn wait_for_code(
                 Callback::Code(code) => return Ok((code, stream)),
                 Callback::Refused(error) if error == "access_denied" => {
                     return Err(Kind::SignInCancelled.problem(host, "consent was not given"))
+                }
+                // Over its limit for now (RFC 6749 §4.1.2.1): the person tries again in a moment.
+                Callback::Refused(error) if error == "temporarily_unavailable" => {
+                    return Err(Kind::Busy
+                        .problem(host, "the sign-in came back with temporarily_unavailable"))
                 }
                 Callback::Refused(error) => {
                     return Err(Kind::SignInFailed
@@ -946,11 +1352,13 @@ pub fn end_page_for(ending: Ending) -> String {
 
 /**
 The styles of the tab's page, inline: it is served by this app from 127.0.0.1 and loads nothing.
-OpenBot's own tokens (written here from `tokens/src/scheme.ts` by `bun run tokens:generate`):
-the frame's lavender ground with a card on it, its type, its 10px radius, and the orb, OpenBot's
-mark, as the setup window draws it. Light and dark follow the system, as the setup window does.
-Figtree when the computer has it, the system's own face otherwise: a font is a file, and this page
-fetches none.
+OpenBot's own tokens (written here from `tokens/src/scheme.ts` by `bun run tokens:generate`), in
+the sign-in pages' look: the page's background with a soft, still orb glow behind a card with 20px
+corners and a lavender shadow, the orb at 76px with its glow at the card's top, OpenBot's name at
+the top left, and the card rising in (still when less motion is asked for). The glow stands in for
+Home's animated orb field, which needs a script this page does not run. Light and dark follow the
+system. Figtree when the computer has it, the system's own face otherwise: a font is a file, and
+this page fetches none.
 */
 const END_PAGE_STYLE: &str = r#"
 :root {
@@ -959,11 +1367,12 @@ const END_PAGE_STYLE: &str = r#"
   --foreground: oklch(0.108 0.042 264.7);
   --card: oklch(1 0 0);
   --muted-foreground: oklch(0.506 0.045 257.4);
-  --border: oklch(0.108 0.042 264.7 / 20%);
+  --border: oklch(0.108 0.042 264.7 / 10%);
   --sidebar: oklch(0.948 0.01 251.8);
   /* end of tokens/src/scheme.ts */
-  --radius: 0.625rem;
-  --shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  --shadow: 0 1px 2px oklch(0.108 0.042 264.7 / 4%), 0 24px 64px -16px oklch(0.45 0.12 276 / 22%);
+  --glow: oklch(0.82 0.08 285 / 55%);
+  --glow-2: oklch(0.86 0.07 340 / 35%);
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -973,22 +1382,28 @@ const END_PAGE_STYLE: &str = r#"
     --foreground: oklch(0.956 0.004 252);
     --card: oklch(0.212 0.017 252);
     --muted-foreground: oklch(0.69 0.016 252);
-    --border: oklch(0.956 0.004 252 / 16%);
+    --border: oklch(0.956 0.004 252 / 12%);
     --sidebar: oklch(0.156 0.017 252);
     /* end of tokens/src/scheme.ts */
-    --shadow: 0 1px 3px 0 rgb(0 0 0 / 0.4), 0 1px 2px -1px rgb(0 0 0 / 0.4);
+    --shadow: 0 1px 2px oklch(0 0 0 / 30%), 0 24px 64px -16px oklch(0 0 0 / 60%);
+    --glow: oklch(0.45 0.12 280 / 28%);
+    --glow-2: oklch(0.45 0.13 340 / 16%);
     color-scheme: dark;
   }
 }
 * { box-sizing: border-box; }
-html, body { height: 100%; }
+html, body { min-height: 100%; }
 body {
   margin: 0;
+  min-height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px 16px;
-  background: var(--sidebar);
+  padding: 72px 16px 48px;
+  background:
+    radial-gradient(ellipse 34rem 26rem at 50% 50%, var(--glow), transparent 70%),
+    radial-gradient(ellipse 22rem 16rem at 58% 62%, var(--glow-2), transparent 70%),
+    var(--background);
   color: var(--foreground);
   font-family: "Figtree Variable", "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 15px;
@@ -996,24 +1411,39 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
+.brand {
+  position: fixed;
+  top: 20px;
+  left: 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.brand .orb { width: 24px; height: 24px; margin: 0; }
 main {
+  position: relative;
   width: 100%;
-  max-width: 26rem;
+  max-width: 26.25rem;
   padding: 36px 32px 32px;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: calc(var(--radius) * 1.4);
+  border-radius: 20px;
   box-shadow: var(--shadow);
   text-align: center;
+  animation: rise 700ms cubic-bezier(0.23, 1, 0.32, 1) both;
 }
+@media (max-width: 30rem) { main { padding: 28px 20px 24px; } }
 .orb {
   --c1: oklch(68% 0.21 350);
   --c2: oklch(70% 0.18 210);
   --c3: oklch(66% 0.2 285);
   --c4: oklch(72% 0.19 325);
-  width: 56px;
-  height: 56px;
-  margin: 0 auto 20px;
+  width: 76px;
+  height: 76px;
+  margin: 0 auto 24px;
   border-radius: 50%;
   position: relative;
   isolation: isolate;
@@ -1026,6 +1456,7 @@ main {
     radial-gradient(circle at 62% 38%, var(--c4), transparent 62%);
   filter: saturate(0.9);
 }
+main .orb { box-shadow: 0 0 28px 4px oklch(70% 0.18 300 / 35%); overflow: visible; }
 .orb::before {
   content: "";
   position: absolute;
@@ -1046,16 +1477,21 @@ main {
     inset 0 2px 4px hsl(0 0% 100% / 0.22);
 }
 h1 {
-  margin: 0 0 8px;
-  font-size: 1.40625rem;
-  line-height: 1.25;
-  font-weight: 600;
-  letter-spacing: -0.015em;
+  margin: 0;
+  font-size: 1.75rem;
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
 }
 p {
-  margin: 0;
+  max-width: 30ch;
+  margin: 10px auto 0;
   color: var(--muted-foreground);
+  text-wrap: pretty;
 }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { main { animation: none; } }
 "#;
 
 /// The tab's page: OpenBot's orb on a card, a heading, and a sentence. No script, and
@@ -1065,14 +1501,15 @@ pub fn end_page(heading: &str, sentence: &str) -> String {
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
          <meta name=\"color-scheme\" content=\"light dark\"><title>OpenBot</title>\
-         <style>{END_PAGE_STYLE}</style></head><body><main>\
+         <style>{END_PAGE_STYLE}</style></head><body>\
+         <div class=\"brand\"><div class=\"orb\" aria-hidden=\"true\"></div>OpenBot</div><main>\
          <div class=\"orb\" aria-hidden=\"true\"></div>\
          <h1>{heading}</h1><p>{sentence}</p></main></body></html>"
     )
 }
 
 /// Answer the browser tab with its page, which loads nothing (`END_PAGE_POLICY`).
-fn page(stream: &mut TcpStream, status: &str, ending: Ending) {
+pub(crate) fn page(stream: &mut TcpStream, status: &str, ending: Ending) {
     let body = end_page_for(ending);
     // A tab closed meanwhile does not hold the app up.
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
@@ -1091,7 +1528,7 @@ fn page(stream: &mut TcpStream, status: &str, ending: Ending) {
 #[cfg(test)]
 mod tests {
     use super::super::credentials::in_memory;
-    use super::super::fake_openbot::{no_browser, Browser, FakeOpenBot, Shape};
+    use super::super::fake_openbot::{listed_scopes, no_browser, Browser, FakeOpenBot, Shape};
     use super::super::kind_of;
     use super::*;
     use std::sync::Arc;
@@ -1128,9 +1565,13 @@ mod tests {
         assert_eq!(redirect.host_str(), Some("127.0.0.1"));
         assert_eq!(redirect.path(), "/callback");
         assert!(redirect.port().is_some());
-        let scopes: Vec<&str> = asked["scope"].split(' ').collect();
-        assert_eq!(scopes, metadata.scopes);
-        assert!(scopes.contains(&"offline_access"));
+        // One scope for the whole API, and a refresh token, however many scopes the OpenBot lists
+        // (more than ninety): the address the browser is sent to stays well inside what browsers
+        // and the edges in front of an OpenBot take.
+        assert!(listed_scopes(&Shape::Current).len() > 90);
+        assert_eq!(asked["scope"], "openbot offline_access");
+        let opened = browser.opened();
+        assert!(opened.len() < 1024, "{} characters: {opened}", opened.len());
         // What the tab said, on a page that may load nothing but its own styles.
         let tab = browser.tab();
         assert!(tab.contains(SIGNED_IN_PAGE), "{tab}");
@@ -1158,6 +1599,33 @@ mod tests {
         assert_eq!(exchange["client_id"], "openbot-desktop-oauth");
         assert_eq!(exchange["redirect_uri"], asked["redirect_uri"]);
         assert!(!exchange.contains_key("client_secret"));
+    }
+
+    /// An OpenBot from before `openbot` stood for every scope lists no `openbot`, and is asked for
+    /// every scope it lists, as the app always asked: its screens use the whole API.
+    #[test]
+    fn an_openbot_that_lists_no_openbot_scope_is_asked_for_every_scope_it_lists() {
+        let openbot = FakeOpenBot::start(Shape::BeforeOpenbotScope);
+        let (address, metadata) = check(&openbot);
+        let browser = Browser::approves();
+        let session = sign_in(
+            &address,
+            &metadata,
+            in_memory(),
+            &Attempt::default(),
+            Duration::from_secs(20),
+            browser.opener(),
+        )
+        .unwrap();
+
+        let asked = browser.asked();
+        let scopes: Vec<&str> = asked["scope"].split(' ').collect();
+        let listed = listed_scopes(&Shape::BeforeOpenbotScope);
+        assert_eq!(scopes, listed);
+        assert!(scopes.len() > 90);
+        assert!(scopes.contains(&"offline_access"));
+        assert!(!scopes.contains(&"openbot"));
+        assert!(openbot.honours(&session.access().unwrap()));
     }
 
     /// A request to the listener with another `state` is not this sign-in's answer: it is refused,
@@ -1449,19 +1917,30 @@ mod tests {
         let resumed = resume(&address, &metadata, store.clone()).unwrap();
         assert!(openbot.honours(&resumed.access().unwrap()));
 
-        // The old refresh token, used again, is refused as the real OpenBot refuses it.
-        let replayed = token_request(
-            &metadata.token_endpoint,
-            &[
-                ("grant_type", "refresh_token"),
-                ("refresh_token", &first_refresh),
-                ("client_id", CLIENT_ID),
-            ],
-        );
+        // The old refresh token, used again within the OpenBot's window, gets the same answer
+        // back; once the window is over it is refused, and ends the whole sign-in, as the real
+        // OpenBot refuses it.
+        let replay = || {
+            token_request(
+                &metadata.token_endpoint,
+                &[
+                    ("grant_type", "refresh_token"),
+                    ("refresh_token", &first_refresh),
+                    ("client_id", CLIENT_ID),
+                ],
+            )
+        };
+        let again = replay().ok().expect("answered again within the window");
+        assert_eq!(again.refresh.as_deref(), Some(second_refresh.as_str()));
+        assert_eq!(again.access, second_access);
+        openbot.reuse_window(Duration::ZERO);
         assert!(matches!(
-            replayed,
+            replay(),
             Err(Refused::Answer { status: 400, ref error }) if error == "invalid_grant"
         ));
+        assert_eq!(openbot.families_ended(), 1);
+        let latest = store.get(&address).unwrap().unwrap();
+        assert!(!openbot.refresh_works(&latest), "the family lives on");
     }
 
     /// Two requests find the same token refused at the same moment. One refresh is made: a second
@@ -1507,7 +1986,7 @@ mod tests {
         let address = openbot.address();
         let signed_in_with = store.get(&address).unwrap();
         // The token in hand is about to end, so the next use refreshes.
-        session.live.lock().unwrap().expires = Instant::now();
+        session.live.lock().unwrap().expires = SystemTime::now();
         openbot.slow_token_endpoint(Duration::from_secs(2));
         let asked_before = openbot.token_requests().len();
 
@@ -1534,7 +2013,7 @@ mod tests {
         // Once the OpenBot has answered, the next refresh uses the refresh token it gave.
         std::thread::sleep(Duration::from_millis(2500));
         openbot.slow_token_endpoint(Duration::ZERO);
-        session.live.lock().unwrap().expires = Instant::now();
+        session.live.lock().unwrap().expires = SystemTime::now();
         let access = session.access().expect("still signed in");
         assert!(openbot.honours(&access));
         let sent: Vec<String> = openbot.token_requests()[asked_before..]
@@ -1558,7 +2037,7 @@ mod tests {
     fn a_use_during_a_refresh_left_running_waits_for_it_and_sends_nothing() {
         let openbot = FakeOpenBot::start(Shape::Current);
         let session = Arc::new(openbot.sign_in(in_memory()));
-        session.live.lock().unwrap().expires = Instant::now();
+        session.live.lock().unwrap().expires = SystemTime::now();
         openbot.slow_token_endpoint(Duration::from_secs(1));
         let asked_before = openbot.token_requests().len();
         let started = Instant::now();
@@ -1625,7 +2104,8 @@ mod tests {
         assert_eq!(
             problem.said,
             format!(
-                "Your sign-in to {} has ended. Sign in again to keep going.",
+                "The OpenBot at {} ended your sign-in. You may have signed out somewhere else, \
+                 or an admin changed your access. Sign in again to keep going.",
                 session.host()
             )
         );
@@ -1656,7 +2136,7 @@ mod tests {
             let address = openbot.address();
             let kept = store.get(&address).unwrap();
             assert!(kept.is_some());
-            session.live.lock().unwrap().expires = Instant::now();
+            session.live.lock().unwrap().expires = SystemTime::now();
             openbot.token_endpoint_answers(Some((status, error)));
             let problem = session
                 .access()
@@ -1694,7 +2174,7 @@ mod tests {
             let session = openbot.sign_in(store.clone());
             let address = openbot.address();
             let kept = store.get(&address).unwrap();
-            session.live.lock().unwrap().expires = Instant::now();
+            session.live.lock().unwrap().expires = SystemTime::now();
             openbot.token_endpoint_answers(Some((status, Some("invalid_grant"))));
             let problem = session.access().expect_err("not granted");
             let expected = if status == 429 {
@@ -1739,7 +2219,7 @@ mod tests {
             let openbot = FakeOpenBot::start(Shape::Current);
             let store = in_memory();
             let session = openbot.sign_in(store.clone());
-            session.live.lock().unwrap().expires = Instant::now();
+            session.live.lock().unwrap().expires = SystemTime::now();
             openbot.token_endpoint_answers(Some((status, Some(error))));
             let problem = session.access().expect_err("not granted");
             let detail = problem.detail.clone().unwrap_or_default();
@@ -1762,7 +2242,7 @@ mod tests {
             let openbot = FakeOpenBot::start(Shape::Current);
             let store = in_memory();
             let session = openbot.sign_in(store.clone());
-            session.live.lock().unwrap().expires = Instant::now();
+            session.live.lock().unwrap().expires = SystemTime::now();
             openbot.token_endpoint_answers(Some((status, Some(error))));
             let problem = session.access().expect_err("ended");
             assert_eq!(
@@ -1772,6 +2252,207 @@ mod tests {
             );
             assert_eq!(store.get(&openbot.address()).unwrap(), None);
         }
+    }
+
+    /**
+    OpenBot's page was refused as not signed in, and asks whether the sign-in has ended
+    (`check_refused`, the page's `sign_in_refused`). Only OpenBot refusing it ends it: a refresh
+    answered `invalid_grant`, or a 401 to the access token OpenBot has just issued. Then the stored
+    sign-in is forgotten and the sentence says why. No answer, a 5xx, a 429, a Wi-Fi network's page
+    or a proxy's, to the refresh or to the check, keeps it as it was; and OpenBot taking the new
+    token is `Ok`, a sign-in that is good.
+    */
+    #[test]
+    fn a_page_refused_as_signed_out_ends_the_sign_in_only_when_openbot_refuses_it() {
+        let openbot = FakeOpenBot::start(Shape::Current);
+        let store = in_memory();
+        let session = openbot.sign_in(store.clone());
+        let address = openbot.address();
+        let kept = |why: &str| {
+            assert!(!session.live.lock().unwrap().ended, "{why} ended it");
+            let stored = store.get(&address).unwrap().expect("forgotten");
+            assert!(openbot.refresh_works(&stored), "{why}");
+        };
+
+        // OpenBot takes a new token: the page's refusal was not the sign-in's.
+        let before = store.get(&address).unwrap();
+        session.check_refused().expect("OpenBot takes a new token");
+        assert_ne!(store.get(&address).unwrap(), before, "it refreshed first");
+        kept("a token OpenBot takes");
+
+        // The refresh not answered by OpenBot itself.
+        for status in [500, 502, 503, 429, 200, 302] {
+            openbot.token_endpoint_answers(Some((status, None)));
+            let problem = session.check_refused().expect_err("not answered");
+            let kind = kind_of(&problem);
+            eprintln!("the refresh answered {status}: {kind:?}");
+            assert!(
+                matches!(kind, Some(Kind::Unreachable | Kind::Busy)),
+                "{status}: {kind:?}"
+            );
+            openbot.token_endpoint_answers(None);
+            session.live.lock().unwrap().busy_until = None;
+            kept(&format!("the refresh answered {status}"));
+        }
+        // OpenBot not there at all.
+        openbot.go_offline();
+        let problem = session.check_refused().expect_err("offline");
+        assert_eq!(kind_of(&problem), Some(Kind::Unreachable));
+        openbot.come_back_online();
+        kept("offline");
+        // The check of the new token not answered by OpenBot itself.
+        for status in [500, 502, 503, 429] {
+            openbot.info_answers(Some(status));
+            let problem = session.check_refused().expect_err("not answered");
+            assert!(
+                matches!(kind_of(&problem), Some(Kind::Unreachable | Kind::Busy)),
+                "{status}"
+            );
+            kept(&format!("the check answered {status}"));
+        }
+
+        // A 401 to the token OpenBot has just issued: ended, forgotten, and said why.
+        openbot.info_answers(Some(401));
+        let problem = session.check_refused().expect_err("ended");
+        assert_eq!(kind_of(&problem), Some(Kind::SessionEnded));
+        assert_eq!(problem.said, Kind::SessionEnded.said(session.host()));
+        assert_eq!(store.get(&address).unwrap(), None);
+        assert_eq!(
+            kind_of(&session.access().expect_err("still ended")),
+            Some(Kind::SessionEnded)
+        );
+
+        // And `invalid_grant` to the refresh.
+        let openbot = FakeOpenBot::start(Shape::Current);
+        let store = in_memory();
+        let session = openbot.sign_in(store.clone());
+        openbot.end_sessions();
+        let problem = session.check_refused().expect_err("ended");
+        assert_eq!(kind_of(&problem), Some(Kind::SessionEnded));
+        assert_eq!(store.get(&openbot.address()).unwrap(), None);
+    }
+
+    /**
+    OpenBot takes the new token, and answers it 403 `insufficient_scope`: the sign-in can't do what
+    OpenBot now needs, and a refresh keeps the scopes it had. The check ends it, as a 401 does, so
+    the person signs in again and is asked for the scopes OpenBot lists now. Said in RFC 6750's
+    header or only in the JSON body, the same. Any other 403 keeps it.
+    */
+    #[test]
+    fn a_fresh_token_refused_for_its_scope_ends_the_sign_in_so_the_person_signs_in_again() {
+        use super::super::fake_openbot::ScopeRefusal;
+        for how in [ScopeRefusal::Header, ScopeRefusal::Body] {
+            let openbot = FakeOpenBot::start(Shape::Current);
+            let store = in_memory();
+            let session = openbot.sign_in(store.clone());
+            let address = openbot.address();
+
+            // A 403 that says nothing about the scope is not the sign-in's end.
+            openbot.info_answers(Some(403));
+            let problem = session.check_refused().expect_err("refused");
+            assert_ne!(kind_of(&problem), Some(Kind::SessionEnded), "{how:?}");
+            assert!(store.get(&address).unwrap().is_some(), "{how:?}");
+            openbot.info_answers(None);
+
+            openbot.info_wants_more_scope(Some(how));
+            let problem = session.check_refused().expect_err("ended");
+            eprintln!("{how:?}: {:?} {:?}", problem.kind, problem.detail);
+            assert_eq!(kind_of(&problem), Some(Kind::SessionEnded), "{how:?}");
+            assert_eq!(problem.said, Kind::SessionEnded.said(session.host()));
+            assert!(
+                problem
+                    .detail
+                    .as_deref()
+                    .unwrap_or("")
+                    .contains("insufficient_scope"),
+                "{how:?}: {:?}",
+                problem.detail
+            );
+            assert_eq!(store.get(&address).unwrap(), None, "{how:?}");
+            assert_eq!(
+                kind_of(&session.access().expect_err("still ended")),
+                Some(Kind::SessionEnded)
+            );
+        }
+    }
+
+    /**
+    The Mac sleeps with the app open, for longer than the access token's hour. The monotonic clock
+    stopped meanwhile, the wall clock did not, and OpenBot's did not: the token has ended there.
+    The first use after waking refreshes first, and never sends the dead token.
+
+    Before: the expiry was an `Instant`, the token looked fresh after the wake, and was sent until
+    OpenBot refused it.
+    */
+    #[test]
+    fn after_the_computer_sleeps_past_the_tokens_hour_the_first_use_refreshes() {
+        let openbot = FakeOpenBot::start(Shape::Current);
+        let store = in_memory();
+        let session = openbot.sign_in(store.clone());
+        let before = session.access().unwrap();
+        let asked = openbot.token_requests().len();
+
+        // Asleep for two hours: OpenBot's hour is over, and the wall clock moved on with it.
+        openbot.expire_access_tokens();
+        session.live.lock().unwrap().slept = Duration::from_secs(2 * 3600);
+
+        let after = session.access().expect("refreshed after the wake");
+        assert_ne!(after, before, "the token from before the sleep was used");
+        assert!(openbot.honours(&after));
+        assert_eq!(openbot.token_requests().len(), asked + 1);
+    }
+
+    /// A refresh that never left this computer changed nothing at the OpenBot: nothing is sent
+    /// again by itself for it, and the token in hand is the one the next use sends.
+    #[test]
+    fn a_refresh_that_was_never_sent_is_not_sent_again_by_itself() {
+        let openbot = FakeOpenBot::start(Shape::Current);
+        let store = in_memory();
+        let session = openbot.sign_in(store.clone());
+        let kept = store.get(&openbot.address()).unwrap();
+        openbot.go_offline();
+        session.live.lock().unwrap().expires = SystemTime::now();
+        let problem = session.access().expect_err("offline");
+        assert_eq!(kind_of(&problem), Some(Kind::Unreachable));
+        let live = session.live.lock().unwrap();
+        assert!(live.unanswered_since.is_none() && !live.claiming);
+        drop(live);
+        openbot.come_back_online();
+        let asked = openbot.token_requests().len();
+        std::thread::sleep(REPLAY_FOR);
+        assert_eq!(
+            openbot.token_requests().len(),
+            asked,
+            "sent again by itself"
+        );
+        assert_eq!(store.get(&openbot.address()).unwrap(), kept);
+        assert!(openbot.honours(&session.access().unwrap()));
+    }
+
+    /// An OpenBot from before its window (any use again ends the sign-in): a lost answer can't be
+    /// claimed, and the app finds the sign-in ended by OpenBot, as it was. Nothing here makes it
+    /// worse: the claim sends the same token, once the sign-in has ended nothing more is sent.
+    #[test]
+    fn a_lost_answer_at_an_openbot_without_the_window_ends_the_sign_in_as_before() {
+        let openbot = FakeOpenBot::start(Shape::Current);
+        openbot.reuse_window(Duration::ZERO);
+        let store = in_memory();
+        let session = openbot.sign_in(store.clone());
+        session.live.lock().unwrap().expires = SystemTime::now();
+        openbot.drop_token_answers(1);
+        assert_eq!(
+            kind_of(&session.access().expect_err("lost")),
+            Some(Kind::Unreachable)
+        );
+        std::thread::sleep(REPLAY_FOR + Duration::from_millis(500));
+        assert_eq!(
+            kind_of(&session.access().expect_err("ended")),
+            Some(Kind::SessionEnded)
+        );
+        assert_eq!(store.get(&openbot.address()).unwrap(), None);
+        let asked = openbot.token_requests().len();
+        std::thread::sleep(Duration::from_millis(800));
+        assert_eq!(openbot.token_requests().len(), asked);
     }
 
     /// Sign-out revokes both tokens at the OpenBot, then forgets the sign-in here. The access
@@ -1837,12 +2518,57 @@ mod tests {
             .sign_out(browser_at(&openbot, &store, &sent))
             .unwrap();
 
+        let sent = sent.into_inner().unwrap();
+        assert_eq!(sent.len(), 1);
+        assert_eq!((sent[0].1, sent[0].2), (0, false));
+        let address = reqwest::Url::parse(&sent[0].0).unwrap();
+        assert!(sent[0].0.starts_with(&openbot.end_session_endpoint()));
+        let asked: std::collections::HashMap<_, _> = address.query_pairs().into_owned().collect();
+        assert_eq!(asked["client_id"], CLIENT_ID);
         assert_eq!(
-            sent.into_inner().unwrap(),
-            [(openbot.end_session_endpoint(), 0, false)]
+            asked["post_logout_redirect_uri"],
+            format!("{}{SIGNED_OUT_PATH}", openbot.address())
         );
+        assert!(!asked.contains_key("id_token_hint"));
         assert_eq!(openbot.revoke_ended(), [true, true]);
         assert!(session.access().is_err());
+    }
+
+    /**
+    The browser page at the end-session address may never finish (a hosted sign-out with no
+    session of its own to end hangs on "Signing out..."), and the system's opener may be slow.
+    Sign-out never waits on either: the tokens are revoked, the sign-in forgotten, and it returns,
+    whatever the opener does.
+
+    Before: the opener was called on sign-out's own thread, and a browser that did not answer held
+    the sign-out, and the setup window after it, until it did.
+    */
+    #[test]
+    fn sign_out_never_waits_on_the_browser_it_sends_to_end_its_session() {
+        let openbot = FakeOpenBot::start(Shape::EndSession);
+        let store = in_memory();
+        let session = Arc::new(openbot.sign_in(store.clone()));
+        let (opened, heard) = std::sync::mpsc::channel::<String>();
+        let (_never, hangs) = std::sync::mpsc::channel::<()>();
+        let hanging_browser = move |address: &str| {
+            opened.send(address.to_owned()).unwrap();
+            // A browser page that never finishes.
+            let _ = hangs.recv();
+            Ok(())
+        };
+        let (done, finished) = std::sync::mpsc::channel();
+        let signing_out = session.clone();
+        std::thread::spawn(move || {
+            let _ = done.send(signing_out.sign_out(without_waiting(hanging_browser)));
+        });
+        finished
+            .recv_timeout(Duration::from_secs(5))
+            .expect("sign-out waited on the browser")
+            .unwrap();
+        assert_eq!(openbot.live_tokens(), 0);
+        assert_eq!(store.get(&openbot.address()).unwrap(), None);
+        let sent = heard.recv_timeout(Duration::from_secs(5)).expect("opened");
+        assert!(sent.starts_with(&openbot.end_session_endpoint()), "{sent}");
     }
 
     /// The same for a saved sign-in with no session around it, as sign-out does before the window
@@ -1865,7 +2591,7 @@ mod tests {
 
         assert_eq!(
             sent.into_inner().unwrap(),
-            [(openbot.end_session_endpoint(), 0, false)]
+            [(end_session_address(&openbot.metadata()).unwrap(), 0, false)]
         );
         assert_eq!(openbot.revoke_ended(), [true]);
     }
@@ -1995,6 +2721,7 @@ mod tests {
                 mode: super::super::choice::Mode::Connected,
                 address: Some(address.clone()),
                 organization_id: None,
+                window: None,
             },
         )
         .unwrap();

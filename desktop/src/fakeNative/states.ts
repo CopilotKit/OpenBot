@@ -91,8 +91,35 @@ const CONNECTED_PROBLEMS: Record<string, Problem> = {
     kind: "app-too-old-security",
   },
   "#connect-session-ended": {
-    said: "Your sign-in to openbot.example.com has ended. Sign in again to keep going.",
+    said: "The OpenBot at openbot.example.com ended your sign-in. You may have signed out somewhere else, or an admin changed your access. Sign in again to keep going.",
     kind: "session-ended",
+  },
+  // Offline, or that OpenBot not answering: the sign-in is kept, and the window reconnects.
+  "#connect-offline": {
+    said: "OpenBot couldn't reach openbot.example.com. Check the address and your network, then try again.",
+    kind: "unreachable",
+  },
+};
+
+// The window signed in at OpenBot's own address, and its page couldn't trade the browser's code for
+// its session (`window_sign_in_failed`): the code went stale or was used, OpenBot refused it, or
+// nothing answered. The window holds no sign-in then, and the shell puts setup back with a notice:
+// the connect screen at that address, saying which.
+const WINDOW_NOTICES: Record<string, { kind: string; message: string }> = {
+  "#connect-window-expired": {
+    message:
+      "Your sign-in at openbot.example.com didn't go through. Sign in again to keep going.",
+    kind: "sign-in-expired",
+  },
+  "#connect-window-refused": {
+    message:
+      "OpenBot couldn't sign you in at openbot.example.com. Try again, or ask whoever runs your OpenBot.",
+    kind: "sign-in-failed",
+  },
+  "#connect-window-unreachable": {
+    message:
+      "OpenBot couldn't reach openbot.example.com. Check the address and your network, then try again.",
+    kind: "unreachable",
   },
 };
 
@@ -108,6 +135,9 @@ function createStates(where: Where): States {
   const updatingRelaunch = where.hash === "#updating";
   const connectedProblem = Object.hasOwn(CONNECTED_PROBLEMS, where.hash)
     ? CONNECTED_PROBLEMS[where.hash]
+    : undefined;
+  const windowNotice = Object.hasOwn(WINDOW_NOTICES, where.hash)
+    ? WINDOW_NOTICES[where.hash]
     : undefined;
   // The same, for a minimum raised because of a security problem.
   const localSecurity = where.hash === "#local-app-too-old-security";
@@ -389,6 +419,14 @@ function createStates(where: Where): States {
       };
     if (connectedProblem && command === "show_connected")
       throw connectedProblem;
+    if (windowNotice && command === "connection")
+      return {
+        mode: "connected",
+        address: "https://openbot.example.com",
+        signedIn: false,
+      };
+    if (windowNotice && command === "take_connection_notice")
+      return windowNotice;
     if (
       (runningTooOld || runningFails || (move && !moveFirst)) &&
       command === "already_running"

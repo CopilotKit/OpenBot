@@ -17,6 +17,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useAnythingCut } from "@/hooks/use-anything-cut";
+import { embedConfig } from "@/lib/embed/config";
 import type {
   OrganizationSummary,
   OwnOrganizations,
@@ -43,6 +44,10 @@ export function organizationLabel(organization: OrganizationSummary): string {
  * Drawn only where OpenBot lists the person's organizations (`useOrganizationChoices`), so for
  * everybody else the menu has no organization row. The rows take the menu's own item spacing from
  * `itemClassName`. A waiting invitation's count is on the row too, so it is seen without opening it.
+ *
+ * Embedded, the row opens the organization's settings instead: the sign-in is pinned to the
+ * organization the host app's assertion names, and OpenBot refuses to switch it, to create another
+ * or to join one, so there is no list to switch in, no Invitations and no New organization.
  */
 export function OrganizationMenuItems({
   choices,
@@ -70,6 +75,7 @@ export function OrganizationMenuItems({
     (organization) => organization.id === choices.currentId,
   );
   const showInvitations = invitationsWaiting === null || invitationsWaiting > 0;
+  const embedded = embedConfig() !== undefined;
   return (
     <>
       <DropdownMenuGroup>
@@ -77,62 +83,79 @@ export function OrganizationMenuItems({
         <DropdownMenuLabel className="px-2">
           Current organization
         </DropdownMenuLabel>
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger
+        {embedded ? (
+          <DropdownMenuItem
             className={itemClassName}
             data-slot="organization-switcher"
+            nativeButton={false}
+            render={<Link to="/settings/organization" />}
           >
             {current ? <OrganizationAvatar organization={current} /> : null}
             <span className="min-w-0 flex-1 truncate">
-              {current ? organizationLabel(current) : "Organizations"}
+              {current ? organizationLabel(current) : "Organization settings"}
             </span>
-            {invitationsWaiting ? (
-              <InvitationsCount
-                count={invitationsWaiting}
-                said="invitations waiting"
-              />
-            ) : null}
-          </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className={accountSubmenuClassName}>
-            <DropdownMenuRadioGroup
-              onValueChange={(organizationId: string) =>
-                switching.run(organizationId)
-              }
-              value={choices.currentId}
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger
+              className={itemClassName}
+              data-slot="organization-switcher"
             >
-              {choices.organizations.map((organization) => (
-                <OrganizationRow
-                  className={itemClassName}
-                  disabled={switching.pending}
-                  key={organization.id}
-                  organization={organization}
+              {current ? <OrganizationAvatar organization={current} /> : null}
+              <span className="min-w-0 flex-1 truncate">
+                {current ? organizationLabel(current) : "Organizations"}
+              </span>
+              {invitationsWaiting ? (
+                <InvitationsCount
+                  count={invitationsWaiting}
+                  said="invitations waiting"
                 />
-              ))}
-            </DropdownMenuRadioGroup>
-            {showInvitations || choices.canCreate ? (
-              <DropdownMenuSeparator />
-            ) : null}
-            {showInvitations ? (
-              <DropdownMenuItem
-                className={itemClassName}
-                nativeButton={false}
-                render={<Link to="/invitations" />}
+              ) : null}
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className={accountSubmenuClassName}>
+              <DropdownMenuRadioGroup
+                onValueChange={(organizationId: string) =>
+                  switching.run(organizationId)
+                }
+                value={choices.currentId}
               >
-                <IconMail />
-                Invitations
-                {invitationsWaiting === null ? null : (
-                  <InvitationsCount count={invitationsWaiting} said="waiting" />
-                )}
-              </DropdownMenuItem>
-            ) : null}
-            {choices.canCreate ? (
-              <DropdownMenuItem className={itemClassName} onClick={onNew}>
-                <IconPlus />
-                New organization
-              </DropdownMenuItem>
-            ) : null}
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
+                {choices.organizations.map((organization) => (
+                  <OrganizationRow
+                    className={itemClassName}
+                    disabled={switching.pending}
+                    key={organization.id}
+                    organization={organization}
+                  />
+                ))}
+              </DropdownMenuRadioGroup>
+              {showInvitations || choices.canCreate ? (
+                <DropdownMenuSeparator />
+              ) : null}
+              {showInvitations ? (
+                <DropdownMenuItem
+                  className={itemClassName}
+                  nativeButton={false}
+                  render={<Link to="/invitations" />}
+                >
+                  <IconMail />
+                  Invitations
+                  {invitationsWaiting === null ? null : (
+                    <InvitationsCount
+                      count={invitationsWaiting}
+                      said="waiting"
+                    />
+                  )}
+                </DropdownMenuItem>
+              ) : null}
+              {choices.canCreate ? (
+                <DropdownMenuItem className={itemClassName} onClick={onNew}>
+                  <IconPlus />
+                  New organization
+                </DropdownMenuItem>
+              ) : null}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        )}
       </DropdownMenuGroup>
       <DropdownMenuSeparator />
     </>

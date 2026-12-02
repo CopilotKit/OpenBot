@@ -18,7 +18,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { agentFormSchema } from "@/lib/agents/form";
-import type { AgentProfile } from "@/lib/agents/queries";
+import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import {
   getGetBotMockHandler,
   getUpdateBotMockHandler,
@@ -80,6 +80,8 @@ const server = setupServer(
     patches.push(body);
     stored = {
       ...stored,
+      name: body.name ?? stored.name,
+      title: body.title ?? stored.title,
       roleDescription: body.roleDescription,
       ...(body.instructions === undefined
         ? {}
@@ -123,8 +125,8 @@ function draw(bot: AgentProfile) {
 }
 
 /**
- * Open a row's own screen from Setup (or stay on it, with `row` null), type `value` in place of what
- * its field holds, and press Save.
+ * Open a row's own screen from Setup (or, with `row` null, use the field on Setup itself), type
+ * `value` in place of what its field holds, and press Save.
  */
 async function save(
   view: ReturnType<typeof draw>,
@@ -168,17 +170,12 @@ test(
     const most = `${"Check every receipt. ".repeat(238)}Done.`.slice(0, 5000);
     expect(most).toHaveLength(5000);
 
-    const tooLong = await save(
-      view,
-      /^What it does/,
-      "What it does",
-      `${most}!`,
-    );
+    const tooLong = await save(view, null, "What it does", `${most}!`);
     expect(within(tooLong).getByRole("alert").textContent).toBe(
       "What it does must be 5000 characters or fewer.",
     );
     expect(patches).toEqual([]);
-    // Still on the field's screen, with what was typed: Save again with fewer.
+    // Still in the field, with what was typed: Save again with fewer.
 
     await save(view, null, "What it does", most);
     expect(patches).toHaveLength(1);
@@ -194,21 +191,86 @@ test(
     const view = draw({ ...BOT, instructions: "Help with everyday work." });
     const most = "i".repeat(5000);
 
-    const tooLong = await save(
-      view,
-      /^Instructions/,
-      "Instructions",
-      `${most}i`,
-    );
+    const tooLong = await save(view, null, "Instructions", `${most}i`);
     expect(within(tooLong).getByRole("alert").textContent).toBe(
       "Instructions must be 5000 characters or fewer.",
     );
     expect(patches).toEqual([]);
-    // Still on the field's screen, with what was typed: Save again with fewer.
+    // Still in the field, with what was typed: Save again with fewer.
 
     await save(view, null, "Instructions", most);
     expect(patches).toHaveLength(1);
     expect(patches[0]?.instructions).toBe(most);
+  },
+  TYPING,
+);
+
+test(
+  "Name and Title are edited in place and sent together with one Save",
+  async () => {
+    const view = draw(BOT);
+    const name = await view.findByLabelText("Name");
+    const title = view.getByLabelText("Title");
+    const form = name.closest("form") as HTMLElement;
+    const save = within(form).getByRole("button", { name: "Save" });
+    // Nothing changed yet, so nothing to save.
+    expect(save.hasAttribute("disabled")).toBe(true);
+    // Examples in the empty fields, so a person sees the kind of answer each takes.
+    expect(title.getAttribute("placeholder")).toBe(
+      "Research, marketing, admin",
+    );
+    expect(
+      view.getByLabelText("What it does").getAttribute("placeholder"),
+    ).toBe("What should this Bot help with?");
+
+    const user = userEvent.setup({ document: name.ownerDocument, delay: null });
+    await user.clear(name);
+    await user.type(name, "Sales Desk");
+    await user.clear(title);
+    await user.type(title, "Sales");
+    await act(async () => {
+      fireEvent.click(save);
+    });
+    await settleReactWork();
+
+    expect(patches).toHaveLength(1);
+    expect(patches[0]).toMatchObject({ name: "Sales Desk", title: "Sales" });
+    expect(await view.findByText("Saved.")).toBeTruthy();
+  },
+  TYPING,
+);
+
+test(
+  "a field nobody typed in follows a change made elsewhere, so Save never sends the old value back",
+  async () => {
+    const view = draw(BOT);
+    const name = await view.findByLabelText("Name");
+    const title = view.getByLabelText("Title") as HTMLInputElement;
+
+    // Someone renames the Bot's title in another tab while this page is open.
+    stored = { ...stored, title: "Accounts payable" };
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: agentKeys.all });
+    });
+    expect(await view.findByDisplayValue("Accounts payable")).toBe(title);
+
+    const user = userEvent.setup({ document: name.ownerDocument, delay: null });
+    await user.clear(name);
+    await user.type(name, "Sales Desk");
+    await act(async () => {
+      fireEvent.click(
+        within(name.closest("form") as HTMLElement).getByRole("button", {
+          name: "Save",
+        }),
+      );
+    });
+    await settleReactWork();
+
+    expect(patches).toHaveLength(1);
+    expect(patches[0]).toMatchObject({
+      name: "Sales Desk",
+      title: "Accounts payable",
+    });
   },
   TYPING,
 );

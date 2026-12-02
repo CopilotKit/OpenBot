@@ -1,6 +1,6 @@
-import { IconBuilding, IconMail, IconMailOff } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
+import { IconMail, IconMailOff } from "@/components/icons";
 import { PageEmpty, PageRows, PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -8,7 +8,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -73,9 +72,6 @@ export function InvitationRow({
   return (
     <>
       <Item size="sm">
-        <ItemMedia variant="icon">
-          <IconBuilding />
-        </ItemMedia>
         <ItemContent className="min-w-48">
           <ItemTitle>{name}</ItemTitle>
           <ItemDescription className="line-clamp-none">

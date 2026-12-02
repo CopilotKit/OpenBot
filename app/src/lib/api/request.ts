@@ -21,6 +21,12 @@ export type ApiRequestOptions = RequestInit & {
    * trail an export holds.
    */
   onResponse?: (response: Response) => void;
+  /**
+   * The answer the caller already holds, with the ETag it came with: sent as If-None-Match, and a 304
+   * (the page unchanged) is answered with it, so an unchanged page costs no body. See
+   * `revalidated` in lib/api/revalidated.ts.
+   */
+  kept?: { etag: string; body: unknown };
 };
 
 /**
@@ -63,9 +69,15 @@ export async function apiRequest<T>(
   url: string,
   options: ApiRequestOptions = {},
 ): Promise<T> {
-  const { fallback, onResponse, ...init } = options;
+  const { fallback, onResponse, kept, ...init } = options;
+  if (kept) {
+    const headers = new Headers(init.headers);
+    headers.set("If-None-Match", kept.etag);
+    init.headers = headers;
+  }
   const response = await clientRequest(url, init, fallback);
   onResponse?.(response);
+  if (response.status === 304 && kept) return kept.body as T;
   if (response.status === 204) return undefined as T;
   const type = response.headers.get("content-type") ?? "";
   if (TEXT_ANSWERS.some((answer) => type.startsWith(answer))) {

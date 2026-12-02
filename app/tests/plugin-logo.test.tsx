@@ -29,3 +29,14 @@ test("an app's logo sits on a white tile in dark mode, so a black mark like GitH
     "dark:bg-white",
   );
 });
+
+/*
+ * FROM DAVE'S REVIEW: in WebKit, a lazy logo sometimes never started loading and fired no error,
+ * so its tile stayed blank and the fallback never took over. A logo loads at once.
+ */
+test("a logo loads at once, never lazily", () => {
+  const view = render(<PluginLogo logo="https://example.com/logo.svg" />);
+  expect(view.container.querySelector("img")?.getAttribute("loading")).toBe(
+    "eager",
+  );
+});

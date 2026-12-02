@@ -246,6 +246,7 @@ export function SettingsSidebar({
                 {entries.map((option) => (
                   <SidebarMenuItem key={option.title}>
                     <SidebarMenuButton
+                      size="page"
                       render={(props) => (
                         <Link
                           {...option.linkOptions}

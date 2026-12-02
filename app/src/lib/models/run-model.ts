@@ -58,8 +58,8 @@ export function unverifiedModelNotice(picked: string, now: string): string {
  *
  * A PICK THAT STOPS BEING OFFERED IS SAID, NEVER SWAPPED SILENTLY. An admin can take the picked
  * model off the allowlist while the conversation is open. The server then runs the next message on
- * the default and keeps the pick for when the model is offered again. So each send first asks the
- * server again what the conversation runs on, which also brings the picker in line, and when the
+ * the default and keeps the pick for when the model is offered again. So each send asks the server
+ * again, beside the message, what the conversation runs on, which also brings the picker in line, and when the
  * person's own pick has turned into the default without them choosing it, and the model is no
  * longer offered, `notice` says so in the composer. It goes when the person picks a model, or when
  * the model is offered again.
@@ -91,8 +91,6 @@ export function useConversationModel(
   const labels = useRef(new Map<string, string>());
   for (const option of everyModel(catalogue))
     labels.current.set(option.id, option.label);
-  /** The check of a pick that turned into the default, while one is under way. */
-  const checking = useRef<Promise<void> | null>(null);
 
   /**
    * Hear what the server says the conversation runs on now. A pick that became the default is only
@@ -115,29 +113,29 @@ export function useConversationModel(
       return Promise.resolve();
     }
     if (!before) return Promise.resolve();
-    const check = queryClient
-      .fetchQuery({ ...modelCatalogueQueryOptions(), staleTime: 0 })
-      .then((fresh) => {
-        if (everyModel(fresh).some((option) => option.id === before)) return;
-        const defaultModel =
-          offeredBotDefault(data.defaultModel, fresh)?.model ?? fresh.default;
-        const now =
-          fresh.models.find((option) => option.id === defaultModel)?.label ??
-          defaultModel;
-        setWithdrawn({
-          channelId,
-          model: before,
-          notice: withdrawnModelNotice(
-            labels.current.get(before) ?? before,
-            now,
-            fresh.exposure,
-          ),
-        });
-      })
-      // The server decides what a run uses either way; a check that failed only goes unsaid.
-      .catch(() => undefined);
-    checking.current = check;
-    return check;
+    return (
+      queryClient
+        .fetchQuery({ ...modelCatalogueQueryOptions(), staleTime: 0 })
+        .then((fresh) => {
+          if (everyModel(fresh).some((option) => option.id === before)) return;
+          const defaultModel =
+            offeredBotDefault(data.defaultModel, fresh)?.model ?? fresh.default;
+          const now =
+            fresh.models.find((option) => option.id === defaultModel)?.label ??
+            defaultModel;
+          setWithdrawn({
+            channelId,
+            model: before,
+            notice: withdrawnModelNotice(
+              labels.current.get(before) ?? before,
+              now,
+              fresh.exposure,
+            ),
+          });
+        })
+        // The server decides what a run uses either way; a check that failed only goes unsaid.
+        .catch(() => undefined)
+    );
   };
   const hearRef = useRef(hear);
   hearRef.current = hear;
@@ -178,20 +176,27 @@ export function useConversationModel(
           )
         : null) ??
       (withdrawn?.channelId === channelId ? withdrawn.notice : null),
-    // Read the ref at submission time, including a choice made before React renders again.
+    /*
+     * Waits only for a pick still being saved: the run reads the saved pick, so it must be there.
+     * Read the ref at submission time, including a choice made before React renders again.
+     *
+     * NOT FOR THE SERVER'S ANSWER. The server reads the pick when the run starts, so the message
+     * goes at once on the pick this screen holds, and what the conversation runs on is asked again
+     * beside it, which brings the picker in line and says a withdrawn pick in the composer. Every
+     * send used to wait on that read first (and on reading the model list again after it), for an
+     * answer that changes what the screen says, never what the run uses.
+     */
     beforeSend: async () => {
       await pendingSave.current;
       if (!choosable) return;
-      try {
-        const now = await queryClient.fetchQuery({
+      void queryClient
+        .fetchQuery({
           ...conversationModelQueryOptions(channelId),
           staleTime: 0,
-        });
-        await hear(now);
-      } catch {
+        })
+        .then((now) => hear(now))
         // The server reads the pick when the run starts; a failed look here holds nothing back.
-      }
-      await checking.current;
+        .catch(() => undefined);
     },
     choose: (pick: ModelPick) => {
       const requested = requestFor(pick, catalogue, botDefault);

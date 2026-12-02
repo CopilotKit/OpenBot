@@ -1,12 +1,7 @@
-import {
-  IconClock,
-  IconPlayerPlay,
-  IconRadar,
-  IconRepeat,
-} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type LinkProps, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
+import { IconRadar } from "@/components/icons";
 import {
   PageRows,
   PageSection,
@@ -33,7 +28,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -45,7 +39,9 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
+import { failureSaid } from "@/lib/load-failure";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
   changeProactiveSettingMutationKey,
   changeProactiveSettingMutationOptions,
@@ -53,7 +49,6 @@ import {
   type ProactiveSetting,
   proactiveSettingsQueryOptions,
 } from "@/lib/proactive";
-import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import {
@@ -63,7 +58,6 @@ import {
   lastCheckInLine,
   useCheckInsBlocked,
 } from "./proactive-panel";
-import { failureSaid } from "@/lib/load-failure";
 
 /**
  * A check-in's page at `/routines/check-ins/$checkInId`, reached from its row on a Routines list,
@@ -93,6 +87,19 @@ export function CheckInRoutePage({
   );
   const back = routinesOf(agentId);
   const setting = settings.data?.find((row) => row.id === checkInId);
+  const listed = [...(bots.data ?? []), ...(hidden.data ?? [])].find(
+    (bot) => bot.id === setting?.botId,
+  )?.name;
+  // A Bot neither list has is read on its own, so the page still says its real name.
+  const alone = useQuery({
+    ...agentQueryOptions(setting?.botId ?? ""),
+    enabled:
+      setting !== undefined &&
+      bots.isSuccess &&
+      hidden.isSuccess &&
+      listed === undefined,
+    retry: false,
+  });
   if (!setting)
     return (
       <RoutineDetailMissing
@@ -103,10 +110,7 @@ export function CheckInRoutePage({
         read={settings}
       />
     );
-  const botName =
-    [...(bots.data ?? []), ...(hidden.data ?? [])].find(
-      (bot) => bot.id === setting.botId,
-    )?.name ?? "A Bot";
+  const botName = listed ?? alone.data?.name ?? "A Bot";
   return (
     <CheckInPage
       back={back}
@@ -119,9 +123,9 @@ export function CheckInRoutePage({
 }
 
 /**
- * Everything about one check-in: whether it is on, running it now, how often it looks, and removing
- * it. Each takes effect at once, as it did in the dialog; Remove, the last row, asks first, then
- * returns to the list.
+ * Everything about one check-in: whether it is on (on the title's line), running it now, how often
+ * it looks, and removing it. Each takes effect at once; Remove, in its own section at the bottom,
+ * asks first, then returns to the list.
  */
 export function CheckInPage({
   setting,
@@ -158,19 +162,36 @@ export function CheckInPage({
 
   return (
     <PageShell
+      action={
+        <div className="flex shrink-0 items-center gap-2">
+          {/* Binary and immediate: it takes effect when switched, there is no save. */}
+          <Switch
+            aria-label="Check-ins on"
+            checked={setting.enabled}
+            disabled={change.isPending}
+            onCheckedChange={(next) => {
+              if (next !== setting.enabled)
+                change.mutate({ setting, change: { kind: "toggle" } });
+            }}
+          />
+          <span
+            aria-hidden="true"
+            className="-order-1 w-12 text-right text-muted-foreground text-sm"
+          >
+            {setting.enabled ? "On" : "Paused"}
+          </span>
+        </div>
+      }
       backButton={{ label: "Routines", linkProps: back }}
       description={[setting.subject ? botName : null, setting.focus]
         .filter(Boolean)
         .join(" · ")}
       title={setting.subject || `${botName}'s check-ins`}
     >
-      {/* What can be done to it now. The page title names it, so this section has no heading. */}
+      {/* Where it stands and how often it looks. The page title names it, so this section has no heading. */}
       <PageSection>
         <PageRows>
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconClock />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>{checkInStatus(setting, blocked)}</ItemTitle>
               {onItsWay ? (
@@ -190,32 +211,6 @@ export function CheckInPage({
             </ItemContent>
           </Item>
           <Separator />
-          <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconRadar />
-            </ItemMedia>
-            <ItemContent>
-              <ItemTitle>On</ItemTitle>
-              <ItemDescription>
-                {setting.enabled
-                  ? "It looks on its own, and tells you when something needs you."
-                  : "Off. It won't look until you turn it on."}
-              </ItemDescription>
-            </ItemContent>
-            <ItemActions>
-              {/* Binary and immediate: it takes effect when switched, there is no save. */}
-              <Switch
-                aria-label="Check-ins on"
-                checked={setting.enabled}
-                disabled={change.isPending}
-                onCheckedChange={(next) => {
-                  if (next !== setting.enabled)
-                    change.mutate({ setting, change: { kind: "toggle" } });
-                }}
-              />
-            </ItemActions>
-          </Item>
-          <Separator />
           <Item
             render={
               <button
@@ -230,9 +225,6 @@ export function CheckInPage({
             }
             size="sm"
           >
-            <ItemMedia variant="icon">
-              <IconPlayerPlay />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>
                 {change.isPending && change.variables.change.kind === "run"
@@ -242,15 +234,12 @@ export function CheckInPage({
               <ItemDescription>
                 {setting.enabled
                   ? "Looks now, instead of waiting for the next time. It only reads."
-                  : "It's off. Turn it on first."}
+                  : "It's paused. Turn it on first."}
               </ItemDescription>
             </ItemContent>
           </Item>
           <Separator />
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconRepeat />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>
                 <label htmlFor={`${id}-interval`}>How often</label>
@@ -283,7 +272,17 @@ export function CheckInPage({
               </Select>
             </ItemActions>
           </Item>
-          <Separator />
+        </PageRows>
+        {change.error && !confirming ? (
+          <p className="mt-3 text-destructive text-sm" role="alert">
+            {failureSaid(change.error)}
+          </p>
+        ) : null}
+      </PageSection>
+
+      {/* Away from the everyday controls, at the bottom. */}
+      <PageSection>
+        <PageRows>
           <DeleteRow
             description={`${botName} stops looking at this for good.`}
             onClick={() => {
@@ -293,11 +292,6 @@ export function CheckInPage({
             title="Remove check-in"
           />
         </PageRows>
-        {change.error && !confirming ? (
-          <p className="mt-3 text-destructive text-sm" role="alert">
-            {failureSaid(change.error)}
-          </p>
-        ) : null}
       </PageSection>
 
       <Dialog onOpenChange={setConfirming} open={confirming}>
