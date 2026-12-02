@@ -727,6 +727,41 @@ describe("a call booked in the dialog's calendar", () => {
   });
 
   /*
+   * Only a real change of organization closes it. Told the organization it is already in, the dialog
+   * stays open; the organization becoming known, as signing in makes it, opens nothing, and the next
+   * opening is counted there.
+   */
+  test("the same organization again leaves the dialog open; the organization becoming known leaves it closed, and the next opening is counted there", async () => {
+    const view = draw(() => <BusinessLink />);
+    fireEvent.click(
+      view.getByRole("button", { name: "Meet OpenBot for Business" }),
+    );
+    await opened(view);
+    act(() => setCurrentOrganization("default"));
+    await sentAll();
+    expect(
+      view.getByRole("dialog", { name: "OpenBot for Business" }),
+    ).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+
+    act(() => setCurrentOrganization(undefined));
+    act(() => setCurrentOrganization("default"));
+    await sentAll();
+    expect(view.queryByRole("dialog")).toBeNull();
+    fireEvent.click(
+      view.getByRole("button", { name: "Meet OpenBot for Business" }),
+    );
+    await opened(view);
+    await waitFor(() => expect(sent.length).toBe(2));
+    await sentAll();
+    expect(sent.map((request) => request.organizationId)).toEqual([
+      "default",
+      "default",
+    ]);
+  });
+
+  /*
    * A calendar that can't load gives way to Book a demo, which opens the business page in the
    * browser. The opening was counted; a booking made on that page is not one OpenBot hears of.
    */

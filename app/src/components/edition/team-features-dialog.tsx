@@ -41,6 +41,7 @@ import {
   BUSINESS_URL,
   recordBusiness,
 } from "@/lib/openbot-for-business";
+import { onOrganizationChange } from "@/lib/organizations/current";
 import { cn } from "@/lib/utils";
 import {
   BOOK_A_DEMO_LINE,
@@ -104,6 +105,14 @@ function setOpen(next: boolean) {
   open = next;
   for (const listener of listeners) listener();
 }
+
+/*
+ * Closed when the person starts working in another organization, before React draws it. The layout
+ * holding the dialog is built again for the new one (`OrganizationBoundary`), and its copy read this
+ * flag still open: it drew the dialog, with a calendar of its own that counted a booking there, until
+ * the old copy's unmount closed it a moment later. The same organization again is no change.
+ */
+onOrganizationChange(() => setOpen(false));
 
 /*
  * The opening is counted here, as the entry is pressed, and never as the dialog draws: so StrictMode's
