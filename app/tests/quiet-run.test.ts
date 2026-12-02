@@ -388,6 +388,79 @@ test("a page that slept through the end of its run asks the server a moment afte
   expect((asked[0] ?? Number.POSITIVE_INFINITY) - shownAgain).toBeLessThan(200);
 });
 
+/*
+ * FOUND BY TYLER, reading 1.2.7 after a garbled reply on OpenBot Cloud: the ask a moment after the
+ * page was shown again heard "going", ended the watch as silent, and the page joined the thread in
+ * the middle of the reply while its socket was still coming back, a second join it did not need. A
+ * run still going is asked about again a whole quiet period later.
+ */
+test("a page shown again that finds its run still going waits a whole quiet period, not joining again", async () => {
+  let wake: () => void = () => {};
+  const asks: number[] = [];
+  let settled: string | undefined;
+  const watch = watchQuietRun({
+    quietMs: 300,
+    wakeMs: 20,
+    silentAfter: 1,
+    onWake: (woke) => {
+      wake = woke;
+      return () => {};
+    },
+    ask: async () => {
+      asks.push(Date.now());
+      return "live";
+    },
+  });
+  void watch.over.then((outcome) => {
+    settled = outcome;
+  });
+  const shown = Date.now();
+  wake();
+  // Asked a moment after the page is shown, and the run is going: not silent, not joined again.
+  await later(120);
+  expect(asks).toHaveLength(1);
+  expect(asks[0]! - shown).toBeLessThan(100);
+  expect(settled).toBeUndefined();
+  // A whole quiet period later, with still nothing heard, it is: the page joins again then.
+  expect(await watch.over).toBe("silent");
+  expect(asks).toHaveLength(2);
+  expect(asks[1]! - asks[0]!).toBeGreaterThanOrEqual(280);
+
+  // Shown again while an ask is out: the ask a moment later is a wake's too.
+  let wakeAgain: () => void = () => {};
+  let release: (answer: RunLiveness) => void = () => {};
+  const asked: number[] = [];
+  let ended: string | undefined;
+  const next = watchQuietRun({
+    quietMs: 60,
+    wakeMs: 20,
+    silentAfter: 1,
+    onWake: (woke) => {
+      wakeAgain = woke;
+      return () => {};
+    },
+    ask: () => {
+      asked.push(Date.now());
+      return asked.length === 1
+        ? new Promise<RunLiveness>((resolve) => {
+            release = resolve;
+          })
+        : Promise.resolve("live" as const);
+    },
+  });
+  void next.over.then((outcome) => {
+    ended = outcome;
+  });
+  await later(80);
+  expect(asked).toHaveLength(1);
+  wakeAgain();
+  release("live");
+  await later(40);
+  expect(asked).toHaveLength(2);
+  expect(ended).toBeUndefined();
+  next.stop();
+});
+
 test("how a run ended is read from the server, and only a run that finished counts as finished", async () => {
   const RUN =
     "/api/v2/organizations/default/conversations/channel_1/runs/run-7";
