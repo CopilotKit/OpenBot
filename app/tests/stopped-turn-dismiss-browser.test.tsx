@@ -406,46 +406,49 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
                 console.error(
                   "DIAG",
                   JSON.stringify(
-                    await stopped.evaluate((row, had) => {
-                      const r = (e: Element | null) =>
-                        e ? JSON.stringify(e.getBoundingClientRect()) : null;
-                      const chain: string[] = [];
-                      for (
-                        let e: Element | null = row;
-                        e && chain.length < 12;
-                        e = e.parentElement
-                      )
-                        chain.push(
-                          `${e.localName}.${[...e.classList].join(".")} ${getComputedStyle(e).display} w=${Math.round(e.getBoundingClientRect().width)}`,
+                    await stopped.evaluate(
+                      (row, had) => {
+                        const r = (e: Element | null) =>
+                          e ? JSON.stringify(e.getBoundingClientRect()) : null;
+                        const chain: string[] = [];
+                        for (
+                          let e: Element | null = row;
+                          e && chain.length < 12;
+                          e = e.parentElement
+                        )
+                          chain.push(
+                            `${e.localName}.${[...e.classList].join(".")} ${getComputedStyle(e).display} w=${Math.round(e.getBoundingClientRect().width)}`,
+                          );
+                        const now = new Set(
+                          [...document.querySelectorAll("[class]")].flatMap(
+                            (e) => [...e.classList],
+                          ),
                         );
-                      const now = new Set(
-                        [...document.querySelectorAll("[class]")].flatMap(
-                          (e) => [...e.classList],
-                        ),
-                      );
-                      return {
-                        missing: [...now].filter((c) => !had.includes(c)),
-                        chain,
-                        narrow: matchMedia("(width < 40rem)").matches,
-                        inner: [innerWidth, innerHeight],
-                        since: Math.round(performance.now()),
-                        display: getComputedStyle(row).display,
-                        wrap: getComputedStyle(row).flexWrap,
-                        sheets: [...document.styleSheets].map(
-                          (s) =>
-                            `${s.ownerNode?.nodeName} ${s.href ?? ""} rules=${s.cssRules.length} ${(s.ownerNode?.textContent ?? "").slice(0, 100)}`,
-                        ),
-                        row: r(row),
-                        parent: r(row.parentElement),
-                        kids: [...row.children].map((k) => [
-                          k.className,
-                          getComputedStyle(k).display,
-                          r(k),
-                        ]),
-                        html: row.outerHTML.slice(0, 3000),
-                        fonts: document.fonts.status,
-                      };
-                    }, [...collected]),
+                        return {
+                          missing: [...now].filter((c) => !had.includes(c)),
+                          chain,
+                          narrow: matchMedia("(width < 40rem)").matches,
+                          inner: [innerWidth, innerHeight],
+                          since: Math.round(performance.now()),
+                          display: getComputedStyle(row).display,
+                          wrap: getComputedStyle(row).flexWrap,
+                          sheets: [...document.styleSheets].map(
+                            (s) =>
+                              `${s.ownerNode?.nodeName} ${s.href ?? ""} rules=${s.cssRules.length} ${(s.ownerNode?.textContent ?? "").slice(0, 100)}`,
+                          ),
+                          row: r(row),
+                          parent: r(row.parentElement),
+                          kids: [...row.children].map((k) => [
+                            k.className,
+                            getComputedStyle(k).display,
+                            r(k),
+                          ]),
+                          html: row.outerHTML.slice(0, 3000),
+                          fonts: document.fonts.status,
+                        };
+                      },
+                      [...collected],
+                    ),
                   ),
                   "compileMs",
                   compileMs,
