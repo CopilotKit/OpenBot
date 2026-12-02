@@ -3977,7 +3977,7 @@ mod tests {
 
     /// A connection kept ends the setup session open now, whether or not the connection was
     /// counted: no `setup_abandoned` on quit or at the next launch, and nothing sent for it. With
-    /// no session open, or once activated, it changes nothing.
+    /// no session open, or once activated, it changes nothing, the last screen shown included.
     #[test]
     fn a_connection_kept_ends_the_open_setup_session_and_sends_nothing() {
         let dir = temp_dir("connection-kept-ends-setup");
@@ -4033,6 +4033,25 @@ mod tests {
         activated.end_setup_session().unwrap();
         assert_eq!(activated.snapshot().unwrap().last_step, Some(Step::Model));
         assert_eq!(activated.last_step_shown().unwrap(), Some(Step::Model));
+
+        // With no session open (a screen shown once setup ended, then an organization switch),
+        // the last screen shown stays, so a setup failure after it is placed there.
+        let after_setup = Telemetry::open_with_env(
+            temp_dir("connection-kept-with-no-session"),
+            context("1.2.3", Engine::None),
+            Config::disabled_for_tests(),
+            EnvOverride::Enabled,
+        )
+        .unwrap();
+        after_setup
+            .record_step_after_setup(Step::ConnectOpenbot)
+            .unwrap();
+        after_setup.end_setup_session().unwrap();
+        assert_eq!(after_setup.snapshot().unwrap().last_step, None);
+        assert_eq!(
+            after_setup.last_step_shown().unwrap(),
+            Some(Step::ConnectOpenbot)
+        );
     }
 
     #[test]

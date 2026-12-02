@@ -294,9 +294,14 @@ mod connected_ipc {
     /// usage data kept in `data`, launched as `desktop_telemetry::initialize` launches it once it
     /// has read the usage-data setting (`open_then_launch`), sending nowhere.
     fn launched_with_usage_data(connected: bool, data: &std::path::Path) -> Connected {
+        launched_connected_to(connected.then_some(ADDRESS), data)
+    }
+
+    /// The same, connected to `address` when one is given.
+    fn launched_connected_to(address: Option<&str>, data: &std::path::Path) -> Connected {
         let shell = Connected::new();
-        if connected {
-            shell.choose(choice::Mode::Connected, ADDRESS, None);
+        if let Some(address) = address {
+            shell.choose(choice::Mode::Connected, address, None);
         }
         desktop_telemetry::initialize_for_test(shell.handle(), data.to_path_buf());
         shell
@@ -325,6 +330,29 @@ mod connected_ipc {
             Ok(serde_json::Value::Null),
             "{event}"
         );
+    }
+
+    /// A quit of `shell`, then the next launch of an app on the same files: the quit leaves `shown`
+    /// queued and nothing more (no `setup_abandoned`), and the next launch adds only its own
+    /// `welcome`. The usage data in `data` is removed afterwards.
+    fn quit_and_relaunch_without_abandonment(
+        shell: Connected,
+        data: &std::path::Path,
+        shown: Vec<openbot_desktop_lib::telemetry::EventData>,
+        what: &str,
+    ) {
+        use openbot_desktop_lib::telemetry::{EventData, Step};
+        desktop_telemetry::shutdown(shell.handle());
+        assert_eq!(queued(&shell), shown, "{what}: on quit");
+        let next = relaunched(&shell, data);
+        let mut expected = shown;
+        expected.push(EventData::StepViewed {
+            step: Step::Welcome,
+        });
+        assert_eq!(queued(&next), expected, "{what}: next launch");
+        drop(next);
+        drop(shell);
+        let _ = std::fs::remove_dir_all(data);
     }
 
     /// Connect pressed on the first screen's address, through `connect_to_openbot` from the setup
@@ -589,23 +617,18 @@ mod connected_ipc {
     /// Move to Cloud from an OpenBot on this computer whose activation was never recorded (usage
     /// data was off when it started): the connection it keeps ends the setup session this launch
     /// opened, though the move says no `openbot_connect`, so neither the quit nor the next launch
-    /// says `setup_abandoned`.
+    /// says `setup_abandoned`. The move keeps it through `keep_moved_choice` once it is saved
+    /// (`ThisComputer::moved`), which is called here directly.
     #[test]
     fn a_connection_kept_by_move_to_cloud_ends_the_setup_session() {
         use openbot_desktop_lib::telemetry::{EventData, Step};
         let data = temp_root("openbot-moved-telemetry");
         let shell = launched_with_usage_data(false, &data);
         desktop_connected::keep_moved_choice(shell.handle(), ADDRESS, "org_moved").unwrap();
-        desktop_telemetry::shutdown(shell.handle());
         let welcome = EventData::StepViewed {
             step: Step::Welcome,
         };
-        assert_eq!(queued(&shell), vec![welcome.clone()]);
-        let next = relaunched(&shell, &data);
-        assert_eq!(queued(&next), vec![welcome.clone(), welcome]);
-        drop(next);
-        drop(shell);
-        let _ = std::fs::remove_dir_all(&data);
+        quit_and_relaunch_without_abandonment(shell, &data, vec![welcome], "moved");
     }
 
     /// A first launch's Connect through the relay, from the first screen: the connection it keeps
@@ -641,17 +664,7 @@ mod connected_ipc {
                 },
             ];
             shown.extend(connected);
-            desktop_telemetry::shutdown(shell.handle());
-            assert_eq!(queued(&shell), shown, "named {named}: on quit");
-            let next = relaunched(&shell, &data);
-            let mut expected = shown;
-            expected.push(EventData::StepViewed {
-                step: Step::Welcome,
-            });
-            assert_eq!(queued(&next), expected, "named {named}: next launch");
-            drop(next);
-            drop(shell);
-            let _ = std::fs::remove_dir_all(&data);
+            quit_and_relaunch_without_abandonment(shell, &data, shown, &format!("named {named}"));
         }
     }
 
@@ -665,6 +678,9 @@ mod connected_ipc {
         /// Sign out, from a menu or the setup window (`sign_out_of_openbot`): the sign-in is
         /// forgotten and the address kept.
         SignOut,
+        /// Settings' Change while connected (`change_connection_now`): signed out, and setup asked
+        /// to open at the choice of where OpenBot runs.
+        SettingsChange,
     }
 
     /// The first screen shown again by the desktop itself (`by`), then said by the window. None of
@@ -679,12 +695,12 @@ mod connected_ipc {
         };
         let address = match by {
             ShownAgainBy::EndedSignIn => ADDRESS.to_owned(),
-            ShownAgainBy::Unreachable | ShownAgainBy::SignOut => unreachable,
+            ShownAgainBy::Unreachable | ShownAgainBy::SignOut | ShownAgainBy::SettingsChange => {
+                unreachable
+            }
         };
         let data = temp_root("openbot-shown-again-by-the-desktop");
-        let shell = Connected::new();
-        shell.choose(choice::Mode::Connected, &address, None);
-        desktop_telemetry::initialize_for_test(shell.handle(), data.to_path_buf());
+        let shell = launched_connected_to(Some(&address), &data);
         match by {
             ShownAgainBy::EndedSignIn => {
                 desktop_connected::session_ended(shell.handle(), "openbot.example.com");
@@ -693,7 +709,7 @@ mod connected_ipc {
                 let refused = shell.ask(SETUP, "show_connected").unwrap_err();
                 assert_eq!(refused["kind"], "unreachable", "{refused}");
             }
-            ShownAgainBy::SignOut => {
+            ShownAgainBy::SignOut | ShownAgainBy::SettingsChange => {
                 // Nothing answers there, so no browser is sent to end a session at it.
                 let opened = Arc::new(Mutex::new(Vec::<String>::new()));
                 let noting = opened.clone();
@@ -705,10 +721,18 @@ mod connected_ipc {
                     .store
                     .set(&address, &format!("obr_saved{}", "s".repeat(32)))
                     .unwrap();
-                assert_eq!(
-                    shell.ask(SETUP, "sign_out_of_openbot"),
-                    Ok(serde_json::Value::Null)
-                );
+                if matches!(by, ShownAgainBy::SignOut) {
+                    assert_eq!(
+                        shell.ask(SETUP, "sign_out_of_openbot"),
+                        Ok(serde_json::Value::Null)
+                    );
+                } else {
+                    desktop_connected::change_connection_now(shell.handle()).unwrap();
+                    assert_eq!(
+                        shell.ask(SETUP, "take_connection_notice"),
+                        Ok(serde_json::json!({ "kind": "choose", "message": null }))
+                    );
+                }
                 assert_eq!(shell.store.get(&address).unwrap(), None, "signed out");
                 assert_eq!(shell.window.url().unwrap().as_str(), SETUP);
                 assert_eq!(*opened.lock().unwrap(), Vec::<String>::new());
@@ -731,17 +755,7 @@ mod connected_ipc {
                 step: Step::ConnectOpenbot,
             },
         ];
-        desktop_telemetry::shutdown(shell.handle());
-        assert_eq!(queued(&shell), shown, "on quit");
-        let next = relaunched(&shell, &data);
-        let mut expected = shown;
-        expected.push(EventData::StepViewed {
-            step: Step::Welcome,
-        });
-        assert_eq!(queued(&next), expected, "next launch");
-        drop(next);
-        drop(shell);
-        let _ = std::fs::remove_dir_all(&data);
+        quit_and_relaunch_without_abandonment(shell, &data, shown, &format!("{by:?}"));
     }
 
     /// A sign-in that ends while OpenBot shows keeps the connection: Sign in again, shown then, is
@@ -765,9 +779,17 @@ mod connected_ipc {
         shown_again_by_the_desktop_is_not_abandoned(ShownAgainBy::SignOut);
     }
 
+    /// Settings' Change while connected signs out and keeps the address, so the choice stays
+    /// connected: the first screen it opens is not abandoned on quit or at the next launch.
+    #[test]
+    fn a_first_screen_shown_again_by_settings_change_is_not_abandoned() {
+        shown_again_by_the_desktop_is_not_abandoned(ShownAgainBy::SettingsChange);
+    }
+
     /// A setup failure is said at the last screen shown, a screen shown once setup ended with a
-    /// connection included, though that screen starts no setup session. Which part failed is
-    /// arbitrary here: the test is about where the failure is placed.
+    /// connection included, though that screen starts no setup session, and also after an
+    /// organization switch, which keeps the connection with no setup session open. Which part
+    /// failed is arbitrary here: the test is about where the failure is placed.
     #[test]
     fn a_setup_failure_after_a_screen_shown_again_names_that_screen() {
         use openbot_desktop_lib::telemetry::{EventData, FailingStep, SetupErrorClass, Step};
@@ -777,6 +799,8 @@ mod connected_ipc {
             &shell,
             &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
         );
+        desktop_connected::set_organization_now(shell.handle(), Some("org_switched".into()))
+            .unwrap();
         desktop_telemetry::setup_failed(
             shell.handle(),
             desktop_telemetry::SetupFailure::new(

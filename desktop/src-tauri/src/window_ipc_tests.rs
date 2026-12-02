@@ -795,17 +795,7 @@ fn a_window_sign_in_ends_setup_and_its_sign_in_again_is_not_abandoned() {
         shown.push(EventData::StepViewed {
             step: Step::ConnectOpenbot,
         });
-        desktop_telemetry::shutdown(shell.handle());
-        assert_eq!(queued(&shell), shown, "named {named}: on quit");
-        let next = relaunched(&shell, &data);
-        let mut expected = shown;
-        expected.push(EventData::StepViewed {
-            step: Step::Welcome,
-        });
-        assert_eq!(queued(&next), expected, "named {named}: next launch");
-        drop(next);
-        drop(shell);
-        let _ = std::fs::remove_dir_all(&data);
+        quit_and_relaunch_without_abandonment(shell, &data, shown, &format!("named {named}"));
     }
 }
 
@@ -840,15 +830,5 @@ fn a_saved_window_sign_in_no_longer_published_is_not_abandoned() {
             step: Step::ConnectOpenbot,
         },
     ];
-    desktop_telemetry::shutdown(shell.handle());
-    assert_eq!(queued(&shell), shown, "on quit");
-    let next = relaunched(&shell, &data);
-    let mut expected = shown;
-    expected.push(EventData::StepViewed {
-        step: Step::Welcome,
-    });
-    assert_eq!(queued(&next), expected, "next launch");
-    drop(next);
-    drop(shell);
-    let _ = std::fs::remove_dir_all(&data);
+    quit_and_relaunch_without_abandonment(shell, &data, shown, "no longer published");
 }
