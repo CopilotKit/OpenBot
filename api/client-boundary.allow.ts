@@ -468,12 +468,6 @@ export const ALLOWED: Allowed[] = [
     why: "GitHub's API, for a CI job's log, never OpenBot's server",
   },
   {
-    file: "scripts/ci-stop.ts",
-    what: "fetch()",
-    rule: "third-party",
-    why: "GitHub's API, to read a pull request's runs and cancel them, never OpenBot's server",
-  },
-  {
     file: "scripts/model-compat.ts",
     what: /^(fetch\(\)|\/health|\/api\/agents\/openbot\/generate)$/,
     rule: "third-party",

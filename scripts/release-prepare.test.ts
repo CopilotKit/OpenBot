@@ -9,17 +9,68 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { prepareRelease } from "./release-prepare";
-import type { Kind } from "./release-version";
+import type { ApiPull, Collected } from "./release-collect-notes";
+import { parseGroups } from "./release-notes";
+import {
+  main,
+  type PrepareOptions,
+  prepareRelease as prepareWith,
+} from "./release-prepare";
+import type { Bump, Kind } from "./release-version";
 
 const directories: string[] = [];
+
+/** What a release ships when no pull request since the last one carries a note. */
+const nothing = (): Collected => ({
+  previousTag: "v0.1.0",
+  notes: [],
+  none: [],
+  problems: [],
+  skipped: [],
+  before: [],
+  withoutPull: [],
+});
+
+const pull = (number: number, body: string | null): ApiPull => ({
+  number,
+  title: `Change ${number}`,
+  html_url: `https://github.com/CopilotKit/OpenBot/pull/${number}`,
+  body,
+  user: { login: "davidmckayv" },
+  head: { ref: `change-${number}`, repo: { full_name: "CopilotKit/OpenBot" } },
+  merged_at: "2026-12-01T00:00:00Z",
+  merge_commit_sha: `sha${number}`,
+});
+
+/** Notes from pull requests, each given as the text under its `## Changelog`. */
+const fromPulls =
+  (...notes: string[]) =>
+  (): Collected => ({
+    ...nothing(),
+    notes: notes.map((note, index) => ({
+      pull: pull(100 + index, `## Changelog\n\n${note}`),
+      groups: parseGroups(note).groups,
+    })),
+  });
+
+/** prepareRelease with no pull requests to read unless a test gives some. */
+const prepareRelease = (
+  root: string,
+  bump: Bump,
+  kind: Kind,
+  options: PrepareOptions = {},
+) => prepareWith(root, bump, kind, { collect: nothing, ...options });
 
 const cargo = (version: string) =>
   `[package]\nname = "openbot-desktop"\nversion = "${version}"\n\n[dependencies]\nexample = "0.0.10"\n`;
 const lock = (version: string) =>
   `version = 4\n\n[[package]]\nname = "example"\nversion = "0.0.10"\n\n[[package]]\nname = "openbot-desktop"\nversion = "${version}"\ndependencies = ["example"]\n`;
 
-function fixture(version: string, unreleased = "- Something new.\n") {
+// What sat under Unreleased before notes moved into pull requests' descriptions.
+const LEGACY = "**Changes.**\n\n- Something new.\n";
+const LEGACY_NOTES = "**Changes.**\n\n- Something new.";
+
+function fixture(version: string, unreleased = LEGACY) {
   const root = mkdtempSync(join(tmpdir(), "openbot-release-prepare-"));
   directories.push(root);
   mkdirSync(join(root, "desktop/src-tauri"), { recursive: true });
@@ -65,10 +116,10 @@ test("a stable patch promotes the changelog and moves Cargo", () => {
   const result = prepareRelease(root, "patch", "stable");
   expect(result.version).toBe("0.2.1");
   expect(result.base).toBe("main");
-  expect(result.notes).toBe("- Something new.");
+  expect(result.notes).toBe(LEGACY_NOTES);
   expect(JSON.parse(read("package.json")).version).toBe("0.2.1");
-  expect(read("CHANGELOG.md")).toContain(
-    "## Unreleased\n\n## 0.2.1\n\n- Something new.",
+  expect(read("CHANGELOG.md")).toBe(
+    `# Changelog\n\n## Unreleased\n\n## 0.2.1\n\n${LEGACY_NOTES}\n\n## 0.1.0\n\n- First.\n`,
   );
   expect(read("desktop/src-tauri/Cargo.toml")).toContain('version = "0.2.1"');
   expect(read("desktop/src-tauri/Cargo.lock")).toContain(
@@ -103,14 +154,18 @@ test("a release refuses a backend-images.env with no single tag line", () => {
   }
 });
 
-test("a minor release candidate leaves the changelog alone", () => {
+test("a candidate writes its notes under Unreleased, where publishing it reads them", () => {
   const { root, read } = fixture("0.2.0");
-  const before = read("CHANGELOG.md");
-  const result = prepareRelease(root, "minor", "rc");
+  const result = prepareRelease(root, "minor", "rc", {
+    collect: fromPulls("**API.**\n\n- **Added: something.**"),
+  });
   expect(result.version).toBe("0.3.0-rc.1");
   expect(result.base).toBe("release/0.3");
-  expect(result.notes).toBe("- Something new.");
-  expect(read("CHANGELOG.md")).toBe(before);
+  const notes = `${LEGACY_NOTES}\n\n**API.**\n\n- **Added: something.**`;
+  expect(result.notes).toBe(notes);
+  expect(read("CHANGELOG.md")).toBe(
+    `# Changelog\n\n## Unreleased\n\n${notes}\n\n## 0.1.0\n\n- First.\n`,
+  );
 });
 
 test("final finishes a candidate under its own heading", () => {
@@ -118,18 +173,118 @@ test("final finishes a candidate under its own heading", () => {
   const result = prepareRelease(root, "patch", "final");
   expect(result.version).toBe("0.3.0");
   expect(result.base).toBe("release/0.3");
-  expect(result.notes).toBe("- Something new.");
-  expect(read("CHANGELOG.md")).toContain("## Unreleased\n\n## 0.3.0\n");
+  expect(result.notes).toBe(LEGACY_NOTES);
+  expect(read("CHANGELOG.md")).toContain(
+    `## Unreleased\n\n## 0.3.0\n\n${LEGACY_NOTES}\n\n## 0.1.0`,
+  );
+});
+
+test("a release's notes are its pull requests' notes, merged by heading, Before upgrading first", () => {
+  const { root, read } = fixture("0.2.0", "\n");
+  const result = prepareRelease(root, "patch", "stable", {
+    collect: fromPulls(
+      "**Conversations.**\n\n- **One.** First.",
+      "**Before upgrading.**\n\n- **No migrations.**\n\n**Conversations.**\n\n- **Two.** Second,\n  wrapped.",
+    ),
+  });
+  const notes =
+    "**Before upgrading.**\n\n- **No migrations.**\n\n**Conversations.**\n\n- **One.** First.\n- **Two.** Second,\n  wrapped.";
+  expect(result.notes).toBe(notes);
+  expect(read("CHANGELOG.md")).toBe(
+    `# Changelog\n\n## Unreleased\n\n## 0.2.1\n\n${notes}\n\n## 0.1.0\n\n- First.\n`,
+  );
+});
+
+test("a later candidate or the final reads Unreleased from where the release line began, so no note counts twice", () => {
+  // The first candidate wrote the old Unreleased and its pull request's note under Unreleased on
+  // the release branch. The final reads the old Unreleased from the commit that candidate was cut
+  // from, and the note from the pull request again.
+  const note = "**API.**\n\n- **Added: something.**";
+  const { root, read } = fixture("0.3.0-rc.1", `${LEGACY_NOTES}\n\n${note}\n`);
+  const result = prepareRelease(root, "patch", "final", {
+    collect: () => ({
+      ...fromPulls(note)(),
+      startedFrom: {
+        tag: "v0.3.0-rc.1",
+        changelog: `# Changelog\n\n## Unreleased\n\n${LEGACY}\n## 0.1.0\n\n- First.\n`,
+      },
+    }),
+  });
+  expect(result.notes).toBe(`${LEGACY_NOTES}\n\n${note}`);
+  expect(read("CHANGELOG.md")).toBe(
+    `# Changelog\n\n## Unreleased\n\n## 0.3.0\n\n${LEGACY_NOTES}\n\n${note}\n\n## 0.1.0\n\n- First.\n`,
+  );
+});
+
+test("a pull request without a note stops the release, named, and nothing is written", () => {
+  const { root, read } = fixture("0.2.0");
+  const before = read("CHANGELOG.md");
+  const missing = pull(2646, "## What this changes\n\nA fix.");
+  expect(() =>
+    prepareRelease(root, "patch", "stable", {
+      collect: () => ({
+        ...nothing(),
+        problems: [
+          {
+            pull: missing,
+            problems: ["Its description has no note under ## Changelog."],
+          },
+        ],
+      }),
+    }),
+  ).toThrow(
+    "- #2646 Change 2646 (https://github.com/CopilotKit/OpenBot/pull/2646): Its description has no note under ## Changelog.",
+  );
+  expect(read("CHANGELOG.md")).toBe(before);
+  expect(JSON.parse(read("package.json")).version).toBe("0.2.0");
+});
+
+test("lines under Unreleased with no heading are refused, not guessed at", () => {
+  const { root } = fixture("0.2.0", "- Something new.\n");
+  expect(() => prepareRelease(root, "patch", "stable")).toThrow(
+    "The lines under '## Unreleased' in CHANGELOG.md can't be read",
+  );
 });
 
 for (const kind of ["stable", "rc", "beta", "final"] as Kind[]) {
-  test(`an empty Unreleased throws for ${kind}`, () => {
+  test(`no note anywhere throws for ${kind}`, () => {
     const { root } = fixture(kind === "final" ? "0.3.0-rc.1" : "0.2.0", "\n");
     expect(() => prepareRelease(root, "patch", kind)).toThrow(
-      "Nothing under '## Unreleased'",
+      "A release nobody can describe is not a release.",
     );
   });
 }
+
+const deprecatedSpec = `openapi: 3.1.0
+info: { title: t, version: "1" }
+paths:
+  /api/v2/things/{thingId}:
+    get:
+      deprecated: true
+      x-deprecation-date: "2026-12-01"
+      x-sunset: "2027-12-01"
+      parameters:
+        - { name: thingId, in: path, required: true, schema: { type: string } }
+      responses: { "200": { description: ok } }
+`;
+
+test("a release that would ship a deprecation its changelog doesn't list is refused", () => {
+  const { root, read } = fixture("0.2.0");
+  mkdirSync(join(root, "api"));
+  writeFileSync(join(root, "api/openapi.yaml"), deprecatedSpec);
+  expect(() => prepareRelease(root, "patch", "stable")).toThrow(
+    "- `GET /api/v2/things/{thingId}`: Sunset 2027-12-01",
+  );
+  expect(JSON.parse(read("package.json")).version).toBe("0.2.0");
+
+  // Listed in a pull request's note, with its sunset, it ships.
+  const result = prepareRelease(root, "patch", "stable", {
+    collect: fromPulls(
+      "**Before upgrading.**\n\n- **Deprecated.**\n  - `GET /api/v2/things/{thingId}`: Sunset 2027-12-01.",
+    ),
+  });
+  expect(result.version).toBe("0.2.1");
+});
 
 test("a missing Unreleased heading throws", () => {
   const { root } = fixture("0.2.0");
@@ -235,45 +390,42 @@ test("a stable release never touches a latest CLI", () => {
 
 function runCli(unreleased?: string) {
   const { root } = fixture("0.2.0", unreleased);
-  copyFileSync(
-    join(import.meta.dir, "release-prepare.ts"),
-    join(root, "scripts/release-prepare.ts"),
-  );
   const output = join(root, "github-output.txt");
+  const summary = join(root, "step-summary.md");
   const temp = join(root, "runner-temp");
   mkdirSync(temp);
-  const run = Bun.spawnSync(
-    [
-      process.execPath,
-      join(root, "scripts/release-prepare.ts"),
-      "patch",
-      "stable",
-    ],
-    {
-      cwd: root,
-      env: { ...process.env, GITHUB_OUTPUT: output, RUNNER_TEMP: temp },
-    },
+  const code = main(
+    ["patch", "stable"],
+    root,
+    { GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary, RUNNER_TEMP: temp },
+    { collect: nothing },
   );
-  return { run, output, temp };
+  return { code, output, summary, temp };
 }
 
 test("the CLI entry writes version and base to GITHUB_OUTPUT, and the notes to a file", () => {
-  const { run, output, temp } = runCli();
-  expect(run.exitCode).toBe(0);
+  const { code, output, summary, temp } = runCli();
+  expect(code).toBe(0);
   const file = join(temp, "release-notes.md");
   expect(readFileSync(output, "utf8")).toBe(
     `version=0.2.1\nbase=main\nnotes_file=${file}\n`,
   );
-  expect(readFileSync(file, "utf8")).toBe("- Something new.");
+  expect(readFileSync(file, "utf8")).toBe(LEGACY_NOTES);
+  expect(readFileSync(summary, "utf8")).toContain("Notes since v0.1.0:");
 });
 
-test("the notes file holds the whole Unreleased body, past what one env var can carry", () => {
+test("the notes file holds the whole section, past what one env var can carry", () => {
   const line = "- A long note.\n";
-  const { run, temp } = runCli(line.repeat(20000));
-  expect(run.exitCode).toBe(0);
+  const { code, temp } = runCli(`**Changes.**\n\n${line.repeat(20000)}`);
+  expect(code).toBe(0);
   const notes = readFileSync(join(temp, "release-notes.md"), "utf8");
   expect(notes.length).toBeGreaterThan(200_000);
-  expect(notes).toBe(line.repeat(20000).trim());
+  expect(notes).toBe(`**Changes.**\n\n${line.repeat(20000).trim()}`);
+});
+
+test("the CLI entry fails, saying why, on bad arguments", () => {
+  const { root } = fixture("0.2.0");
+  expect(main(["sideways", "stable"], root, {}, { collect: nothing })).toBe(1);
 });
 
 const policy = (version: string) =>
