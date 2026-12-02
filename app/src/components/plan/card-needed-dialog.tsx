@@ -19,6 +19,7 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemFooter,
   ItemGroup,
   ItemMedia,
   ItemTitle,
@@ -259,9 +260,20 @@ function PlanCard() {
   const name = useCurrentOrganizationName();
   return (
     <Item data-plan-card="" variant="outline">
-      <ItemContent className="gap-2">
+      <ItemContent>
         <ItemTitle>{PLAN_CARD.title}</ItemTitle>
-        <ul className="flex flex-col gap-1.5 text-sm">
+      </ItemContent>
+      <ItemActions className="whitespace-nowrap text-muted-foreground">
+        <span>
+          <span className="font-medium text-base text-foreground tabular-nums">
+            {PRICE_AMOUNT}
+          </span>{" "}
+          {PRICE_PER}
+        </span>
+      </ItemActions>
+      {/* The full width under the title and the price, so each line fits on one. */}
+      <ItemFooter>
+        <ul className="flex w-full flex-col gap-1.5 text-sm">
           {[PLAN_CARD.runsAgain, coversEveryone(name)].map((line) => (
             <li className="flex items-start gap-2" key={line}>
               <IconCheck
@@ -272,15 +284,7 @@ function PlanCard() {
             </li>
           ))}
         </ul>
-      </ItemContent>
-      <ItemActions className="self-start whitespace-nowrap text-muted-foreground">
-        <span>
-          <span className="font-medium text-base text-foreground tabular-nums">
-            {PRICE_AMOUNT}
-          </span>{" "}
-          {PRICE_PER}
-        </span>
-      </ItemActions>
+      </ItemFooter>
     </Item>
   );
 }
