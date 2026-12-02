@@ -1264,8 +1264,9 @@ jobs:
   # the API without naming it in its note. It runs last, after every other job, and reads the
   # description then, so a description edited while the tests run is the one checked; one edited
   # after the run re-runs it (release-note-edited.yml). Running last, its stop step
-  # (.github/actions/stop-on-failure) has nothing left to cancel. A pull request only: a merge group's pull requests each passed it,
-  # and nothing else has a description.
+  # (.github/actions/stop-on-failure) has no other job to cancel, but it cancels this one, so a
+  # failed check most often reports cancelled. A pull request only: a merge group's pull requests
+  # each passed it, and nothing else has a description.
   release-note:
     name: release note
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
