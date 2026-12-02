@@ -372,3 +372,79 @@ test("the Mac regression job runs the 1Password helper's tests", () => {
     expect(run.split(/\s+/)).toContain(file);
   }
 });
+
+/**
+ * Whether GitHub's `paths` filter starts a run for a change to this file: the last pattern that
+ * matches decides, a `!` pattern excluding and any other including.
+ */
+function watched(patterns: string[], path: string): boolean {
+  let included = false;
+  for (const pattern of patterns) {
+    const negated = pattern.startsWith("!");
+    if (new Bun.Glob(negated ? pattern.slice(1) : pattern).match(path)) {
+      included = !negated;
+    }
+  }
+  return included;
+}
+
+test("the signing checks start for every desktop file they read, and not for the app's own source", () => {
+  const mac = Bun.YAML.parse(
+    read(".github/workflows/desktop-macos-signing.yml"),
+  ) as {
+    on: { pull_request: { paths: string[] }; push: { paths: string[] } };
+  };
+  const windows = Bun.YAML.parse(
+    read(".github/workflows/desktop-signing.yml"),
+  ) as { on: { pull_request: { paths: string[] } } };
+  const filters = {
+    "Mac pull request": mac.on.pull_request.paths,
+    "Mac push": mac.on.push.paths,
+    "Windows pull request": windows.on.pull_request.paths,
+  };
+  // Every desktop file the Mac checks job names in its steps (the updater's wiring among them), and
+  // the update banner whose test it runs.
+  const steps = workflow(".github/workflows/desktop-macos-signing.yml")
+    .jobs.checks?.steps?.map((step) => step.run ?? "")
+    .join("\n");
+  const named = [
+    ...new Set(steps?.match(/desktop\/[A-Za-z0-9_./-]+\.[a-z]+/g) ?? []),
+  ];
+  expect(named).toContain("desktop/src-tauri/src/main.rs");
+  expect(named).toContain("desktop/src-tauri/capabilities/default.json");
+  const readHere = [
+    ...named,
+    "desktop/src/UpdateOffer.tsx",
+    "desktop/src/UpdateOffer.test.tsx",
+    "desktop/scripts/signed-build.ts",
+    "desktop/scripts/test-windows-signing.ps1",
+    "desktop/onepassword-helper/main.go",
+    "desktop/src-tauri/Entitlements.plist",
+    "desktop/src-tauri/Cargo.lock",
+    "desktop/package.json",
+    "desktop/bun.lock",
+  ];
+  // The app's own source: Desktop CI builds and tests it, and nothing here reads it.
+  const source = [
+    "desktop/src/App.tsx",
+    "desktop/src/styles.css",
+    "desktop/src-tauri/src/setup.rs",
+    "desktop/src-tauri/tests/setup.rs",
+  ];
+  for (const [name, paths] of Object.entries(filters)) {
+    for (const path of readHere) {
+      expect({ name, path, watched: watched(paths, path) }).toEqual({
+        name,
+        path,
+        watched: true,
+      });
+    }
+    for (const path of source) {
+      expect({ name, path, watched: watched(paths, path) }).toEqual({
+        name,
+        path,
+        watched: false,
+      });
+    }
+  }
+});

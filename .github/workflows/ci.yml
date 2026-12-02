@@ -55,8 +55,10 @@ jobs:
   # of only the release files runs the checks publishing re-runs on it. main's run of a commit the
   # merge queue merged skips the checks the queue's run already passed on that same commit, and runs
   # only `component dockerfile` and any job whose cache key the push changed, which write the caches
-  # pull requests read. A push to main the queue did not pass, a merge group, the release's own call
-  # of these checks and a pull request labelled `full-ci` run everything. CHANGELOG.md is never a
+  # pull requests read. A merge group is decided like a pull request, from main's history and the
+  # queued pull request's: a job runs unless nothing it reads changed since it passed on one of them.
+  # A push to main the queue did not pass, the release's own call of these checks and a pull request
+  # labelled `full-ci` (in its own runs and in the queue) run everything. CHANGELOG.md is never a
   # reason to run anything: the release writes it, so a pull request leaves its change out of every
   # decision, and a merge group that changes nothing else runs nothing.
   changes:
@@ -80,6 +82,7 @@ jobs:
       langgraph_ts: ${{ steps.decide.outputs.langgraph_ts }}
       python_harness: ${{ steps.decide.outputs.python_harness }}
       build: ${{ steps.decide.outputs.build }}
+      components: ${{ steps.decide.outputs.components }}
       suite: ${{ steps.decide.outputs.suite }}
       partial: ${{ steps.decide.outputs.partial }}
       tests: ${{ steps.decide.outputs.tests }}
@@ -89,14 +92,14 @@ jobs:
       queue_run: ${{ steps.decide.outputs.queue_run }}
       ignored_only: ${{ steps.decide.outputs.ignored_only }}
     steps:
-      # A pull request's history, without file contents (a diff of names needs only the trees); any
-      # other event needs none.
+      # A pull request's or a merge group's history, without file contents (a diff of names needs only
+      # the trees); any other event needs none.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # Strings, since 0 is falsy and `&& 0 || 1` would always give 1.
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
-          filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
+          fetch-depth: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && '0' || '1' }}
+          filter: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'blob:none' || '' }}
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.3
@@ -1110,8 +1113,11 @@ jobs:
   # it resolves on arm64 too is answered at release time, on an arm64 runner.
   #
   # Minutes rather than seconds, so on a pull request these run only when an admin adds the
-  # `full-ci` label, the point at which the PR is actually a merge candidate. On main and through
-  # the release's workflow_call they always run. `verify` treats a skipped job as passing.
+  # `full-ci` label, the point at which the PR is actually a merge candidate. A merge group runs them
+  # when it changes what they read (the `components` rule in scripts/ci-changes.ts: the agents'
+  # directories, shared/, the Dockerfiles and this list). On main and through the release's
+  # workflow_call they always run, so main keeps the build cache warm. `verify` treats a skipped job
+  # as passing.
   #
   # A Dockerfile the release does not publish is one a machine would build from source, so the
   # list and the tree have to agree. Checked here rather than trusted, because the failure is
@@ -1126,10 +1132,11 @@ jobs:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
-    # Not in a merge group that changes only CHANGELOG.md: its images are the ones main built.
+    # Not in a merge group that changes nothing they read: its images are the ones main built.
     needs: changes
     if: >-
-      (github.event_name != 'pull_request' && needs.changes.outputs.ignored_only != 'true') ||
+      (github.event_name != 'pull_request' && github.event_name != 'merge_group') ||
+      (github.event_name == 'merge_group' && needs.changes.outputs.components == 'true') ||
       contains(github.event.pull_request.labels.*.name, 'full-ci')
     outputs:
       components: ${{ steps.list.outputs.components }}
