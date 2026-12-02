@@ -19,6 +19,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
     Send the ids in the body of `POST /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read`
     (`readRecordingTitles`) instead.
 
+**Apps.**
+
+- Browse apps opens with popular apps and category shortcuts. Search and Add custom MCP stay
+  within reach as you scroll through the directory or your connections.
+
 **OpenBot Desktop.**
 
 - **Desktop's backend log no longer holds your email address.** Signing in wrote the signed-in
@@ -61,6 +66,15 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   titles of the recordings a learned skill came from, now send their lists in a request body, so a
   long list never meets a proxy's limit on an address. The web app uses the new operations, and
   falls back to the old ones on a server from before them.
+
+**Conversations.**
+
+- **A long conversation opened again comes to rest at its newest message.** When it was laid out
+  shorter for a moment as it opened (its rows drawn again as the Bot's last turn was replayed), the
+  browser pulled the view up to fit, and the view took that for the person scrolling up and stopped
+  following. It came to rest partway up the history with the scroll-to-end button showing, seen most
+  in WebKit: OpenBot Desktop on a Mac, and Safari. Now only the person (a wheel, keys, a touch, the
+  scrollbar) stops it following.
 
 ## 1.2.7
 

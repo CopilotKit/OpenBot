@@ -33,6 +33,7 @@ import {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { hinted } from "@/lib/live/hinted";
+import { taskKeys } from "@/lib/tasks/queries";
 
 /** The person asking: every approval, question, preference and rule here is their own. */
 const ME = "me";
@@ -674,13 +675,22 @@ export const answerPersonQuestionMutationOptions = (queryClient: QueryClient) =>
     },
   });
 
-/** Put a question down unanswered. Everything is read again: a task waiting on it moves on too. */
+/**
+ * Put a question down unanswered. What it moves is read again: the inbox that held it, the badge
+ * that counted it, and the tasks, since a task waiting on it moves on too. It used to read every
+ * query on screen again, the Bots, the conversations and the routines among them.
+ */
 export const dismissPersonQuestionMutationOptions = (
   queryClient: QueryClient,
 ) =>
   mutationOptions({
     mutationFn: ({ id }: { id: string }) => dismissPersonQuestion(id),
-    onSuccess: () => queryClient.invalidateQueries(),
+    onSuccess: () =>
+      Promise.all([
+        settle(queryClient)(),
+        queryClient.invalidateQueries({ queryKey: botLifecycleKeys.attention }),
+        queryClient.invalidateQueries({ queryKey: taskKeys.all }),
+      ]),
   });
 
 /**
