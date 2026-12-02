@@ -261,40 +261,45 @@ export function GoalPage({
   return (
     <PageShell
       backButton={{ label: "Routines", linkProps: back }}
-      description={summaryFor(goal, triggers.data, routines)}
+      action={
+        goal.status === "completed" ? undefined : (
+          <div className="flex shrink-0 items-center gap-2">
+            <Switch
+              aria-label="On"
+              checked={goal.status === "active"}
+              disabled={action.isPending}
+              onCheckedChange={(active) =>
+                action.mutate({
+                  id: goal.id,
+                  action: active ? "resume" : "pause",
+                })
+              }
+            />
+            <span
+              aria-hidden="true"
+              className="-order-1 w-12 text-right text-muted-foreground text-sm"
+            >
+              {goal.status === "active" ? "On" : "Paused"}
+            </span>
+          </div>
+        )
+      }
+      description={
+        <>
+          <span className="block">
+            {summaryFor(goal, triggers.data, routines)}
+          </span>
+          {/* What starts it. A paused goal's summary already says nothing does. */}
+          {goal.status === "active" ? (
+            <span className="block">{`Its ${starters} start it.`}</span>
+          ) : null}
+        </>
+      }
       title={goal.title}
     >
-      {/* What can be done to it now. The page title names it, so this first section has no heading. */}
+      {/* What else can be done to it. The page title names it, so this first section has no heading. */}
       <PageSection>
         <PageRows>
-          {goal.status !== "completed" ? (
-            <>
-              <Item size="sm">
-                <ItemContent>
-                  <ItemTitle>Active</ItemTitle>
-                  <ItemDescription>
-                    {goal.status === "active"
-                      ? `Its ${starters} start it.`
-                      : `Paused. Its ${starters} won't start it.`}
-                  </ItemDescription>
-                </ItemContent>
-                <ItemActions>
-                  <Switch
-                    aria-label="Active"
-                    checked={goal.status === "active"}
-                    disabled={action.isPending}
-                    onCheckedChange={(active) =>
-                      action.mutate({
-                        id: goal.id,
-                        action: active ? "resume" : "pause",
-                      })
-                    }
-                  />
-                </ItemActions>
-              </Item>
-              <Separator />
-            </>
-          ) : null}
           {goal.status === "active" ? (
             <>
               <Item
@@ -362,16 +367,6 @@ export function GoalPage({
               <IconChevronRight className="size-4 text-muted-foreground" />
             </ItemActions>
           </Item>
-          <Separator />
-          <DeleteRow
-            description={deleteWords(routines)}
-            label={`Delete the goal ${goal.title}`}
-            onClick={() => {
-              remove.reset();
-              setConfirmingDelete(true);
-            }}
-            title="Delete goal"
-          />
         </PageRows>
         {action.error ? (
           <p className="mt-3 text-destructive text-sm" role="alert">
@@ -532,6 +527,21 @@ export function GoalPage({
       <Triggers goal={goal} />
       <Runs channelId={goal.conversationId} goalId={goal.id} />
 
+      {/* Away from the everyday controls, at the bottom. */}
+      <PageSection>
+        <PageRows>
+          <DeleteRow
+            description={deleteWords(routines)}
+            label={`Delete the goal ${goal.title}`}
+            onClick={() => {
+              remove.reset();
+              setConfirmingDelete(true);
+            }}
+            title="Delete goal"
+          />
+        </PageRows>
+      </PageSection>
+
       <Dialog onOpenChange={setConfirmingDelete} open={confirmingDelete}>
         <DialogContent>
           <DialogHeader>
@@ -580,7 +590,7 @@ export function GoalPage({
 
 const RUN_LABEL: Record<string, string> = {
   queued: "Queued",
-  running: "Running",
+  running: "Running now",
   waiting: "Waiting for you",
   succeeded: "Succeeded",
   failed: "Failed",

@@ -82,12 +82,10 @@ class VersionServer extends FakeServer {
 
 /**
  * The Routines page drawn: its heading, as the page says it (routines-home.test.tsx holds the
- * words). It was "Routines" until the page became one box and its groups.
+ * words).
  */
 async function routinesPage(page: Page): Promise<void> {
-  await page
-    .getByRole("heading", { level: 1, name: "Give your Bots some work" })
-    .waitFor();
+  await page.getByRole("heading", { level: 1, name: "Routines" }).waitFor();
 }
 
 /** The strip as the window shows it: in the sheet at a phone's width, which the person opens. */
