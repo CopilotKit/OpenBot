@@ -145,8 +145,9 @@ function actionsDecision(options: {
   responses: (sha: string, commits: string[]) => Record<string, unknown>;
   proof?: boolean | string;
   proofs?: (commits: string[]) => Record<string, string>;
-  commits?: Record<string, string>[];
+  commits?: Record<string, string | null>[];
   base?: string;
+  baseIndex?: number;
   expectFailure?: boolean;
   grepExit?: number;
 }) {
@@ -172,6 +173,10 @@ function actionsDecision(options: {
     const commits = [git("rev-parse", "HEAD")];
     for (const files of options.commits ?? []) {
       for (const [file, content] of Object.entries(files)) {
+        if (content === null) {
+          rmSync(join(directory, file), { force: true });
+          continue;
+        }
         mkdirSync(dirname(join(directory, file)), { recursive: true });
         writeFileSync(join(directory, file), content);
       }
@@ -250,10 +255,12 @@ process.exit(result.exitCode);
         pull_request: {
           labels: [],
           head: { ref: "fix", sha, repo: { full_name: repository } },
-          base: { sha: options.base ?? commits[0] },
+          base: { sha: options.base ?? commits[options.baseIndex ?? 0] },
         },
         merge_group: {
-          base_sha: options.commits?.length ? commits[0] : "b".repeat(40),
+          base_sha: options.commits?.length
+            ? commits[options.baseIndex ?? 0]
+            : "b".repeat(40),
           head_sha: sha,
           head_ref: `refs/heads/gh-readonly-queue/main/pr-7-${sha}`,
         },
@@ -426,6 +433,58 @@ describe("what a changed file is", () => {
 });
 
 describe("a pull request push", () => {
+  test("only literal unfiltered full-job arrays prove current browser-file coverage", () => {
+    const file = "app/tests/selected.browser.test.ts";
+    const array = `files=(\n  ${file}\n)\nbun test --parallel "\${files[@]}"`;
+    for (const [run, covered] of [
+      [array, true],
+      [
+        array
+          .split("\n")
+          .map((line) => `# ${line}`)
+          .join("\n"),
+        false,
+      ],
+      [array.replace("bun test", 'bun test -t "one case"'), false],
+      [array.replace("bun test", "bun test --test-name-pattern=one"), false],
+      [array.replace("--parallel", "--parallel --shard=1/2"), false],
+      [array.replace("--parallel", "--parallel --unknown"), false],
+      [array.replace(file, "$FILE"), false],
+      [`# ${file}\nbun test app/tests/another.browser.test.ts`, false],
+    ] as const) {
+      const base = deps({ passed: { c2: ALL_CI }, changes: {} });
+      const result = decide("ci", PR, {
+        ...base,
+        diff: (from, to) =>
+          from === PR.base
+            ? [{ path: file, deleted: false }]
+            : base.diff(from, to),
+        read: (path) =>
+          path === ".github/workflows/ci.yml"
+            ? JSON.stringify({
+                jobs: { "app-browser-webkit": { steps: [{ run }] } },
+              })
+            : "process.env.OPENBOT_APP_BROWSER",
+      });
+      expect(result.browserTests).toEqual(covered ? [] : [file]);
+    }
+    for (const manifest of [undefined, "jobs: ["]) {
+      const base = deps({ passed: { c2: ALL_CI }, changes: {} });
+      const result = decide("ci", PR, {
+        ...base,
+        diff: (from, to) =>
+          from === PR.base
+            ? [{ path: file, deleted: false }]
+            : base.diff(from, to),
+        read: (path) =>
+          path === ".github/workflows/ci.yml"
+            ? manifest
+            : "process.env.OPENBOT_APP_BROWSER",
+      });
+      expect(result.browserTests).toEqual([file]);
+    }
+  });
+
   test("an outstanding WebKit test survives a docs-only push after Chromium passed", () => {
     const file = "app/tests/composer-dictation-language.test.tsx";
     for (const recovered of [false, true]) {
@@ -443,6 +502,9 @@ describe("a pull request push", () => {
         files: {
           [file]:
             "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+          ".github/workflows/ci.yml": readTracked(
+            ".github/workflows/ci.yml",
+          ) as string,
         },
       });
       const result = decide("ci", PR, {
@@ -568,7 +630,7 @@ describe("a pull request push", () => {
       {
         ...base,
         diff: (from, to) => {
-          expect(from).toBe("c2");
+          expect(["c2", PR.base]).toContain(from);
           return to === "merge"
             ? [{ path: "app/src/main.tsx", deleted: false }]
             : [];
@@ -1509,8 +1571,62 @@ describe("a merge group", () => {
 });
 
 describe("the checkout a passing run proves", () => {
-  test("only supported producer events can discharge a PR's unlisted browser edit", () => {
+  test("restoring an unlisted browser file remains owed even when its old main tree passed", () => {
     const file = "app/tests/access-requests-layout.test.tsx";
+    const content = "process.env.OPENBOT_APP_BROWSER";
+    for (const event of ["pull_request", "merge_group"] as const) {
+      const result = actionsDecision({
+        event,
+        commits: [
+          {
+            [file]: content,
+            ".github/workflows/ci.yml": readTracked(
+              ".github/workflows/ci.yml",
+            ) as string,
+          },
+          { [file]: null },
+          { [file]: content },
+        ],
+        baseIndex: 2,
+        responses: (sha, commits) => ({
+          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+            { workflow_runs: [] },
+          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${commits[2]}&per_page=100`]:
+            { workflow_runs: [] },
+          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${commits[1]}&per_page=100`]:
+            {
+              workflow_runs: [
+                {
+                  id: 1,
+                  event: "push",
+                  head_branch: "main",
+                  path: ".github/workflows/ci.yml",
+                  run_attempt: 1,
+                  head_repository: { full_name: "CopilotKit/OpenBot" },
+                },
+              ],
+            },
+          "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+            { jobs: API_BASELINE_JOBS },
+          [`repos/CopilotKit/OpenBot/compare/${commits[2]}...${sha}`]: {
+            files: [{ filename: file }],
+          },
+          "repos/CopilotKit/OpenBot/pulls/7": {
+            labels: [],
+            head: { sha, repo: { full_name: "someone/OpenBot" } },
+          },
+        }),
+      });
+      expect(JSON.parse(result.browser_tests)).toEqual([file]);
+      expect(result.partial).toBe("true");
+      expect(result.suite).toBe("false");
+      expect(result.static).toBe("false");
+      expect(result.app_browser).toBe("false");
+    }
+  });
+
+  test("only supported producer events provide reusable fixed-list browser checks", () => {
+    const file = "app/tests/composer-dictation-language.test.tsx";
     for (const [event, head_branch, covered] of [
       ["workflow_dispatch", "feature", false],
       ["schedule", "main", false],
@@ -1519,7 +1635,14 @@ describe("the checkout a passing run proves", () => {
     ] as const) {
       const result = actionsDecision({
         event: "pull_request",
-        commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
+        commits: [
+          {
+            [file]: "process.env.OPENBOT_APP_BROWSER",
+            ".github/workflows/ci.yml": readTracked(
+              ".github/workflows/ci.yml",
+            ) as string,
+          },
+        ],
         responses: (sha, commits) => ({
           [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
             {
@@ -1548,7 +1671,7 @@ describe("the checkout a passing run proves", () => {
     }
   });
 
-  test("a docs push retains failed partial browser work until the latest partial attempt passes", () => {
+  test("current unlisted work remains owed while partial results govern fixed-job reuse", () => {
     const app = "app/tests/access-requests-layout.test.tsx";
     const desktop = "desktop/src/unlisted.browser.test.ts";
     for (const state of [
@@ -1625,11 +1748,10 @@ describe("the checkout a passing run proves", () => {
           };
         },
       });
-      expect(JSON.parse(result.browser_tests)).toEqual(recovered ? [] : [app]);
-      expect(JSON.parse(result.desktop_browser_tests)).toEqual(
-        recovered ? [] : [desktop],
-      );
-      expect(result.partial).toBe(String(!recovered));
+      expect(JSON.parse(result.browser_tests)).toEqual([app]);
+      expect(JSON.parse(result.desktop_browser_tests)).toEqual([desktop]);
+      expect(result.partial).toBe("true");
+      expect(result.app_browser).toBe(String(!recovered));
       expect(result.suite).toBe("false");
       expect(result.static).toBe("false");
       expect(result.build).toBe("false");

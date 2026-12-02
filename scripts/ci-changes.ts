@@ -696,6 +696,7 @@ function decideSuite(
     browser: boolean,
     fullJob = false,
     forceWebKit = false,
+    covered?: Set<string>,
   ) => {
     if (!changes) return;
     const named = changes
@@ -712,7 +713,11 @@ function decideSuite(
       ...deps.mentions(named),
     ];
     for (const file of files) {
-      if (isBunTest(file) && isBrowserTest(file, deps) === browser) {
+      if (
+        isBunTest(file) &&
+        isBrowserTest(file, deps) === browser &&
+        !covered?.has(file)
+      ) {
         candidates.add(file);
         if (forceWebKit && !file.startsWith("desktop/")) webkit.add(file);
       }
@@ -734,6 +739,10 @@ function decideSuite(
     }
     add(changes, true, run[output], output === "app_browser_webkit");
   }
+  // Passing fixed lists prove nothing about files outside them, even when an older passing tree
+  // is restored exactly. Keep those files owed by this PR/group's own diff until they join a list.
+  current ??= currentChanges?.().filter((change) => !isIgnored(change.path));
+  add(current, true, true, true, fullBrowserFiles(deps));
 
   for (const file of [...candidates].sort()) {
     if (!isBrowserTest(file, deps)) {
@@ -763,6 +772,80 @@ function decideSuite(
         ...decision.desktopBrowserTests,
       ].join(", ")}.`,
     );
+  }
+}
+
+/** Only literal full arrays in the current browser jobs prove file coverage. Unknown is no proof. */
+function fullBrowserFiles(deps: Pick<Deps, "read">): Set<string> {
+  const files = new Set<string>();
+  try {
+    const workflow = Bun.YAML.parse(
+      deps.read(".github/workflows/ci.yml") ?? "",
+    ) as {
+      jobs?: Record<string, { steps?: { run?: string; if?: unknown }[] }>;
+    } | null;
+    for (const id of [
+      "app-browser",
+      "app-browser-webkit",
+      "app-browser-desktop",
+    ]) {
+      for (const step of workflow?.jobs?.[id]?.steps ?? []) {
+        const run = step.run;
+        if (
+          typeof run !== "string" ||
+          step.if !== undefined ||
+          run.includes("<<") ||
+          /^(?:[ \t]*)(?:if|case|for|while|until)\b/m.test(run)
+        )
+          continue;
+        const commands = run
+          .split("\n")
+          .filter((line) => /^[ \t]*bun[ \t]+test\b/.test(line));
+        if (
+          !commands.some((command) => {
+            const words = command.trim().split(/\s+/);
+            return (
+              words[0] === "bun" &&
+              words[1] === "test" &&
+              words.at(-1) === `"\${files[@]}"` &&
+              words
+                .slice(2, -1)
+                .every(
+                  (flag) =>
+                    /^--parallel(?:=(?:[1-9]\d*|"\$[A-Z_][A-Z0-9_]*"))?$/.test(
+                      flag,
+                    ) ||
+                    /^--timeout=(?:[1-9]\d*|"\$[A-Z_][A-Z0-9_]*")$/.test(flag),
+                )
+            );
+          })
+        )
+          continue;
+        if ((run.match(/^[ \t]*files(?:\+|\[[^\]]+\])?=/gm) ?? []).length !== 1)
+          continue;
+        const body = run.match(
+          /^[ \t]*files=\([ \t]*\r?\n([\s\S]*?)^[ \t]*\)[ \t]*\r?$/m,
+        )?.[1];
+        if (!body) continue;
+        const paths = body
+          .split("\n")
+          .map((line) => line.trim())
+          .filter((line) => line && !line.startsWith("#"));
+        if (
+          !paths.every(
+            (path) =>
+              /^(?:[\w.-]+\/)*[\w.-]+\.test\.tsx?$/.test(path) &&
+              !path.split("/").includes(".."),
+          )
+        )
+          continue;
+        for (const path of paths) files.add(path);
+      }
+    }
+    return files;
+  } catch {
+    // An unreadable or unrecognised manifest must leave every changed browser file owed.
+    return new Set();
   }
 }
 
