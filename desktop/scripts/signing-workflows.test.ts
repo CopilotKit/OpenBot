@@ -388,19 +388,15 @@ function watched(patterns: string[], path: string): boolean {
   return included;
 }
 
-test("the signing checks start for every desktop file they read, and not for the app's own source", () => {
+test("the Mac signing checks start for every desktop file they read, and not for the app's own source", () => {
   const mac = Bun.YAML.parse(
     read(".github/workflows/desktop-macos-signing.yml"),
   ) as {
     on: { pull_request: { paths: string[] }; push: { paths: string[] } };
   };
-  const windows = Bun.YAML.parse(
-    read(".github/workflows/desktop-signing.yml"),
-  ) as { on: { pull_request: { paths: string[] } } };
   const filters = {
     "Mac pull request": mac.on.pull_request.paths,
     "Mac push": mac.on.push.paths,
-    "Windows pull request": windows.on.pull_request.paths,
   };
   // Every desktop file the Mac checks job names in its steps (the updater's wiring among them), and
   // the update banner whose test it runs.
@@ -446,5 +442,28 @@ test("the signing checks start for every desktop file they read, and not for the
         watched: false,
       });
     }
+  }
+});
+
+test("the windows-signing label signs any desktop pull request's build, source-only ones too", () => {
+  // A path filter applies to the `labeled` event as well, so a filter that left out the app's source
+  // would stop the label from starting a signed build of a pull request that changes only it
+  // (docs/windows-signing.md).
+  const windows = Bun.YAML.parse(
+    read(".github/workflows/desktop-signing.yml"),
+  ) as { on: { pull_request: { types: string[]; paths: string[] } } };
+  expect(windows.on.pull_request.types).toContain("labeled");
+  for (const path of [
+    "desktop/src/App.tsx",
+    "desktop/src-tauri/src/setup.rs",
+    "desktop/src-tauri/src/main.rs",
+  ]) {
+    expect({
+      path,
+      watched: watched(windows.on.pull_request.paths, path),
+    }).toEqual({
+      path,
+      watched: true,
+    });
   }
 });

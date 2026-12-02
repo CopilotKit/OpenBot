@@ -42,7 +42,9 @@ on:
       # tests it, and CI's suite runs the update banner's test. They read the updater's wiring (main.rs,
       # Cargo.toml, the capability, the signing overlays), the signing and release scripts, the 1Password
       # helper and the plists, all still watched. Most desktop pull requests change only the source, and
-      # each run here held a macOS or Windows runner the release's signed builds wait for.
+      # each run here held one of the few macOS runners the release's signed builds wait for. Not so in
+      # Desktop Windows signing, where adding the `windows-signing` label to any desktop pull request
+      # signs its build, and a path filter would stop the label from starting it.
       - "!desktop/src/**"
       - desktop/src/UpdateOffer*
       - "!desktop/src-tauri/src/**"
