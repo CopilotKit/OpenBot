@@ -1,0 +1,202 @@
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { cleanup, render, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { z } from "zod";
+import { SkillPage } from "@/components/manage/skill-page";
+import { appKeys } from "@/lib/apps/queries";
+import { authKeys } from "@/lib/auth/queries";
+import { deploymentKeys } from "@/lib/deployment/queries";
+import { type Skill, skillKeys } from "@/lib/skills/queries";
+import { settleReactWork } from "./settle-react-work";
+
+/**
+ * A skill's own screen, `/skills/$slug`: read first (who wrote it, its one-liner, the tools it
+ * needs, its instructions as text), with Edit for the form on the same address.
+ */
+
+beforeAll(() => GlobalRegistrator.register());
+afterEach(cleanup);
+afterAll(async () => {
+  await settleReactWork();
+  GlobalRegistrator.unregister();
+});
+
+const originalFetch = global.fetch;
+afterEach(() => {
+  global.fetch = originalFetch;
+});
+
+const standup: Skill = {
+  id: "standup",
+  slug: "standup",
+  ownerUserId: "me",
+  title: "Standup",
+  summary: "Write today's standup.",
+  instructions: "Read my calendar.\n\nWrite three short lines.",
+  grantedTo: [],
+  tools: ["wiki/search_pages", "acme-crm/find_contact"],
+  usableOnYourBots: true,
+};
+
+const workspace: Skill = {
+  ...standup,
+  id: "onboarding",
+  slug: "onboarding",
+  ownerUserId: null,
+  title: "Onboarding",
+  tools: [],
+};
+
+function draw(path: string, { edition = "team" as "team" | "personal" } = {}) {
+  /** What the server answers: a save of the skill, and its list again after. */
+  const sent: string[] = [];
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    const method = init?.method ?? "GET";
+    sent.push(`${method} ${url}`);
+    if (method === "PUT") {
+      return Response.json({
+        slug: "standup",
+        title: "Standup",
+        summary: "Write today's standup.",
+        instructions: "Read my calendar.",
+        tools: [],
+        ownerId: "me",
+        botIds: [],
+        usableOnYourBots: true,
+      });
+    }
+    return Response.json({}, { status: 404 });
+  }) as unknown as typeof fetch;
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(deploymentKeys.capabilities(), {
+    generativeUi: true,
+    selfHostBanner: false,
+    localEvaluation: edition === "personal",
+    edition,
+  });
+  client.setQueryData(authKeys.currentUser(), {
+    id: "me",
+    name: "Maya",
+    email: "maya@example.test",
+    role: "user",
+  });
+  client.setQueryData(skillKeys.list(), [standup, workspace]);
+  client.setQueryData(appKeys.list(), [
+    {
+      id: "wiki",
+      title: "Acme wiki",
+      tools: [
+        {
+          ref: "wiki/search_pages",
+          name: "search_pages",
+          description: "Search the wiki.",
+          effect: "read",
+        },
+      ],
+    },
+  ]);
+  const root = createRootRoute();
+  const list = createRoute({
+    path: "/skills",
+    getParentRoute: () => root,
+    component: () => null,
+  });
+  const one = createRoute({
+    path: "/skills/$slug",
+    getParentRoute: () => root,
+    validateSearch: z.object({ edit: z.boolean().optional() }),
+    component: function One() {
+      const { slug } = one.useParams();
+      const { edit } = one.useSearch();
+      return <SkillPage editing={edit === true} place="you" slug={slug} />;
+    },
+  });
+  const history = createMemoryHistory({ initialEntries: ["/skills", path] });
+  const router = createRouter({
+    routeTree: root.addChildren([list, one]),
+    history,
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  return { view, router, history, sent };
+}
+
+test("a skill opens read first: its name, who wrote it, its one-liner, tools and instructions", async () => {
+  const { view } = draw("/skills/standup");
+  expect(
+    await view.findByRole("heading", { level: 1, name: "Standup" }),
+  ).toBeTruthy();
+  expect(view.getByText("Written by you · /standup")).toBeTruthy();
+  expect(view.getByText("Write today's standup.")).toBeTruthy();
+  expect(view.getByRole("heading", { name: "Tools it needs" })).toBeTruthy();
+  // The instructions as text, not in a field.
+  expect(view.queryByRole("textbox")).toBeNull();
+  expect(view.getByText(/Read my calendar\./).textContent).toBe(
+    "Read my calendar.\n\nWrite three short lines.",
+  );
+  expect(view.getByText("Skills").closest("a")?.getAttribute("href")).toBe(
+    "/skills",
+  );
+  expect(view.getByText("Edit").closest("a")?.getAttribute("href")).toBe(
+    "/skills/standup?edit=true",
+  );
+});
+
+test("tools are named by app, and an app not connected is named from the ref, never shown raw", async () => {
+  const { view } = draw("/skills/standup");
+  await view.findByRole("heading", { level: 1, name: "Standup" });
+  expect(view.getByText("Acme wiki")).toBeTruthy();
+  expect(view.getByText("Search pages")).toBeTruthy();
+  expect(view.getByText("Apps not connected")).toBeTruthy();
+  expect(view.getByText("Acme crm")).toBeTruthy();
+  expect(view.getByText("Find contact")).toBeTruthy();
+  expect(view.queryByText(/acme-crm\/find_contact/)).toBeNull();
+});
+
+test("a workspace skill is read-only in the team edition: an admin wrote it, so there is no Edit", async () => {
+  const { view } = draw("/skills/onboarding");
+  await view.findByRole("heading", { level: 1, name: "Onboarding" });
+  expect(
+    view.getByText("Written by an admin for everyone · /onboarding"),
+  ).toBeTruthy();
+  expect(view.getByText("None")).toBeTruthy();
+  expect(view.queryByText("Edit")).toBeNull();
+});
+
+test("Edit opens the form on the same address, and Cancel goes back to the skill", async () => {
+  const { view } = draw("/skills/standup?edit=true");
+  expect(
+    await view.findByRole("heading", { level: 1, name: "Edit skill" }),
+  ).toBeTruthy();
+  expect(view.getAllByRole("textbox").length).toBeGreaterThan(0);
+  expect(view.getByText("Cancel").closest("a")?.getAttribute("href")).toBe(
+    "/skills/standup",
+  );
+});
+
+test("saving goes back to the skill and replaces the form, so Back doesn't open it again", async () => {
+  const { view, router, history, sent } = draw("/skills/standup?edit=true");
+  await view.findByRole("heading", { level: 1, name: "Edit skill" });
+  const before = history.length;
+  await userEvent.click(view.getByText("Save changes"));
+  await waitFor(() =>
+    expect(router.state.location.href).toBe("/skills/standup"),
+  );
+  expect(sent.some((line) => line.startsWith("PUT "))).toBe(true);
+  expect(history.length).toBe(before);
+});

@@ -401,8 +401,9 @@ describe("the artifacts kit", () => {
       // Dark under `.dark`, and not inside an artifact drawn in its own light scheme.
       /\.dark\\:bg-card:is\(\.dark \*, \[data-color-scheme="dark"\], \[data-color-scheme="dark"\] \*\):not\(\[data-color-scheme="light"\], \[data-color-scheme="light"\] \*\)\s*{\s*background-color: var\(--card\);/,
       /\.rounded-lg\s*{\s*border-radius: var\(--radius\);/,
-      // The app's type scale: 15/16 of Tailwind's.
-      /\.text-sm\s*{\s*font-size: 0\.8203125rem;/,
+      // The app's type scale: Tailwind's own, so text-sm is 14px.
+      /\.text-sm\s*{\s*font-size: var\(--text-sm\);/,
+      /--text-sm: 0\.875rem;/,
       /\.data-open\\:animate-in:where\(\[data-state="open"\]\)/,
       // The app's base layer and its text face.
       /border-color: var\(--border\);/,

@@ -640,6 +640,36 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     );
   });
 
+  /*
+   * Found on OpenBot Cloud: a Bot with 21 independent parts started one to three subagents a step,
+   * because this said "in batches across several steps if that is easier" and nothing said the next
+   * step waits for all of them. Seven groups in turn took seven to eight minutes.
+   */
+  test("subagents: every independent part starts in one step, and the next step waits for them all", () => {
+    const said = flat(ORCHESTRATION_GUIDANCE);
+    expect(said).toContain("start every independent part in one step");
+    expect(said).toContain("all in the same reply, however long the list");
+    expect(said).toContain(
+      "the rest queue and start by themselves as places free",
+    );
+    expect(said).toContain(
+      "your next step waits until every subagent you started has finished",
+    );
+    expect(said).toContain(
+      "spreading the parts over several steps only makes the person wait",
+    );
+    // It still keeps going through a long list, and approvals still come back to the Bot.
+    expect(said).toContain("not a reason to stop partway");
+    expect(said).toContain("hands it back to you");
+    // Nothing invites giving the list out across steps any more.
+    expect(said).not.toContain("in batches across several steps");
+    expect(said).not.toContain("if that is easier");
+    // The "a few at a time" rule for reads names subagents as the exception.
+    expect(flat(HOW_TO_WORK_GUIDANCE)).toContain(
+      "subagents are the exception: start every independent part you give them in the same step",
+    );
+  });
+
   test("a routine is told nobody is watching, to finish, and the shape of its report", () => {
     const said = flat(runModeGuidance("routine"));
     expect(said).toStartWith("nobody is watching this run");

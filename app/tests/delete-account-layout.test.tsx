@@ -219,10 +219,14 @@ async function open(
   await remove.click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Type your email address").waitFor();
-  if (state === "dialog-empty") {
-    await style(page);
-    return page;
-  }
+  // Styled once it is open, before it is used, as a person meets it. The stylesheet above was
+  // built before the dialog was on the page, so without its own classes the popup is not `fixed
+  // z-50`: it lies in the page's flow under the full-window layer Base UI puts behind a modal
+  // dialog, and that layer takes the click on its Delete account. Only for the 150ms the button
+  // fades in once enabled is it painted above that layer, so the click landed when the machine was
+  // quick and missed when it was busy.
+  await style(page);
+  if (state === "dialog-empty") return page;
   await dialog.getByLabel("Type your email address").fill("dana@acme.test");
   if (state === "dialog-half") {
     await style(page);

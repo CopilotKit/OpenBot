@@ -13,9 +13,10 @@ import {
 } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { forgetOpenedLines } from "@/components/channels/tool-line";
-import { approvalInboxOptions } from "@/lib/approvals";
+import { approvalQueueOptions } from "@/lib/approvals";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse, approvalWriteResponse } from "./approvals-api";
+import { openWorkedFor } from "./open-folds";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -160,9 +161,15 @@ function draw(messages: Message[]) {
   );
 }
 
-/** The folded line that says what the person answered, found by the words it starts with. */
+/**
+ * The folded line that says what the person answered, found by the words it starts with, in the
+ * turn's "Worked for" line, opened as a person opens it to read what the turn did.
+ */
 async function answerLine(view: ReturnType<typeof draw>, said: string) {
-  const label = await view.findByText(`${said}:`);
+  const label = await waitFor(() => {
+    openWorkedFor(view.container);
+    return view.getByText(`${said}:`);
+  });
   const line = label.closest("details");
   if (!line) throw new Error(`"${said}:" is not a line that opens`);
   return line;
@@ -219,7 +226,7 @@ test("answered in the conversation, the card folds into the answer's line and st
   // The inbox's next read says it was decided, and the card gives way to its line.
   await waitFor(() => expect(inbox[0]?.decision).toBe("allow_once"));
   await act(() =>
-    queryClient.refetchQueries({ queryKey: approvalInboxOptions().queryKey }),
+    queryClient.refetchQueries({ queryKey: approvalQueueOptions().queryKey }),
   );
   const line = await answerLine(view, "Allowed once");
   expect(summaryOf(line)).toBe("Allowed once: Create event on Google Calendar");
@@ -243,8 +250,10 @@ test("a request a rule decided, with no answer from the person, draws no answer 
   const view = draw(turn("Event created."));
   expect(await view.findByText("Done.")).toBeTruthy();
   await act(() =>
-    queryClient.refetchQueries({ queryKey: approvalInboxOptions().queryKey }),
+    queryClient.refetchQueries({ queryKey: approvalQueueOptions().queryKey }),
   );
+  // Nowhere, the turn's "Worked for" line opened included.
+  openWorkedFor(view.container);
   for (const said of ["Allowed once:", "Always allowed:", "Denied:"])
     expect(view.queryByText(said)).toBeNull();
 });

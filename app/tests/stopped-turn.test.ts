@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
+  CONNECTION_CUT_OFF,
   failedRunReason,
   laterRunFailure,
   stoppedReason,
   TURN_CUT_OFF,
+  TURN_INTERRUPTED,
 } from "../src/lib/copilot/stopped-turn";
 
 /**
@@ -30,16 +32,26 @@ describe("a later run of a turn that fails", () => {
     expect(TURN_CUT_OFF).not.toContain("wasn't sent");
   });
 
-  test("a run its server dropped, read back from the stored history, says the turn was cut off", () => {
+  /*
+   * FOUND ON OPENBOT CLOUD, 2026-12-01. The server carrying a long turn ran out of memory and was
+   * restarted, the backend ended the run "Runner connection dropped", and the person read that
+   * OpenBot's backend had stopped answering. It had not, and they could not tell why the Bot stopped.
+   */
+  test("a run its server dropped says the Bot was interrupted, not that the backend stopped answering", () => {
     // The exact words the backend's event store ends such a run with.
-    expect(stoppedReason("Runner connection dropped")).toBe(TURN_CUT_OFF);
+    const said = stoppedReason("Runner connection dropped");
+    expect(said).toBe(TURN_INTERRUPTED);
+    expect(said).not.toContain("stopped answering");
+    expect(said).toContain("interrupted");
+    expect(said).toContain("What it saved is shown here.");
   });
 
   /*
    * FOUND ON A CLOUD 1.2.0-rc.1 DOGFOOD. A Bot's connection to its model was cut part way, and the
-   * run ended with the fetch's own words, shown in red word for word.
+   * run ended with the fetch's own words, shown in red word for word. Then it was said to be OpenBot's
+   * backend that stopped answering, which was answering all along.
    */
-  test("a run whose connection was cut says the turn was cut off, never the socket's words", () => {
+  test("a run whose Bot's connection was cut says so, never the socket's words or the backend", () => {
     for (const said of [
       // Bun's fetch, exactly as the conversation showed it.
       "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
@@ -49,12 +61,14 @@ describe("a later run of a turn that fails", () => {
       "terminated",
       "other side closed",
     ]) {
-      expect([said, stoppedReason(said)]).toEqual([said, TURN_CUT_OFF]);
+      expect([said, stoppedReason(said)]).toEqual([said, CONNECTION_CUT_OFF]);
+      // Thrown in this browser, the cut connection is its own, to the backend.
       expect([said, laterRunFailure(new TypeError(said))]).toEqual([
         said,
         TURN_CUT_OFF,
       ]);
     }
+    expect(CONNECTION_CUT_OFF).not.toContain("backend");
     // A sentence that only mentions a connection is still passed on in its own words.
     expect(
       stoppedReason(

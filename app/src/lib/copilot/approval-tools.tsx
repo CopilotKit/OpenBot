@@ -12,7 +12,10 @@ import { InlineApproval } from "@/components/approvals/inline-approval";
 import { runComputerStep } from "@/lib/api/generated/approvals/approvals";
 import type { ComputerStepOutcome } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
-import { threadAsksEveryStepQueryOptions } from "@/lib/approvals";
+import {
+  approvalsWaiting,
+  threadAsksEveryStepQueryOptions,
+} from "@/lib/approvals";
 import { ClientError } from "@/lib/client";
 import { failedComputerCall } from "@/lib/computers/call";
 import { useBotOfCall } from "./active-bot";
@@ -263,8 +266,8 @@ export function useFrontendTool<T extends Record<string, unknown>>(
       // Stop signals the SDK to discard this handler's unfinished result. The server owns
       // resume: the decision executes the action once and continues this conversation.
       copilotkit.stopAgent({ agent: context.agent });
-      // Draw the card now rather than on the inbox's next poll.
-      void queryClient.invalidateQueries({ queryKey: ["approvals"] });
+      // Draw the card now rather than on the server's hint.
+      void queryClient.invalidateQueries(approvalsWaiting);
       return WAITING_FOR_PERSON;
     }
     // The computer is held for a person: told to the Bot as the refusal it has always been.
