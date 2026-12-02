@@ -99,7 +99,7 @@ const RUN_STATUS: Record<
   RoutineRunRecord["status"],
   { text: string; className: string }
 > = {
-  running: { text: "Running", className: "" },
+  running: { text: "Running now", className: "" },
   succeeded: {
     text: "Succeeded",
     className: "text-success",
@@ -257,9 +257,9 @@ export function RoutineRoutePage({
 
 /**
  * Everything about one scheduled routine: switched, run, changed, read back and deleted, each the
- * same write it always was. The everyday controls sit on the title's line: the switch takes effect
- * when switched, Run now does real work, and Edit opens the fields New routine asks for. What it does
- * comes first, then its details and runs. Delete is its own section at the bottom, away from the
+ * same write it always was. The switch and Edit sit on the title's line: the switch takes effect
+ * when switched, and Edit opens the fields New routine asks for. What it does comes first, then
+ * Run now, which does real work, with where it posts, then its details and runs. Delete is its own section at the bottom, away from the
  * everyday controls; it asks first, then returns to the list.
  */
 export function RoutinePage({
@@ -335,28 +335,10 @@ export function RoutinePage({
           >
             {routine.enabled ? "On" : "Paused"}
           </span>
-          <Button
-            className="ml-2"
-            aria-label={`Run the routine scheduled ${routine.schedule} now`}
-            disabled={!routine.enabled || runNow.isPending}
-            onClick={() => {
-              // Bots can't run until a card is added: the dialog says why, in place of a run.
-              if (stopIfNeedsCard()) return;
-              runNow.mutate(routine.id);
-            }}
-            size="sm"
-            title={routine.enabled ? undefined : "Turn it on first"}
-            type="button"
-            variant="outline"
-          >
-            <IconPlayerPlay />
-            <span className="max-sm:sr-only">
-              {runNow.isPending ? "Starting…" : "Run now"}
-            </span>
-          </Button>
           {/* More than one value, so a dialog: the same fields New routine asks for. */}
           <Button
             aria-label="Edit routine"
+            className="ml-2"
             onClick={() => setEditing(true)}
             size="sm"
             type="button"
@@ -380,51 +362,41 @@ export function RoutinePage({
         <PageCard className="mt-4">
           <p className="whitespace-pre-wrap text-sm leading-relaxed">{does}</p>
         </PageCard>
-        {setEnabled.error || runNow.error ? (
-          <p className="mt-3 text-destructive text-sm" role="alert">
-            {failureSaid(setEnabled.error ?? runNow.error)}
-          </p>
-        ) : null}
-        {/* The press is answered here, as the check-in page answers its own Run now: it started, and
-            where to watch it. */}
-        {runNow.isSuccess ? (
-          <p className="mt-3 text-sm" role="status">
-            {routine.conversation.gone ? (
-              "Started. It shows under Runs."
-            ) : (
-              <>
-                Started. The Bot posts in the conversation as it works.{" "}
-                <Link
-                  className="underline"
-                  params={{ channelId: routine.conversation.id }}
-                  to="/channel/$channelId"
-                >
-                  Open conversation
-                </Link>
-              </>
-            )}
-          </p>
-        ) : null}
       </PageSection>
 
-      <PageSection title="Details">
+      {/* What can be done with it besides switching and editing. The page title names it, so this
+          section has no heading. */}
+      <PageSection>
         <PageRows>
-          {facts.map(({ key, icon: Icon, label, value, className }, index) => (
-            <Fragment key={key}>
-              {index > 0 ? <Separator /> : null}
-              <Item size="sm">
-                <ItemMedia variant="icon">
-                  <Icon />
-                </ItemMedia>
-                <ItemContent>
-                  <ItemTitle>{label}</ItemTitle>
-                </ItemContent>
-                <ItemActions className={cn("text-sm", className)}>
-                  {value}
-                </ItemActions>
-              </Item>
-            </Fragment>
-          ))}
+          <Item
+            render={
+              <button
+                aria-label={`Run the routine scheduled ${routine.schedule} now`}
+                disabled={!routine.enabled || runNow.isPending}
+                onClick={() => {
+                  // Bots can't run until a card is added: the dialog says why, in place of a run.
+                  if (stopIfNeedsCard()) return;
+                  runNow.mutate(routine.id);
+                }}
+                type="button"
+              />
+            }
+            size="sm"
+          >
+            <ItemMedia variant="icon">
+              <IconPlayerPlay />
+            </ItemMedia>
+            <ItemContent>
+              <ItemTitle>
+                {runNow.isPending ? "Starting…" : "Run now"}
+              </ItemTitle>
+              <ItemDescription>
+                {routine.enabled
+                  ? "Runs it now, for real. The Bot does the work and posts in the conversation."
+                  : "This routine is paused. Turn it on first."}
+              </ItemDescription>
+            </ItemContent>
+          </Item>
           <Separator />
           {routine.conversation.gone ? (
             <Item size="sm">
@@ -491,6 +463,52 @@ export function RoutinePage({
               </Item>
             </>
           ) : null}
+        </PageRows>
+        {setEnabled.error || runNow.error ? (
+          <p className="mt-3 text-destructive text-sm" role="alert">
+            {failureSaid(setEnabled.error ?? runNow.error)}
+          </p>
+        ) : null}
+        {/* The press is answered here, as the check-in page answers its own Run now: it started, and
+            where to watch it. */}
+        {runNow.isSuccess ? (
+          <p className="mt-3 text-sm" role="status">
+            {routine.conversation.gone ? (
+              "Started. It shows under Runs."
+            ) : (
+              <>
+                Started. The Bot posts in the conversation as it works.{" "}
+                <Link
+                  className="underline"
+                  params={{ channelId: routine.conversation.id }}
+                  to="/channel/$channelId"
+                >
+                  Open conversation
+                </Link>
+              </>
+            )}
+          </p>
+        ) : null}
+      </PageSection>
+
+      <PageSection title="Details">
+        <PageRows>
+          {facts.map(({ key, icon: Icon, label, value, className }, index) => (
+            <Fragment key={key}>
+              {index > 0 ? <Separator /> : null}
+              <Item size="sm">
+                <ItemMedia variant="icon">
+                  <Icon />
+                </ItemMedia>
+                <ItemContent>
+                  <ItemTitle>{label}</ItemTitle>
+                </ItemContent>
+                <ItemActions className={cn("text-sm", className)}>
+                  {value}
+                </ItemActions>
+              </Item>
+            </Fragment>
+          ))}
         </PageRows>
       </PageSection>
 

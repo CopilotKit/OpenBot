@@ -73,7 +73,7 @@ function draw(routines: unknown[], { fail = false } = {}) {
 
 const rowNames = (view: ReturnType<typeof draw>) =>
   [...view.container.querySelectorAll("a[href^='/routines/']")].map(
-    (row) => row.querySelector(".truncate")?.textContent,
+    (row) => row.textContent,
   );
 
 test("running first, then what starts soonest, with See all to the Bot's Routines", async () => {

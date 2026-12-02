@@ -71,8 +71,7 @@ export function RoutinesHome() {
         examples={empty ? EXAMPLES : undefined}
       />
 
-      {/* Inset from the box's edges, so the list reads as under it rather than as wide as it. */}
-      <div className="mt-8 px-3 sm:px-4">
+      <div className="mt-8">
         {/* One read failing leaves the others listed, and says which part is missing. */}
         {failed.length > 0 ? (
           <p className="mb-4 text-destructive text-sm" role="alert">

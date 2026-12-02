@@ -713,10 +713,16 @@ export function NewRoutinePage({
 
             <Collapsible onOpenChange={setAdvanced} open={advancedOpen}>
               <CollapsibleTrigger
-                className="group/advanced -mx-2 flex items-center gap-1.5 rounded-md px-2 py-1 font-medium text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-                type="button"
+                render={
+                  <Button
+                    className="group/advanced"
+                    size="sm"
+                    type="button"
+                    variant="ghost"
+                  />
+                }
               >
-                <IconChevronRight className="size-4 transition-transform group-data-[panel-open]/advanced:rotate-90 motion-reduce:transition-none" />
+                <IconChevronRight className="transition-transform group-data-[panel-open]/advanced:rotate-90 motion-reduce:transition-none" />
                 Advanced settings
               </CollapsibleTrigger>
               <CollapsibleContent>

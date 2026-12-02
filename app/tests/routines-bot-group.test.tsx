@@ -111,7 +111,7 @@ test("a routine's row links to its page, and reads its name and its schedule", a
   expect(name.closest("a")?.getAttribute("href")).toBe(
     "/routines/schedules/r1",
   );
-  expect(view.getByText("Every weekday at 9:00")).toBeTruthy();
+  expect(view.getByText(/^Every weekday at 9:00/)).toBeTruthy();
   expect(view.getByText("Atlas").closest("a")?.getAttribute("href")).toBe(
     "/bots/b1/routines",
   );
@@ -142,14 +142,10 @@ test("a failed last run reads as a warning", async () => {
   expect(fact.className).toContain("text-warning");
 });
 
-test("a paused routine reads Paused, at 60% opacity", async () => {
+test("a paused routine reads Paused, then when it would run", async () => {
   const view = draw([routineRow({ enabled: false })]);
 
-  await view.findByText("Paused");
-  // The name is dimmed; the state beside it is already muted.
-  expect(view.getByText("Standup summary").parentElement?.className).toContain(
-    "opacity-60",
-  );
+  expect(await view.findByText("Paused · Every weekday at 9:00")).toBeTruthy();
 });
 
 test("a routine that is off shows the pause icon even when its last run failed", async () => {
@@ -161,13 +157,10 @@ test("a routine that is off shows the pause icon even when its last run failed",
   ]);
 
   const fact = await view.findByText(/^Failed /);
-  const row = fact.closest("a");
+  const row = fact.closest("[data-slot=item]");
   expect(row?.querySelector("svg")?.getAttribute("class")).toContain(
     "icon-player-pause",
   );
-  expect(
-    view.getByText("Standup summary").parentElement?.className,
-  ).not.toContain("opacity-60");
 });
 
 test("a check-in with no subject reads Everything it reads", async () => {
@@ -194,7 +187,7 @@ test("each row has its own on/off switch, outside the link", async () => {
     routineRow(),
     routineRow({ id: "r2", title: "Inbox sweep", enabled: false }),
   ]);
-  const on = await view.findByRole("switch", { name: "Standup summary: on" });
+  const on = await view.findByRole("switch", { name: "Standup summary" });
   expect(on.getAttribute("aria-checked")).toBe("true");
   expect(on.closest("a")).toBeNull();
   const switches = view.getAllByRole("switch");
@@ -205,6 +198,26 @@ test("each row has its own on/off switch, outside the link", async () => {
 test("a row says when it runs next, beside its schedule", async () => {
   const soon = new Date(Date.now() + 3 * 3_600_000 + 60_000).toISOString();
   const view = draw([routineRow({ nextRunAt: soon })]);
-  expect(await view.findByText("Next run in 3 hours")).toBeTruthy();
-  expect(view.getByText("Every weekday at 9:00")).toBeTruthy();
+  expect(
+    await view.findByText("Every weekday at 9:00 · Next run in 3 hours"),
+  ).toBeTruthy();
+});
+
+test("a failed switch says what to do next", async () => {
+  const served = global.fetch;
+  global.fetch = (async () =>
+    Response.json(
+      { error: "No." },
+      { status: 500 },
+    )) as unknown as typeof fetch;
+  try {
+    const view = draw([routineRow()]);
+    const on = await view.findByRole("switch", { name: "Standup summary" });
+    on.click();
+    expect(
+      await view.findByText("Couldn't turn it off. Try again."),
+    ).toBeTruthy();
+  } finally {
+    global.fetch = served;
+  }
 });

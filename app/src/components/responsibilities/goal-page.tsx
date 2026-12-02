@@ -270,7 +270,7 @@ export function GoalPage({
         goal.status === "completed" ? undefined : (
           <div className="flex shrink-0 items-center gap-2">
             <Switch
-              aria-label="Active"
+              aria-label="On"
               checked={goal.status === "active"}
               disabled={action.isPending}
               onCheckedChange={(active) =>
@@ -284,44 +284,57 @@ export function GoalPage({
               aria-hidden="true"
               className="-order-1 w-12 text-right text-muted-foreground text-sm"
             >
-              {goal.status === "active" ? "Active" : "Paused"}
+              {goal.status === "active" ? "On" : "Paused"}
             </span>
-            <Button
-              className="ml-2"
-              aria-label="Run now"
-              disabled={goal.status !== "active" || action.isPending}
-              onClick={() => {
-                // Bots can't run until a card is added: the dialog says why, in place of a run.
-                if (stopIfNeedsCard()) return;
-                action.mutate({ id: goal.id, action: "run" });
-              }}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              <IconPlayerPlay />
-              <span className="max-sm:sr-only">Run now</span>
-            </Button>
           </div>
         )
       }
-      description={summaryFor(goal, triggers.data, routines)}
+      description={
+        <>
+          <span className="block">
+            {summaryFor(goal, triggers.data, routines)}
+          </span>
+          {/* What starts it. A paused goal's summary already says nothing does. */}
+          {goal.status === "active" ? (
+            <span className="block">{`Its ${starters} start it.`}</span>
+          ) : null}
+        </>
+      }
       title={goal.title}
     >
-      {/*
-       * What starts it, then what else can be done to it. The page title names it, so this first
-       * section has no heading.
-       */}
-      <PageSection
-        description={
-          goal.status === "completed"
-            ? undefined
-            : goal.status === "active"
-              ? `Its ${starters} start it.`
-              : `Paused. Its ${starters} won't start it.`
-        }
-      >
+      {/* What else can be done to it. The page title names it, so this first section has no heading. */}
+      <PageSection>
         <PageRows>
+          {goal.status === "active" ? (
+            <>
+              <Item
+                render={
+                  <button
+                    disabled={action.isPending}
+                    onClick={() => {
+                      // Bots can't run until a card is added: the dialog says why, in place of a run.
+                      if (stopIfNeedsCard()) return;
+                      action.mutate({ id: goal.id, action: "run" });
+                    }}
+                    type="button"
+                  />
+                }
+                size="sm"
+              >
+                <ItemMedia variant="icon">
+                  <IconPlayerPlay />
+                </ItemMedia>
+                <ItemContent>
+                  <ItemTitle>Run now</ItemTitle>
+                  <ItemDescription>
+                    Runs it now, for real. The Bot does the work and can post
+                    and take actions.
+                  </ItemDescription>
+                </ItemContent>
+              </Item>
+              <Separator />
+            </>
+          ) : null}
           {goal.status !== "completed" ? (
             <>
               <Item
@@ -597,7 +610,7 @@ export function GoalPage({
 
 const RUN_LABEL: Record<string, string> = {
   queued: "Queued",
-  running: "Running",
+  running: "Running now",
   waiting: "Waiting for you",
   succeeded: "Succeeded",
   failed: "Failed",

@@ -129,7 +129,7 @@ export function CheckInRoutePage({
 }
 
 /**
- * Everything about one check-in: whether it is on and running it now (on the title's line), how often
+ * Everything about one check-in: whether it is on (on the title's line), running it now, how often
  * it looks, and removing it. Each takes effect at once; Remove, in its own section at the bottom,
  * asks first, then returns to the list.
  */
@@ -184,29 +184,8 @@ export function CheckInPage({
             aria-hidden="true"
             className="-order-1 w-12 text-right text-muted-foreground text-sm"
           >
-            {setting.enabled ? "On" : "Off"}
+            {setting.enabled ? "On" : "Paused"}
           </span>
-          <Button
-            className="ml-2"
-            aria-label="Run now"
-            disabled={!setting.enabled || !!blocked || change.isPending}
-            onClick={() => {
-              // Bots can't run until a card is added: the dialog says why, in place of a run.
-              if (stopIfNeedsCard()) return;
-              change.mutate({ setting, change: { kind: "run" } });
-            }}
-            size="sm"
-            title={setting.enabled ? undefined : "It's off. Turn it on first."}
-            type="button"
-            variant="outline"
-          >
-            <IconPlayerPlay />
-            <span className="max-sm:sr-only">
-              {change.isPending && change.variables.change.kind === "run"
-                ? "Starting…"
-                : "Run now"}
-            </span>
-          </Button>
         </div>
       }
       backButton={{ label: "Routines", linkProps: back }}
@@ -238,6 +217,37 @@ export function CheckInPage({
                   {last}
                 </ItemDescription>
               ) : null}
+            </ItemContent>
+          </Item>
+          <Separator />
+          <Item
+            render={
+              <button
+                disabled={!setting.enabled || !!blocked || change.isPending}
+                onClick={() => {
+                  // Bots can't run until a card is added: the dialog says why, in place of a run.
+                  if (stopIfNeedsCard()) return;
+                  change.mutate({ setting, change: { kind: "run" } });
+                }}
+                type="button"
+              />
+            }
+            size="sm"
+          >
+            <ItemMedia variant="icon">
+              <IconPlayerPlay />
+            </ItemMedia>
+            <ItemContent>
+              <ItemTitle>
+                {change.isPending && change.variables.change.kind === "run"
+                  ? "Starting…"
+                  : "Run now"}
+              </ItemTitle>
+              <ItemDescription>
+                {setting.enabled
+                  ? "Looks now, instead of waiting for the next time. It only reads."
+                  : "It's paused. Turn it on first."}
+              </ItemDescription>
             </ItemContent>
           </Item>
           <Separator />
