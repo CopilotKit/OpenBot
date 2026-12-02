@@ -1,7 +1,7 @@
 import { router } from "expo-router";
 import { Button } from "heroui-native/button";
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { ScrollView, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { authClient, serverUrl, signIn } from "../src/auth";
 import { Notice, Text } from "../src/components";
@@ -15,6 +15,7 @@ import { LaunchOrb, LaunchReveal } from "../src/launch";
  */
 export default function SignIn() {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const { isPending } = authClient.useSession();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -35,44 +36,46 @@ export default function SignIn() {
       setBusy(false);
     }
   }
+  // The page's column: 440 points and the page's own margins (px-6).
+  const side = Math.max(0, Math.floor((width - 440 - 48) / 2));
   return (
     <ScrollView
       className="flex-1 bg-background"
-      contentContainerClassName="flex-grow items-center justify-center px-6"
+      // A phone's width at most, in the middle of a big screen (iPhone Duo open), as onboarding's steps are. On the
+      // scroll view, so a phone's own page is laid out just as it was.
+      style={side > 0 ? { paddingHorizontal: side } : undefined}
+      contentContainerClassName="flex-grow justify-center gap-10 px-6"
       contentContainerStyle={{
         paddingTop: insets.top + 24,
         paddingBottom: insets.bottom + 24,
       }}
     >
-      {/* A phone's width at most, in the middle of a big screen (iPhone Duo open), as onboarding's steps are. */}
-      <View className="w-full max-w-[440px] gap-10">
-        <View className="items-center gap-5">
-          <LaunchOrb size={96} />
-          <View className="items-center gap-1.5">
-            <LaunchReveal order={0}>
-              <Text variant="title">Welcome to OpenBot</Text>
-            </LaunchReveal>
-            <LaunchReveal order={1}>
-              <Text tone="muted" className="text-center">
-                {isPending
-                  ? "Checking your session…"
-                  : "Sign in with your OpenBot account to pick up where you left off."}
-              </Text>
-            </LaunchReveal>
-          </View>
+      <View className="items-center gap-5">
+        <LaunchOrb size={96} />
+        <View className="items-center gap-1.5">
+          <LaunchReveal order={0}>
+            <Text variant="title">Welcome to OpenBot</Text>
+          </LaunchReveal>
+          <LaunchReveal order={1}>
+            <Text tone="muted" className="text-center">
+              {isPending
+                ? "Checking your session…"
+                : "Sign in with your OpenBot account to pick up where you left off."}
+            </Text>
+          </LaunchReveal>
         </View>
-        <LaunchReveal order={2} className="gap-3">
-          <Notice message={error} />
-          <Button isDisabled={busy || isPending} onPress={() => void start()}>
-            Sign in
-          </Button>
-        </LaunchReveal>
-        <LaunchReveal order={3}>
-          <Text variant="caption" tone="muted" className="text-center">
-            {serverUrl}
-          </Text>
-        </LaunchReveal>
       </View>
+      <LaunchReveal order={2} className="gap-3">
+        <Notice message={error} />
+        <Button isDisabled={busy || isPending} onPress={() => void start()}>
+          Sign in
+        </Button>
+      </LaunchReveal>
+      <LaunchReveal order={3}>
+        <Text variant="caption" tone="muted" className="text-center">
+          {serverUrl}
+        </Text>
+      </LaunchReveal>
     </ScrollView>
   );
 }
