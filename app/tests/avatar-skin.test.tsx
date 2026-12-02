@@ -87,15 +87,15 @@ test("a group shows two orbs", () => {
 });
 
 test("a conversation's orb is drawn from the Bot's seed, as its own avatar is", () => {
-  const mark = (view: ReturnType<typeof render>) => {
-    const drawn = view.container.querySelector<HTMLElement>("[data-variant]");
-    return drawn ? `${drawn.dataset.shape} ${drawn.dataset.color}` : null;
-  };
-  const own = mark(
+  const color = (view: ReturnType<typeof render>) =>
+    view.container
+      .querySelector<HTMLElement>("[data-variant]")
+      ?.style.getPropertyValue("--c1");
+  const own = color(
     renderAs("orb", <AbstractAvatar name="Copy" seed="knowledge" size={32} />),
   );
   cleanup();
-  const inSidebar = mark(
+  const inSidebar = color(
     renderAs(
       "orb",
       <ChannelAvatar participantIds={["knowledge-copy"]} size={32} />,

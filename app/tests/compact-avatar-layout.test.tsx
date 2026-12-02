@@ -151,7 +151,7 @@ async function offsets(browser: Browser): Promise<Record<Row, number[]>> {
       const out: Record<string, number[]> = {};
       for (const row of rows) {
         const orbs = document.querySelectorAll<HTMLElement>(
-          `[data-row="${row}"] [data-slot=bot-mark]`,
+          `[data-row="${row}"] .bot-orb-still`,
         );
         out[row] = [...orbs].map((orb) => {
           const holder = orb.closest<HTMLElement>(
