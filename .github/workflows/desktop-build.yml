@@ -368,10 +368,11 @@ jobs:
         timeout-minutes: 20
         env:
           OPENBOT_E2E_LOGS: ${{ runner.temp }}/window-e2e
+          PLATFORM: ${{ matrix.platform }}
         run: |
           cargo build --locked
           app=target/debug/openbot-desktop
-          if [ "${{ matrix.platform }}" = windows ]; then app="$app.exe"; fi
+          if [ "$PLATFORM" = windows ]; then app="$app.exe"; fi
           # Relative: the test runs in this folder, and a Windows path is not bash's.
           OPENBOT_E2E_APP="$app" cargo test --locked --lib window_e2e -- --ignored --nocapture
       - name: Keep the window sign-in run's logs
