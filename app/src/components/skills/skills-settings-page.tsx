@@ -57,7 +57,7 @@ import { NewSkill } from "./new-skill";
  *    skill someone wrote opens its own screen, read first, with Edit for the form
  *    (`/skills/$slug`); learned ones open their dialog and keep the team edition's sharing switches
  *    (`LearningSharing`).
- * 2. Workspace skills, team edition only: the admin's. Each opens the same screen, with no Edit.
+ * 2. Organization skills, team edition only: the admin's. Each opens the same screen, with no Edit.
  * 3. Who else's Bots use your skills, team edition only: after the lists, so both are read first.
  * 4. Waiting for your review: what OpenBot proposes, with Learn now and automatic approval.
  * 5. Teach a Bot: one row to the recording page, where OpenBot can run a browser for you.
@@ -206,7 +206,7 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
     !personal && everyBot.length > 0 ? (
       <PageSection
         description="An admin writes these for everyone and picks which Bots use them."
-        title="Workspace skills"
+        title="Organization skills"
       >
         <PageRows>
           {everyBot.map((skill, index) => (
