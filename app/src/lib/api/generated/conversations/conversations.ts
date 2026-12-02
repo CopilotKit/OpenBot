@@ -18,18 +18,24 @@ import type {
 } from "@tanstack/react-query";
 
 import type {
+  AddConversationBotHeaders,
+  AddConversationBotRequest,
   AddConversationMemberHeaders,
   AddConversationMemberRequest,
+  AddedConversationBot,
   AddedConversationMember,
+  Approval,
   Attachment,
   AttachmentConflictResponse,
   AttachmentNotFoundResponse,
   AttachmentUpload,
   BotNotFoundResponse,
   ConversationActivity,
+  ConversationBotLimitResponse,
   ConversationBusy,
   ConversationConflictResponse,
   ConversationJoinToken,
+  ConversationLastBotResponse,
   ConversationMemberPage,
   ConversationMessagePage,
   ConversationNotFoundResponse,
@@ -40,11 +46,17 @@ import type {
   ConversationRunResponse,
   ConversationThread,
   ConversationThreadStatus,
+  ConversationTurnNotFoundResponse,
+  ConversationTurnOverResponse,
+  ConversationWaitAnsweredResponse,
+  ConversationWaitPage,
   CreateConversationHeaders,
   CreateConversationJoinTokenHeaders,
   CreateConversationRequest,
   CreateConversationThreadHeaders,
   CreateTranscriptionHeaders,
+  DecideConversationApprovalHeaders,
+  DecideConversationApprovalRequest,
   DeleteAttachmentHeaders,
   DeleteConversationHeaders,
   DeleteConversationParams,
@@ -53,6 +65,7 @@ import type {
   InvalidRequestResponse,
   ListConversationMembersParams,
   ListConversationMessagesParams,
+  ListConversationWaitsParams,
   ListConversationsParams,
   ListRefusedTurnsParams,
   LiveChannelsUnavailableResponse,
@@ -62,9 +75,13 @@ import type {
   OrganizationNotFoundResponse,
   PayloadTooLargeResponse,
   PlanRequiredResponse,
+  QuestionAnswer,
   RecordConversationActivityHeaders,
   RefusedTurnPage,
+  RemoveConversationBotHeaders,
   RemoveConversationMemberHeaders,
+  RespondToConversationQuestionHeaders,
+  RespondToConversationQuestionRequest,
   RouteConversationMessageHeaders,
   RouteMessageRequest,
   RoutedMessage,
@@ -74,6 +91,7 @@ import type {
   ServerErrorResponse,
   ServiceUnavailableResponse,
   SignalConversationBusyHeaders,
+  StopConversationTurnHeaders,
   TooManyRequestsResponse,
   Transcription,
   TranscriptionUpload,
@@ -2487,6 +2505,1092 @@ export const useRemoveConversationMember = <
 > => {
   return useMutation(
     getRemoveConversationMemberMutationOptions(options),
+    queryClient,
+  );
+};
+export const getDecideConversationApprovalUrl = (
+  organizationId: string,
+  conversationId: string,
+  approvalId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/approvals/${encodeURIComponent(String(approvalId))}/decide`;
+};
+
+/**
+ * Allow or refuse one action a Bot of a shared conversation is holding for approval, as anyone in the conversation. The answer covers that one action and is recorded under the caller's name; a shared conversation offers no standing answer. The first answer wins. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found.
+ * @summary Allow or refuse what a Bot asks in a shared conversation
+ */
+export const decideConversationApproval = async (
+  organizationId: string,
+  conversationId: string,
+  approvalId: string,
+  decideConversationApprovalRequest: DecideConversationApprovalRequest,
+  headers: DecideConversationApprovalHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<Approval> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<Approval>(
+    getDecideConversationApprovalUrl(
+      organizationId,
+      conversationId,
+      approvalId,
+    ),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(decideConversationApprovalRequest),
+    },
+  );
+};
+
+export const getDecideConversationApprovalMutationKey = () =>
+  ["decideConversationApproval"] as const;
+
+export const getDecideConversationApprovalMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ConversationNotFoundResponse
+    | ConversationWaitAnsweredResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof decideConversationApproval>>,
+    TError,
+    DecideConversationApprovalMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof decideConversationApproval>>,
+  TError,
+  DecideConversationApprovalMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDecideConversationApprovalMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof decideConversationApproval>>,
+    DecideConversationApprovalMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, approvalId, data, headers } =
+      props ?? {};
+
+    return decideConversationApproval(
+      organizationId,
+      conversationId,
+      approvalId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DecideConversationApprovalMutationResult = NonNullable<
+  Awaited<ReturnType<typeof decideConversationApproval>>
+>;
+export type DecideConversationApprovalMutationBody =
+  DecideConversationApprovalRequest;
+export type DecideConversationApprovalMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ConversationNotFoundResponse
+  | ConversationWaitAnsweredResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type DecideConversationApprovalMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  approvalId: string;
+  data: DecideConversationApprovalRequest;
+  headers: DecideConversationApprovalHeaders;
+};
+
+/**
+ * @summary Allow or refuse what a Bot asks in a shared conversation
+ */
+export const useDecideConversationApproval = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ConversationNotFoundResponse
+    | ConversationWaitAnsweredResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof decideConversationApproval>>,
+      TError,
+      DecideConversationApprovalMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof decideConversationApproval>>,
+  TError,
+  DecideConversationApprovalMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getDecideConversationApprovalMutationOptions(options),
+    queryClient,
+  );
+};
+export const getRespondToConversationQuestionUrl = (
+  organizationId: string,
+  conversationId: string,
+  questionId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/questions/${encodeURIComponent(String(questionId))}/respond`;
+};
+
+/**
+ * Answer a question a Bot of a shared conversation asked, as anyone in the conversation. The answer is written to the transcript under the caller's name and the Bot carries on, asked by the caller. The first answer wins. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found.
+ * @summary Answer a Bot's question in a shared conversation
+ */
+export const respondToConversationQuestion = async (
+  organizationId: string,
+  conversationId: string,
+  questionId: string,
+  respondToConversationQuestionRequest: RespondToConversationQuestionRequest,
+  headers: RespondToConversationQuestionHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<QuestionAnswer> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<QuestionAnswer>(
+    getRespondToConversationQuestionUrl(
+      organizationId,
+      conversationId,
+      questionId,
+    ),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(respondToConversationQuestionRequest),
+    },
+  );
+};
+
+export const getRespondToConversationQuestionMutationKey = () =>
+  ["respondToConversationQuestion"] as const;
+
+export const getRespondToConversationQuestionMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ConversationNotFoundResponse
+    | ConversationWaitAnsweredResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof respondToConversationQuestion>>,
+    TError,
+    RespondToConversationQuestionMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof respondToConversationQuestion>>,
+  TError,
+  RespondToConversationQuestionMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRespondToConversationQuestionMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof respondToConversationQuestion>>,
+    RespondToConversationQuestionMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, questionId, data, headers } =
+      props ?? {};
+
+    return respondToConversationQuestion(
+      organizationId,
+      conversationId,
+      questionId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RespondToConversationQuestionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof respondToConversationQuestion>>
+>;
+export type RespondToConversationQuestionMutationBody =
+  RespondToConversationQuestionRequest;
+export type RespondToConversationQuestionMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ConversationNotFoundResponse
+  | ConversationWaitAnsweredResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RespondToConversationQuestionMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  questionId: string;
+  data: RespondToConversationQuestionRequest;
+  headers: RespondToConversationQuestionHeaders;
+};
+
+/**
+ * @summary Answer a Bot's question in a shared conversation
+ */
+export const useRespondToConversationQuestion = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ConversationNotFoundResponse
+    | ConversationWaitAnsweredResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof respondToConversationQuestion>>,
+      TError,
+      RespondToConversationQuestionMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof respondToConversationQuestion>>,
+  TError,
+  RespondToConversationQuestionMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getRespondToConversationQuestionMutationOptions(options),
+    queryClient,
+  );
+};
+export const getListConversationWaitsUrl = (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationWaitsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/waits?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/waits`;
+};
+
+/**
+ * Return one page of the questions and approvals a shared conversation's Bots are waiting on, oldest first. Anyone in the conversation may answer each, on the operations beside this one. A missing cursor starts at the first page and nextCursor null ends the list. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found.
+ * @summary List what a shared conversation's Bots are waiting for
+ */
+export const listConversationWaits = async (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationWaitsParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationWaitPage> => {
+  return apiRequest<ConversationWaitPage>(
+    getListConversationWaitsUrl(organizationId, conversationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListConversationWaitsQueryKey = (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationWaitsParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/conversations/${conversationId}/waits`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListConversationWaitsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listConversationWaits>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationWaitsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationWaits>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListConversationWaitsQueryKey(organizationId, conversationId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listConversationWaits>>
+  > = ({ signal }) =>
+    listConversationWaits(organizationId, conversationId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      conversationId !== null &&
+      conversationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listConversationWaits>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ListConversationWaitsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listConversationWaits>>
+>;
+export type ListConversationWaitsQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ConversationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useListConversationWaits<
+  TData = Awaited<ReturnType<typeof listConversationWaits>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params: undefined | ListConversationWaitsParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationWaits>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listConversationWaits>>,
+          TError,
+          Awaited<ReturnType<typeof listConversationWaits>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListConversationWaits<
+  TData = Awaited<ReturnType<typeof listConversationWaits>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationWaitsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationWaits>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listConversationWaits>>,
+          TError,
+          Awaited<ReturnType<typeof listConversationWaits>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListConversationWaits<
+  TData = Awaited<ReturnType<typeof listConversationWaits>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationWaitsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationWaits>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List what a shared conversation's Bots are waiting for
+ */
+
+export function useListConversationWaits<
+  TData = Awaited<ReturnType<typeof listConversationWaits>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationWaitsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationWaits>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getListConversationWaitsQueryOptions(
+    organizationId,
+    conversationId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getRemoveConversationBotUrl = (
+  organizationId: string,
+  conversationId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/bots/${encodeURIComponent(String(botId))}`;
+};
+
+/**
+ * Take a Bot out of a shared conversation. Only the person who started the conversation, or the Bot's owner, may. The last Bot cannot be taken out. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found.
+ * @summary Take a Bot out of a shared conversation
+ */
+export const removeConversationBot = async (
+  organizationId: string,
+  conversationId: string,
+  botId: string,
+  headers: RemoveConversationBotHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<void>(
+    getRemoveConversationBotUrl(organizationId, conversationId, botId),
+    {
+      ...options,
+      method: "DELETE",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getRemoveConversationBotMutationKey = () =>
+  ["removeConversationBot"] as const;
+
+export const getRemoveConversationBotMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | ConversationLastBotResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof removeConversationBot>>,
+    TError,
+    RemoveConversationBotMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof removeConversationBot>>,
+  TError,
+  RemoveConversationBotMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRemoveConversationBotMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof removeConversationBot>>,
+    RemoveConversationBotMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, botId, headers } = props ?? {};
+
+    return removeConversationBot(
+      organizationId,
+      conversationId,
+      botId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RemoveConversationBotMutationResult = NonNullable<
+  Awaited<ReturnType<typeof removeConversationBot>>
+>;
+
+export type RemoveConversationBotMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ConversationNotFoundResponse
+  | ConversationLastBotResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RemoveConversationBotMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  botId: string;
+  headers: RemoveConversationBotHeaders;
+};
+
+/**
+ * @summary Take a Bot out of a shared conversation
+ */
+export const useRemoveConversationBot = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | ConversationLastBotResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof removeConversationBot>>,
+      TError,
+      RemoveConversationBotMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof removeConversationBot>>,
+  TError,
+  RemoveConversationBotMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getRemoveConversationBotMutationOptions(options),
+    queryClient,
+  );
+};
+export const getAddConversationBotUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/bots`;
+};
+
+/**
+ * Add a Bot the caller may use to a shared conversation they are in. Once it is in, everyone in the conversation can ask it there, including people who could not otherwise see it. Adding a Bot already in it changes nothing. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found.
+ * @summary Add a Bot to a shared conversation
+ */
+export const addConversationBot = async (
+  organizationId: string,
+  conversationId: string,
+  addConversationBotRequest: AddConversationBotRequest,
+  headers: AddConversationBotHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AddedConversationBot> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<AddedConversationBot>(
+    getAddConversationBotUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(addConversationBotRequest),
+    },
+  );
+};
+
+export const getAddConversationBotMutationKey = () =>
+  ["addConversationBot"] as const;
+
+export const getAddConversationBotMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotNotFoundResponse
+    | ConversationBotLimitResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof addConversationBot>>,
+    TError,
+    AddConversationBotMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof addConversationBot>>,
+  TError,
+  AddConversationBotMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAddConversationBotMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof addConversationBot>>,
+    AddConversationBotMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, data, headers } = props ?? {};
+
+    return addConversationBot(
+      organizationId,
+      conversationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AddConversationBotMutationResult = NonNullable<
+  Awaited<ReturnType<typeof addConversationBot>>
+>;
+export type AddConversationBotMutationBody = AddConversationBotRequest;
+export type AddConversationBotMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | BotNotFoundResponse
+  | ConversationBotLimitResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type AddConversationBotMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  data: AddConversationBotRequest;
+  headers: AddConversationBotHeaders;
+};
+
+/**
+ * @summary Add a Bot to a shared conversation
+ */
+export const useAddConversationBot = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotNotFoundResponse
+    | ConversationBotLimitResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof addConversationBot>>,
+      TError,
+      AddConversationBotMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof addConversationBot>>,
+  TError,
+  AddConversationBotMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getAddConversationBotMutationOptions(options),
+    queryClient,
+  );
+};
+export const getStopConversationTurnUrl = (
+  organizationId: string,
+  conversationId: string,
+  messageId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/messages/${encodeURIComponent(String(messageId))}/stop`;
+};
+
+/**
+ * Stop a Bot's turn in a shared conversation, named by its line in the transcript. Anyone in the conversation may stop a turn that is running or waiting for an answer: what the Bot wrote so far stays, marked stopped, with who stopped it. A turn still waiting for its Bot is cancelled instead, and only by the person who asked for it. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found.
+ * @summary Stop a Bot's turn in a shared conversation
+ */
+export const stopConversationTurn = async (
+  organizationId: string,
+  conversationId: string,
+  messageId: string,
+  headers: StopConversationTurnHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<void>(
+    getStopConversationTurnUrl(organizationId, conversationId, messageId),
+    {
+      ...options,
+      method: "POST",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getStopConversationTurnMutationKey = () =>
+  ["stopConversationTurn"] as const;
+
+export const getStopConversationTurnMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationTurnNotFoundResponse
+    | ConversationTurnOverResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof stopConversationTurn>>,
+    TError,
+    StopConversationTurnMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof stopConversationTurn>>,
+  TError,
+  StopConversationTurnMutationVariables,
+  TContext
+> => {
+  const mutationKey = getStopConversationTurnMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof stopConversationTurn>>,
+    StopConversationTurnMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, messageId, headers } = props ?? {};
+
+    return stopConversationTurn(
+      organizationId,
+      conversationId,
+      messageId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type StopConversationTurnMutationResult = NonNullable<
+  Awaited<ReturnType<typeof stopConversationTurn>>
+>;
+
+export type StopConversationTurnMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ConversationTurnNotFoundResponse
+  | ConversationTurnOverResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type StopConversationTurnMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  messageId: string;
+  headers: StopConversationTurnHeaders;
+};
+
+/**
+ * @summary Stop a Bot's turn in a shared conversation
+ */
+export const useStopConversationTurn = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationTurnNotFoundResponse
+    | ConversationTurnOverResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof stopConversationTurn>>,
+      TError,
+      StopConversationTurnMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof stopConversationTurn>>,
+  TError,
+  StopConversationTurnMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getStopConversationTurnMutationOptions(options),
     queryClient,
   );
 };

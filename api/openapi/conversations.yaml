@@ -2161,6 +2161,322 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/messages/{messageId}/stop:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+      - $ref: '#/components/parameters/MessageId'
+    post:
+      tags:
+        - Conversations
+      operationId: stopConversationTurn
+      summary: Stop a Bot's turn in a shared conversation
+      description: >-
+        Stop a Bot's turn in a shared conversation, named by its line in the
+        transcript. Anyone in the conversation may stop a turn that is running
+        or waiting for an answer: what the Bot wrote so far stays, marked
+        stopped, with who stopped it. A turn still waiting for its Bot is
+        cancelled instead, and only by the person who asked for it. Only for a
+        shared conversation the caller is in, and only for a request that
+        names the shared-conversations capability; any other conversation is
+        not found.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The turn is stopped, or cancelled.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationTurnNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationTurnOver'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/bots:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+    post:
+      tags:
+        - Conversations
+      operationId: addConversationBot
+      summary: Add a Bot to a shared conversation
+      description: >-
+        Add a Bot the caller may use to a shared conversation they are in.
+        Once it is in, everyone in the conversation can ask it there,
+        including people who could not otherwise see it. Adding a Bot already
+        in it changes nothing. Only for a shared conversation the caller is
+        in, and only for a request that names the shared-conversations
+        capability; any other conversation is not found.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddConversationBotRequest'
+      responses:
+        '201':
+          description: The Bot is in the conversation.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddedConversationBot'
+              examples:
+                example:
+                  $ref: '#/components/examples/AddedConversationBotExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '404':
+          $ref: './common.yaml#/components/responses/BotNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationBotLimit'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/bots/{botId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+      - $ref: './common.yaml#/components/parameters/BotId'
+    delete:
+      tags:
+        - Conversations
+      operationId: removeConversationBot
+      summary: Take a Bot out of a shared conversation
+      description: >-
+        Take a Bot out of a shared conversation. Only the person who started
+        the conversation, or the Bot's owner, may. The last Bot cannot be
+        taken out. Only for a shared conversation the caller is in, and only
+        for a request that names the shared-conversations capability; any
+        other conversation is not found.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The Bot is out of the conversation.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationLastBot'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/waits:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+    get:
+      tags:
+        - Conversations
+      operationId: listConversationWaits
+      summary: List what a shared conversation's Bots are waiting for
+      description: >-
+        Return one page of the questions and approvals a shared conversation's
+        Bots are waiting on, oldest first. Anyone in the conversation may
+        answer each, on the operations beside this one. A missing cursor
+        starts at the first page and nextCursor null ends the list. Only for a
+        shared conversation the caller is in, and only for a request that
+        names the shared-conversations capability; any other conversation is
+        not found.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:read
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of waits.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationWaitPage'
+              examples:
+                example:
+                  $ref: '#/components/examples/ConversationWaitPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '404':
+          $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/questions/{questionId}/respond:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+      - $ref: './approvals.yaml#/components/parameters/QuestionId'
+    post:
+      tags:
+        - Conversations
+      operationId: respondToConversationQuestion
+      summary: Answer a Bot's question in a shared conversation
+      description: >-
+        Answer a question a Bot of a shared conversation asked, as anyone in
+        the conversation. The answer is written to the transcript under the
+        caller's name and the Bot carries on, asked by the caller. The first
+        answer wins. Only for a shared conversation the caller is in, and only
+        for a request that names the shared-conversations capability; any
+        other conversation is not found.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RespondToConversationQuestionRequest'
+      responses:
+        '200':
+          description: The answer is taken.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: './approvals.yaml#/components/schemas/QuestionAnswer'
+              examples:
+                example:
+                  $ref: './approvals.yaml#/components/examples/QuestionAnswerExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '404':
+          $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationWaitAnswered'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/approvals/{approvalId}/decide:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+      - $ref: './approvals.yaml#/components/parameters/ApprovalId'
+    post:
+      tags:
+        - Conversations
+      operationId: decideConversationApproval
+      summary: Allow or refuse what a Bot asks in a shared conversation
+      description: >-
+        Allow or refuse one action a Bot of a shared conversation is holding
+        for approval, as anyone in the conversation. The answer covers that
+        one action and is recorded under the caller's name; a shared
+        conversation offers no standing answer. The first answer wins. Only
+        for a shared conversation the caller is in, and only for a request
+        that names the shared-conversations capability; any other conversation
+        is not found.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideConversationApprovalRequest'
+      responses:
+        '200':
+          description: The decision is taken.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: './approvals.yaml#/components/schemas/Approval'
+              examples:
+                example:
+                  $ref: './approvals.yaml#/components/examples/ApprovalDecidedExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '404':
+          $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationWaitAnswered'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
 components:
   parameters:
     ConversationLimit:
@@ -2172,6 +2488,18 @@ components:
         minimum: 1
         maximum: 200
         default: 50
+    MessageId:
+      name: messageId
+      in: path
+      required: true
+      description: A Bot's line in the conversation's transcript, by the id
+        listConversationMessages gives it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 400
+        pattern: \S
+      example: msg_1:bot_research
     MemberId:
       name: memberId
       in: path
@@ -3020,6 +3348,93 @@ components:
           type: string
           description: On a stopped Bot reply in a shared conversation, the person who
             stopped it.
+    AddConversationBotRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - botId
+      properties:
+        botId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: The Bot to add.
+    AddedConversationBot:
+      type: object
+      required:
+        - botId
+      properties:
+        botId:
+          type: string
+          description: The Bot that is in the conversation.
+    ConversationWait:
+      type: object
+      description: A question or an approval a Bot of a shared conversation is waiting on.
+      required:
+        - kind
+        - messageId
+        - botId
+        - askedFor
+      properties:
+        kind:
+          type: string
+          x-extensible-enum:
+            - question
+            - approval
+          description: What the Bot is waiting for. A client reads a kind it does not know as nothing it shows.
+        messageId:
+          type: string
+          description: The Bot's line in the transcript that waits.
+        botId:
+          type: string
+          description: The Bot that asked.
+        askedFor:
+          type: string
+          description: The person whose turn the Bot was working on.
+        question:
+          $ref: './approvals.yaml#/components/schemas/Question'
+        approval:
+          $ref: './approvals.yaml#/components/schemas/Approval'
+    ConversationWaitPage:
+      type: object
+      required:
+        - waits
+        - nextCursor
+      properties:
+        waits:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConversationWait'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: The cursor for the next page. Null on the last page.
+    RespondToConversationQuestionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - response
+      properties:
+        response:
+          type: string
+          minLength: 1
+          maxLength: 6000
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+          description: The answer. Trimmed.
+    DecideConversationApprovalRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - decision
+      properties:
+        decision:
+          type: string
+          enum:
+            - allow
+            - deny
+          description: Allow the one action, or refuse it. A shared conversation offers no standing answer.
     ConversationMessagePage:
       type: object
       required:
@@ -3725,6 +4140,116 @@ components:
             written yet, because too many are being written. Says so, in words
             for the person. Saving the same call again later writes it.
   responses:
+    ConversationTurnNotFound:
+      description: >-
+        The shared conversation holds no Bot line by that id.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            found:
+              value:
+                type: https://open.bot/errors/conversation-turn-not-found
+                title: Turn not found.
+                status: 404
+                detail: Couldn't find that reply in this conversation.
+                code: CONVERSATION_TURN_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ConversationTurnOver:
+      description: >-
+        The turn has already finished, so there is nothing to stop.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            over:
+              value:
+                type: https://open.bot/errors/conversation-turn-over
+                title: Turn already over.
+                status: 409
+                detail: That reply has already finished.
+                code: CONVERSATION_TURN_OVER
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ConversationBotLimit:
+      description: >-
+        The conversation already holds as many Bots as a conversation may.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            limit:
+              value:
+                type: https://open.bot/errors/conversation-bot-limit
+                title: Too many Bots.
+                status: 409
+                detail: A conversation holds at most 20 Bots.
+                code: CONVERSATION_BOT_LIMIT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ConversationLastBot:
+      description: >-
+        The Bot is the conversation's last, and a conversation needs one.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            bot:
+              value:
+                type: https://open.bot/errors/conversation-last-bot
+                title: Last Bot.
+                status: 409
+                detail: A conversation needs at least one Bot.
+                code: CONVERSATION_LAST_BOT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ConversationWaitAnswered:
+      description: >-
+        Somebody in the conversation already answered the question or the approval.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            answered:
+              value:
+                type: https://open.bot/errors/conversation-wait-answered
+                title: Already answered.
+                status: 409
+                detail: Somebody already answered that.
+                code: CONVERSATION_WAIT_ANSWERED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     ConversationNotJoinable:
       description: >-
         The conversation has nothing to join: no Bot has run in it yet, or it
@@ -4109,6 +4634,12 @@ components:
     ConversationMemberPageExample:
       summary: "A group of two Bots and one person."
       value: {"members": [{"kind": "bot", "id": "general-assistant", "name": "General Assistant"}, {"kind": "bot", "id": "research-helper", "name": "Research Helper"}, {"kind": "person", "id": "usr_9b1c6f0e", "name": "Ada Lovelace", "email": "ada@example.com", "creator": true}], "nextCursor": null}
+    AddedConversationBotExample:
+      summary: "The Bot that was added."
+      value: {"botId": "research-assistant"}
+    ConversationWaitPageExample:
+      summary: "One question a Bot is waiting on, asked while it worked for one person."
+      value: {"waits": [{"kind": "question", "messageId": "m1:research-assistant", "botId": "research-assistant", "askedFor": "usr_9b1c6f0e", "question": {"id": "question_3b9a5f8e", "botId": "research-assistant", "conversationBotId": "research-assistant", "threadId": "5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10", "question": "Which quarter should the report cover?", "createdAt": "2026-11-14T12:00:30.000Z"}}], "nextCursor": null}
     AddedConversationMemberExample:
       summary: "The person who was added."
       value: {"personId": "usr_2f4a8c1b"}

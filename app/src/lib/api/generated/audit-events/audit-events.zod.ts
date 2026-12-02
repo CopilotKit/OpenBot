@@ -237,6 +237,18 @@ export const ListAuditEventsResponse = zod.object({
           createdAt: zod.iso
             .datetime({ offset: true })
             .describe("When it happened."),
+          conversation: zod
+            .object({
+              id: zod.string(),
+              name: zod
+                .string()
+                .nullable()
+                .describe("The conversation's name, or null when it has none."),
+            })
+            .optional()
+            .describe(
+              "The shared conversation a Bot's run worked for, when it worked for one. Absent for every other event.",
+            ),
         })
         .describe(
           "One thing that happened, as the trail recorded it. Secrets are redacted from the payload before it is written.",
@@ -736,6 +748,18 @@ export const ListDeploymentAuditEventsResponse = zod.object({
           createdAt: zod.iso
             .datetime({ offset: true })
             .describe("When it happened."),
+          conversation: zod
+            .object({
+              id: zod.string(),
+              name: zod
+                .string()
+                .nullable()
+                .describe("The conversation's name, or null when it has none."),
+            })
+            .optional()
+            .describe(
+              "The shared conversation a Bot's run worked for, when it worked for one. Absent for every other event.",
+            ),
         })
         .describe(
           "One thing that happened, as the trail recorded it. Secrets are redacted from the payload before it is written.",
