@@ -19,7 +19,7 @@
     "@ag-ui/core": "1.0.2",
     "@base-ui/react": "^1.6.0",
     "@better-auth/sso": "^1.7.1",
-    "@copilotkit/react-core": "1.88.0",
+    "@copilotkit/react-core": "1.90.2",
     "@fontsource-variable/figtree": "^5.3.0",
     "@hugeicons/core-free-icons": "^4.4.0",
     "@hugeicons/react": "^1.1.10",
