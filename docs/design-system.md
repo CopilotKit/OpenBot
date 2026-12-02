@@ -154,8 +154,9 @@ icons a screen draws with. What it leaves to this page:
   animation.
 - **Check contrast before you choose a color,** in light and in dark: 4.5:1 for text, 3:1 for the
   edge of a control that has no other cue, such as a checkbox, and for the focus ring. A line
-  (`border`, `input`) is about 1.25:1, so such an edge is `muted-foreground`, never a line. A color
-  that fails as text is not rescued with a second token for "the same color, as text".
+  (`border`, `input`) is about 1.25:1 against a card in light and 1.38:1 in dark, so such an edge,
+  and a mark like the scrollbar's thumb, is `muted-foreground`, never a line. A color that fails as
+  text is not rescued with a second token for "the same color, as text".
 - **Motion stops when less motion is asked for.** An animation in code can stand still. Don't
   swap in a picture of one frame.
 

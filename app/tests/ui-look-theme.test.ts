@@ -51,7 +51,7 @@ describe("the look's theme values", () => {
 
   /*
    * A hairline is the text color, at 10% in light and 12% in dark (Sam, 2026-12-01): about 1.25:1
-   * against a card in light and 1.4:1 in dark. At 20% and 16% (1.6:1) cards and rows read heavy and
+   * against a card in light and 1.38:1 in dark. At 20% and 16% (1.6:1) cards and rows read heavy and
    * boxed beside ChatGPT, Claude and Grok, whose lines are 4% to 10%. One value for lines between
    * things, a field's edge and the sidebar's lines, so no line in the app is fainter than another.
    * An edge that must reach 3:1 (a checkbox's) is `muted-foreground`, never a line.
@@ -73,5 +73,15 @@ describe("the look's theme values", () => {
         name,
         value: `${foreground} / ${strength})`,
       });
+  });
+
+  // A line is too faint to show that a list scrolls, so the thumb is drawn in secondary text.
+  test("the scrollbar's thumb is muted-foreground, never a line", () => {
+    expect(withoutComments).toMatch(
+      /::-webkit-scrollbar-thumb\s*\{[^}]*background:\s*var\(--muted-foreground\);/,
+    );
+    expect(withoutComments).toMatch(
+      /scrollbar-color:\s*var\(--muted-foreground\) transparent;/,
+    );
   });
 });

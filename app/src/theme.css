@@ -220,14 +220,19 @@ body {
     background: transparent;
   }
 
+  /*
+   * The thumb is `muted-foreground`, not `border`. A line is about 1.25:1, too faint for the one
+   * mark that says a list scrolls and where you are in it. `muted-foreground` is 4.5:1 or more on
+   * every surface, in light and dark.
+   */
   ::-webkit-scrollbar-thumb {
-    background: var(--border);
+    background: var(--muted-foreground);
     border-radius: 5px;
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: var(--border) transparent;
+    scrollbar-color: var(--muted-foreground) transparent;
   }
 }
 

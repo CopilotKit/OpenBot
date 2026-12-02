@@ -83,7 +83,7 @@ const light: Palette = {
   warning: "oklch(0.521 0.143 47.7)",
   /*
    * Every line (`border`, `input`, `sidebar-border`) is the text color at one strength: 10% here,
-   * 12% in dark. That is about 1.25:1 against a card in light and 1.4:1 in dark, as light as the
+   * 12% in dark. That is about 1.25:1 against a card in light and 1.38:1 in dark, as light as the
    * lines in ChatGPT, Claude and Grok. A line is never the only cue of a control: a checkbox's or a
    * radio's edge is `muted-foreground` (docs/design-system.md).
    */
