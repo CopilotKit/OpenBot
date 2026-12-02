@@ -616,39 +616,33 @@ async function shoot(page: Page, name: string) {
 }
 
 /**
- * Opens every closed line that holds `said`, outermost first, as a person opens them. A Bot's steps
- * are folded once the turn is over: into "Worked through N steps" (`foldTurnWork`,
+ * Opens the closed lines on screen, a level at a time, as a person opens them, until `said` is
+ * drawn, and no further: the step whose own line says it stays closed, for the test to open. A Bot's
+ * steps are folded once the turn is over: into "Worked through N steps" (`foldTurnWork`,
  * chat-transcript.tsx), or, with a command among them, into the line that names its commands, "Ran 2
- * commands" (#2432). Which one depends on the turn, and the steps are inside either way.
+ * commands" (#2432). Which one depends on the turn. A folded line draws what it holds only once it
+ * is opened (`useDrawnOnceOpened`, tool-line.tsx, #2782), so the steps are not on the page until then.
  */
 async function openTo(page: Page, said: string) {
-  await page
-    .getByText(said)
-    .first()
-    .waitFor({ state: "attached", timeout: 15_000 });
-  // The closed lines around the first place `said` is drawn, outermost first, never the line whose
-  // own summary it is in (the step's own, which the test opens itself), marked to be clicked.
-  const count = await page.evaluate((said) => {
-    const walker = document.createTreeWalker(
-      document.body,
-      NodeFilter.SHOW_TEXT,
-    );
-    let found: Element | null = null;
-    while (!found && walker.nextNode())
-      if (walker.currentNode.textContent?.includes(said))
-        found = walker.currentNode.parentElement;
-    const own = found?.closest("summary")?.parentElement ?? null;
-    const around: HTMLDetailsElement[] = [];
-    for (let at = found?.parentElement ?? null; at; at = at.parentElement)
-      if (at instanceof HTMLDetailsElement && at !== own && !at.open)
-        around.unshift(at);
-    around.forEach((line, index) => {
-      line.dataset.openFirst = String(index);
-    });
-    return around.length;
-  }, said);
-  for (let index = 0; index < count; index += 1)
-    await page.locator(`details[data-open-first="${index}"] > summary`).click();
+  const found = page.getByText(said).first();
+  for (let level = 0; level < 6; level += 1) {
+    if (await found.count()) return;
+    // The closed lines a person can see now, marked for this level's clicks.
+    const count = await page.evaluate((level) => {
+      const closed = [
+        ...document.querySelectorAll("details:not([open]) > summary"),
+      ].filter((summary) => summary.getBoundingClientRect().height > 0);
+      closed.forEach((summary) => {
+        (summary as HTMLElement).dataset.openAt = String(level);
+      });
+      return closed.length;
+    }, level);
+    for (let index = 0; index < count; index += 1)
+      await page.locator(`summary[data-open-at="${level}"]`).nth(index).click();
+    // Nothing to open yet: the finished turn is still being drawn.
+    if (count === 0) await page.waitForTimeout(250);
+  }
+  await found.waitFor({ state: "attached", timeout: 15_000 });
 }
 
 describe.skipIf(!asked)("a run whose end never reached this browser", () => {

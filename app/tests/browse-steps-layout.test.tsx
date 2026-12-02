@@ -144,6 +144,15 @@ async function open(
     .getByRole("region", { name: "Conversation" })
     .waitFor({ timeout: 15_000 });
   await page.getByText("You're signed in.").waitFor({ timeout: 15_000 });
+  await style(page);
+  return page;
+}
+
+/**
+ * The app's stylesheet for every class now on the page, and its fonts loaded. Again once a line is
+ * opened: a folded line draws its rows only then (`useDrawnOnceOpened`, tool-line.tsx, #2782).
+ */
+async function style(page: Page) {
   const classes = await page.evaluate(() =>
     [...document.querySelectorAll("[class]")].flatMap((element) => [
       ...element.classList,
@@ -153,7 +162,6 @@ async function open(
     content: await stylesheet([...new Set(classes)]),
   });
   await page.evaluate(() => document.fonts.ready);
-  return page;
 }
 
 const WINDOWS: Window[] = [
@@ -179,6 +187,7 @@ describe.skipIf(!asked)("a Bot's browse steps, opened", () => {
               .click();
             const rows = page.locator("details[open] ol > li");
             await rows.first().waitFor({ timeout: 5_000 });
+            await style(page);
             if (shots) {
               mkdirSync(shots, { recursive: true });
               await page.screenshot({
