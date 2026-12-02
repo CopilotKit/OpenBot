@@ -1,12 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { type RefObject, useEffect, useRef, useState } from "react";
-import type { GoAhead } from "./SetupProgress";
+import { type GoAhead, systemPromptAsks } from "./SetupProgress";
 
 /** The heading over the explanation before macOS asks for the person's password. */
 export const PASSWORD_NEXT = "Your Mac will ask for your password";
 
 /** The heading over a password prompt the person closed. */
 export const PASSWORD_AGAIN = "Your password is needed";
+
+/** The heading over Windows' approval prompt the person closed. */
+export const APPROVAL_AGAIN = "Your approval is needed";
 
 /**
  * Keep a card that waits on the person in view in a step that scrolls. Nothing goes on until they
@@ -92,7 +95,11 @@ export function GoAheadButton({ label }: { label: "Continue" | "Try again" }) {
 export function PodmanGoAhead({ goAhead }: { goAhead: GoAhead }) {
   const offered = useRef<HTMLElement>(null);
   useKeptInView(offered);
-  const heading = goAhead.beforePrompt ? PASSWORD_NEXT : PASSWORD_AGAIN;
+  const heading = goAhead.beforePrompt
+    ? PASSWORD_NEXT
+    : systemPromptAsks() === "approval"
+      ? APPROVAL_AGAIN
+      : PASSWORD_AGAIN;
   return (
     <section ref={offered} className="local-alert needs" aria-label={heading}>
       <h2>{heading}</h2>

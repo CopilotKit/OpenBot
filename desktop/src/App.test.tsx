@@ -3050,6 +3050,58 @@ test("macOS's password prompt waits for Continue in the window, and a closed one
   expectBehind(view, 1, PODMAN_PROMPTING);
 });
 
+// What the Docker Desktop update says after the person closed the system's prompt
+// (`docker_desktop_update::declined_line`).
+const DOCKER_UPDATE_DECLINED =
+  "OpenBot needs your approval to update Docker. Choose Try again when you're ready.";
+
+/**
+ * On Windows the Docker Desktop update asks through Windows' approval prompt, not for a password.
+ * A closed one was headed "Your password is needed" and its row said "Waiting for your password.",
+ * which Windows never asked for. Both now say approval.
+ */
+test("a closed approval prompt on Windows asks for approval, not a password", async () => {
+  Object.defineProperty(navigator, "userAgent", {
+    configurable: true,
+    value:
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0",
+  });
+  try {
+    setupRootConfiguration("/tmp/local-eval-docker-update-approval", async () =>
+      emptyConfiguration(),
+    );
+    const browser = deferred<{ signedIn: boolean }>();
+    withLocalCli({
+      prepare_installation: () => new Promise(() => {}),
+      local_eval_terms: () => ({ status: "engine-not-ready" }),
+      sign_in_to_copilotkit: () => browser.promise,
+      copilotkit_sign_in_page: () => null,
+      allow_podman_install: () => true,
+    });
+    const view = await renderApp();
+    await installLocal(view);
+    await view.findByText("Checking your OpenBot account…");
+    await emitProgress({
+      step: "engine",
+      ok: true,
+      running: true,
+      asks: true,
+      detail: DOCKER_UPDATE_DECLINED,
+    });
+    const card = await view.findByRole("region", {
+      name: "Your approval is needed",
+    });
+    expect(card.textContent).toContain(DOCKER_UPDATE_DECLINED);
+    expect(
+      view.queryByRole("region", { name: "Your password is needed" }),
+    ).toBeNull();
+    expectBehind(view, 1, "Waiting for your approval.", { waiting: true });
+    expect(view.getByRole("button", { name: "Try again" })).toBeTruthy();
+  } finally {
+    delete (navigator as { userAgent?: string }).userAgent;
+  }
+});
+
 // What Install says on a Mac whose own Podman OpenBot can't use (`own_machine::PAUSE_OFFER`).
 const PAUSE_OFFER =
   "Your Podman is set up in a way OpenBot can't use. OpenBot will use its own, and pause yours while OpenBot is running. Yours starts again when you quit OpenBot.";
