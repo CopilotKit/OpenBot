@@ -872,6 +872,35 @@ test("a call booked in onboarding's calendar sends one booked from onboarding; a
   expect(bookedCounts()).toHaveLength(1);
 });
 
+/*
+ * Onboarding's OpenBot for Business step is shown to every local evaluator unasked, so the step on
+ * screen is not an opening. Book a demo is: it puts the calendar on screen, as an entry to the
+ * dialog does. Not now sends nothing.
+ */
+test("Book a demo on onboarding's step sends one opened from onboarding; the step itself and Not now send none", async () => {
+  localEvaluation = true;
+  const shown = open("/onboarding?step=selfhost");
+  await heading(shown, "OpenBot for Business");
+  fireEvent.click(await ready(shown, "Not now"));
+  expect(await heading(shown, "What should we call you?")).toBeTruthy();
+  await countsSent();
+  expect(businessEvents).toEqual([]);
+  cleanup();
+
+  const view = open("/onboarding?step=selfhost");
+  await heading(view, "OpenBot for Business");
+  await bookDemo(view);
+  await waitFor(() =>
+    expect(
+      businessEvents.map((body) =>
+        RecordBusinessEventBody.strict().parse(body),
+      ),
+    ).toEqual([{ action: "opened", place: "onboarding", surface: "web" }]),
+  );
+  await countsSent();
+  expect(businessEvents).toHaveLength(1);
+});
+
 test("a booking whose count the server can't take still turns Not now into Continue", async () => {
   localEvaluation = true;
   businessEventsFail = true;
