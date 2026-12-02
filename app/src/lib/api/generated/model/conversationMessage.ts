@@ -25,7 +25,7 @@ export interface ConversationMessage {
   botId: string | null;
   /** What was said. Empty while another person's Bot is still writing it. */
   text: string;
-  /** Where a Bot's reply stands. A person's message is completed. */
+  /** Where a Bot's reply stands. A person's message is completed. In a shared conversation, queued is a turn waiting for its Bot, and stopped keeps what the Bot wrote before somebody stopped it. */
   status: string;
   /**
    * When it was said. Null where the time was not kept.
@@ -50,4 +50,6 @@ export interface ConversationMessage {
    * @maxItems 20
    */
   files?: Attachment[];
+  /** On a stopped Bot reply in a shared conversation, the person who stopped it. */
+  stoppedBy?: string;
 }

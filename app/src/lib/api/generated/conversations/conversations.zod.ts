@@ -86,7 +86,7 @@ export const CreateConversationJoinTokenResponse = zod
   );
 
 /**
- * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order. Shared conversations are listed only for a request that names the shared-conversations capability, marked shared. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List conversations
  */
 
@@ -256,6 +256,12 @@ export const ListConversationsResponse = zod.object({
           .boolean()
           .optional()
           .describe("Present and true while a Bot is working in it."),
+        shared: zod
+          .boolean()
+          .optional()
+          .describe(
+            "Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.",
+          ),
       })
       .describe("A conversation as the caller's list shows it."),
   ),
@@ -301,6 +307,11 @@ export const createConversationBodyBotIdsItemRegExp = new RegExp("\\S");
 export const createConversationBodyBotIdsMax = 20;
 
 export const createConversationBodyGroupDefault = false;
+export const createConversationBodySharedDefault = false;
+export const createConversationBodyPeopleItemMin = 3;
+export const createConversationBodyPeopleItemMax = 320;
+
+export const createConversationBodyPeopleMax = 50;
 
 export const CreateConversationBody = zod.object({
   botIds: zod
@@ -319,6 +330,24 @@ export const CreateConversationBody = zod.object({
     .default(createConversationBodyGroupDefault)
     .describe(
       "True for a group conversation: two or more Bots answering in the order given, on one transcript.",
+    ),
+  shared: zod
+    .boolean()
+    .default(createConversationBodySharedDefault)
+    .describe(
+      "True starts a shared conversation: one or more Bots that work for the conversation, and the people named in people. group is not read. Refused where getDeployment does not offer shared conversations, and for a request that does not name the shared-conversations capability.",
+    ),
+  people: zod
+    .array(
+      zod
+        .email()
+        .min(createConversationBodyPeopleItemMin)
+        .max(createConversationBodyPeopleItemMax),
+    )
+    .max(createConversationBodyPeopleMax)
+    .optional()
+    .describe(
+      "The email addresses of the people to add, each signed in to this OpenBot. Read only with shared.",
     ),
 });
 
@@ -384,6 +413,12 @@ export const CreateConversationResponse = zod.object({
         .optional()
         .describe(
           "What a Bot is still working on in the conversation. Present when the conversation is read by its id.",
+        ),
+      shared: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.",
         ),
     })
     .describe("A conversation between the caller and one or more Bots."),
@@ -469,7 +504,7 @@ export const RouteConversationMessageResponse = zod.object({
 });
 
 /**
- * Return one of the caller's conversations, with what a Bot is still working on in it. A conversation the caller is not in is not found.
+ * Return one of the caller's conversations, with what a Bot is still working on in it. A conversation the caller is not in is not found, and neither is a shared conversation, here and at every address under it, for a request that does not name the shared-conversations capability.
  * @summary Get a conversation
  */
 
@@ -551,6 +586,12 @@ export const GetConversationResponse = zod.object({
         .optional()
         .describe(
           "What a Bot is still working on in the conversation. Present when the conversation is read by its id.",
+        ),
+      shared: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.",
         ),
     })
     .describe("A conversation between the caller and one or more Bots."),
@@ -801,7 +842,7 @@ export const SignalConversationBusyBody = zod.object({
 export const SignalConversationBusyResponse = zod.void();
 
 /**
- * Return one page of a group conversation's members: its Bots the caller can use, in the order they answer, then its people, in the order they joined. The first person started the group. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of a group conversation's members: its Bots the caller can use, in the order they answer, then its people, in the order they joined. The first person started the group. A shared conversation answers its members whatever its number of Bots, and lists every Bot in it to everyone in it. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List who is in a group conversation
  */
 
@@ -892,7 +933,7 @@ export const ListConversationMembersResponse = zod.object({
 });
 
 /**
- * Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing.
+ * Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing. A shared conversation takes people whatever its number of Bots.
  * @summary Add a person to a group conversation
  */
 
@@ -940,7 +981,7 @@ export const AddConversationMemberResponse = zod.object({
 });
 
 /**
- * Take a person out of a group conversation. Anybody may take themselves out; only the person who started the group may take out somebody else, and they cannot leave while others are still in it.
+ * Take a person out of a group conversation. Anybody may take themselves out; only the person who started the group may take out somebody else, and they cannot leave while others are still in it. The same holds in a shared conversation, whatever its number of Bots.
  * @summary Leave a group conversation, or take somebody out
  */
 
@@ -986,7 +1027,7 @@ export const RemoveConversationMemberHeader = zod.object({
 export const RemoveConversationMemberResponse = zod.void();
 
 /**
- * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
+ * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it, except in a shared conversation, which answers its shared transcript whatever its number of Bots and withholds no reply's text from anyone in it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
  * @summary List the messages in a conversation
  */
 
@@ -1095,7 +1136,7 @@ export const ListConversationMessagesResponse = zod.object({
         status: zod
           .string()
           .describe(
-            "Where a Bot's reply stands. A person's message is completed.",
+            "Where a Bot's reply stands. A person's message is completed. In a shared conversation, queued is a turn waiting for its Bot, and stopped keeps what the Bot wrote before somebody stopped it.",
           ),
         createdAt: zod.iso
           .datetime({ offset: true })
@@ -1157,6 +1198,12 @@ export const ListConversationMessagesResponse = zod.object({
           .describe(
             "In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. Each is an attachment of the conversation, read at its attachment address by anyone in it.",
           ),
+        stoppedBy: zod
+          .string()
+          .optional()
+          .describe(
+            "On a stopped Bot reply in a shared conversation, the person who stopped it.",
+          ),
       })
       .describe(
         "One thing said in a conversation: a person's message, or one Bot's reply.",
@@ -1173,7 +1220,7 @@ export const ListConversationMessagesResponse = zod.object({
 });
 
 /**
- * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one.
+ * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side; a message that names none is for the people and nobody answers it. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one.
  * @summary Send a message for the server to answer
  */
 
@@ -1214,6 +1261,11 @@ export const sendConversationMessageBodyTextMax = 16000;
 export const sendConversationMessageBodyTextRegExp = new RegExp("\\S");
 export const sendConversationMessageBodyBotIdMax = 200;
 
+export const sendConversationMessageBodyBotIdsItemMax = 200;
+
+export const sendConversationMessageBodyBotIdsItemRegExp = new RegExp("\\S");
+export const sendConversationMessageBodyBotIdsMax = 20;
+
 export const SendConversationMessageBody = zod.object({
   id: zod
     .string()
@@ -1236,6 +1288,20 @@ export const SendConversationMessageBody = zod.object({
     .describe(
       "The one Bot to answer. Needed in a conversation that is not a group; in a group, leave it out for every Bot or the ones the message names.",
     ),
+  botIds: zod
+    .array(
+      zod
+        .string()
+        .min(1)
+        .max(sendConversationMessageBodyBotIdsItemMax)
+        .regex(sendConversationMessageBodyBotIdsItemRegExp),
+    )
+    .min(1)
+    .max(sendConversationMessageBodyBotIdsMax)
+    .optional()
+    .describe(
+      "In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. Not read in any other conversation.",
+    ),
 });
 
 export const SendConversationMessageResponse = zod.object({
@@ -1243,7 +1309,7 @@ export const SendConversationMessageResponse = zod.object({
   queued: zod
     .boolean()
     .describe(
-      "True when the message is waiting for its answer. False when the same message was already accepted.",
+      "True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when the message named no Bot, since nobody answers it.",
     ),
 });
 

@@ -108,6 +108,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether a computer step (runComputerStep) may be sent by reference: its run, its call and the call's arguments, without the conversation, which the server reads from what it kept of the run. Absent or false, send the whole conversation, as an OpenBot from before this answers any other body with VALIDATION_ERROR.",
       ),
+    sharedConversations: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this OpenBot offers shared conversations: several people and one or more Bots that work for the conversation. Absent or false, it offers none and an app shows nothing of them.",
+      ),
     attachmentLimits: zod
       .object({
         imageBytes: zod.int().min(1).describe("The largest image."),

@@ -110,7 +110,10 @@ info:
     conversation's work can name the person's own turn that the server is
     carrying on (kind turn); and, on the conversation events socket only,
     `data-changed`, the socket is sent dataChanged, and `artifact-activity`,
-    the socket is sent artifactActivity (api/asyncapi.yaml). A
+    the socket is sent artifactActivity (api/asyncapi.yaml); and
+    `shared-conversations`, shared conversations are sent: listed, read by
+    their id, and told about on the conversation events socket, where
+    without it none is listed and one read by its id is not found. A
     request without a token is answered as before its shape existed. A
     program of your own need not send the header.
 

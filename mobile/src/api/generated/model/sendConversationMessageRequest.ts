@@ -23,4 +23,13 @@ export interface SendConversationMessageRequest {
    * @nullable
    */
   botId?: string | null;
+  /**
+   * In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. Not read in any other conversation.
+   * @minItems 1
+   * @maxItems 20
+   * @items.minLength 1
+   * @items.maxLength 200
+   * @items.pattern \S
+   */
+  botIds?: string[];
 }

@@ -80,7 +80,7 @@ export const getListConversationsUrl = (
 };
 
 /**
- * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order. Shared conversations are listed only for a request that names the shared-conversations capability, marked shared. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List conversations
  */
 export const listConversations = async (
@@ -201,7 +201,7 @@ export const getGetConversationUrl = (
 };
 
 /**
- * Return one of the caller's conversations, with what a Bot is still working on in it. A conversation the caller is not in is not found.
+ * Return one of the caller's conversations, with what a Bot is still working on in it. A conversation the caller is not in is not found, and neither is a shared conversation, here and at every address under it, for a request that does not name the shared-conversations capability.
  * @summary Get a conversation
  */
 export const getConversation = async (
@@ -459,7 +459,7 @@ export const getListConversationMembersUrl = (
 };
 
 /**
- * Return one page of a group conversation's members: its Bots the caller can use, in the order they answer, then its people, in the order they joined. The first person started the group. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of a group conversation's members: its Bots the caller can use, in the order they answer, then its people, in the order they joined. The first person started the group. A shared conversation answers its members whatever its number of Bots, and lists every Bot in it to everyone in it. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List who is in a group conversation
  */
 export const listConversationMembers = async (
@@ -485,7 +485,7 @@ export const getAddConversationMemberUrl = (
 };
 
 /**
- * Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing.
+ * Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing. A shared conversation takes people whatever its number of Bots.
  * @summary Add a person to a group conversation
  */
 export const addConversationMember = async (
@@ -538,7 +538,7 @@ export const getRemoveConversationMemberUrl = (
 };
 
 /**
- * Take a person out of a group conversation. Anybody may take themselves out; only the person who started the group may take out somebody else, and they cannot leave while others are still in it.
+ * Take a person out of a group conversation. Anybody may take themselves out; only the person who started the group may take out somebody else, and they cannot leave while others are still in it. The same holds in a shared conversation, whatever its number of Bots.
  * @summary Leave a group conversation, or take somebody out
  */
 export const removeConversationMember = async (
@@ -577,7 +577,7 @@ export const getListConversationMessagesUrl = (
 };
 
 /**
- * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
+ * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it, except in a shared conversation, which answers its shared transcript whatever its number of Bots and withholds no reply's text from anyone in it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
  * @summary List the messages in a conversation
  */
 export const listConversationMessages = async (
@@ -603,7 +603,7 @@ export const getSendConversationMessageUrl = (
 };
 
 /**
- * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one.
+ * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side; a message that names none is for the people and nobody answers it. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one.
  * @summary Send a message for the server to answer
  */
 export const sendConversationMessage = async (

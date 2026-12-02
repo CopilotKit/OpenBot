@@ -24,4 +24,6 @@ export interface Conversation {
   lastMessageAt: string | null;
   /** What a Bot is still working on in the conversation. Present when the conversation is read by its id. */
   work?: ConversationWork[];
+  /** Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability. */
+  shared?: boolean;
 }

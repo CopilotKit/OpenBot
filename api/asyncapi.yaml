@@ -127,8 +127,10 @@ channels:
                 without it is sent what every release reads. The tokens this
                 socket reads: conversation-work-turn, a conversation's work
                 can name the person's own turn (ConversationWork);
-                data-changed, the socket is sent dataChanged; and
-                artifact-activity, the socket is sent artifactActivity.
+                data-changed, the socket is sent dataChanged;
+                artifact-activity, the socket is sent artifactActivity; and
+                shared-conversations, the socket is told about shared
+                conversations, which it is not sent at all without it.
         bindingVersion: 0.1.0
     messages:
       conversationActivity:

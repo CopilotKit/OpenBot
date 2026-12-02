@@ -40,6 +40,8 @@ export interface Deployment {
   botComputers: boolean;
   /** Whether a computer step (runComputerStep) may be sent by reference: its run, its call and the call's arguments, without the conversation, which the server reads from what it kept of the run. Absent or false, send the whole conversation, as an OpenBot from before this answers any other body with VALIDATION_ERROR. */
   computerStepsByReference?: boolean;
+  /** Whether this OpenBot offers shared conversations: several people and one or more Bots that work for the conversation. Absent or false, it offers none and an app shows nothing of them. */
+  sharedConversations?: boolean;
   attachmentLimits?: AttachmentLimits;
   /**
    * The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can't use it: when they are all newer than the app's, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.
