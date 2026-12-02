@@ -61,8 +61,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 - **A Bot's pages say what it is doing, and its setup is edited in place.** A Bot's page lists its
   routines with an on/off switch each, paused ones included. Setup edits the name, title and what
-  the Bot does in place, with one Save. Activity is one list with a small label per group, and a
-  routine says when it runs ("Every weekday at 9:00") in place of "due · 2 weeks ago". The Computer
+  the Bot does in place, with one Save. On Activity a routine says Running now, or On and when it
+  runs ("Every weekday at 9:00") in place of "due · 2 weeks ago", and a task's buttons sit on the
+  right. The Computer
   page starts with whether the Bot's computer is asleep or awake, and Skills counts what it lists.
   No API or database change.
 
