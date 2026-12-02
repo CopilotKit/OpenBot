@@ -1,15 +1,25 @@
 name: Stop on failure
 description: >-
-  Marks this run as failed, so Stop on failure (ci-stop.yml, scripts/ci-stop.ts) cancels the rest of
-  it at once, and from CI the pull request's other checks too. A job's last step, with `if: failure()`.
+  Cancels this run at once, and from CI the pull request's Desktop run on the same commit too. A
+  job's last step, with `if: failure()`. The job needs `actions: write`.
 
-# Only on a pull request from this repository: the one run Stop on failure watches. A fork's token
-# cannot cancel anything, and a merge group, a push to main, a schedule and the release's own call
-# of these checks (whose event is the release's push) run everything, as they always have.
+# A pull request's checks stop at the first failure rather than running to the end. The failing job
+# cancels its own run here, with its own token, so stopping holds no runner of its own: it used to
+# be a watcher workflow (ci-stop.yml) that sat on a 16-core runner for the whole of every pull
+# request's CI, polling for a failure, and took slots CI's real jobs were queued for.
 #
-# Why a mark and not `gh run cancel` here: cancelling needs `actions: write`, and the release calls
-# CI granting `actions: read`. A called job cannot ask for more than its caller grants, so a job here
-# that asked for it would stop the release's call of CI from starting. An artifact needs no grant.
+# `verify` still runs on a cancelled CI run, since it runs always(), and reports the failure, so the
+# required check is red, never skipped. A failure in CI cancels the pull request's Desktop run on the
+# same commit too, since the pull request cannot merge anyway. A failure in Desktop cancels only
+# Desktop: its checks are not required, so its failure must not turn CI's required check red.
+#
+# The failing job itself is recorded as cancelled, since its run is cancelled while it runs this
+# step. So this step names it in an error, which stays on the job, and `verify` names every job with
+# a failed step. Re-run failed jobs re-runs the cancelled ones with it.
+#
+# Only on a pull request from this repository. A fork's token is read-only, so it could not cancel,
+# and its checks run to the end as before. A merge group, a push to main and the release's own call
+# of CI run everything, as they always have.
 #
 # Why an action and not a `run:` step: the upstream upgrade (scripts/integrate-upstream.ts) runs
 # the `run` steps of ci.yml's `static` and `test` jobs as written and refuses one with a condition.
@@ -21,15 +31,40 @@ runs:
     - if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
       shell: bash
       env:
+        GH_TOKEN: ${{ github.token }}
+        REPOSITORY: ${{ github.repository }}
+        RUN_ID: ${{ github.run_id }}
         JOB: ${{ github.job }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # "<owner>/<repo>/.github/workflows/<file>@<ref>": which workflow this run is.
+        WORKFLOW_REF: ${{ github.workflow_ref }}
+        # The required workflow, whose failure stops the other one too.
+        PRIMARY: .github/workflows/ci.yml
+        OTHERS: .github/workflows/desktop.yml
       run: |
-        mkdir -p "$RUNNER_TEMP/stop-on-failure"
-        printf '%s\n' "$JOB" > "$RUNNER_TEMP/stop-on-failure/job.txt"
-    # The name is scripts/ci-stop.ts's STOP_ARTIFACT. Several failing jobs write the same one.
-    - if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-      with:
-        name: stop-on-failure
-        path: ${{ runner.temp }}/stop-on-failure
-        overwrite: true
-        retention-days: 1
+        set -uo pipefail
+        echo "::error title=Stopped at the first failure::$JOB failed, so this run is cancelled here. Its log above shows the step that failed."
+        workflow=".github/workflows/${WORKFLOW_REF#*/.github/workflows/}"
+        workflow="${workflow%%@*}"
+        if [ "$workflow" = "$PRIMARY" ]; then
+          for path in $OTHERS; do
+            ids=$(gh api "repos/$REPOSITORY/actions/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100" \
+              --jq ".workflow_runs[] | select((.path | split(\"@\")[0]) == \"$path\" and .status != \"completed\") | .id") \
+              || { echo "::warning::Could not list the pull request's $path runs, so they run to the end."; ids=""; }
+            ids="${ids//$'\r'/}" # Windows' gh ends its lines with CRLF.
+            for id in $ids; do
+              if gh run cancel "$id" --repo "$REPOSITORY"; then
+                echo "Cancelled run $id ($path): $JOB failed in run $RUN_ID."
+              else
+                echo "::warning::Could not cancel run $id ($path); it may be over already."
+              fi
+            done
+          done
+        fi
+        # Last, since cancelling this run ends this step too. Another failed job may have cancelled
+        # it first, which GitHub answers with a conflict.
+        if gh run cancel "$RUN_ID" --repo "$REPOSITORY"; then
+          echo "Cancelled this run ($workflow): $JOB failed."
+        else
+          echo "::warning::Could not cancel this run; another failed job may have cancelled it already."
+        fi
