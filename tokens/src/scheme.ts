@@ -82,13 +82,14 @@ const light: Palette = {
   success: "oklch(0.514 0.1 167.2)",
   warning: "oklch(0.521 0.143 47.7)",
   /*
-   * Every line (`border`, `input`, `sidebar-border`) is the text color at one strength: 10% here,
-   * 12% in dark. That is about 1.25:1 against a card in light and 1.38:1 in dark, as light as the
-   * lines in ChatGPT, Claude and Grok. A line is never the only cue of a control: a checkbox's or a
-   * radio's edge is `muted-foreground` (docs/design-system.md).
+   * A line (`border`, `sidebar-border`) is the text color at 10% here, 12% in dark: about 1.25:1
+   * against a card in light and 1.38:1 in dark, as light as the lines in ChatGPT, Claude and Grok.
+   * A field's edge (`input`) is the one exception, at 20% here and 16% in dark (about 1.6:1): a
+   * field sits on a card in the card's own color, so its edge is all that shows where it is. A
+   * checkbox's or a radio's edge is `muted-foreground` (docs/design-system.md).
    */
   border: "oklch(0.108 0.042 264.7 / 10%)",
-  input: "oklch(0.108 0.042 264.7 / 10%)",
+  input: "oklch(0.108 0.042 264.7 / 20%)",
   ring: "oklch(0.638 0.167 276.1)",
   /*
    * The chart series are OpenBot's own hues: the brand blue, warning's amber, success's teal,
@@ -138,7 +139,7 @@ const dark: Palette = {
   success: "oklch(0.832 0.13 170.1)",
   warning: "oklch(0.828 0.189 84.4)",
   border: "oklch(0.956 0.004 252 / 12%)",
-  input: "oklch(0.956 0.004 252 / 12%)",
+  input: "oklch(0.956 0.004 252 / 16%)",
   ring: "oklch(0.713 0.151 277.7)",
   "chart-1": "oklch(0.58 0.2 264)",
   "chart-2": "oklch(0.76 0.168 66)",

@@ -198,15 +198,11 @@ export function RuleRow({
         {locked ? <ItemDescription>Locked</ItemDescription> : null}
       </ItemContent>
       <ItemActions>
-        {/* Locked, the same select, shown and not changeable: one control on every row. */}
+        {/* Locked, the row only states its value: no control that can't be used. */}
         {locked ? (
-          <LabelSelect
-            disabled
-            label={`Behaviour for ${title}`}
-            labels={labels}
-            onChange={() => undefined}
-            value={rule.behaviour}
-          />
+          <span className="text-muted-foreground text-sm">
+            {labels[rule.behaviour]}
+          </span>
         ) : (
           <>
             <LabelSelect

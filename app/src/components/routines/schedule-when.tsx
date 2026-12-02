@@ -67,7 +67,6 @@ export function ScheduleWhen({
   describe,
   keep,
   label = "When",
-  lead,
 }: {
   form: RoutineForm;
   /** The picker's label: When on New routine, Schedule where it changes one. */
@@ -77,8 +76,6 @@ export function ScheduleWhen({
   timeError?: string;
   /** What follows the sentence under the picker: where the time is read, and anything else to say. */
   describe?: ReactNode;
-  /** A control drawn first on the picker's line, as New routine's Starts is. */
-  lead?: ReactNode;
   keep?: {
     /** The schedule as its row says it. */
     words: string;
@@ -93,8 +90,8 @@ export function ScheduleWhen({
   return (
     <Field>
       <FieldLabel htmlFor="repeat">{label}</FieldLabel>
+      {/* One line of controls: how often, the day and the time are one answer. */}
       <div className="flex flex-wrap gap-3">
-        {lead}
         <form.Field name="repeat">
           {(field) => (
             <Select

@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
 import { Fragment, useId, useState } from "react";
 import {
   IconBrandGithub,
@@ -7,9 +8,11 @@ import {
   IconPlus,
 } from "@/components/icons";
 import {
+  PageCard,
   PageEmpty,
   PageRows,
   PageSection,
+  PageShell,
 } from "@/components/layout/page-shell";
 import { copyText } from "@/components/settings/linked-accounts";
 import { Button } from "@/components/ui/button";
@@ -19,15 +22,11 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+  Field,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   Item,
@@ -45,22 +44,37 @@ import {
 } from "@/lib/responsibilities";
 import { queryClient } from "@/query-client";
 
+/** GitHub's page under Apps, where the repositories are listed. */
+const GITHUB_PAGE = {
+  to: "/connections/$key",
+  params: { key: "github" },
+} satisfies LinkProps;
+
+/** The screen a repository is added on, beside GitHub's page. */
+const ADD_REPOSITORY_PAGE = {
+  to: "/connections/$key/repositories/new",
+  params: { key: "github" },
+} satisfies LinkProps;
+
 /**
  * The repositories whose GitHub events can start this person's responsibilities. One per person, not
  * per Bot: an event reaches every responsibility subscribed to it, whichever Bot holds it.
  *
  * Each repository is a row carrying the webhook address to paste into GitHub. Adding one is two
- * inputs, so it is a dialog opened from the section's action.
+ * inputs, on a screen of its own (`AddGithubRepositoryPage`) opened from the section's action.
  */
 export function GithubSources() {
   const bindings = useQuery(githubBindingsQueryOptions());
   const remove = useMutation(removeGithubBindingMutationOptions(queryClient));
-  const [adding, setAdding] = useState(false);
   const error = bindings.error ?? remove.error;
   return (
     <PageSection
       action={
-        <Button onClick={() => setAdding(true)} size="sm" variant="ghost">
+        <Button
+          render={(props) => <Link {...props} {...ADD_REPOSITORY_PAGE} />}
+          size="sm"
+          variant="ghost"
+        >
           <IconPlus />
           Add a repository
         </Button>
@@ -78,7 +92,11 @@ export function GithubSources() {
         0 ? (
         <PageEmpty
           action={
-            <Button onClick={() => setAdding(true)} size="sm" variant="outline">
+            <Button
+              render={(props) => <Link {...props} {...ADD_REPOSITORY_PAGE} />}
+              size="sm"
+              variant="outline"
+            >
               <IconPlus />
               Add a repository
             </Button>
@@ -103,7 +121,6 @@ export function GithubSources() {
           ))}
         </PageRows>
       )}
-      {adding ? <AddRepositoryDialog onClose={() => setAdding(false)} /> : null}
     </PageSection>
   );
 }
@@ -114,10 +131,8 @@ export function GithubSources() {
  */
 function HowToSetUp() {
   return (
-    <Collapsible className="mt-2">
-      <CollapsibleTrigger
-        render={<Button className="-ml-2" size="sm" variant="ghost" />}
-      >
+    <Collapsible className="flex flex-col items-start gap-3">
+      <CollapsibleTrigger render={<Button size="sm" variant="ghost" />}>
         How to set up
         <IconChevronDown
           className="transition-transform in-data-[panel-open]:rotate-180"
@@ -125,7 +140,7 @@ function HowToSetUp() {
         />
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <ol className="mt-2 mb-4 list-decimal space-y-1 pl-5 text-muted-foreground text-sm">
+        <ol className="list-decimal space-y-1 pl-5 text-muted-foreground text-sm">
           <li>Add a repository here, with a webhook secret.</li>
           <li>Copy its webhook address.</li>
           <li>
@@ -206,90 +221,81 @@ function RepositoryRow({
 }
 
 /**
- * A repository and the webhook secret GitHub will sign its events with.
+ * Adding a repository: the repository and the webhook secret GitHub will sign its events with, on a
+ * screen of its own reached from GitHub's page, which it returns to once the repository is added.
+ *
+ * It was a dialog over GitHub's page. Two fields still make a thing to add, so it has an address and
+ * a Back button like every other Add screen.
  */
-function AddRepositoryDialog({ onClose }: { onClose: () => void }) {
+export function AddGithubRepositoryPage() {
   const formId = useId();
+  const navigate = useNavigate();
   const [repository, setRepository] = useState("");
   const [secret, setSecret] = useState("");
   const create = useMutation(createGithubBindingMutationOptions(queryClient));
   return (
-    <Dialog onOpenChange={(next) => !next && onClose()} open>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Add a repository</DialogTitle>
-          <DialogDescription>
-            Use the same secret when you add the webhook in GitHub.
-          </DialogDescription>
-        </DialogHeader>
-        <DialogBody className="mt-4">
-          {/* The submit button is in the footer and reaches this form by id, so DialogBody stays a
-              direct child of DialogContent and keeps scrolling. */}
-          <form
-            id={formId}
-            onSubmit={(event) => {
-              event.preventDefault();
-              create.mutate(
-                { repository, secret },
-                {
-                  onSuccess: () => {
-                    setSecret("");
-                    setRepository("");
-                    onClose();
-                  },
-                },
-              );
-            }}
-          >
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor={`${formId}-repository`}>
-                  Repository
-                </FieldLabel>
-                <Input
-                  autoFocus
-                  id={`${formId}-repository`}
-                  onChange={(event) => setRepository(event.target.value)}
-                  placeholder="owner/repository"
-                  required
-                  value={repository}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor={`${formId}-secret`}>
-                  Webhook secret
-                </FieldLabel>
-                <Input
-                  autoComplete="new-password"
-                  id={`${formId}-secret`}
-                  onChange={(event) => setSecret(event.target.value)}
-                  required
-                  type="password"
-                  value={secret}
-                />
-              </Field>
-            </FieldGroup>
-          </form>
-          {create.error ? (
-            <p className="text-destructive text-sm" role="alert">
-              {failureSaid(create.error)}
-            </p>
-          ) : null}
-        </DialogBody>
-        <DialogFooter className="mt-4">
-          <Button onClick={onClose} size="sm" variant="outline">
-            Cancel
-          </Button>
-          <Button
-            disabled={create.isPending}
-            form={formId}
-            size="sm"
-            type="submit"
-          >
-            Connect events
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <PageShell
+      backButton={{ label: "GitHub", linkProps: GITHUB_PAGE }}
+      description="You'll get a webhook address to add in GitHub with the same secret."
+      title="Add a repository"
+    >
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          create.mutate(
+            { repository, secret },
+            { onSuccess: () => navigate(GITHUB_PAGE) },
+          );
+        }}
+      >
+        <PageCard
+          footer={
+            <>
+              <Button
+                render={(props) => <Link {...props} {...GITHUB_PAGE} />}
+                variant="outline"
+              >
+                Cancel
+              </Button>
+              <Button disabled={create.isPending} type="submit">
+                {create.isPending ? "Connecting…" : "Connect events"}
+              </Button>
+            </>
+          }
+        >
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor={`${formId}-repository`}>
+                Repository
+              </FieldLabel>
+              <Input
+                autoFocus
+                id={`${formId}-repository`}
+                onChange={(event) => setRepository(event.target.value)}
+                placeholder="owner/repository"
+                required
+                value={repository}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={`${formId}-secret`}>
+                Webhook secret
+              </FieldLabel>
+              <Input
+                autoComplete="new-password"
+                id={`${formId}-secret`}
+                onChange={(event) => setSecret(event.target.value)}
+                required
+                type="password"
+                value={secret}
+              />
+            </Field>
+            {create.error ? (
+              <FieldError>{failureSaid(create.error)}</FieldError>
+            ) : null}
+          </FieldGroup>
+        </PageCard>
+      </form>
+    </PageShell>
   );
 }

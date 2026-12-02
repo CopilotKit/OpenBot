@@ -33,15 +33,19 @@ function useGroupName(group: BotGroup): string {
 }
 
 /**
- * One Bot's routines on the Routines page: the Bot's orb, name and how many it has, then its rows in
- * one card. The name opens the Bot's own Routines page, except for a Bot no list knows, which has none.
+ * One Bot's routines on the Routines page: the Bot's orb, name and how many it has, then its rows.
+ * The name opens the Bot's own Routines page, except for a Bot no list knows, which has none.
+ *
+ * A section of the page, spaced as `PageSection` spaces one (48px above it) and its rows under the
+ * label as `PageRows` puts them. Not a `PageSection` itself: its title is text only, and this one
+ * leads with the Bot's orb and links its name.
  */
 export function BotGroupSection({ group }: { group: BotGroup }) {
   const name = useGroupName(group);
   return (
-    // Spaced with padding, not margin: the group's height opens and folds, and a margin outside it
-    // would jump.
-    <section aria-label={name} className="pb-8">
+    // The margin is inside the group's `Unfold`, which clips while it moves, so it opens and folds
+    // with the group.
+    <section aria-label={name} className="mt-12">
       <div className="flex items-center gap-2 text-muted-foreground text-sm">
         <BotOrb name={name} seed={group.seed} size={18} />
         {group.known ? (
@@ -57,7 +61,7 @@ export function BotGroupSection({ group }: { group: BotGroup }) {
         )}
         <span className="tabular-nums">{routineCount(group.rows.length)}</span>
       </div>
-      <PageRows className="mt-3">
+      <PageRows>
         {/* A routine made or removed while the page is open opens or folds; the rest just appear. */}
         <AnimatePresence initial={false}>
           {group.rows.map((row, index) => (

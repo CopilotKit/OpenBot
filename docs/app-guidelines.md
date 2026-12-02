@@ -228,10 +228,12 @@ changes, for every screen at once, in a change agreed first.
    `rounded-xl` (14px), round things `rounded-full`. `rounded-none` squares a part off. No other
    step and no corner of its own (`rounded-[20px]`).
 4. **Surfaces.** The frame (`sidebar`), the panel the page sits in (`background`), cards on it
-   (`card`). A card has a hairline border in light and in dark. Every line (`border`, a field's
-   `input`, the sidebar's `sidebar-border`) is the text color at 10% in light and 12% in dark,
-   about 1.25:1 against a card in light and 1.38:1 in dark, so no line in the app is fainter than
-   another. A line is never the only cue of a control: a checkbox's edge is `muted-foreground`.
+   (`card`). A card has a hairline border in light and in dark. Every line (`border`, the
+   sidebar's `sidebar-border`) is the text color at 10% in light and 12% in dark, about 1.25:1
+   against a card in light and 1.38:1 in dark, so no line in the app is fainter than another. A
+   field's edge (`input`) is stronger, at 20% in light and 16% in dark (about 1.6:1): a field is
+   filled in the card's own color, so its edge is what shows where it is. A checkbox's edge is
+   `muted-foreground`.
 5. **Shadows.** A shadow says how far something floats, as Linear draws it, and Tailwind's own
    steps only:
    - none for everything in the page: the panel, cards, rows, fields, the sidebar;

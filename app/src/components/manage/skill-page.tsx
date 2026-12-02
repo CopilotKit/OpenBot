@@ -185,8 +185,7 @@ export function SkillPage({
             cancel: (
               <Button
                 render={(props) => <Link {...props} {...here} replace />}
-                size="sm"
-                variant="ghost"
+                variant="outline"
               >
                 Cancel
               </Button>
@@ -220,7 +219,8 @@ export function SkillPage({
       description={skillByline(skill, me?.id, paths.edition)}
       title={skill.title}
     >
-      <div className="flex flex-col gap-6">
+      {/* The one-liner and the overview: two blocks of one group, 12px apart (the Rhythm table). */}
+      <div className="flex flex-col gap-3">
         {skill.summary ? <p className="text-sm">{skill.summary}</p> : null}
         <SkillOverview skill={skill} />
       </div>

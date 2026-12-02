@@ -186,12 +186,13 @@ function draw(
 test("organization rules are locked for members, enforced auto-review is shown as required, and the host cap is named", async () => {
   const view = draw(<ApprovalSettings />);
   await view.findByText("Ask before taking action (organization rule)");
-  // The organization's rule is a select like the member's own, so every row has one kind of
-  // control. Only the member's can be changed.
-  const team = view
-    .getAllByRole("combobox")
-    .find((select) => select.textContent?.includes("(organization rule)"));
-  expect(team?.hasAttribute("disabled")).toBe(true);
+  // The organization's rule states its value, with nothing to press: a read-only row. Only the
+  // member's own has a select.
+  expect(
+    view
+      .getAllByRole("combobox")
+      .some((select) => select.textContent?.includes("(organization rule)")),
+  ).toBe(false);
   const mine = view.getByRole("combobox", {
     name: "Behaviour for Any action on Gmail",
   });
@@ -225,12 +226,10 @@ test("a member changes a saved rule in place", async () => {
       body: { behaviour: "hand_off" },
     }),
   );
-  // The organization's rule is shown, and can't be changed.
+  // The organization's rule is shown as its value, with no control to change it.
   expect(
-    view
-      .getByRole("combobox", { name: "Behaviour for Share on Drive" })
-      .hasAttribute("disabled"),
-  ).toBe(true);
+    view.queryByRole("combobox", { name: "Behaviour for Share on Drive" }),
+  ).toBeNull();
 });
 
 test("a member adds a rule with one of the four behaviours", async () => {

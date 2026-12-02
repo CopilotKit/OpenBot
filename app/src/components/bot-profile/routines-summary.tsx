@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
-import { RoutineRow, routineCount } from "@/components/routines/routine-row";
+import { RoutineRow } from "@/components/routines/routine-row";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { loadFailure } from "@/lib/load-failure";
@@ -47,10 +47,15 @@ export function BotRoutinesSummary({ agentId }: { agentId: string }) {
   return (
     <PageSection
       action={
-        <span className="text-muted-foreground text-sm tabular-nums">
-          {routineCount(listed.length)}
-        </span>
+        <Button
+          render={<Link params={{ agentId }} to="/bots/$agentId/routines" />}
+          size="sm"
+          variant="ghost"
+        >
+          All routines ({all.length})
+        </Button>
       }
+      count={listed.length}
       title="Routines"
     >
       {/* One read failing leaves the others listed, and says so. */}
@@ -76,14 +81,6 @@ export function BotRoutinesSummary({ agentId }: { agentId: string }) {
           Every goal this Bot had is completed.
         </p>
       )}
-      <Button
-        className="mt-3"
-        render={<Link params={{ agentId }} to="/bots/$agentId/routines" />}
-        size="sm"
-        variant="ghost"
-      >
-        All routines ({all.length})
-      </Button>
     </PageSection>
   );
 }

@@ -53,27 +53,38 @@ describe("the look's theme values", () => {
    * A hairline is the text color, at 10% in light and 12% in dark (Sam, 2026-12-01): about 1.25:1
    * against a card in light and 1.38:1 in dark. At 20% and 16% (1.6:1) cards and rows read heavy and
    * boxed beside ChatGPT, Claude and Grok, whose lines are 4% to 10%. One value for lines between
-   * things, a field's edge and the sidebar's lines, so no line in the app is fainter than another.
-   * An edge that must reach 3:1 (a checkbox's) is `muted-foreground`, never a line.
+   * things and the sidebar's lines, so no line in the app is fainter than another.
+   *
+   * A field's edge (`input`) stays at 20% and 16% (Guido, 2026-12-02). A field on a card is filled
+   * in the card's own color, so at rest its edge is the only thing that shows where it is, and at
+   * 1.25:1 it all but vanished. An edge that must reach 3:1 (a checkbox's) is `muted-foreground`,
+   * never a line.
    */
   test.each([
-    [":root", "10%"],
-    [".dark", "12%"],
-  ])("%s draws every line in the text color at %s", (selector, strength) => {
-    const block =
-      new RegExp(
-        `(?:^|[};])\\s*${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`,
-      ).exec(withoutComments)?.[1] ?? "";
-    const value = (name: string) =>
-      new RegExp(`--${name}:\\s*([^;]+);`).exec(block)?.[1].trim();
-    const foreground = value("foreground")?.replace(/\)$/, "");
-    expect(foreground).toBeDefined();
-    for (const name of ["border", "input", "sidebar-border"])
-      expect({ name, value: value(name) }).toEqual({
-        name,
-        value: `${foreground} / ${strength})`,
-      });
-  });
+    [":root", "10%", "20%"],
+    [".dark", "12%", "16%"],
+  ])(
+    "%s draws every line in the text color at %s, and a field's edge at %s",
+    (selector, line, field) => {
+      const block =
+        new RegExp(
+          `(?:^|[};])\\s*${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`,
+        ).exec(withoutComments)?.[1] ?? "";
+      const value = (name: string) =>
+        new RegExp(`--${name}:\\s*([^;]+);`).exec(block)?.[1].trim();
+      const foreground = value("foreground")?.replace(/\)$/, "");
+      expect(foreground).toBeDefined();
+      for (const [name, strength] of [
+        ["border", line],
+        ["sidebar-border", line],
+        ["input", field],
+      ])
+        expect({ name, value: value(name) }).toEqual({
+          name,
+          value: `${foreground} / ${strength})`,
+        });
+    },
+  );
 
   /*
    * A line is too faint for a mark someone has to find: the thumb that shows a list scrolls, and the

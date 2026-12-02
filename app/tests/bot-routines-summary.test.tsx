@@ -83,8 +83,9 @@ const rowNames = (view: ReturnType<typeof draw>) =>
     (link) => link.textContent,
   );
 
+/** The section's title: "Routines", then its count. */
 const heading = (view: ReturnType<typeof draw>) =>
-  view.findByRole("heading", { name: "Routines" });
+  view.findByRole("heading", { name: /^Routines/ });
 
 test("running first, then what starts soonest, then what is paused, counted, with All routines to the Bot's Routines", async () => {
   const view = draw([
@@ -99,12 +100,17 @@ test("running first, then what starts soonest, then what is paused, counted, wit
     routine({ id: "paused", title: "Paused", enabled: false }),
     routine({ id: "other", title: "Someone else's", botId: "scout" }),
   ]);
-  await heading(view);
-  expect(view.getByText("4 routines")).toBeTruthy();
+  const title = await heading(view);
+  // The count is the section's own, after its title.
+  expect(
+    title.querySelector('[data-slot="page-section-count"]')?.textContent,
+  ).toBe("4");
   expect(rowNames(view)).toEqual(["Running", "Soon", "Late", "Paused"]);
   expect(view.getByText("Running now")).toBeTruthy();
   const seeAll = view.getByRole("button", { name: "All routines (4)" });
   expect(seeAll.getAttribute("href")).toBe("/bots/atlas/routines");
+  // On the section's title line, on the right: never a button left on its own under the rows.
+  expect(seeAll.parentElement).toBe(title.parentElement);
 });
 
 test("at most five, then All routines with the total", async () => {
@@ -155,7 +161,7 @@ test("a routine that is on has its switch on, and switching it off pauses it", a
 test("a Bot with no routines has no Routines section", async () => {
   const view = draw([routine({ botId: "scout" })]);
   await settleReactWork();
-  expect(view.queryByRole("heading", { name: "Routines" })).toBeNull();
+  expect(view.queryByRole("heading", { name: /^Routines/ })).toBeNull();
 });
 
 test("a read that fails is said, and All routines still goes to the Bot's Routines", async () => {

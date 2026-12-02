@@ -111,9 +111,9 @@ export function IdentityConnectionPage({
 function IdentityMark({ provider }: { provider: LinkableProvider }) {
   const Icon = providerIcon(provider);
   return (
-    <ItemMedia className="size-10" variant="icon">
+    <ItemMedia variant="icon">
       <PluginLogo
-        fallback={<Icon className="size-5" />}
+        fallback={<Icon />}
         logo={identityVendorLogo(provider)}
         name={linkableProviderTitle(provider)}
       />
