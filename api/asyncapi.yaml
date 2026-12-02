@@ -149,9 +149,16 @@ channels:
       address (the host of the artifact's link). Signed in the way the
       viewer is: the web app's session on either address, the cookie an
       invitation's code set on the artifacts address, or nothing at all for
-      an artifact anyone with the link can view. A viewer who can't view the
-      artifact is refused before the socket opens, as one that does not
-      exist (404). When the viewer's access ends (the artifact was unshared
+      an artifact anyone with the link can view. On the app's address it also
+      takes an app's access token or an API key, as Authorization: Bearer (or
+      a key in an x-api-key header) on the request that opens the socket, as
+      OpenBot Desktop's window sends its token. The credential opens what it
+      opens on the artifact's REST operations, with the same scope
+      (artifacts:read) in the same organization. A credential that
+      is not good here, because it belongs to another organization, lacks the
+      scope, or has run out, opens what nothing at all opens. A viewer who
+      can't view the artifact is refused before the socket opens, as one
+      that does not exist (404). When the viewer's access ends (the artifact was unshared
       with them, taken off public, deleted, or an admin turned public links
       or outside invitations off), the server sends artifactAccessEnded and
       closes the socket with code 4403. The server only ever sends; anything

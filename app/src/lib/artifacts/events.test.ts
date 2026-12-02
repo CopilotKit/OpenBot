@@ -1,0 +1,107 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { watchArtifactEvents } from "./events";
+
+/**
+ * An open artifact's socket when it can't be opened. A browser never tells a page why a handshake
+ * failed, so the viewer asks the address as a plain request (`probe`) and stops for good when the
+ * answer says asking again is no use; otherwise it asks again, each time later, and stops after a
+ * few failed handshakes in a row until the artifact is opened again.
+ *
+ * OpenBot Desktop's window, which the server's socket did not sign in, opened it again and again on
+ * OpenBot Cloud. Through a real server that refuses every upgrade and a real WebSocket client.
+ */
+
+let server: ReturnType<typeof Bun.serve>;
+/** When each handshake reached the server, in milliseconds since the test began. */
+let handshakes: number[] = [];
+let began = 0;
+
+beforeAll(() => {
+  server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch() {
+      handshakes.push(performance.now() - began);
+      return new Response("Not found", { status: 404 });
+    },
+  });
+});
+
+afterAll(() => {
+  server.stop(true);
+});
+
+function watch(
+  probeStatus: number | null,
+  options: { maxFailedHandshakes?: number } = {},
+) {
+  handshakes = [];
+  began = performance.now();
+  let probes = 0;
+  const stop = watchArtifactEvents({
+    url: `ws://127.0.0.1:${server.port}/api/v2/organizations/o/artifacts/a/events`,
+    probe: async () => {
+      probes += 1;
+      return probeStatus;
+    },
+    onOpen: () => {
+      throw new Error("The socket never opens here.");
+    },
+    onChanged: () => {},
+    onEnded: () => {},
+    firstRetryMs: 20,
+    maxRetryMs: 160,
+    maxFailedHandshakes: options.maxFailedHandshakes ?? 5,
+  });
+  return { stop, probes: () => probes };
+}
+
+describe("an artifact's socket that can't be opened", () => {
+  test("is asked again later each time, and not at all after the most failed handshakes in a row", async () => {
+    const watching = watch(503, { maxFailedHandshakes: 5 });
+    // 20 + 40 + 80 + 160 ms between the five, then nothing.
+    await Bun.sleep(1200);
+    expect(handshakes).toHaveLength(5);
+    const gaps = handshakes.slice(1).map((at, i) => at - (handshakes[i] ?? 0));
+    for (const [i, gap] of gaps.entries())
+      expect(gap).toBeGreaterThanOrEqual([20, 40, 80, 160][i] ?? 0);
+    expect(gaps[3] ?? 0).toBeGreaterThan(gaps[0] ?? 0);
+    // A server that doesn't answer at all is asked again too, as one that is restarting.
+    expect(watching.probes()).toBe(4);
+    await Bun.sleep(600);
+    expect(handshakes).toHaveLength(5);
+    watching.stop();
+  });
+
+  test("stops at once when the address says the person may not open it, or that it isn't there", async () => {
+    for (const status of [401, 403, 404]) {
+      const watching = watch(status);
+      await Bun.sleep(400);
+      expect(handshakes).toHaveLength(1);
+      expect(watching.probes()).toBe(1);
+      watching.stop();
+    }
+  });
+
+  test("is asked again, from the start, when the artifact is opened again", async () => {
+    const first = watch(null, { maxFailedHandshakes: 3 });
+    await Bun.sleep(600);
+    expect(handshakes).toHaveLength(3);
+    first.stop();
+    const again = watch(null, { maxFailedHandshakes: 3 });
+    await Bun.sleep(600);
+    expect(handshakes).toHaveLength(3);
+    // The first try of the new watch is at once, not after the old one's longest wait.
+    expect(handshakes[0] ?? Infinity).toBeLessThan(100);
+    again.stop();
+  });
+
+  test("closing the artifact stops it asking", async () => {
+    const watching = watch(503);
+    await Bun.sleep(30);
+    watching.stop();
+    const seen = handshakes.length;
+    await Bun.sleep(400);
+    expect(handshakes.length).toBe(seen);
+  });
+});
