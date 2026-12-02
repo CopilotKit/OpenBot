@@ -592,6 +592,9 @@ describe.skipIf(!asked)("a sign-in through Composio", () => {
 
     test(`in ${name}: the page Desktop's sign-in comes back to says Gmail is connected and counts down before it hands back`, async () => {
       const { page } = await launch(name);
+      // Pause before navigation so the first tick waits for the initial assertions.
+      await page.clock.install({ time: "2026-01-01T00:00:00Z" });
+      await page.clock.pauseAt("2026-01-01T01:00:00Z");
       await page.goto(
         `${ORIGIN}/desktop-return?app=composio-gmail&status=success&connected_account_id=ca_test`,
         { waitUntil: "domcontentloaded" },
@@ -606,11 +609,12 @@ describe.skipIf(!asked)("a sign-in through Composio", () => {
       expect(((await line.textContent()) ?? "").trim()).toBe(
         `Back to OpenBot in ${SECONDS}`,
       );
-      await page.waitForTimeout(2_000);
-      expect(((await line.textContent()) ?? "").trim()).toMatch(
-        /^Back to OpenBot in [2-4]$/,
+      await page.clock.runFor(MS(2));
+      expect(((await line.textContent()) ?? "").trim()).toBe(
+        `Back to OpenBot in ${SECONDS - 2}`,
       );
       // At 0 it hands back to the window, and says the tab can be closed.
+      await page.clock.runFor(MS(SECONDS - 2));
       await page
         .getByText("OpenBot opens on its own. You can close this tab.")
         .waitFor({ timeout: MS(SECONDS + 2) });
