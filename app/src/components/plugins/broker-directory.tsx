@@ -348,6 +348,15 @@ export function BrokerDirectory({
                     {name}
                   </Button>
                 ))}
+                <Button
+                  size="xs"
+                  variant="outline"
+                  render={
+                    <Link to="/connections" search={{ view: "catalogue" }} />
+                  }
+                >
+                  Available here
+                </Button>
               </fieldset>
             </AppsToolbar>
           </div>
