@@ -829,7 +829,11 @@ const SCREENS: Screen[] = [
           ? page.getByRole("heading", { name: "Manage" }).waitFor()
           : teamsRow(page).waitFor(),
     ],
-    lookAt: lookAtHeading("Manage"),
+    lookAt: before
+      ? lookAtHeading("Manage")
+      : async (page) => {
+          await teamsRow(page).scrollIntoViewIfNeeded();
+        },
   },
   {
     name: "skill-teams",

@@ -3,9 +3,9 @@ import { Link, linkOptions, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import {
   IconBolt,
-  IconChevronRight,
   IconFileOff,
   IconPencil,
+  IconTrash,
 } from "@/components/icons";
 import {
   PageEmpty,
@@ -217,14 +217,19 @@ export function SkillPage({
       }
       backButton={back}
       className="[&_[data-slot=page-section-title]]:text-lg [&_[data-slot=page-section-title]]:font-semibold"
-      description={skillByline(skill, me?.id, paths.edition)}
+      description={
+        <>
+          {skill.summary && (
+            <span className="block text-foreground">{skill.summary}</span>
+          )}
+          <span className="block">
+            {skillByline(skill, me?.id, paths.edition)}
+          </span>
+        </>
+      }
       title={skill.title}
     >
-      {/* The one-liner and the overview: two blocks of one group, 12px apart (the Rhythm table). */}
-      <div className="flex flex-col gap-3">
-        {skill.summary ? <p className="text-sm">{skill.summary}</p> : null}
-        <SkillOverview skill={skill} />
-      </div>
+      <SkillOverview skill={skill} />
 
       {error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
@@ -234,7 +239,7 @@ export function SkillPage({
 
       {/* Their own skill on their own Bots: what a person may grant in the team edition. */}
       {!manages && yours ? (
-        <PageSection className="border-t pt-4" title="Bots">
+        <PageSection className="mt-6" title="Bots">
           <SkillAgents grantedTo={skill.grantedTo} slug={skill.slug} />
         </PageSection>
       ) : null}
@@ -242,7 +247,7 @@ export function SkillPage({
       {manages ? (
         <>
           <PageSection
-            className="border-t pt-4"
+            className="mt-6"
             description={
               <>
                 Bots with their switch on offer {skill.title} when someone types{" "}
@@ -315,36 +320,25 @@ export function SkillPage({
             )}
           </PageSection>
 
-          {/* A row that opens the confirmation, as deleting a Bot is on its own page. */}
-          <PageSection className="border-t pt-4" title="Manage">
-            <PageRows>
-              {/* Teams are the team edition's: with one person there is nobody to grant a skill to. */}
-              {paths.edition === "team" ? (
+          <div className="mt-6 border-t pt-4">
+            {paths.edition === "team" && (
+              <PageRows className="mt-0 mb-4">
                 <SkillTeamGrantsRow
                   separator="after"
                   skillId={skill.slug}
                   title={skill.title}
                 />
-              ) : null}
-              <Item
-                render={
-                  <button onClick={() => setRemoving(true)} type="button" />
-                }
-                size="sm"
-              >
-                <ItemContent>
-                  <ItemTitle>Delete</ItemTitle>
-                  <ItemDescription>
-                    People can't run it any more, and no Bot offers it. You
-                    can't undo this.
-                  </ItemDescription>
-                </ItemContent>
-                <ItemActions>
-                  <IconChevronRight className="size-4 text-muted-foreground" />
-                </ItemActions>
-              </Item>
-            </PageRows>
-          </PageSection>
+              </PageRows>
+            )}
+            <Button
+              aria-haspopup="dialog"
+              onClick={() => setRemoving(true)}
+              variant="destructive"
+            >
+              <IconTrash />
+              Delete skill
+            </Button>
+          </div>
 
           <Dialog onOpenChange={setRemoving} open={removing}>
             <DialogContent>

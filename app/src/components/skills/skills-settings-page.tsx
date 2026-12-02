@@ -1,8 +1,11 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { TEACH_A_BOT } from "@/components/browser/browser-nav-item";
-import { IconChevronRight, IconDots } from "@/components/icons";
+import {
+  IconChalkboardTeacher,
+  IconChevronRight,
+  IconDots,
+} from "@/components/icons";
 import { DetailPanel } from "@/components/layout/detail-panel";
 import {
   PageAddButton,
@@ -29,6 +32,7 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -36,7 +40,6 @@ import { grantRoster } from "@/lib/agents/grant-roster";
 import { grantSummary } from "@/lib/agents/grant-summary";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { browserStateQueryOptions } from "@/lib/browser/queries";
 import {
   type Failure,
   failureSaid,
@@ -57,10 +60,10 @@ import { NewSkill } from "./new-skill";
  *    skill someone wrote opens its own screen, read first, with Edit for the form
  *    (`/skills/$slug`); learned ones open their dialog and keep the team edition's sharing switches
  *    (`LearningSharing`).
- * 2. Workspace skills, team edition only: the admin's. Each opens the same screen, with no Edit.
- * 3. Who else's Bots use your skills, team edition only: after the lists, so both are read first.
- * 4. Waiting for your review: what OpenBot proposes, with Learn now and automatic approval.
- * 5. Teach a Bot: one row to the recording page, where OpenBot can run a browser for you.
+ * 2. Teach a Bot: record a task.
+ * 3. Proposed skills: review what OpenBot suggests.
+ * 4. Workspace skills, team edition only: the admin's. Each opens the same screen, with no Edit.
+ * 5. Who else's Bots use your skills, team edition only: after the lists, so both are read first.
  *
  * Writing a new skill in the team edition is a search parameter, as it was on Capabilities, so the
  * list stays behind the panel and the panel is linkable and closed by Back.
@@ -73,7 +76,6 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
   const me = useQuery(currentUserQueryOptions());
   const { data: agents } = useQuery(agentListQueryOptions());
   const { data: hiddenAgents } = useQuery(agentListQueryOptions(true));
-  const browser = useQuery(browserStateQueryOptions());
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
   const [error, setError] = useState<Failure | null>(null);
   const removeSkill = useMutation({
@@ -245,8 +247,6 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
     >
       <PageShell
         action={
-          // The personal edition's skills each have a switch per Bot, so a new one is written on the
-          // page that leads to those switches. Elsewhere it is written in the panel beside the list.
           <PageAddButton
             link={
               personal
@@ -277,33 +277,36 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
         ) : null}
 
         <LearningSharing
-          afterSkills={workspace}
+          afterSkills={
+            <>
+              <PageSection title="Learning">
+                <PageRows>
+                  <Item render={<Link to="/browser" />} size="sm">
+                    <ItemMedia variant="icon">
+                      <IconChalkboardTeacher />
+                    </ItemMedia>
+                    <ItemContent>
+                      <ItemTitle>Record a task</ItemTitle>
+                      <ItemDescription>
+                        Show a Bot a task once in your browser. When Learning is
+                        on, OpenBot automatically checks your recording for
+                        skills.
+                      </ItemDescription>
+                    </ItemContent>
+                    <ItemActions>
+                      <IconChevronRight className="size-4 text-muted-foreground" />
+                    </ItemActions>
+                  </Item>
+                </PageRows>
+                <LearningReview heldAbove={heldAbove} />
+              </PageSection>
+              {workspace}
+            </>
+          }
           heldAbove={heldAbove}
           written={written}
           writtenKnown={writtenKnown}
         />
-
-        <LearningReview heldAbove={heldAbove} />
-
-        {/* Only where OpenBot can run a browser for this person. */}
-        {browser.data?.available ? (
-          <PageSection title={TEACH_A_BOT}>
-            <PageRows>
-              <Item render={<Link to="/browser" />} size="sm">
-                <ItemContent>
-                  <ItemTitle>Record a task</ItemTitle>
-                  <ItemDescription>
-                    Show a Bot a task once in your browser, and OpenBot turns
-                    the steps into a skill.
-                  </ItemDescription>
-                </ItemContent>
-                <ItemActions>
-                  <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
-                </ItemActions>
-              </Item>
-            </PageRows>
-          </PageSection>
-        ) : null}
       </PageShell>
     </DetailPanel>
   );

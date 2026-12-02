@@ -109,7 +109,15 @@ function draw(
     canReview: true,
     autoApprove: null,
     approved: 0,
-    spaces: [],
+    spaces: [
+      {
+        containerId: "me",
+        kind: "recordings",
+        label: "From your recordings",
+        latestRun: null,
+        proposals: [],
+      },
+    ],
   });
   client.setQueryData(browserKeys.state, { available: browser });
   const root = createRootRoute();
@@ -172,9 +180,8 @@ test("New skill opens the side panel, and Teach a Bot is a row where a browser c
   expect(view.getByText("New skill").closest("a")?.getAttribute("href")).toBe(
     "/skills?new=true",
   );
-  const teach = section(view, "Teach a Bot");
   expect(
-    within(teach).getByText("Record a task").closest("a")?.getAttribute("href"),
+    view.getByRole("link", { name: /Record a task/ }).getAttribute("href"),
   ).toBe("/browser");
 });
 
@@ -186,10 +193,12 @@ test("in the personal edition, New skill opens the form whose skill has a switch
   );
 });
 
-test("no Teach a Bot row where OpenBot can't run a browser for you", async () => {
+test("Teach a Bot is reachable even when recording is unavailable", async () => {
   const view = draw("team");
   await view.findByRole("heading", { name: "Skills" });
-  expect(view.queryByRole("heading", { name: "Teach a Bot" })).toBeNull();
+  expect(
+    view.getByRole("link", { name: /Record a task/ }).getAttribute("href"),
+  ).toBe("/browser");
 });
 
 test("the skills you wrote and New skill stay when Learning can't be read", async () => {
@@ -266,9 +275,22 @@ test("both lists come before the setting about who else's Bots use them", async 
   const headings = view
     .getAllByRole("heading", { level: 2 })
     .map((heading) => heading.textContent);
-  expect(headings.indexOf("Your skills")).toBeLessThan(
-    headings.indexOf("Workspace skills"),
-  );
+  expect(view.getByRole("link", { name: /Record a task/ })).toBeTruthy();
+  expect(
+    within(section(view, "Learning")).queryByRole("heading", {
+      name: "Proposed skills",
+    }),
+  ).toBeNull();
+  expect(
+    within(section(view, "Learning")).getByRole("button", {
+      name: /^Learn from (?!.*Learning in progress)/,
+    }),
+  ).toBeTruthy();
+  expect(headings.slice(0, 3)).toEqual([
+    "Your skills",
+    "Learning",
+    "Workspace skills",
+  ]);
   expect(headings.indexOf("Workspace skills")).toBeLessThan(
     headings.indexOf("Who else's Bots use your skills"),
   );

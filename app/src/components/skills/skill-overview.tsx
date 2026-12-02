@@ -1,5 +1,13 @@
+import { appKey } from "@openbot/shared/audit-filters";
 import { RESEARCH_ROLES } from "@openbot/shared/research";
 import { useQuery } from "@tanstack/react-query";
+import { IconTool } from "@/components/icons";
+import {
+  appVendorLogo,
+  appVendorMark,
+  GithubMark,
+  PluginLogo,
+} from "@/components/plugins/plugin-logo";
 import { toolTitle } from "@/components/skills/skill-tools";
 import { Card, CardTitle } from "@/components/ui/card";
 import { appsQueryOptions } from "@/lib/apps/queries";
@@ -72,16 +80,39 @@ function toolGroups(
 function ToolGroups({ groups }: { groups: ToolGroup[] }) {
   return (
     <ul className="mt-2 flex flex-col gap-2 text-sm">
-      {groups.map((group) => (
-        <li key={group.title}>
-          <div className="font-medium">{group.title}</div>
-          {group.tools.length > 0 ? (
-            <div className="text-muted-foreground">
-              {group.tools.join(", ")}
+      {groups.map((group) => {
+        const vendor = appKey(group.title);
+        const mark = vendor === "github" ? GithubMark : appVendorMark(vendor);
+        return (
+          <li key={group.title}>
+            <div className="flex items-center gap-2 font-medium">
+              <span
+                aria-hidden="true"
+                className="flex size-5 shrink-0 items-center justify-center"
+              >
+                <PluginLogo
+                  logo={mark ?? appVendorLogo(vendor)}
+                  name={group.title}
+                />
+              </span>
+              {vendor === "googledrive" ? "Google Drive" : group.title}
             </div>
-          ) : null}
-        </li>
-      ))}
+            {group.tools.length > 0 && (
+              <ul className="mt-2 space-y-1 text-muted-foreground">
+                {group.tools.map((tool, index) => (
+                  <li key={index} className="flex items-baseline gap-2">
+                    <IconTool
+                      aria-hidden="true"
+                      className="size-3.5 shrink-0 self-start mt-1"
+                    />
+                    <span>{tool}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -120,8 +151,8 @@ function SkillToolList({ refs }: { refs: string[] }) {
 export function SkillOverview({ skill }: { skill: Skill }) {
   return (
     <div className="@container">
-      <Card className="flex flex-col @2xl:flex-row-reverse">
-        <section className="min-w-0 border-b p-4 @2xl:w-52 @2xl:shrink-0 @2xl:border-b-0 @2xl:border-l">
+      <Card className="flex flex-col overflow-hidden @2xl:flex-row-reverse">
+        <section className="min-w-0 border-b bg-muted p-4 @2xl:w-56 @2xl:shrink-0 @2xl:border-b-0 @2xl:border-l">
           <CardTitle className="text-lg font-semibold">
             <h2>Tools it needs</h2>
           </CardTitle>
