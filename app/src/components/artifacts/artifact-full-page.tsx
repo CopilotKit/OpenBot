@@ -15,6 +15,30 @@ import {
 
 const BACK_LABEL = "Back to Artifacts";
 
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    /**
+     * Set by the panel's Open full screen: the artifact's own page was opened from the conversation
+     * beside it, so its Back goes back there.
+     */
+    artifactFromConversation?: boolean;
+  }
+}
+
+/** Escape closes the artifact, as the sheet it replaces did, unless something else takes it. */
+function escapeIsOurs(event: KeyboardEvent): boolean {
+  if (event.key !== "Escape" || event.defaultPrevented || event.isComposing)
+    return false;
+  const target = event.target instanceof Element ? event.target : null;
+  // A field keeps Escape: half a comment is not thrown away with the artifact.
+  if (target?.closest("input, textarea, select, [contenteditable=true]"))
+    return false;
+  // A menu, a select or a dialog over the viewer closes first, on its own Escape.
+  return !document.querySelector(
+    "[role=dialog], [role=alertdialog], [role=menu], [role=listbox]",
+  );
+}
+
 /**
  * An artifact, opened full page in the app's main pane, edge to edge: the viewer with one header
  * row, which starts with the sidebar's toggle (when the sidebar is hidden) and the way back to the
@@ -23,19 +47,32 @@ const BACK_LABEL = "Back to Artifacts";
  * Drawn over the Artifacts page when a tile opens it (`?artifact=<id>`), and on its own address
  * (`/artifacts/<id>`).
  *
- * `onBack` is for the Artifacts page, which goes back in the history so the list comes back as it
- * was left. Without it, Back is a link to the Artifacts page.
+ * `onBack` is for a page that goes back in the history: the Artifacts page, so the list comes back
+ * as it was left, or the conversation it was opened from. Without it, Back is a link to the
+ * Artifacts page. Escape is Back too.
  */
 export function ArtifactFullPage({
   onBack,
+  backLabel = BACK_LABEL,
   focusBack = false,
   ...viewer
 }: Omit<ArtifactViewerProps, "place" | "leading" | "fullScreen"> & {
   onBack?: () => void;
+  /** What Back is called, to the eye and to a screen reader: where it goes. */
+  backLabel?: string;
   /** Move focus to Back once drawn: the tile that opened it is behind the viewer now. */
   focusBack?: boolean;
 }) {
   const back = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!escapeIsOurs(event)) return;
+      event.preventDefault();
+      back.current?.click();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   // The viewer draws its header once the artifact is read, so Back may come a moment later.
   useEffect(() => {
     if (!focusBack) return;
@@ -55,7 +92,7 @@ export function ArtifactFullPage({
         render={
           onBack ? (
             <Button
-              aria-label={BACK_LABEL}
+              aria-label={backLabel}
               onClick={onBack}
               ref={back as Ref<HTMLButtonElement>}
               size="icon"
@@ -63,7 +100,7 @@ export function ArtifactFullPage({
             />
           ) : (
             <Button
-              aria-label={BACK_LABEL}
+              aria-label={backLabel}
               ref={back as Ref<HTMLButtonElement>}
               render={(props) => <Link {...props} to="/artifacts" />}
               size="icon"
@@ -74,7 +111,7 @@ export function ArtifactFullPage({
       >
         <IconChevronLeft />
       </TooltipTrigger>
-      <TooltipContent side="bottom">{BACK_LABEL}</TooltipContent>
+      <TooltipContent side="bottom">{backLabel}</TooltipContent>
     </Tooltip>
   );
 

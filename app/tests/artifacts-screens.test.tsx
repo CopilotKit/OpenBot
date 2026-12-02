@@ -1019,6 +1019,75 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
       }
     }
   }, 60_000);
+
+  /*
+   * FROM THE DESIGN REVIEW. On a narrow window the panel was a sheet, and Escape closed it. Full
+   * page, Escape still closes the artifact, unless a menu or a field has it.
+   */
+  test("Escape closes the artifact, after closing a menu over it first", async () => {
+    const { page } = await open({
+      entry: "app",
+      path: `/artifacts?artifact=${PLAN_ID}`,
+      theme: "light",
+      window: NARROW,
+      ready: (one) =>
+        one.getByRole("button", { name: "More actions" }).waitFor(),
+    });
+    try {
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menu").waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      expect(new URL(page.url()).searchParams.get("artifact")).toBe(PLAN_ID);
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(
+        () => new URL(location.href).searchParams.get("artifact") === null,
+      );
+      await page.getByRole("button", { name: "Pricing calculator" }).waitFor();
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("opened full screen from a conversation, Back says Back and goes back there", async () => {
+    const { page } = await open({
+      entry: "app",
+      path: "/artifacts",
+      theme: "light",
+      window: WIDE,
+      ready: (one) =>
+        one.getByRole("button", { name: "Pricing calculator" }).waitFor(),
+    });
+    try {
+      // As the panel's Open full screen navigates: with the state that says where it came from.
+      await page.evaluate(
+        (artifactId) =>
+          (
+            window as unknown as {
+              appRouter: {
+                navigate: (options: Record<string, unknown>) => Promise<void>;
+              };
+            }
+          ).appRouter.navigate({
+            to: "/artifacts/$artifactId",
+            params: { artifactId },
+            state: { artifactFromConversation: true },
+          }),
+        PLAN_ID,
+      );
+      await page.getByRole("button", { name: "Back", exact: true }).waitFor();
+      expect(
+        await page.getByRole("button", { name: "Back to Artifacts" }).count(),
+      ).toBe(0);
+      await page.getByRole("button", { name: "Back", exact: true }).click();
+      await page.waitForFunction(() => location.pathname === "/artifacts");
+      // A link from anywhere else keeps "Back to Artifacts".
+      await page.goto(`${ORIGIN}/artifacts/${PLAN_ID}`);
+      await page.getByLabel("Back to Artifacts").waitFor();
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 });
 
 describe.skipIf(!asked)("the artifacts host", () => {

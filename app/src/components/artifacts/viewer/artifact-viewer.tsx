@@ -359,6 +359,8 @@ function Opened({
                 <Link
                   params={{ artifactId: artifact.id }}
                   search={{ version: asked }}
+                  // Its Back then says "Back" and returns here, not to the Artifacts page.
+                  state={{ artifactFromConversation: true }}
                   to="/artifacts/$artifactId"
                 />
               }

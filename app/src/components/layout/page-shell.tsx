@@ -3,7 +3,12 @@ import { Link, type LinkProps } from "@tanstack/react-router";
 import type * as React from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/button";
-import { PageColumn, PageHeader, type ShellWidth } from "./page-parts";
+import {
+  PageColumn,
+  PageHeader,
+  type ShellWidth,
+  WIDE_COLUMN,
+} from "./page-parts";
 import { SidebarToggle, useSidebarToggleVisible } from "./sidebar-toggle";
 
 /**
@@ -25,7 +30,7 @@ import { SidebarToggle, useSidebarToggleVisible } from "./sidebar-toggle";
 export function PageShell({
   action,
   children,
-  className,
+  className: given,
   description,
   title,
   width = "prose",
@@ -45,6 +50,8 @@ export function PageShell({
     disabled?: boolean;
   };
 }) {
+  // `wide` is the prose column made wider: its class comes after the column's own, and wins.
+  const className = width === "wide" ? cn(WIDE_COLUMN, given) : given;
   /*
    * The bar carries the toggle and the Back link, and is drawn when it has at least one of them.
    * The screens with a Back link already drew exactly this bar, so for them nothing changes; what
@@ -108,7 +115,7 @@ export function PageShell({
   return (
     <>
       {barRow}
-      <PageColumn bar={bar} className={className} width={width}>
+      <PageColumn bar={bar} className={className}>
         {header}
         {children}
       </PageColumn>
