@@ -239,7 +239,7 @@ test("CI keeps a run for every commit on main, and the release's own checks out 
         "format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref)",
     ),
     "cancel-in-progress": expression(
-      `github.ref != 'refs/heads/main' && !(${fork})`,
+      "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
     ),
   });
 });

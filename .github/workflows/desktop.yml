@@ -18,10 +18,12 @@ on:
 permissions:
   contents: read
 
-# Pull requests from forks share one group, one run at a time, as in CI.
+# As in CI: a pull request's newer push cancels the run before it; every commit on main keeps its own
+# run; a call of this workflow stays out of its caller's group and is never cancelled; and pull
+# requests from forks share one group, one run at a time.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'desktop-forks' || format('desktop-{0}', github.ref) }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
+  group: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'desktop-forks' || format('desktop-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
 
 # Match the source publisher's exact repository/distribution identity in official and fork builds.
 env:
