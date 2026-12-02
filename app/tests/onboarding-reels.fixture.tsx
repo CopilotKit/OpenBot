@@ -2,12 +2,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { BusinessReel } from "@/components/onboarding/demos/business-reel";
 import { IntroReel } from "@/components/onboarding/demos/intro-reel";
-import { Spots } from "@/components/onboarding/demos/reel-parts";
 
 /**
  * Onboarding's reels as a page of their own, for onboarding-reels.test.tsx to bundle and load in a
  * browser: `?reel=welcome` or `?reel=business`, in a pane the size of onboarding's right-hand pane
- * at 1440×900, with the pane's spots behind it as the frame draws them. `?computer=0` leaves the
+ * at 1440×900, on the pane's own background. `?computer=0` leaves the
  * Bot computer's scene out of the welcome reel. `?width=<px>` draws it as a phone does instead: a
  * card in a column that wide.
  */
@@ -41,7 +40,6 @@ function Pane() {
         width: "min(856px, calc(100vw - 32px))",
       }}
     >
-      <Spots />
       {reel === "business" ? (
         <BusinessReel />
       ) : (

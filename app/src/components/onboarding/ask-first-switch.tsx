@@ -1,9 +1,9 @@
-import { IconHandStop } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ASK_FIRST_DESCRIPTION,
   ASK_FIRST_TITLE,
 } from "@/components/approvals/ask-first-copy";
+import { IconHandStop } from "@/components/icons";
 import {
   Item,
   ItemActions,
@@ -40,7 +40,7 @@ export function AskFirstSwitch() {
     : (inbox.data?.enabled ?? false);
   return (
     <div className="flex w-full flex-col gap-2 text-left">
-      <Item className="bg-card" size="sm" variant="default">
+      <Item size="sm" variant="outline">
         <ItemMedia variant="icon">
           <IconHandStop />
         </ItemMedia>

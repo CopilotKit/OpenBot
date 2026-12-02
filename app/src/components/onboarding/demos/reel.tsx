@@ -15,7 +15,6 @@ import {
   useState,
 } from "react";
 import { cn } from "@/lib/utils";
-import { Spots } from "./reel-parts";
 
 /*
  * Onboarding's pictures: what OpenBot does, as scenes that play in turn, drawn in code to the
@@ -26,7 +25,7 @@ import { Spots } from "./reel-parts";
  *
  * ONE STAGE. A reel is drawn in the designers' frame, 856×876 px, the right-hand pane at 1440×900,
  * and scaled as a whole to fit a smaller pane, so every part keeps its place in the frame. It is
- * never drawn larger than the frame: a wider pane centres it in the spots.
+ * never drawn larger than the frame: a wider pane centres it.
  *
  * ONE CLOCK. Each part reads where it is from the reel's clock, in seconds along the loop: when it
  * fades in, where the pointer is, how much of the request is typed. The clock drives the drawing
@@ -184,8 +183,6 @@ export function Reel({
         ref={ref}
         role="img"
       >
-        {/* The frame draws the spots behind the pane from `lg`; on a phone the card has its own. */}
-        <Spots className="lg:hidden" />
         <div
           className="pointer-events-none absolute top-1/2 left-1/2 select-none"
           data-reel-stage=""

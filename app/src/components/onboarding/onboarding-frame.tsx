@@ -15,7 +15,6 @@ import {
 } from "@/components/ui/popover";
 import { appConfig } from "@/lib/generated/application-config";
 import { cn } from "@/lib/utils";
-import { Spots } from "./demos/reel-parts";
 
 /**
  * The frame every onboarding step sits in: one DOM, laid out two ways by CSS.
@@ -98,25 +97,20 @@ export function OnboardingFrame({
   demoFirst?: boolean;
 }) {
   const total = titles.length;
-  // Pills, as the design draws onboarding's buttons on a phone and a desktop alike.
+  // Pills on a phone, as onboarding's buttons were; from `lg` the button's own corner, as on every
+  // other screen.
   const shape =
-    "h-[52px] w-full rounded-full px-5 text-sm font-semibold lg:h-10 lg:w-auto lg:min-w-32";
+    "h-[52px] w-full rounded-full px-5 text-sm font-semibold lg:h-10 lg:w-auto lg:min-w-32 lg:rounded-md";
   return (
     <div
-      className="grid min-h-svh w-full min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_auto_1fr_auto] bg-background text-foreground lg:h-svh lg:grid-cols-[minmax(28rem,35rem)_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr_auto] lg:bg-[light-dark(var(--foreground),var(--primary-foreground))] lg:p-3"
+      className="grid min-h-svh w-full min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_auto_1fr_auto] bg-background text-foreground lg:h-svh lg:grid-cols-[minmax(28rem,35rem)_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr_auto] lg:bg-sidebar lg:p-2"
       data-onboarding-frame=""
     >
       {/*
-       * FROM `lg` UP, A WINDOW ON A DARK FIELD, as the design draws it: the words on the sidebar's
-       * colour on the left, the picture on the page's on the right, two rounded panes 12px inside a
-       * near-black edge, their corners meeting in a notch at the top and bottom. The edge is the
-       * scheme's darkest ink in either mode (`light-dark`): the foreground in light, the primary's
-       * foreground in dark. This pane is drawn behind the left column's three rows.
+       * FROM `lg` UP, THE APP'S OWN FRAME: the words on the frame (`sidebar`) on the left, the
+       * picture on the page's panel (`background`, `rounded-lg`) on the right, inset as every screen's
+       * panel is.
        */}
-      <div
-        aria-hidden
-        className="hidden lg:col-start-1 lg:row-span-4 lg:row-start-1 lg:block lg:rounded-xl lg:bg-sidebar"
-      />
       {/*
        * In OpenBot Desktop on macOS the window's buttons sit over the page's top-left corner, where
        * the one-column layout puts Back (a 1000px window is one column). The desktop marks the page
@@ -178,13 +172,11 @@ export function OnboardingFrame({
       {demo ? (
         <div
           className={cn(
-            "col-start-1 flex min-w-0 flex-col px-4 lg:sticky lg:top-3 lg:col-start-2 lg:row-span-4 lg:row-start-1 lg:my-0 lg:max-h-svh lg:overflow-y-auto lg:rounded-xl lg:border-l lg:border-border lg:bg-background lg:p-20",
+            "col-start-1 flex min-w-0 flex-col px-4 lg:sticky lg:top-2 lg:col-start-2 lg:row-span-4 lg:row-start-1 lg:my-0 lg:max-h-svh lg:overflow-y-auto lg:rounded-lg lg:border-l lg:border-border lg:bg-background lg:p-20",
             demoFirst ? "row-start-2 mb-6" : "row-start-3 mt-8",
           )}
           data-onboarding-demo=""
         >
-          {/* The designers' soft spots behind every step's picture, under it in the pane's own layer. */}
-          <Spots className="-z-10 hidden lg:block" />
           <div className="mx-auto w-full max-w-xl lg:flex lg:h-full lg:max-w-none lg:flex-col lg:items-center lg:justify-center">
             {demo}
           </div>
