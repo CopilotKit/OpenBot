@@ -513,22 +513,10 @@ test("a scheduled routine says when it runs, in words, never how long ago it was
       },
     ],
   );
-  expect(await view.findByText("Routine · Every weekday at 9:00")).toBeTruthy();
-  expect(view.queryByText(/ago/)).toBeNull();
-});
-
-test("every group is in one list, each named by its label, a row apart", async () => {
-  const view = draw({}, [
-    task("ready", "ready_for_review"),
-    task("w", "working"),
-  ]);
-  await view.findByRole("heading", { name: "Done" });
-  const groups = view.container.querySelectorAll("[data-activity-group]");
   expect(
-    [...groups].map((group) => group.getAttribute("data-activity-group")),
-  ).toEqual(["working", "done"]);
-  // One list holds them all.
-  expect(new Set([...groups].map((group) => group.parentElement)).size).toBe(1);
+    await view.findByText("Routine · On · Every weekday at 9:00"),
+  ).toBeTruthy();
+  expect(view.queryByText(/ago/)).toBeNull();
 });
 
 test("a finished task's Open sits on the right with the row's other actions, not under its text", async () => {
@@ -569,4 +557,21 @@ test("a follow-up says when it is due, or that it was, in one phrase", async () 
   );
   expect(await view.findByText("Follow-up · due in 3 hours")).toBeTruthy();
   expect(view.getByText("Follow-up · was due 2 weeks ago")).toBeTruthy();
+});
+
+test("a routine at work says Running now, in the Routines page's words", async () => {
+  const view = draw(
+    {
+      inProgress: [
+        item({
+          id: "routine:r1",
+          kind: "routine",
+          title: "Morning inbox summary",
+          status: "running",
+        }),
+      ],
+    },
+    [],
+  );
+  expect(await view.findByText("Routine · Running now")).toBeTruthy();
 });

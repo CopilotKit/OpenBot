@@ -93,6 +93,12 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
             ))}
           </PageRows>
         )}
+      </PageSection>
+      {/*
+       * Who can find it and where it runs: switches and picks that write at once, so a section of
+       * their own under the fields, not a second card stacked in Identity.
+       */}
+      <PageSection title={personal ? "Computer" : "Sharing and computer"}>
         <PageRows>
           {personal ? (
             <Item size="sm">

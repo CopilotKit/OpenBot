@@ -164,8 +164,9 @@ starts to feel wrong.
    `bot-profile/setup-fields.tsx`). Opening a screen per field made renaming a Bot and giving it a
    title two trips. Each field keeps its own screen for any link to it. The form is only for
    whoever can change the fields; anybody else reads them as rows. A field nobody typed in follows
-   a change made elsewhere, so Save never sends an old value back. Anything else larger stays a
-   summary, a chevron and a screen.
+   a change made elsewhere, so Save never sends an old value back. The rows that write at once
+   (Visibility, Isolated) go in a section of their own under it, not a second card in the same
+   section. Anything else larger stays a summary, a chevron and a screen.
 3. **Read-only** — the value in `ItemActions`, no chevron, nothing to click. A chevron on a row that
    goes nowhere is a promise the row cannot keep.
 
