@@ -1170,6 +1170,11 @@ export function decideMergeGroup(
     ...fullDecision(workflow, why, deps, currentChanges),
     ignoredOnly: false,
   });
+  if (!group?.pr) {
+    return full(
+      "A merge group whose pull request could not be read: everything runs.",
+    );
+  }
   // The explicit override applies even when every changed file is a document.
   if (group?.pr?.labels.includes("full-ci")) {
     return full(
@@ -1226,11 +1231,6 @@ export function decideMergeGroup(
   const { ancestors, passed, diff, releaseViolations } = deps;
   if (!group || !ancestors || !passed || !diff || !releaseViolations) {
     return full("A merge group: everything runs.");
-  }
-  if (!group.pr) {
-    return full(
-      "A merge group whose pull request could not be read: everything runs.",
-    );
   }
   if (group.pr.labels.includes("full-ci")) {
     return full(

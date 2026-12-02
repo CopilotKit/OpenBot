@@ -1593,8 +1593,54 @@ describe("a merge group", () => {
     expect(result.suite).toBe("false");
   });
 
+  test("docs require readable queued-PR metadata before they can skip full checks", () => {
+    const minimal = { mentions: () => [], read: () => "" };
+    for (const group of [
+      undefined,
+      { head: "merge" },
+      { head: "merge", pr: { labels: ["full-ci"] } },
+    ]) {
+      const result = decideMergeGroup("ci", ["README.md"], minimal, group);
+      expect(result.ignoredOnly).toBe(false);
+      expect(running(result)).toEqual(everyJob);
+    }
+    const readable = decideMergeGroup("ci", ["README.md"], minimal, {
+      head: "merge",
+      pr: { labels: [] },
+    });
+    expect(readable.ignoredOnly).toBe(true);
+    expect(running(readable)).toEqual([]);
+  });
+
+  test("the real docs-only merge-group CLI runs full checks when its full-ci label cannot be read", () => {
+    for (const budget of [0, 600]) {
+      const result = actionsDecision({
+        event: "merge_group",
+        historyBudgetMs: budget,
+        commits: [{ "README.md": "docs" }],
+        queue: {
+          delays: { api: 1_800 },
+          calls: budget === 0 ? [] : ["api"],
+          reason: "pull request could not be read",
+        },
+        responses: (sha, commits) => ({
+          [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
+            files: [{ filename: "README.md" }],
+          },
+          "repos/CopilotKit/OpenBot/pulls/7": {
+            labels: [{ name: "full-ci" }],
+            head: { sha, repo: { full_name: "CopilotKit/OpenBot" } },
+          },
+        }),
+      });
+      expect(result.ignored_only).toBe("false");
+      expect(result.suite).toBe("true");
+      expect(result.build).toBe("true");
+    }
+  });
+
   test("that changes only CHANGELOG.md runs nothing, not even the tests that name it", () => {
-    const decision = decideMergeGroup("ci", ["CHANGELOG.md"], REAL);
+    const decision = decideMergeGroup("ci", ["CHANGELOG.md"], REAL, GROUP);
     expect(running(decision)).toEqual([]);
     expect(decision.ignoredOnly).toBe(true);
     expect(decision.reasons[0]).toContain("CHANGELOG.md");
@@ -1605,6 +1651,7 @@ describe("a merge group", () => {
       "ci",
       [...UNREAD_DOCS, "CHANGELOG.md"],
       REAL,
+      GROUP,
     );
     expect(running(decision)).toEqual(
       decision.tests.length > 0 ? ["partial"] : [],
@@ -1618,7 +1665,12 @@ describe("a merge group", () => {
   });
 
   test("a doc a test reads runs that test, and no job", () => {
-    const decision = decideMergeGroup("ci", ["docs/agent-frameworks.md"], REAL);
+    const decision = decideMergeGroup(
+      "ci",
+      ["docs/agent-frameworks.md"],
+      REAL,
+      GROUP,
+    );
     expect(running(decision)).toEqual(["partial"]);
     expect(decision.tests).toContain(
       "tests/agent-frameworks-receivers.test.ts",
