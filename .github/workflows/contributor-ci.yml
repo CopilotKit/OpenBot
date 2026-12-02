@@ -25,7 +25,10 @@ concurrency:
 jobs:
   yield:
     name: make way for CopilotKit's runs
-    runs-on: openbot-ubuntu-16core
+    # A standard runner: it calls the API for a few seconds. On the 16-core pool it queued
+    # behind the very backlog it exists to make way for. Its own job never counts as the team
+    # waiting: it is in progress while it looks, and the next one is pending with no job.
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
