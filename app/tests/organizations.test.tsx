@@ -46,6 +46,11 @@ import {
   organizationsOnOffer,
 } from "@/lib/organizations/queries";
 import { organizationScopedHash, queryClient } from "@/query-client";
+import {
+  chooseInSubmenu,
+  ORGANIZATION_ROW,
+  openAccountSubmenu,
+} from "./account-menu";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -359,6 +364,14 @@ async function open(start = "/") {
       );
       return view.findByRole("menu");
     },
+    /** The account menu, then its organization row: the switcher's own menu. */
+    async openSwitcher() {
+      await person.click(
+        await view.findByRole("button", { name: /Dana Fresh/ }),
+      );
+      const menu = await view.findByRole("menu");
+      return openAccountSubmenu(view, person, menu, ORGANIZATION_ROW);
+    },
   };
 }
 
@@ -471,7 +484,7 @@ test("switching shows the other organization everywhere: its Bots and conversati
   expect((await app.account()).textContent).toContain("Acme");
   await app.view.findByText("An open conversation");
 
-  const menu = await app.openAccountMenu();
+  const menu = await app.openSwitcher();
   const choices = within(menu).getAllByRole("menuitemradio");
   expect(choices.map((choice) => choice.textContent)).toEqual([
     "Acme",
@@ -483,7 +496,7 @@ test("switching shows the other organization everywhere: its Bots and conversati
     "false",
   ]);
   requests = [];
-  await app.person.click(choices[1] as HTMLElement);
+  await chooseInSubmenu(app.person, choices[1] as HTMLElement);
 
   // The conversation closes and the person lands on home, in Acme Research.
   await waitFor(() => expect(app.router.state.location.pathname).toBe("/"));
@@ -563,10 +576,11 @@ test("a switch made in another window is followed as soon as the person comes ba
 
 test("a switch the server refuses leaves the person where they were, told so", async () => {
   const app = await open("/channel/org_acme-conversation");
-  const menu = await app.openAccountMenu();
+  const menu = await app.openSwitcher();
   // Removed from Acme Research since the menu was drawn.
   server.organizations = [ACME];
-  await app.person.click(
+  await chooseInSubmenu(
+    app.person,
     within(menu).getByRole("menuitemradio", { name: "Acme Research" }),
   );
   await waitFor(() =>
@@ -587,8 +601,9 @@ test("somebody who may create one makes an organization from the menu and is swi
   server.canCreate = true;
   const app = await open();
   await app.view.findByText(BOTS[ACME.id] as string);
-  const menu = await app.openAccountMenu();
-  await app.person.click(
+  const menu = await app.openSwitcher();
+  await chooseInSubmenu(
+    app.person,
     within(menu).getByRole("menuitem", { name: "New organization" }),
   );
   const dialog = await app.view.findByRole("dialog", {
@@ -634,8 +649,9 @@ test("a create the server refuses says so in the dialog, in the server's own sen
     detail: refusal,
   };
   const app = await open();
-  const menu = await app.openAccountMenu();
-  await app.person.click(
+  const menu = await app.openSwitcher();
+  await chooseInSubmenu(
+    app.person,
     within(menu).getByRole("menuitem", { name: "New organization" }),
   );
   const dialog = await app.view.findByRole("dialog", {
@@ -664,23 +680,17 @@ async function accountMenuMarkup(app: Awaited<ReturnType<typeof open>>) {
   return { row, menu: markup, words: menuWords(menu) };
 }
 
-test("on an OpenBot that lists no organizations the account menu is exactly as it was, and with one listed it shows that one and its settings", async () => {
+test("on an OpenBot that lists no organizations the account menu has no organization row, and with one listed it shows that one", async () => {
   // Before there were organizations to list: a server with no list of them.
   server.list = "not-found";
   server.organizations = [ONLY];
   server.active = ONLY.id;
   const unlisted = await open();
   const before = await accountMenuMarkup(unlisted);
-  // Teams are the one organization's own, so they are there with or without others to switch to.
-  expect(before.words).toEqual([
-    "Teams",
-    "Admin",
-    "Settings",
-    "Get troubleshooting logs",
-    "Sign out",
-  ]);
+  // Teams are in Settings, next to Organization, so the menu has only the account's own rows.
+  expect(before.words).toEqual(["Admin", "Settings", "Help", "Sign out"]);
   expect(before.row).not.toContain("Acme");
-  expect(unlisted.view.queryByText("Organizations")).toBeNull();
+  expect(unlisted.view.queryByText("Current organization")).toBeNull();
   expect(unlisted.view.queryByRole("menuitemradio")).toBeNull();
   cleanup();
   queryClient.clear();
@@ -691,16 +701,13 @@ test("on an OpenBot that lists no organizations the account menu is exactly as i
   const app = await open();
   const now = await accountMenuMarkup(app);
   expect(requests).toContain("GET /api/v2/people/me/organizations");
-  expect(now.words).toEqual([
-    "Acme",
-    "Organization settings",
-    "Teams",
-    "Admin",
-    "Settings",
-    "Get troubleshooting logs",
-    "Sign out",
-  ]);
+  // The organization row names the one being worked in, under its label; its settings are in
+  // Settings.
+  expect(now.words).toEqual(["Acme", "Admin", "Settings", "Help", "Sign out"]);
   expect(now.row).toContain("Acme");
+  // Under its label, and set apart from the account's pages by a divider.
+  expect(now.menu).toContain("Current organization");
+  expect(app.view.getByText("Current organization")).toBeTruthy();
   expect(app.view.queryByText("New organization")).toBeNull();
 });
 
@@ -717,7 +724,7 @@ test("the personal edition asks for no organizations and shows none", async () =
   const menu = await app.openAccountMenu();
   expect(menuWords(menu)).not.toContain("New organization");
   expect(within(menu).queryByRole("menuitemradio")).toBeNull();
-  expect(app.view.queryByText("Organizations")).toBeNull();
+  expect(app.view.queryByText("Current organization")).toBeNull();
   expect((await app.account()).textContent).not.toContain("Acme");
   expect(requests).not.toContain("GET /api/v2/people/me/organizations");
 });
@@ -732,7 +739,10 @@ test("embedded, the account menu offers no other organization, no invitations an
   await app.view.findByText(BOTS[ACME.id] as string);
   const menu = await app.openAccountMenu();
   const words = menuWords(menu);
-  expect(words).toContain("Organization settings");
+  // The current organization's row opens its settings, not a list to switch in.
+  const row = within(menu).getByRole("menuitem", { name: ACME.name });
+  expect(row.getAttribute("href")).toBe("/settings/organization");
+  expect(row.getAttribute("aria-haspopup")).toBeNull();
   expect(words).not.toContain("New organization");
   expect(words).not.toContain("Invitations");
   expect(words).not.toContain(RESEARCH.name);

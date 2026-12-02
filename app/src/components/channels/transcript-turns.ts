@@ -32,7 +32,11 @@ export type Turn = {
   reply: string;
 };
 
-function isPersons(item: TranscriptItem): boolean {
+/**
+ * Whether a row is the person sending something that starts a turn (`turnsOf`): their text or files,
+ * not a routine firing, and not their answer to a question the Bot asked.
+ */
+export function isPersons(item: TranscriptItem): boolean {
   return (
     (item.kind === "text" &&
       isPersonSentMessage(item.role, item.text) &&

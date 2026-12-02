@@ -175,9 +175,9 @@ function TeamFacts({
 
 /**
  * The personal edition shows this page's title, and that it applies to a team. `shell` is the frame
- * it is drawn in: the app's for everybody, Admin's for an admin who opened it there.
+ * it is drawn in: Settings' for everybody, Admin's for an admin who opened it there.
  */
-export function TeamsPage({ shell = "app" }: { shell?: TeamsShell } = {}) {
+export function TeamsPage({ shell = "settings" }: { shell?: TeamsShell } = {}) {
   return (
     <TeamPage
       description={TEAMS_DESCRIPTION}

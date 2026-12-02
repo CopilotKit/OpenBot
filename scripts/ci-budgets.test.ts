@@ -58,17 +58,20 @@ const watch = Bun.YAML.parse(
 function names(id: string, job: Job): string[] {
   const name = job.name ?? id;
   if (!name.includes(EXPRESSION)) return [name];
-  const [key, values] = Object.entries(job.strategy?.matrix ?? {})[0] ?? [];
-  const expanded = Array.isArray(values)
-    ? values.map((value) =>
-        name
-          .replaceAll(`${EXPRESSION} matrix.${key} }}`, String(value))
-          .replaceAll(
-            `${EXPRESSION} strategy.job-total }}`,
-            String(values.length),
-          ),
-      )
-    : [name];
+  let expanded = [name];
+  let total = 1;
+  for (const [key, values] of Object.entries(job.strategy?.matrix ?? {})) {
+    if (!Array.isArray(values)) continue;
+    total *= values.length;
+    expanded = expanded.flatMap((value) =>
+      values.map((choice) =>
+        value.replaceAll(`${EXPRESSION} matrix.${key} }}`, String(choice)),
+      ),
+    );
+  }
+  expanded = expanded.map((value) =>
+    value.replaceAll(`${EXPRESSION} strategy.job-total }}`, String(total)),
+  );
   return [
     ...new Set(
       expanded.map((n) => (n.includes(EXPRESSION) ? wildcard(n) : jobKey(n))),

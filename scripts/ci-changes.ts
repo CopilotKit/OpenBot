@@ -66,6 +66,9 @@ export const MAX_ANCESTORS = 50;
 /** The number of shards ci.yml's `test` job runs the suite in. */
 export const SHARDS = 5;
 
+/** The number of shards ci.yml's `app-browser-webkit` job runs its list in. */
+export const WEBKIT_SHARDS = 3;
+
 const matcher = (...patterns: string[]) => {
   const globs = patterns.map((pattern) => new Bun.Glob(pattern));
   return (path: string) => globs.some((glob) => glob.match(path));
@@ -264,7 +267,14 @@ export const CI_RULES: Rule[] = [
     // the packages the app imports and its own tests, and no server: a pull request runs it when one
     // of those changes. A merge group and main run it every time.
     output: "app_browser_webkit",
-    checks: ["app (real browser, Chromium)", "app (real browser, WebKit)"],
+    // Every shard of both engines must pass before the expanded list is reusable.
+    checks: ["Chromium", "WebKit"].flatMap((engine) =>
+      Array.from(
+        { length: WEBKIT_SHARDS },
+        (_, index) =>
+          `app (real browser, ${engine}) (shard ${index + 1} of ${WEBKIT_SHARDS})`,
+      ),
+    ),
     reads: (path) => (isCode(path) && appInputs(path)) || ciInputs(path),
   },
   {
@@ -813,10 +823,35 @@ function fullBrowserFiles(
     const workflow = Bun.YAML.parse(
       deps.read(".github/workflows/ci.yml") ?? "",
     ) as {
-      jobs?: Record<string, { steps?: { run?: string; if?: unknown }[] }>;
+      jobs?: Record<
+        string,
+        {
+          name?: string;
+          if?: unknown;
+          strategy?: { matrix?: Record<string, unknown> };
+          env?: Record<string, unknown>;
+          steps?: { run?: string; if?: unknown }[];
+        }
+      >;
     } | null;
     for (const id of jobs) {
-      for (const step of workflow?.jobs?.[id]?.steps ?? []) {
+      const job = workflow?.jobs?.[id];
+      const matrix = job?.strategy?.matrix;
+      const engineExpression = ["$", "{{ matrix.engine }}"].join("");
+      const shardExpression = ["$", "{{ matrix.shard }}"].join("");
+      // This one supported shard contract schedules every shard of both engines together.
+      // A partial/dynamic matrix or a divisor counting engines as shards proves no full array.
+      const completeShards =
+        id === "app-browser-webkit" &&
+        job?.name ===
+          `app (real browser, ${engineExpression}) (shard ${shardExpression} of 3)` &&
+        job.if === "needs.changes.outputs.app_browser_webkit == 'true'" &&
+        JSON.stringify(Object.keys(matrix ?? {}).sort()) ===
+          '["engine","shard"]' &&
+        JSON.stringify(matrix?.engine) === '["Chromium","WebKit"]' &&
+        JSON.stringify(matrix?.shard) === "[1,2,3]" &&
+        job.env?.TEST_SHARD === `${shardExpression}/3`;
+      for (const step of job?.steps ?? []) {
         const run = step.run;
         if (
           typeof run !== "string" ||
@@ -842,7 +877,10 @@ function fullBrowserFiles(
                     /^--parallel(?:=(?:[1-9]\d*|"\$[A-Z_][A-Z0-9_]*"))?$/.test(
                       flag,
                     ) ||
-                    /^--timeout=(?:[1-9]\d*|"\$[A-Z_][A-Z0-9_]*")$/.test(flag),
+                    /^--timeout=(?:[1-9]\d*|"\$[A-Z_][A-Z0-9_]*")$/.test(
+                      flag,
+                    ) ||
+                    (completeShards && flag === '--shard="$TEST_SHARD"'),
                 )
             );
           })
@@ -1379,11 +1417,16 @@ function liveDeps(
             readFileSync(join(directory, "ci-tested-tree.txt"), "utf8"),
           );
           if (!tree) continue;
-          const present = () =>
-            Bun.spawnSync(["git", "cat-file", "-e", `${tree}^{commit}`], {
-              stdout: "pipe",
-              stderr: "pipe",
-            }).exitCode === 0;
+          const present = () => {
+            try {
+              // cat-file may lazily fetch an absent object in a partial clone, so it shares the
+              // remote-history deadline too. Missing objects still get the explicit fetch below.
+              historyCommand(["git", "cat-file", "-e", `${tree}^{commit}`]);
+              return true;
+            } catch {
+              return false;
+            }
+          };
           if (!present()) {
             historyCommand([
               "git",

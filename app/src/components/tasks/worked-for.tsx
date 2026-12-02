@@ -246,6 +246,12 @@ function WorkLine({
     <div data-slot="worked-for" data-running={running || undefined}>
       <ToolLine
         bare
+        /*
+         * A finished turn's rows are drawn once it is opened: a long turn's run to thousands of
+         * steps (`useDrawnOnceOpened`). Not while it runs: a step under way reports to the computer
+         * panel from its row (`useReportsDesktopActivity`), folded or not.
+         */
+        drawnWhenOpened={!running}
         icon={apps.length ? <WorkAppIcons names={apps} /> : undefined}
         label={text}
         running={running}

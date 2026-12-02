@@ -151,6 +151,7 @@ function actionsDecision(options: {
   expectFailure?: boolean;
   grepExit?: number;
   historyBudgetMs?: number;
+  probeDelayMs?: number;
 }) {
   const directory = mkdtempSync(join(tmpdir(), "openbot-ci-changes-test-"));
   try {
@@ -236,7 +237,7 @@ if (args[0] === "run" && args[1] === "download") {
 `,
     );
     chmodSync(gh, 0o755);
-    if (options.grepExit !== undefined) {
+    if (options.grepExit !== undefined || options.probeDelayMs !== undefined) {
       const realGit = Bun.which("git");
       if (!realGit) throw new Error("git is not installed");
       const wrappedGit = join(directory, "git");
@@ -244,7 +245,11 @@ if (args[0] === "run" && args[1] === "download") {
         wrappedGit,
         `#!${process.execPath}
 const args = process.argv.slice(2);
-if (args[0] === "grep") {
+if (args[0] === "cat-file" && ${options.probeDelayMs !== undefined}) {
+  require("node:fs").writeFileSync(${JSON.stringify(join(directory, "probe-called"))}, "called");
+  Bun.sleepSync(${options.probeDelayMs ?? 0});
+}
+if (args[0] === "grep" && ${options.grepExit !== undefined}) {
   if (${options.grepExit} !== 1) console.error("fatal: failed to read test file");
   process.exit(${options.grepExit});
 }
@@ -306,6 +311,8 @@ process.exit(result.exitCode);
     expect(result.exitCode).toBe(0);
     if (options.historyBudgetMs === 0)
       expect(existsSync(join(directory, "history-called"))).toBe(false);
+    if (options.probeDelayMs !== undefined)
+      expect(existsSync(join(directory, "probe-called"))).toBe(true);
     return Object.fromEntries(
       [
         ...readFileSync(output, "utf8").matchAll(
@@ -546,7 +553,7 @@ describe("a pull request push", () => {
   });
   test("scheduled cross-browser jobs cover listed files without duplicate partial work", () => {
     const listed = "app/tests/composer-dictation-language.test.tsx";
-    const unlisted = "app/tests/access-requests-layout.test.tsx";
+    const unlisted = "app/tests/artifact-print-browser.test.ts";
     const desktop = "desktop/src/setupLayout.browser.test.ts";
     for (const extra of [false, true]) {
       const files = [listed, ...(extra ? [unlisted, desktop] : [])];
@@ -577,6 +584,126 @@ describe("a pull request push", () => {
       expect(result.run.partial).toBe(extra);
     }
   });
+  test("sharded full-array coverage requires the complete supported engine and shard matrix", () => {
+    const file = "app/tests/selected.browser.test.ts";
+    const run = `files=(\n  ${file}\n)\nbun test --parallel --shard="$TEST_SHARD" "\${files[@]}"`;
+    const job = {
+      name: `app (real browser, ${expression("matrix.engine")}) (shard ${expression("matrix.shard")} of 3)`,
+      if: "needs.changes.outputs.app_browser_webkit == 'true'",
+      strategy: {
+        matrix: { engine: ["Chromium", "WebKit"], shard: [1, 2, 3] },
+      },
+      env: { TEST_SHARD: `${expression("matrix.shard")}/3` },
+      steps: [{ run }],
+    };
+    const cases = [
+      [job, true],
+      [
+        {
+          ...job,
+          strategy: { matrix: { ...job.strategy.matrix, shard: [1, 2] } },
+        },
+        false,
+      ],
+      [
+        {
+          ...job,
+          strategy: {
+            matrix: {
+              ...job.strategy.matrix,
+              exclude: [{ engine: "WebKit", shard: 2 }],
+            },
+          },
+        },
+        false,
+      ],
+      [
+        {
+          ...job,
+          strategy: {
+            matrix: { ...job.strategy.matrix, engine: ["Chromium"] },
+          },
+        },
+        false,
+      ],
+      [
+        {
+          ...job,
+          env: {
+            TEST_SHARD: `${expression("matrix.shard")}/${expression("strategy.job-total")}`,
+          },
+        },
+        false,
+      ],
+      [
+        {
+          ...job,
+          steps: [{ run: run.replace('--shard="$TEST_SHARD"', "--shard=1/3") }],
+        },
+        false,
+      ],
+      [
+        {
+          ...job,
+          steps: [
+            { run: run.replace("--parallel", '--parallel -t "one case"') },
+          ],
+        },
+        false,
+      ],
+      [{ ...job, steps: [{ run, if: "matrix.shard == 1" }] }, false],
+    ] as const;
+    for (const [manifest, covered] of cases) {
+      for (const scheduled of [false, true]) {
+        const base = deps({
+          passed: { c2: ALL_CI },
+          changes: { c2: scheduled ? ["app/src/main.tsx"] : [] },
+        });
+        const result = decide("ci", PR, {
+          ...base,
+          diff: (from, to) =>
+            from === PR.base
+              ? [{ path: file, deleted: false }]
+              : base.diff(from, to),
+          read: (path) =>
+            path === ".github/workflows/ci.yml"
+              ? JSON.stringify({ jobs: { "app-browser-webkit": manifest } })
+              : "process.env.OPENBOT_APP_BROWSER",
+        });
+        expect({ covered, scheduled, files: result.browserTests }).toEqual({
+          covered,
+          scheduled,
+          files: covered ? [] : [file],
+        });
+      }
+    }
+  });
+
+  test("the cross-browser baseline requires every engine's three successful shards", () => {
+    const checks = ["Chromium", "WebKit"].flatMap((engine) =>
+      [1, 2, 3].map(
+        (shard) => `app (real browser, ${engine}) (shard ${shard} of 3)`,
+      ),
+    );
+    for (const missing of [...checks, undefined]) {
+      const result = decide(
+        "ci",
+        PR,
+        deps({
+          passed: {
+            c2: ALL_CI.filter((check) => check !== missing),
+            c1: ALL_CI,
+          },
+          changes: { c1: ["app/src/main.tsx"] },
+        }),
+      );
+      expect({ missing, run: result.run.app_browser_webkit }).toEqual({
+        missing,
+        run: missing !== undefined,
+      });
+    }
+  });
+
   test("only literal unfiltered full-job arrays prove current browser-file coverage", () => {
     const file = "app/tests/selected.browser.test.ts";
     const array = `files=(\n  ${file}\n)\nbun test --parallel "\${files[@]}"`;
@@ -636,7 +763,9 @@ describe("a pull request push", () => {
         passed: {
           c2: recovered
             ? ALL_CI
-            : ALL_CI.filter((name) => name !== "app (real browser, WebKit)"),
+            : ALL_CI.filter(
+                (name) => name !== "app (real browser, WebKit) (shard 2 of 3)",
+              ),
           c1: ALL_CI,
         },
         changes: {
@@ -667,7 +796,7 @@ describe("a pull request push", () => {
   });
 
   test("an edited unlisted browser file runs even when no reusable baseline exists", () => {
-    const file = "app/tests/access-requests-layout.test.tsx";
+    const file = "app/tests/artifact-print-browser.test.ts";
     const base = deps({ passed: {}, changes: {} });
     const result = decide(
       "ci",
@@ -694,7 +823,9 @@ describe("a pull request push", () => {
       PR,
       deps({
         passed: {
-          c2: ALL_CI.filter((name) => name !== "app (real browser, WebKit)"),
+          c2: ALL_CI.filter(
+            (name) => name !== "app (real browser, WebKit) (shard 2 of 3)",
+          ),
           c1: ALL_CI,
         },
         changes: { c2: ["README.md"], c1: [file, "README.md"] },
@@ -710,7 +841,7 @@ describe("a pull request push", () => {
 
   test("mixed code and test edits run browser files outside the full jobs' fixed lists", () => {
     for (const source of [false, true]) {
-      const app = "app/tests/access-requests-layout.test.tsx";
+      const app = "app/tests/artifact-print-browser.test.ts";
       const desktop = "desktop/src/another.browser.test.ts";
       const result = decide(
         "ci",
@@ -1238,7 +1369,7 @@ describe("manual Workbench changes", () => {
 
 describe("everything runs", () => {
   test("full-ci retains changed app and Desktop browser files without history lookups", () => {
-    const app = "app/tests/access-requests-layout.test.tsx";
+    const app = "app/tests/artifact-print-browser.test.ts";
     const desktop = "desktop/src/unlisted.browser.test.ts";
     for (const event of ["pull_request", "merge_group"]) {
       const base = deps({
@@ -1606,7 +1737,7 @@ describe("a merge group", () => {
   });
 
   test("a merge group without passing baselines retains changed browser files from its event base", () => {
-    const file = "app/tests/access-requests-layout.test.tsx";
+    const file = "app/tests/artifact-print-browser.test.ts";
     const base = groupDeps({ passed: {}, changes: { "event-base": [file] } });
     const result = decideMergeGroup(
       "ci",
@@ -1759,8 +1890,59 @@ describe("a merge group", () => {
 });
 
 describe("the checkout a passing run proves", () => {
+  test("a potentially lazy-fetching Git presence probe stays inside the history deadline", () => {
+    const started = performance.now();
+    const file = "app/tests/artifact-print-browser.test.ts";
+    const result = actionsDecision({
+      event: "pull_request",
+      historyBudgetMs: 1_000,
+      probeDelayMs: 3_000,
+      proof: true,
+      commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
+      responses: (sha) => ({
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+          {
+            workflow_runs: [
+              {
+                id: 1,
+                event: "pull_request",
+                path: ".github/workflows/ci.yml",
+                head_repository: { full_name: "CopilotKit/OpenBot" },
+              },
+            ],
+          },
+        "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+          { jobs: API_BASELINE_JOBS },
+      }),
+    });
+    expect(performance.now() - started).toBeLessThan(2_500);
+    expect(result.suite).toBe("true");
+    expect(JSON.parse(result.browser_tests)).toEqual([file]);
+  });
+
+  test("CLI CI script edits run unit fixtures in the full suite without browser partial work", () => {
+    const result = actionsDecision({
+      event: "pull_request",
+      historyBudgetMs: 0,
+      commits: [
+        {
+          "scripts/ci-changes.ts": "// changed CI source",
+          "scripts/ci-changes.test.ts":
+            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+          "scripts/ci-run-tests.test.ts":
+            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+        },
+      ],
+      responses: () => ({}),
+    });
+    expect(result.suite).toBe("true");
+    expect(result.partial).toBe("false");
+    expect(JSON.parse(result.browser_tests)).toEqual([]);
+    expect(JSON.parse(result.tests)).toEqual([]);
+  });
+
   test("zero history budget runs unresolved checks and keeps current unlisted browser files", () => {
-    const file = "app/tests/access-requests-layout.test.tsx";
+    const file = "app/tests/artifact-print-browser.test.ts";
     const result = actionsDecision({
       event: "pull_request",
       historyBudgetMs: 0,
@@ -1814,7 +1996,7 @@ describe("the checkout a passing run proves", () => {
     expect(result.suite).toBe("true");
   });
   test("restoring an unlisted browser file remains owed even when its old main tree passed", () => {
-    const file = "app/tests/access-requests-layout.test.tsx";
+    const file = "app/tests/artifact-print-browser.test.ts";
     const content = "process.env.OPENBOT_APP_BROWSER";
     for (const event of ["pull_request", "merge_group"] as const) {
       const result = actionsDecision({
@@ -1915,7 +2097,7 @@ describe("the checkout a passing run proves", () => {
   });
 
   test("current unlisted work remains owed while partial results govern fixed-job reuse", () => {
-    const app = "app/tests/access-requests-layout.test.tsx";
+    const app = "app/tests/artifact-print-browser.test.ts";
     const desktop = "desktop/src/unlisted.browser.test.ts";
     for (const state of [
       "failure",
@@ -2002,7 +2184,7 @@ describe("the checkout a passing run proves", () => {
   }, 15_000);
 
   test("historical API failure still runs changed browser files from the local PR diff", () => {
-    const file = "app/tests/access-requests-layout.test.tsx";
+    const file = "app/tests/artifact-print-browser.test.ts";
     for (const event of ["pull_request", "merge_group"] as const) {
       const result = actionsDecision({
         event,
@@ -2020,7 +2202,7 @@ describe("the checkout a passing run proves", () => {
       event: "pull_request",
       commits: [
         {
-          "app/tests/access-requests-layout.test.tsx":
+          "app/tests/artifact-print-browser.test.ts":
             "process.env.OPENBOT_APP_BROWSER",
         },
       ],
@@ -2591,28 +2773,33 @@ function jobNames(workflow: string): string[] {
   for (const [id, job] of Object.entries(parsed.jobs)) {
     const name = job.name ?? id;
     const matrix = job.strategy?.matrix ?? {};
-    const [key, listed] = Object.entries(matrix)[0] ?? [];
-    if (!key || !name.includes("${{")) {
+    const dimensions = Object.entries(matrix);
+    if (dimensions.length === 0 || !name.includes("${{")) {
       names.push(name);
       continue;
     }
-    // The image builds' matrix is `component list`'s output, which is .github/published-images.json.
-    const values: unknown = listed;
-    const expanded =
-      typeof values === "string" &&
-      values.includes("needs.component-list.outputs.components")
-        ? PUBLISHED_IMAGES
-        : values;
-    for (const value of expanded as unknown[]) {
-      names.push(
-        name
-          .replace(expression(`matrix.${key}`), String(value))
-          .replace(
-            expression("strategy.job-total"),
-            String((expanded as unknown[] | undefined)?.length),
-          ),
+    let expanded = [name];
+    let total = 1;
+    for (const [key, listed] of dimensions) {
+      // The image matrix is dynamic; its source is the published-image list.
+      const values: unknown = listed;
+      const choices =
+        typeof values === "string" &&
+        values.includes("needs.component-list.outputs.components")
+          ? PUBLISHED_IMAGES
+          : (values as unknown[]);
+      total *= choices.length;
+      expanded = expanded.flatMap((value) =>
+        choices.map((choice) =>
+          value.replace(expression(`matrix.${key}`), String(choice)),
+        ),
       );
     }
+    names.push(
+      ...expanded.map((value) =>
+        value.replace(expression("strategy.job-total"), String(total)),
+      ),
+    );
   }
   return names;
 }
@@ -2641,23 +2828,42 @@ describe("the rules name the jobs the workflows run", () => {
       jobs: Record<
         string,
         {
-          strategy?: { matrix?: { engine?: string[] }; "fail-fast"?: boolean };
+          strategy?: {
+            matrix?: { engine?: string[]; shard?: number[] };
+            "fail-fast"?: boolean;
+          };
+          name?: string;
+          env?: Record<string, string>;
           steps: { run?: string; if?: string }[];
         }
       >;
     };
     const job = ci.jobs["app-browser-webkit"];
     expect(job.strategy?.matrix?.engine).toEqual(["Chromium", "WebKit"]);
+    expect(job.strategy?.matrix?.shard).toEqual([1, 2, 3]);
     expect(job.strategy?.["fail-fast"]).toBe(false);
+    expect(job.name).toBe(
+      `app (real browser, ${expression("matrix.engine")}) (shard ${expression("matrix.shard")} of 3)`,
+    );
+    expect(job.env?.TEST_SHARD).toBe(`${expression("matrix.shard")}/3`);
     const rule = CI_RULES.find((rule) => rule.output === "app_browser_webkit");
     expect(rule?.checks).toEqual([
-      "app (real browser, Chromium)",
-      "app (real browser, WebKit)",
+      "app (real browser, Chromium) (shard 1 of 3)",
+      "app (real browser, Chromium) (shard 2 of 3)",
+      "app (real browser, Chromium) (shard 3 of 3)",
+      "app (real browser, WebKit) (shard 1 of 3)",
+      "app (real browser, WebKit) (shard 2 of 3)",
+      "app (real browser, WebKit) (shard 3 of 3)",
     ]);
     const clipboard = job.steps.find((step) =>
       step.run?.includes("copies with one press"),
     );
-    expect(clipboard?.if).toBe("matrix.engine == 'WebKit'");
+    expect(clipboard?.if).toBe(
+      "matrix.engine == 'WebKit' && matrix.shard == 1",
+    );
+    const full = job.steps.find((step) => step.run?.includes(`"\${files[@]}"`));
+    expect(full?.run).toContain(`--shard="$TEST_SHARD" "\${files[@]}"`);
+    expect(full?.run).toContain('OPENBOT_APP_ENGINES="$BROWSER_ENGINE"');
   });
   test("ci.yml: every check a rule waits on is a job, and the shards are the matrix's", () => {
     const names = jobNames("ci.yml");
@@ -2802,40 +3008,8 @@ describe("the rules name the jobs the workflows run", () => {
     // this list as each is made to pass and named. A name left here once its file is named, or
     // gone, fails too, so the list only shrinks.
     const NOT_YET_IN_CI = [
-      "app/tests/access-requests-layout.test.tsx",
-      "app/tests/admin-path-layout.test.tsx",
-      "app/tests/admin-request-notify-layout.test.tsx",
-      "app/tests/another-account-layout.test.tsx",
-      "app/tests/artifact-bridge-browser.test.ts",
-      "app/tests/artifact-collab-browser.test.tsx",
-      "app/tests/artifact-error-notice-layout.test.tsx",
-      "app/tests/artifact-events-socket.test.ts",
-      "app/tests/artifact-kinds-browser.test.tsx",
+      // Loads the built print page the export worker serves: it waits for a build step in its job.
       "app/tests/artifact-print-browser.test.ts",
-      "app/tests/artifact-sharing-screens-layout.test.tsx",
-      "app/tests/artifact-tool-cards-browser.test.tsx",
-      "app/tests/artifacts-kit.test.ts",
-      "app/tests/artifacts-screens.test.tsx",
-      "app/tests/board-row-layout.test.tsx",
-      "app/tests/bot-file-links-browser.test.tsx",
-      "app/tests/browse-steps-layout.test.tsx",
-      "app/tests/command-card-layout.test.tsx",
-      "app/tests/connected-bot-mistakes-layout.test.tsx",
-      "app/tests/conversation-access-ended.test.tsx",
-      "app/tests/name-the-admins-layout.test.tsx",
-      "app/tests/offline-conversation-layout.test.tsx",
-      "app/tests/plan-notices-layout.test.tsx",
-      "app/tests/queue-send-now-layout.test.tsx",
-      "app/tests/routine-run-now-layout.test.tsx",
-      "app/tests/run-ended-unheard-layout.test.tsx",
-      "app/tests/select-scrolls-layout.test.tsx",
-      "app/tests/sidebar-current-row.test.tsx",
-      "app/tests/sidebar-window-buttons.test.tsx",
-      "app/tests/strip-version-layout.test.tsx",
-      "app/tests/trusted-types-build.test.ts",
-      "app/tests/trusted-types.test.ts",
-      "app/tests/work-folded-layout.test.tsx",
-      "app/tests/workspace-snapshots-layout.test.tsx",
     ];
     const ci = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
     const browserTests = ["app/tests", "extension/tests"].flatMap((dir) =>
