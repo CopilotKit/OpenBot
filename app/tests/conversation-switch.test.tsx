@@ -193,6 +193,12 @@ let gateway: Gateway;
 const sleep = (milliseconds: number) =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
 
+/** DIAGNOSTIC: what the server saw, with the time since the test began. */
+let timeline: string[] = [];
+let began = Date.now();
+const mark = (what: string) =>
+  timeline.push(`${Date.now() - began}ms ${what}`);
+
 /**
  * What the gateway sends a browser that has joined the design thread.
  *
@@ -208,6 +214,7 @@ async function design(
 ) {
   gateway.joins += 1;
   const join = gateway.joins;
+  mark(`join ${join} (finished=${gateway.finished} written=${gateway.written})`);
   if (gateway.finished) {
     for (const one of [
       event(STARTED, { type: "RUN_STARTED" }),
@@ -591,6 +598,10 @@ beforeAll(async () => {
     port: 0,
     fetch(request, bun) {
       const url = new URL(request.url);
+      if (request.headers.get("upgrade") === "websocket") {
+        mark(`socket upgrade ${url.pathname}`);
+      } else if (url.pathname.includes("/threads/"))
+        mark(`read ${url.pathname}`);
       if (request.headers.get("upgrade") === "websocket")
         return bun.upgrade(request, { data: { open: true } })
           ? undefined
@@ -603,13 +614,15 @@ beforeAll(async () => {
       return reply(url);
     },
     websocket: {
-      close(socket) {
+      close(socket, code) {
         socket.data.open = false;
+        mark(`socket closed ${code}`);
       },
       message(socket, message) {
         const [joinRef, ref, topic, name] = JSON.parse(
           String(message),
         ) as Frame;
+        if (name !== "heartbeat") mark(`${name} ${topic}`);
         socket.send(
           JSON.stringify([
             joinRef,
@@ -745,8 +758,15 @@ describe.skipIf(!asked)("switching conversations while a Bot answers", () => {
             finished: false,
             resume: () => {},
           };
+          timeline = [];
+          began = Date.now();
           const page = await open(engine, theme, window);
           const name = `${engine}-${theme}-${window.width}`;
+          let passed = false;
+          page.on("console", (message) => {
+            if (message.type() === "error" || message.type() === "warning")
+              mark(`page ${message.type()}: ${message.text().slice(0, 160)}`);
+          });
           try {
             // The Bot is writing; the person reads the start of it.
             await page
@@ -765,6 +785,7 @@ describe.skipIf(!asked)("switching conversations while a Bot answers", () => {
             while (!gateway.finished && Date.now() < until) await sleep(100);
             expect(gateway.finished).toBe(true);
             const back = await settled(page);
+            mark(`back: ${JSON.stringify(back)}`);
             await shoot(page, "back", name);
             expect(back).toEqual(WHOLE_ONCE);
 
@@ -773,21 +794,31 @@ describe.skipIf(!asked)("switching conversations while a Bot answers", () => {
             await page.getByText("Here are the notes.").waitFor();
             await switchTo(page, "Three landing page directions");
             const backAgain = await settled(page);
+            mark(`back again: ${JSON.stringify(backAgain)}`);
             await shoot(page, "back-again", name);
             expect(backAgain).toEqual(WHOLE_ONCE);
 
             // And opened again from nothing, as a reload or a new window does.
             // The stored copy can be on screen before the page joins the thread again, so the
             // join is waited for, and the answer read again once the replay has landed on it.
+            mark("reload");
             await page.reload();
+            mark("reloaded");
             const joined = Date.now() + 15_000;
             while (gateway.joins < 4 && Date.now() < joined) await sleep(100);
+            mark(`joins after wait: ${gateway.joins}`);
             expect(gateway.joins).toBe(4);
             const reopened = await settled(page, 15_000);
+            mark(`reopened: ${JSON.stringify(reopened)}`);
             await shoot(page, "reopened", name);
             expect(reopened).toEqual(WHOLE_ONCE);
             expect(gateway.joins).toBe(4);
+            passed = true;
           } finally {
+            if (!passed) {
+              mark(`at failure: joins=${gateway.joins} drawn=${JSON.stringify(await drawn(page).catch((error) => String(error)))}`);
+              console.error(`SWITCHDIAG ${name}\n${timeline.join("\n")}\nSWITCHDIAG END`);
+            }
             await page.close();
           }
         }, 120_000);
