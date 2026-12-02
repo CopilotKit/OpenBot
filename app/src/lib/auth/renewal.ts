@@ -21,6 +21,7 @@
  */
 import { embedConfig } from "@/lib/embed/config";
 import { HOSTED_SIGN_IN_PATH } from "./hosted";
+import { fittedReturn } from "./return-address";
 
 /** The API's code for a proof that has run out. */
 export const RENEWAL_REQUIRED = "HOSTED_SIGN_IN_RENEWAL_REQUIRED";
@@ -48,14 +49,17 @@ export function renewalRequired(error: unknown): boolean {
 
 /**
  * Where to send the browser: the sign-in the server named (a path on this OpenBot, else the hosted
- * sign-in's own), returning to `href` with the marker on it.
+ * sign-in's own), returning to `href` with the marker on it. A page too long to ride in `returnTo`
+ * comes back as its path, its query kept in this tab until then (`fittedReturn`).
  */
 export function renewalAddress(signIn: string | null, href: string): string {
   const start =
     signIn?.startsWith("/") && !signIn.startsWith("//")
       ? signIn
       : HOSTED_SIGN_IN;
-  const back = new URL(href);
+  const back = new URL(
+    fittedReturn(href, { reserve: RENEWED_MARKER.length + 3 }),
+  );
   back.searchParams.set(RENEWED_MARKER, "1");
   const address = new URL(start, back.origin);
   address.searchParams.set("returnTo", back.href);

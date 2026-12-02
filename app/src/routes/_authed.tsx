@@ -28,6 +28,7 @@ import {
   signedInUser,
 } from "../lib/auth/queries";
 import { signInReturnPath } from "../lib/auth/resume";
+import { fittedReturnPath } from "../lib/auth/return-address";
 import { forgetSignedIn, rememberSignedIn } from "../lib/auth/was-signed-in";
 import { embedConfig } from "../lib/embed/config";
 import {
@@ -176,11 +177,15 @@ async function guard({ context, location, preload }: GuardArgs) {
      * The page they opened goes with them (`?next=`, path and query), and sign-in brings them
      * back to it: a link from OpenBot Desktop's Settings, an email or a shared conversation lands
      * where it points, not on home. An invitation's link is the exception, as it has its own way
-     * back above; carrying both would hand them on to it twice.
+     * back above; carrying both would hand them on to it twice. A page too long to carry (home's
+     * `?ask=`, the what-if page's action) goes as its path, its query kept in this tab until
+     * sign-in brings them back (`fittedReturnPath`); a hover keeps nothing.
      */
     const next = invitationIn(location.pathname)
       ? undefined
-      : signInReturnPath(location.href);
+      : signInReturnPath(
+          preload ? location.href : fittedReturnPath(location.href),
+        );
     throw redirect({ to: "/sign", search: next ? { next } : {} });
   }
   /*

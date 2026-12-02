@@ -3,6 +3,7 @@ import { createAuthClient } from "better-auth/react";
 import { withClientName } from "@/lib/client";
 import { apiUrl, embedConfig } from "@/lib/embed/config";
 import type { AuthProviderId } from "./queries";
+import { fittedReturn } from "./return-address";
 
 /**
  * Better Auth builds its URLs from the page's origin when the module loads. Embedded, the server is
@@ -115,7 +116,7 @@ export async function linkCompanyAccount(
         signIn: { sso: (i: unknown) => Promise<SocialResult> };
       }
     ).signIn.sso(input),
-  callbackURL: string = window.location.href,
+  callbackURL: string = fittedReturn(window.location.href),
 ) {
   const result = await start({ providerId, callbackURL });
   if (result.error)
