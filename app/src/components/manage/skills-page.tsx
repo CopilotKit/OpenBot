@@ -47,7 +47,7 @@ export function SkillsPage() {
   const { data: hiddenAgents } = useQuery(agentListQueryOptions(true, scope));
 
   const skills = skillList.data ?? [];
-  const newSkill = (variant: "default" | "outline") => (
+  const newSkill = (variant: "default" | "outline" = "default") => (
     <Button
       render={(props) => <Link {...props} {...paths.newSkill()} />}
       size="sm"
@@ -60,7 +60,7 @@ export function SkillsPage() {
 
   return (
     <PageShell
-      action={newSkill("default")}
+      action={newSkill()}
       description="Write instructions a Bot follows when someone picks a skill from the / menu. A skill only uses what a Bot can already do, and you choose which Bots offer it."
       title="Skills"
     >
