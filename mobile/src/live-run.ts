@@ -148,17 +148,58 @@ function withRun(
   return runs.map((run, at) => (at === index ? change(run) : run));
 }
 
+/** How a run is named when its RUN_STARTED never reached the phone and its events name no run. */
+const UNSTARTED = "unstarted:";
+
+const fresh = (id: string): LiveRun => ({
+  id,
+  ended: false,
+  messages: [],
+  tools: [],
+});
+
+/**
+ * The runs, with one to take this event where none would. The phone joins the thread a moment after it sends, when
+ * the Bot's run is often under way already, and the gateway does not always replay that run's start: its words and
+ * steps then arrive for a run the phone never saw begin. They were dropped, so nothing was drawn live and the reply
+ * only appeared each time the messages were read again. Such a run is taken up from its first event instead: under
+ * the id the event names, else as the newest run when that one is over.
+ */
+function adopted(runs: LiveRuns, event: LiveEvent): LiveRuns {
+  const named = runOf(event);
+  if (named)
+    return runs.some((run) => run.id === named)
+      ? runs
+      : [...runs, fresh(named)];
+  const tool = toolOf(event);
+  const messages = [messageOf(event), text(event.parentMessageId)];
+  const holds = runs.some(
+    (run) =>
+      (tool !== undefined && run.tools.some((item) => item.id === tool)) ||
+      messages.some(
+        (id) => id !== undefined && run.messages.some((item) => item.id === id),
+      ),
+  );
+  if (holds || (runs.length > 0 && !runs[runs.length - 1]?.ended)) return runs;
+  return [...runs, fresh(`${UNSTARTED}${messages[0] ?? tool ?? runs.length}`)];
+}
+
 /** The runs after one more event. Events of a type it doesn't know change nothing. */
 export function reduce(runs: LiveRuns, event: LiveEvent): LiveRuns {
   switch (event.type) {
     case "RUN_STARTED": {
       const id = runOf(event);
       if (!id || runs.some((run) => run.id === id)) return runs;
-      return [...runs, { id, ended: false, messages: [], tools: [] }];
+      return [...runs, fresh(id)];
     }
     case "RUN_FINISHED":
     case "RUN_ERROR": {
-      const at = find(runs, event);
+      let at = find(runs, event);
+      // A run taken up without its start was named for its first message: its end names the real id.
+      if (at < 0)
+        at = runs.findLastIndex(
+          (run) => !run.ended && run.id.startsWith(UNSTARTED),
+        );
       const error =
         event.type === "RUN_ERROR"
           ? (text(event.message)?.trim() ??
@@ -179,10 +220,12 @@ export function reduce(runs: LiveRuns, event: LiveEvent): LiveRuns {
       if (typeof event.role === "string" && event.role !== "assistant")
         return runs;
       const id = messageOf(event);
-      const at = find(runs, event);
-      if (!id || at < 0) return runs;
+      if (!id) return runs;
+      const taken = adopted(runs, event);
+      const at = find(taken, event);
+      if (at < 0) return runs;
       const delta = typeof event.delta === "string" ? event.delta : "";
-      return withRun(runs, at, (run) => {
+      return withRun(taken, at, (run) => {
         const held = run.messages.some((item) => item.id === id);
         if (!held)
           return { ...run, messages: [...run.messages, { id, text: delta }] };
@@ -196,10 +239,15 @@ export function reduce(runs: LiveRuns, event: LiveEvent): LiveRuns {
       });
     }
     case "TOOL_CALL_START":
-      return started(runs, event);
+      return toolOf(event) && text(event.toolCallName)
+        ? started(adopted(runs, event), event)
+        : runs;
     case "TOOL_CALL_CHUNK": {
       // A chunk stands for START, ARGS and END in one: the first one of a call names it.
-      const begun = started(runs, event);
+      const begun =
+        toolOf(event) && text(event.toolCallName)
+          ? started(adopted(runs, event), event)
+          : runs;
       const delta = typeof event.delta === "string" ? event.delta : "";
       return delta
         ? withTool(begun, event, (tool) => ({
@@ -321,9 +369,22 @@ export function stopOffer(
   return { runs: left, stopping: left.length === 0 };
 }
 
-/** What the thread replayed when the socket joined, down to the runs still in progress: an ended one is in the messages. */
-export function caughtUp(runs: LiveRuns): LiveRuns {
-  return runs.filter((run) => !run.ended);
+/**
+ * What the thread replayed when the socket joined, down to the runs still in progress: an ended one is in the messages.
+ * `runId` is the run the join token said was under way: it is drawn even when the replay left out its start, so what
+ * it says next has a run to go to.
+ */
+export function caughtUp(runs: LiveRuns, runId?: string | null): LiveRuns {
+  const going = runs.filter((run) => !run.ended);
+  if (!runId || runs.some((run) => run.id === runId)) return going;
+  return [...going, fresh(runId)];
+}
+
+/** The gateway said no run is in progress in the thread (`stream_idle`): every run drawn as live is over. */
+export function idle(runs: LiveRuns): LiveRuns {
+  return runs.some((run) => !run.ended)
+    ? runs.map((run) => (run.ended ? run : { ...run, ended: true }))
+    : runs;
 }
 
 /**
