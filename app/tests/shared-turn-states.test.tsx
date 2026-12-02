@@ -189,7 +189,7 @@ test("a person taken out while reading is told the conversation can't be read", 
   await queryClient.refetchQueries();
   await waitFor(
     () =>
-      expect(view.getByText(/couldn't load this conversation/i)).not.toBeNull(),
+      expect(view.getByText(/couldn't find this conversation/i)).not.toBeNull(),
     { timeout: 3000 },
   );
 });

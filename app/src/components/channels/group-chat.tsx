@@ -1,6 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { SharedWaits } from "@/components/channels/shared-waits";
-import { ClientError } from "@/lib/client";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import {
@@ -8,6 +6,7 @@ import {
   QuestionNotice,
   type WaitingQuestion,
 } from "@/components/approvals/question-notice";
+import { SharedWaits } from "@/components/channels/shared-waits";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,6 +21,8 @@ import {
   approvalQueueOptions,
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { conversationLoadFailure } from "@/lib/channels/load-failure";
+import { ClientError } from "@/lib/client";
 import {
   awaitingFirstReply,
   type GroupMessage,
@@ -172,19 +173,24 @@ export function GroupChat({
         role="alert"
       >
         <p className="text-sm text-destructive">
-          {loadFailure(
-            group.error,
-            "Couldn't load this conversation. Try again.",
-          )}
+          {gone
+            ? // Trying again does not bring back a conversation that is not there.
+              conversationLoadFailure(group.error)
+            : loadFailure(
+                group.error,
+                "Couldn't load this conversation. Try again.",
+              )}
         </p>
-        <Button
-          disabled={group.isFetching}
-          onClick={() => void group.refetch()}
-          size="sm"
-          variant="outline"
-        >
-          {group.isFetching ? "Retrying…" : "Retry"}
-        </Button>
+        {gone ? null : (
+          <Button
+            disabled={group.isFetching}
+            onClick={() => void group.refetch()}
+            size="sm"
+            variant="outline"
+          >
+            {group.isFetching ? "Retrying…" : "Retry"}
+          </Button>
+        )}
       </div>
     );
 
@@ -330,9 +336,7 @@ export function GroupChat({
           compact
           disabled={bots.length === 0}
           // In a shared conversation others keep talking while a Bot works: only a send in flight waits.
-          pending={
-            send.isPending || answer.isPending || (!shared && working)
-          }
+          pending={send.isPending || answer.isPending || (!shared && working)}
           autoFocus
           draftKey={`conversation:${channelId}`}
           // While it waits, what is sent next answers it (below), and the box says so.

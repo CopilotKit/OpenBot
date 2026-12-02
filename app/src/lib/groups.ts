@@ -5,18 +5,18 @@ import {
   queryOptions,
 } from "@tanstack/react-query";
 import {
+  addConversationBot,
   addConversationMember,
   createConversation,
+  decideConversationApproval,
   listConversationMembers,
   listConversationMessages,
+  listConversationWaits,
+  removeConversationBot,
   removeConversationMember,
+  respondToConversationQuestion,
   sendConversationMessage,
   stopConversationTurn,
-  addConversationBot,
-  removeConversationBot,
-  listConversationWaits,
-  respondToConversationQuestion,
-  decideConversationApproval,
 } from "@/lib/api/generated/conversations/conversations";
 import type {
   Approval,
@@ -24,13 +24,13 @@ import type {
   ConversationMessage,
   Question,
 } from "@/lib/api/generated/model";
-import { ClientError } from "@/lib/client";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import {
   type AgentChannel,
   channelKeys,
   channelOf,
 } from "@/lib/channels/queries";
+import { ClientError } from "@/lib/client";
 import type { SentFile } from "@/lib/computers/sent-file";
 
 /** A key for one write, so a retry of it is recognised as the same write. */

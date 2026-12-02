@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render } from "@testing-library/react";
+import { cleanup, render } from "@testing-library/react";
 import { GroupChat } from "@/components/channels/group-chat";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
@@ -50,22 +50,26 @@ beforeAll(() => {
   }) as typeof fetch;
 });
 afterAll(async () => {
+  // Nothing of this file's screen or reads is left for the next file to find.
+  cleanup();
+  queryClient.clear();
   await settleReactWork();
   globalThis.fetch = originalFetch;
   GlobalRegistrator.unregister();
 });
 
-test("a conversation the server does not find draws the screen's own failure, and nothing throws", async () => {
+test("a conversation the server does not find says so, offers no Retry, and nothing throws", async () => {
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <GroupChat channelId={CHANNEL} />
+      <GroupChat channelId={CHANNEL} shared />
     </QueryClientProvider>,
   );
   expect(
     await view.findByText(
-      "Couldn't load this conversation. Try again.",
+      "Couldn't find this conversation. It may have been deleted.",
       undefined,
       { timeout: 3000 },
     ),
   ).toBeDefined();
+  expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
 });
