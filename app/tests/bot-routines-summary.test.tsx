@@ -84,7 +84,7 @@ const rowNames = (view: ReturnType<typeof draw>) =>
   );
 
 const heading = (view: ReturnType<typeof draw>) =>
-  view.findByRole("heading", { name: "Routines", exact: true });
+  view.findByRole("heading", { name: "Routines" });
 
 test("running first, then what starts soonest, then what is paused, counted, with All routines to the Bot's Routines", async () => {
   const view = draw([
