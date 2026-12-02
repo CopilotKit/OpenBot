@@ -139,7 +139,8 @@ const NOT_READ = [
   "components/ui/",
   "skins/",
   "lib/api/generated/",
-  // The message box's frame (rule 8): part of the look, kept beside the composer that uses it.
+  // The message box's frame (rule 8): part of the look, kept beside the composer that uses it. Its
+  // resting ring, its shadow-xs and its glow are held by message-box-frame.test.ts.
   "components/channels/composer/frame.ts",
 ];
 
