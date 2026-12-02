@@ -33,7 +33,10 @@ type Box = { x: number; y: number; width: number; height: number } | null;
 type Locator = {
   click(): Promise<void>;
   fill(value: string): Promise<void>;
-  waitFor(options?: { state?: "hidden" | "visible" }): Promise<void>;
+  waitFor(options?: {
+    state?: "hidden" | "visible";
+    timeout?: number;
+  }): Promise<void>;
   boundingBox(): Promise<Box>;
   textContent(): Promise<string | null>;
   count(): Promise<number>;
