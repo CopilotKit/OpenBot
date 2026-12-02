@@ -8,6 +8,7 @@ import {
   DESKTOP_RULES,
   type Deps,
   decide,
+  decideDesktopMainPush,
   decideMainPush,
   decideMergeGroup,
   isBunTest,
@@ -15,8 +16,11 @@ import {
   isDocs,
   isIgnored,
   isTestFile,
+  type MergeGroup,
+  PUBLISHED_IMAGES,
   type PullRequest,
   PYTHON_HARNESSES,
+  queuedPullRequest,
   SHARDS,
   SUITE_RULE,
 } from "./ci-changes";
@@ -797,13 +801,169 @@ describe("a merge group", () => {
     }
   });
 
-  test("ci.yml: the image builds, the one check outside `changes`, skip it too", () => {
+  test("ci.yml: the image builds follow the group's `components` decision, and always run on main", () => {
     const parsed = Bun.YAML.parse(
       readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
-    ) as { jobs: Record<string, { if?: string; needs?: string | string[] }> };
+    ) as {
+      jobs: Record<
+        string,
+        {
+          if?: string;
+          needs?: string | string[];
+          outputs?: Record<string, string>;
+        }
+      >;
+    };
     const list = parsed.jobs["component-list"];
     expect(list.needs).toEqual("changes");
-    expect(list.if).toContain("needs.changes.outputs.ignored_only != 'true'");
+    expect(list.if).toContain(
+      "(github.event_name == 'merge_group' && needs.changes.outputs.components == 'true')",
+    );
+    expect(list.if).toContain(
+      "(github.event_name != 'pull_request' && github.event_name != 'merge_group')",
+    );
+    expect(parsed.jobs.changes?.outputs?.components).toContain(
+      "steps.decide.outputs.components",
+    );
+  });
+
+  /**
+   * A merge group `g` on main's `b`, which sits on `b1`; the queued pull request's head `h` branched
+   * from `b1` too. `passed[sha]` are the checks that passed there, `changes[sha]` what changed from
+   * that commit to `g`.
+   */
+  function groupDeps(options: {
+    passed: Record<string, string[]>;
+    changes: Record<string, string[]>;
+  }): Deps {
+    const histories: Record<string, string[]> = {
+      g: ["g", "b", "b1"],
+      h: ["h", "b1"],
+    };
+    return {
+      ancestors: (head) => histories[head] ?? [head],
+      passed: (sha) => new Set(options.passed[sha] ?? []),
+      diff: (from, to): Change[] => {
+        expect(to).toBe("g");
+        return (options.changes[from] ?? []).map((path) => ({
+          path,
+          deleted: false,
+        }));
+      },
+      mentions: () => [],
+      read: () => "",
+      releaseViolations: () => [],
+    };
+  }
+  const COMPONENTS = CI_RULES.find((rule) => rule.output === "components")
+    ?.checks as string[];
+  const GROUP: MergeGroup = { head: "g", pr: { labels: [], head: "h" } };
+  /** The pull request changed the app; main changed a harness since the pull request branched. */
+  const APP_PR_HARNESS_MAIN = {
+    passed: {
+      b: [...ALL_CI],
+      h: ALL_CI.filter((c) => !COMPONENTS.includes(c)),
+    },
+    changes: {
+      b: ["app/src/lib/marks.ts"],
+      h: ["agent-crewai/src/main.py"],
+    },
+  };
+
+  test("skips a job when nothing it reads changed since it passed on main, or since it passed on the pull request", () => {
+    const decision = decideMergeGroup(
+      "ci",
+      ["app/src/lib/marks.ts"],
+      groupDeps(APP_PR_HARNESS_MAIN),
+      GROUP,
+    );
+    // The harnesses, the images, the native app and the TypeScript engine read none of the app: main's
+    // run of `b` stands in. The WebKit list reads none of the harness: the pull request's run of `h`
+    // stands in. The rest read both changes, so they run.
+    expect(running(decision)).toEqual([
+      "api",
+      "app_browser",
+      "build",
+      "startup",
+      "static",
+      "suite",
+    ]);
+    expect(decision.ignoredOnly).toBe(false);
+  });
+
+  test("runs a job whose files changed on both sides, so two changes that only break together meet a run", () => {
+    const decision = decideMergeGroup(
+      "ci",
+      ["shared/model_providers.py"],
+      groupDeps({
+        passed: { b: ALL_CI, h: ALL_CI },
+        changes: {
+          b: ["shared/model_providers.py"],
+          h: ["shared/model-providers.json"],
+        },
+      }),
+      GROUP,
+    );
+    expect(decision.run.python_harness).toBe(true);
+    expect(decision.run.components).toBe(true);
+    expect(decision.run.mobile).toBe(false);
+  });
+
+  test("decides from main alone when the pull request's head is not ours to trust or could not be fetched", () => {
+    const decision = decideMergeGroup(
+      "ci",
+      ["app/src/lib/marks.ts"],
+      groupDeps(APP_PR_HARNESS_MAIN),
+      { head: "g", pr: { labels: [] } },
+    );
+    // Without the pull request's run, the WebKit list reads the app change since main's run.
+    expect(decision.run.app_browser_webkit).toBe(true);
+    expect(decision.run.python_harness).toBe(false);
+  });
+
+  test("runs everything for a pull request labelled full-ci, or one that could not be read", () => {
+    for (const group of [
+      { head: "g", pr: { labels: ["full-ci"], head: "h" } },
+      { head: "g" },
+    ] as MergeGroup[]) {
+      const decision = decideMergeGroup(
+        "ci",
+        ["app/src/lib/marks.ts"],
+        groupDeps(APP_PR_HARNESS_MAIN),
+        group,
+      );
+      expect(running(decision)).toEqual(everyJob);
+    }
+  });
+
+  test("runs a job with no passing commit on either side", () => {
+    const decision = decideMergeGroup(
+      "ci",
+      ["README.md", "app/src/lib/marks.ts"],
+      groupDeps({ passed: {}, changes: {} }),
+      GROUP,
+    );
+    expect(running(decision)).toEqual(everyJob);
+  });
+
+  test("reads the queued pull request from the group's ref", () => {
+    const sha = "bff854d1ab9cc25580bd3efa3308a7f954069c5c";
+    expect(
+      queuedPullRequest(`refs/heads/gh-readonly-queue/main/pr-2581-${sha}`),
+    ).toBe(2581);
+    expect(queuedPullRequest(`gh-readonly-queue/release/1.2/pr-7-${sha}`)).toBe(
+      7,
+    );
+    for (const ref of [
+      "refs/heads/main",
+      `gh-readonly-queue/main/pr-x-${sha}`,
+      "gh-readonly-queue/main/pr-7-abc",
+    ]) {
+      expect({ ref, pr: queuedPullRequest(ref) }).toEqual({
+        ref,
+        pr: undefined,
+      });
+    }
   });
 });
 
@@ -1002,6 +1162,47 @@ describe("a release PR", () => {
 describe("the Desktop workflow", () => {
   const ALL_DESKTOP = DESKTOP_RULES.flatMap((rule) => rule.checks);
 
+  test("a release commit on main builds nothing; any other push, or one it cannot read, builds everything", () => {
+    // v1.2.7's release commit (843b8029f): CHANGELOG.md, and package.json, backend-images.env and
+    // Cargo's two files each by their version alone, which releaseFileViolations reads as no violation.
+    expect(running(decideDesktopMainPush([]))).toEqual([]);
+    expect(decideDesktopMainPush([]).reasons[0]).toContain("signing runs");
+    for (const violations of [
+      ["desktop/src/App.tsx is not a release file"],
+      ["package.json changed beyond its version"],
+      undefined,
+    ]) {
+      expect(running(decideDesktopMainPush(violations))).toEqual([
+        "app",
+        "core",
+      ]);
+    }
+  });
+
+  test("desktop.yml: the push's parent is fetched and the workflow's name passed, to tell a release commit", () => {
+    const parsed = Bun.YAML.parse(
+      readFileSync(join(ROOT, ".github/workflows/desktop.yml"), "utf8"),
+    ) as {
+      jobs: {
+        changes: {
+          steps: {
+            id?: string;
+            with?: Record<string, string>;
+            env?: Record<string, string>;
+          }[];
+        };
+      };
+    };
+    const steps = parsed.jobs.changes.steps;
+    const checkout = steps.find((step) => step.with?.["fetch-depth"]);
+    expect(checkout?.with?.["fetch-depth"]).toContain(
+      "github.event_name == 'push' && '2'",
+    );
+    expect(
+      steps.find((step) => step.id === "decide")?.env?.WORKFLOW_NAME,
+    ).toContain("github.workflow");
+  });
+
   test("a setup window test alone builds no app; a Rust change builds and lints", () => {
     const testOnly = decide(
       "desktop",
@@ -1045,16 +1246,26 @@ function jobNames(workflow: string): string[] {
   for (const [id, job] of Object.entries(parsed.jobs)) {
     const name = job.name ?? id;
     const matrix = job.strategy?.matrix ?? {};
-    const [key, values] = Object.entries(matrix)[0] ?? [];
+    const [key, listed] = Object.entries(matrix)[0] ?? [];
     if (!key || !name.includes("${{")) {
       names.push(name);
       continue;
     }
-    for (const value of values as unknown[]) {
+    // The image builds' matrix is `component list`'s output, which is .github/published-images.json.
+    const values: unknown = listed;
+    const expanded =
+      typeof values === "string" &&
+      values.includes("needs.component-list.outputs.components")
+        ? PUBLISHED_IMAGES
+        : values;
+    for (const value of expanded as unknown[]) {
       names.push(
         name
           .replace(expression(`matrix.${key}`), String(value))
-          .replace(expression("strategy.job-total"), String(values?.length)),
+          .replace(
+            expression("strategy.job-total"),
+            String((expanded as unknown[] | undefined)?.length),
+          ),
       );
     }
   }
