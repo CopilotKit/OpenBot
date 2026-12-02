@@ -1126,6 +1126,7 @@ type ApiRun = {
   id: number;
   path: string;
   event: string;
+  head_branch: string | null;
   run_attempt: number;
   head_repository?: { full_name?: string } | null;
 };
@@ -1269,8 +1270,9 @@ function liveDeps(
         )[0];
       const browserCovered =
         workflow !== "ci" ||
-        // Manual/scheduled runs do not discover a feature branch's changed browser files.
-        (["pull_request", "push", "merge_group"].includes(run.event) &&
+        // Only supported producers discover PR changes or test the protected main branch.
+        ((["pull_request", "merge_group"].includes(run.event) ||
+          (run.event === "push" && run.head_branch === "main")) &&
           (partial?.conclusion === "success" ||
             partial?.conclusion === "skipped"));
       for (const job of jobs)

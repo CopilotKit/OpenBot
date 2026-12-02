@@ -1509,9 +1509,14 @@ describe("a merge group", () => {
 });
 
 describe("the checkout a passing run proves", () => {
-  test("manual and scheduled fixed-list runs cannot discharge a PR's unlisted browser edit", () => {
+  test("only supported producer events can discharge a PR's unlisted browser edit", () => {
     const file = "app/tests/access-requests-layout.test.tsx";
-    for (const event of ["workflow_dispatch", "schedule"]) {
+    for (const [event, head_branch, covered] of [
+      ["workflow_dispatch", "feature", false],
+      ["schedule", "main", false],
+      ["push", "feature", false],
+      ["push", "main", true],
+    ] as const) {
       const result = actionsDecision({
         event: "pull_request",
         commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
@@ -1522,6 +1527,7 @@ describe("the checkout a passing run proves", () => {
                 {
                   id: 1,
                   event,
+                  head_branch,
                   path: ".github/workflows/ci.yml",
                   run_attempt: 1,
                   head_repository: { full_name: "CopilotKit/OpenBot" },
@@ -1534,8 +1540,8 @@ describe("the checkout a passing run proves", () => {
             { jobs: API_BASELINE_JOBS },
         }),
       });
-      expect(JSON.parse(result.browser_tests)).toEqual([file]);
-      expect(result.partial).toBe("true");
+      expect(JSON.parse(result.browser_tests)).toEqual(covered ? [] : [file]);
+      expect(result.partial).toBe(String(!covered));
       expect(result.suite).toBe("false");
       expect(result.static).toBe("false");
       expect(result.build).toBe("false");
@@ -1570,6 +1576,7 @@ describe("the checkout a passing run proves", () => {
           const run = (id: number, event: string) => ({
             id,
             event,
+            head_branch: event === "push" ? "main" : "feature",
             path: ".github/workflows/ci.yml",
             run_attempt: state === "retry" ? 2 : 1,
             head_repository: { full_name: "CopilotKit/OpenBot" },
