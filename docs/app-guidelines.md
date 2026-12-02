@@ -213,11 +213,13 @@ data is already written down, in the skills under `.claude/skills/`:
 ### The look
 
 The web app keeps one look, drawn by the primitives in `app/src/components/ui` and the scheme's
-tokens. A screen draws with them and adds no look of its own. Sizes stay: this look changes how
-things are drawn, not how big they are.
+tokens. A screen draws with them and adds no look of its own. Sizes come from the scales: a
+screen takes the step it needs and never sets one of its own. A size changes only when its scale
+changes, for every screen at once, in a change agreed first.
 
 1. **Colors.** Only the scheme's tokens, as above.
-2. **Type.** Figtree and the type scale in `theme.css`. Controls, rows and navigation are
+2. **Type.** Figtree on Tailwind's own type scale, in whole pixels: `text-xs` is 12px, `text-sm`
+   14px, `text-base` 16px and a page title's `text-2xl` 24px. Controls, rows and navigation are
    `text-sm`; labels, times and counts are `text-xs`. The line under a row's name in a card
    (`ItemDescription`) is `text-sm` too, in `muted-foreground`: the name's weight and color set it
    apart. No text size written by hand (`text-[13px]`).
@@ -227,8 +229,9 @@ things are drawn, not how big they are.
    step and no corner of its own (`rounded-[20px]`).
 4. **Surfaces.** The frame (`sidebar`), the panel the page sits in (`background`), cards on it
    (`card`). A card has a hairline border in light and in dark. Every line (`border`, a field's
-   `input`, the sidebar's `sidebar-border`) is the text color at 20% in light and 16% in dark,
-   about 1.6:1 against a card in both, so no line in the app is fainter than another.
+   `input`, the sidebar's `sidebar-border`) is the text color at 10% in light and 12% in dark,
+   about 1.25:1 against a card in light and 1.38:1 in dark, so no line in the app is fainter than
+   another. A line is never the only cue of a control: a checkbox's edge is `muted-foreground`.
 5. **Shadows.** A shadow says how far something floats, as Linear draws it, and Tailwind's own
    steps only:
    - none for everything in the page: the panel, cards, rows, fields, the sidebar;

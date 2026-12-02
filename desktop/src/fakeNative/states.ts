@@ -91,8 +91,13 @@ const CONNECTED_PROBLEMS: Record<string, Problem> = {
     kind: "app-too-old-security",
   },
   "#connect-session-ended": {
-    said: "Your sign-in to openbot.example.com has ended. Sign in again to keep going.",
+    said: "The OpenBot at openbot.example.com ended your sign-in. You may have signed out somewhere else, or an admin changed your access. Sign in again to keep going.",
     kind: "session-ended",
+  },
+  // Offline, or that OpenBot not answering: the sign-in is kept, and the window reconnects.
+  "#connect-offline": {
+    said: "OpenBot couldn't reach openbot.example.com. Check the address and your network, then try again.",
+    kind: "unreachable",
   },
 };
 

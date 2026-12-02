@@ -31,8 +31,8 @@
   --destructive: oklch(0.46 0.173 22.6);
   --success: oklch(0.514 0.1 167.2);
   --warning: oklch(0.521 0.143 47.7);
-  --border: oklch(0.108 0.042 264.7 / 20%);
-  --input: oklch(0.108 0.042 264.7 / 20%);
+  --border: oklch(0.108 0.042 264.7 / 10%);
+  --input: oklch(0.108 0.042 264.7 / 10%);
   --ring: oklch(0.638 0.167 276.1);
   --chart-1: oklch(0.46 0.2 264);
   --chart-2: oklch(0.66 0.146 66);
@@ -46,7 +46,7 @@
   --sidebar-primary-foreground: oklch(1 0 0);
   --sidebar-accent: oklch(0.832 0.085 281.4 / 30%);
   --sidebar-accent-foreground: oklch(0.108 0.042 264.7);
-  --sidebar-border: oklch(0.108 0.042 264.7 / 20%);
+  --sidebar-border: oklch(0.108 0.042 264.7 / 10%);
   --sidebar-ring: oklch(0.638 0.167 276.1);
   /* end of tokens/src/scheme.ts */
   /*
@@ -84,8 +84,8 @@
   --destructive: oklch(0.792 0.121 16.4);
   --success: oklch(0.832 0.13 170.1);
   --warning: oklch(0.828 0.189 84.4);
-  --border: oklch(0.956 0.004 252 / 16%);
-  --input: oklch(0.956 0.004 252 / 16%);
+  --border: oklch(0.956 0.004 252 / 12%);
+  --input: oklch(0.956 0.004 252 / 12%);
   --ring: oklch(0.713 0.151 277.7);
   --chart-1: oklch(0.58 0.2 264);
   --chart-2: oklch(0.76 0.168 66);
@@ -99,7 +99,7 @@
   --sidebar-primary-foreground: oklch(0.108 0.017 252);
   --sidebar-accent: oklch(0.832 0.085 281.4 / 12%);
   --sidebar-accent-foreground: oklch(0.956 0.004 252);
-  --sidebar-border: oklch(0.956 0.004 252 / 16%);
+  --sidebar-border: oklch(0.956 0.004 252 / 12%);
   --sidebar-ring: oklch(0.713 0.151 277.7);
   /* end of tokens/src/scheme.ts */
   --empty-pattern-opacity: 0.15;
@@ -138,25 +138,19 @@ body {
  */
 
 /*
- * Text is sized on a 15px base while everything else is on Tailwind's 16px rem.
+ * Text is on Tailwind's own type scale, in whole pixels.
  *
- * The root stays at the browser's 16px so spacing, sizes and radii land on Tailwind's 4px grid
- * (`p-4` is 16px, `h-8` is 32px). Only type keeps the scale it had under the old 15px root: each
- * size below is Tailwind's default multiplied by 15/16, so `text-sm` is still 13.125px. Line
- * heights are Tailwind's own unitless ratios and scale with them. `body` reads `--text-base`, so
- * unclassed text is 15px too.
+ * The root is the browser's 16px, and no `--text-*` step is set here, so each one is Tailwind's
+ * default: `text-xs` is 12px, `text-sm` 14px, `text-base` 16px, `text-lg` 18px, `text-xl` 20px,
+ * `text-2xl` 24px, `text-3xl` 30px and `text-4xl` 36px, each with Tailwind's line height. `body`
+ * reads `text-base`, so unclassed text is 16px. Text was once 15/16 of these, which put every
+ * step on a fraction of a pixel and made it smaller than the same step in shadcn.
+ *
+ * `--text-conversation` is ours: the size a conversation's messages are set in.
  */
 @theme inline {
-  --text-xs: 0.703125rem; /* 11.25px */
-  --text-sm: 0.8203125rem; /* 13.125px */
-  --text-base: 0.9375rem; /* 15px */
   --text-conversation: 1rem;
   --text-conversation--line-height: 1.5;
-  --text-lg: 1.0546875rem; /* 16.875px */
-  --text-xl: 1.171875rem; /* 18.75px */
-  --text-2xl: 1.40625rem; /* 22.5px */
-  --text-3xl: 1.7578125rem; /* 28.125px */
-  --text-4xl: 2.109375rem; /* 33.75px */
   --font-heading: var(--font-sans);
   --font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
@@ -220,14 +214,19 @@ body {
     background: transparent;
   }
 
+  /*
+   * The thumb is `muted-foreground`, not `border`. A line is about 1.25:1, too faint for the one
+   * mark that says a list scrolls and where you are in it. `muted-foreground` is 4.5:1 or more on
+   * every surface, in light and dark.
+   */
   ::-webkit-scrollbar-thumb {
-    background: var(--border);
+    background: var(--muted-foreground);
     border-radius: 5px;
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: var(--border) transparent;
+    scrollbar-color: var(--muted-foreground) transparent;
   }
 }
 
