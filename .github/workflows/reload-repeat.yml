@@ -1,0 +1,54 @@
+name: Reload repeat (diagnostic, not for main)
+
+# Diagnostic only, never merged: runs conversation-switch and conversation-reopen-end many times
+# under the real load of the app (real browser, WebKit) job, to find why they flake in WebKit.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  repeat:
+    if: github.head_ref == 'diag/webkit-reload-repeat'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    runs-on: openbot-ubuntu-16core
+    timeout-minutes: 45
+    env:
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+      - run: bun install --frozen-lockfile
+      - run: bun run generate:app-config
+      - name: Copies of the two files, run alongside CI's own list
+        run: |
+          for r in 1 2 3; do
+            cp app/tests/conversation-switch.test.tsx "app/tests/conversation-switch-r$r.test.tsx"
+            cp app/tests/conversation-reopen-end.test.tsx "app/tests/conversation-reopen-end-r$r.test.tsx"
+          done
+      - name: CI's WebKit-job list, eight at once, with the copies
+        run: |
+          set +e
+          LIST=$(grep -o 'app/tests/chunk-recovery.test.tsx.*artifact-sign-in-refusal-browser.test.tsx' .github/workflows/ci.yml | head -1)
+          COPIES=$(ls app/tests/conversation-switch-r*.test.tsx app/tests/conversation-reopen-end-r*.test.tsx)
+          docker run --rm --ipc=host \
+            --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
+            --volume "$(command -v bun):/usr/local/bin/bun:ro" \
+            --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=chromium,webkit \
+            "$PLAYWRIGHT_IMAGE" \
+            bun test --parallel=8 --timeout=5000 $LIST $COPIES \
+            > run.log 2>&1
+          echo "exit $?"
+          echo "reloads ok: $(grep -c 'RELOADOK' run.log)  reload errors: $(grep -c 'RELOADERR' run.log)"
+          grep -E "RELOADERR|TIMELINE" run.log || true
+          echo "--- failures in the two files"
+          grep -E "\(fail\).*(switching conversations|long conversation opened again|opening a long conversation)" run.log || echo "none"
+          echo "--- passes: switch=$(grep -cE '\(pass\) switching conversations' run.log) reopen=$(grep -cE '\(pass\) a long conversation opened again' run.log)"

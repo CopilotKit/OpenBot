@@ -779,7 +779,15 @@ describe.skipIf(!asked)("switching conversations while a Bot answers", () => {
             // And opened again from nothing, as a reload or a new window does.
             // The stored copy can be on screen before the page joins the thread again, so the
             // join is waited for, and the answer read again once the replay has landed on it.
-            await page.reload();
+            try {
+              await page.reload();
+              console.log(`RELOADOK ${name} joins=${gateway.joins}`);
+            } catch (error) {
+              console.error(
+                `RELOADERR ${name} joins=${gateway.joins} finished=${gateway.finished} ${String(error).split("\n")[0]}`,
+              );
+              throw error;
+            }
             const joined = Date.now() + 15_000;
             while (gateway.joins < 4 && Date.now() < joined) await sleep(100);
             expect(gateway.joins).toBe(4);

@@ -830,9 +830,28 @@ async function open(engine: string, conversation: string): Promise<Page> {
     viewport: { width: 1280, height: 800 },
   });
   page.on("pageerror", (error) => console.error(error));
+  await page.addInitScript(TIMELINE);
   await page.goto(`${origin()}/channel/${conversation}`);
   return page;
 }
+
+/** DIAGNOSTIC: every frame where the scroller's position, height or button changed, and picture loads. */
+const TIMELINE = `(() => {
+  const tl = []; window.__tl = tl;
+  const view = () => document.querySelector("[data-slot=message-scroller-viewport]");
+  const push = (kind) => { const v = view(); if (!v || tl.length > 600) return;
+    const b = document.querySelector("[data-slot=message-scroller-button]");
+    tl.push([kind, Math.round(performance.now()), Math.round(v.scrollTop), v.scrollHeight, v.clientHeight, b ? b.getAttribute("data-active") : "-"]); };
+  document.addEventListener("scroll", (e) => { if (e.target === view()) push("scroll"); }, true);
+  document.addEventListener("load", (e) => { if (e.target instanceof HTMLImageElement) push("img"); }, true);
+  for (const k of ["wheel", "touchmove", "keydown"]) document.addEventListener(k, () => push(k), true);
+  let last = "";
+  const frame = () => { const v = view(); if (v) { const b = document.querySelector("[data-slot=message-scroller-button]");
+      const now = [Math.round(v.scrollTop), v.scrollHeight, v.clientHeight, b ? b.getAttribute("data-active") : "-"].join(",");
+      if (now !== last) { last = now; push("frame"); } }
+    requestAnimationFrame(frame); };
+  requestAnimationFrame(frame);
+})();`;
 
 /** Switch to a conversation with the sidebar, as a person does. */
 async function switchTo(page: Page, summary: string) {
@@ -874,6 +893,10 @@ async function restingPlace(page: Page): Promise<Place> {
 async function expectAtTheEnd(page: Page, step: string) {
   const place = await restingPlace(page);
   await shoot(page, step);
+  if (JSON.stringify(place) !== JSON.stringify(AT_THE_END))
+    console.error(
+      `TIMELINE ${step} ${JSON.stringify(place)} ${JSON.stringify(await page.evaluate(() => (window as unknown as { __tl: unknown }).__tl))}`,
+    );
   expect(place).toEqual(AT_THE_END);
 }
 
