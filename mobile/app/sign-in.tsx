@@ -38,38 +38,41 @@ export default function SignIn() {
   return (
     <ScrollView
       className="flex-1 bg-background"
-      contentContainerClassName="flex-grow justify-center gap-10 px-6"
+      contentContainerClassName="flex-grow items-center justify-center px-6"
       contentContainerStyle={{
         paddingTop: insets.top + 24,
         paddingBottom: insets.bottom + 24,
       }}
     >
-      <View className="items-center gap-5">
-        <LaunchOrb size={96} />
-        <View className="items-center gap-1.5">
-          <LaunchReveal order={0}>
-            <Text variant="title">Welcome to OpenBot</Text>
-          </LaunchReveal>
-          <LaunchReveal order={1}>
-            <Text tone="muted" className="text-center">
-              {isPending
-                ? "Checking your session…"
-                : "Sign in with your OpenBot account to pick up where you left off."}
-            </Text>
-          </LaunchReveal>
+      {/* A phone's width at most, in the middle of a big screen (iPhone Duo open), as onboarding's steps are. */}
+      <View className="w-full max-w-[440px] gap-10">
+        <View className="items-center gap-5">
+          <LaunchOrb size={96} />
+          <View className="items-center gap-1.5">
+            <LaunchReveal order={0}>
+              <Text variant="title">Welcome to OpenBot</Text>
+            </LaunchReveal>
+            <LaunchReveal order={1}>
+              <Text tone="muted" className="text-center">
+                {isPending
+                  ? "Checking your session…"
+                  : "Sign in with your OpenBot account to pick up where you left off."}
+              </Text>
+            </LaunchReveal>
+          </View>
         </View>
+        <LaunchReveal order={2} className="gap-3">
+          <Notice message={error} />
+          <Button isDisabled={busy || isPending} onPress={() => void start()}>
+            Sign in
+          </Button>
+        </LaunchReveal>
+        <LaunchReveal order={3}>
+          <Text variant="caption" tone="muted" className="text-center">
+            {serverUrl}
+          </Text>
+        </LaunchReveal>
       </View>
-      <LaunchReveal order={2} className="gap-3">
-        <Notice message={error} />
-        <Button isDisabled={busy || isPending} onPress={() => void start()}>
-          Sign in
-        </Button>
-      </LaunchReveal>
-      <LaunchReveal order={3}>
-        <Text variant="caption" tone="muted" className="text-center">
-          {serverUrl}
-        </Text>
-      </LaunchReveal>
     </ScrollView>
   );
 }

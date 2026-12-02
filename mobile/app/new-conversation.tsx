@@ -1,6 +1,6 @@
 import { Button } from "heroui-native/button";
 import { useCallback, useState } from "react";
-import { FlatList, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { everyBot } from "../src/api";
 import { authClient } from "../src/auth";
@@ -10,6 +10,7 @@ import {
   Icon,
   Notice,
   Screen,
+  ScreenList,
   SheetTitle,
   Text,
 } from "../src/components";
@@ -56,7 +57,7 @@ export default function NewConversation() {
     );
   return (
     <Screen>
-      <FlatList
+      <ScreenList
         className="flex-1"
         data={listed}
         keyExtractor={(bot) => bot.id}

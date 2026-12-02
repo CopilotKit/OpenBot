@@ -26,6 +26,8 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { withUniwind } from "uniwind";
 import {
   ApiError,
   type ConversationMessage,
@@ -79,6 +81,11 @@ import {
   drawable,
 } from "../src/gallery";
 import {
+  HidingHeader,
+  useHeaderHeight,
+  useHidingHeader,
+} from "../src/hiding-header";
+import {
   IconAlertCircle,
   IconChevronRight,
   IconClock,
@@ -99,15 +106,18 @@ import {
 } from "../src/live-run";
 import { conversationOf, showConversation } from "../src/on-screen";
 import { measure, useOrbFlight, type ViewHandle } from "../src/orb-flight";
-import {
-  HidingHeader,
-  useHeaderHeight,
-  useHidingHeader,
-} from "../src/hiding-header";
 import { connectAiRouteFor } from "../src/setup";
 import { useLoad } from "../src/use-load";
 import { watchConversationLive } from "../src/watch-conversation";
 import { dayAndTime } from "../src/when";
+import { READING, sideRoom } from "../src/wide";
+
+/**
+ * The conversation clear of the bars at the display's sides (iPhone Duo: the tab bar's rail and the status bar).
+ * In a pane already clear of them, it takes nothing more. As a margin, so the header drawn over it (absolute)
+ * centers on what is left rather than on the whole display.
+ */
+const SideSafe = withUniwind(SafeAreaView);
 
 /** Messages this far apart get the day and time over the later one. */
 const PAUSE_MS = 30 * 60 * 1000;
@@ -154,15 +164,29 @@ const FOLLOW_MS = 1_500;
  * with several Bots names the one the next message goes to, and lets the person pick another.
  */
 export default function ConversationScreen() {
-  const {
-    channelId,
-    agentId: requestedAgentId,
-    draft,
-  } = useLocalSearchParams<{
+  const { channelId, agentId, draft } = useLocalSearchParams<{
     channelId: string;
     agentId?: string;
     draft?: string;
   }>();
+  return <Conversation channelId={channelId} agentId={agentId} draft={draft} />;
+}
+
+/**
+ * A conversation: its own screen on a phone, and on a big screen (iPhone Duo open) also the pane beside
+ * the Chats list (`inPane`), where there is no way back to draw and the route's own header is the list's.
+ */
+export function Conversation({
+  channelId,
+  agentId: requestedAgentId,
+  draft,
+  inPane = false,
+}: {
+  channelId: string;
+  agentId?: string;
+  draft?: string;
+  inPane?: boolean;
+}) {
   const { data: session, isPending } = authClient.useSession();
   const [agentId, setAgentId] = useState("");
   // A Bot page's "Add routine" arrives with its sentence started for the person to finish.
@@ -191,6 +215,9 @@ export default function ConversationScreen() {
     channelId ?? "",
     Boolean(session && channelId),
   );
+  // On a big screen, the messages and the message box keep a column to read down, in the middle.
+  const [width, setWidth] = useState(0);
+  const side = sideRoom(width);
   const keyboard = useReanimatedKeyboardAnimation();
   const aboveKeyboard = useAnimatedStyle(() => ({
     paddingBottom: Math.abs(keyboard.height.value),
@@ -656,222 +683,244 @@ export default function ConversationScreen() {
 
   return (
     <Screen>
-      {/* The app draws this screen's header, so it can step aside while the person reads (src/hiding-header.tsx). */}
-      <Stack.Screen
-        options={{
-          title: conversation?.name ?? current?.name ?? "",
-          headerShown: false,
-        }}
-      />
-      {/*
-       * The page makes room for the keyboard by its own height: the conversation reaches the bottom of the window
-       * on both platforms, so the message box rides exactly on the keyboard. (A KeyboardAvoidingView measured itself
-       * from under the header on Android and left the box behind the keyboard.)
-       */}
-      <Animated.View style={aboveKeyboard} className="flex-1">
-        <View className="flex-1">
-          <DrawnContext.Provider value={drawnSetting}>
-            <FlatList
-              ref={list}
-              className="flex-1"
-              inverted
-              data={items}
-              keyExtractor={(item) => item.key}
-              keyboardDismissMode="interactive"
-              keyboardShouldPersistTaps="handled"
-              {...header.scroll}
-              // Drawn at the top of an inverted list: room for the header over the oldest message.
-              ListFooterComponent={<View style={{ height: headerHeight }} />}
-              // Drawn bottom up, so a long conversation opens at its newest message; a short one is pushed to the top
-              // rather than hanging at the bottom over an empty page.
-              contentContainerClassName="grow justify-end gap-5 px-4 py-5"
-              ListHeaderComponent={
-                sending ? (
-                  // What was just sent, and the Bot at work on it, from the first moment: the page moves once for
-                  // the two, and not once for the message and again for the Bot.
-                  <View className="gap-5">
-                    <Message from="person" text={sending} pending />
-                    {/* Not over the Bot's introduction while its orb is still flying up from it. */}
-                    {current && !flying ? (
-                      <MessageWorking
-                        seed={current.seed}
-                        name={current.name}
-                        label="Thinking…"
-                      />
-                    ) : null}
-                  </View>
-                ) : (working || owed) && current && !replyUnderway ? (
-                  // The Bot is at work in this conversation with no reply of its own on screen yet: the server
-                  // says so, or the person has just sent it something.
-                  <MessageWorking
-                    seed={current.seed}
-                    name={current.name}
-                    label="Thinking…"
-                  />
-                ) : undefined
-              }
-              renderItem={({ item }) =>
-                item.kind === "day" ? (
-                  <MessageDay label={item.label} />
-                ) : item.kind === "steps" ? (
-                  // One row from a run's first step to its last, which only changes its words: what the Bot
-                  // is doing while a step is under way, and what it did once the steps are over.
-                  item.going ? (
+      <SideSafe
+        // The pane beside the Chats list is clear of them already.
+        edges={inPane ? [] : ["left", "right"]}
+        mode="margin"
+        className="flex-1"
+      >
+        {/* The app draws this screen's header, so it can step aside while the person reads (src/hiding-header.tsx). */}
+        {inPane ? null : (
+          <Stack.Screen
+            options={{
+              title: conversation?.name ?? current?.name ?? "",
+              headerShown: false,
+            }}
+          />
+        )}
+        {/*
+         * The page makes room for the keyboard by its own height: the conversation reaches the bottom of the window
+         * on both platforms, so the message box rides exactly on the keyboard. (A KeyboardAvoidingView measured itself
+         * from under the header on Android and left the box behind the keyboard.)
+         */}
+        <Animated.View
+          style={aboveKeyboard}
+          className="flex-1"
+          onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+        >
+          <View className="flex-1">
+            <DrawnContext.Provider value={drawnSetting}>
+              <FlatList
+                ref={list}
+                className="flex-1"
+                inverted
+                data={items}
+                keyExtractor={(item) => item.key}
+                keyboardDismissMode="interactive"
+                keyboardShouldPersistTaps="handled"
+                {...header.scroll}
+                // Drawn at the top of an inverted list: room for the header over the oldest message.
+                ListFooterComponent={<View style={{ height: headerHeight }} />}
+                // Drawn bottom up, so a long conversation opens at its newest message; a short one is pushed to the top
+                // rather than hanging at the bottom over an empty page.
+                // On the list itself, so the messages' own margins stay inside the column.
+                style={side ? { paddingHorizontal: side } : undefined}
+                contentContainerClassName="grow justify-end gap-5 px-4 py-5"
+                ListHeaderComponent={
+                  sending ? (
+                    // What was just sent, and the Bot at work on it, from the first moment: the page moves once for
+                    // the two, and not once for the message and again for the Bot.
+                    <View className="gap-5">
+                      <Message from="person" text={sending} pending />
+                      {/* Not over the Bot's introduction while its orb is still flying up from it. */}
+                      {current && !flying ? (
+                        <MessageWorking
+                          seed={current.seed}
+                          name={current.name}
+                          label="Thinking…"
+                        />
+                      ) : null}
+                    </View>
+                  ) : (working || owed) && current && !replyUnderway ? (
+                    // The Bot is at work in this conversation with no reply of its own on screen yet: the server
+                    // says so, or the person has just sent it something.
                     <MessageWorking
-                      seed={(current ?? botsHere[0])?.seed ?? ""}
-                      name={(current ?? botsHere[0])?.name ?? "Bot"}
-                      label={`${item.going}…`}
+                      seed={current.seed}
+                      name={current.name}
+                      label="Thinking…"
+                    />
+                  ) : undefined
+                }
+                renderItem={({ item }) =>
+                  item.kind === "day" ? (
+                    <MessageDay label={item.label} />
+                  ) : item.kind === "steps" ? (
+                    // One row from a run's first step to its last, which only changes its words: what the Bot
+                    // is doing while a step is under way, and what it did once the steps are over.
+                    item.going ? (
+                      <MessageWorking
+                        seed={(current ?? botsHere[0])?.seed ?? ""}
+                        name={(current ?? botsHere[0])?.name ?? "Bot"}
+                        label={`${item.going}…`}
+                      />
+                    ) : (
+                      <StepsLine steps={item.steps} />
+                    )
+                  ) : item.kind === "approval" ? (
+                    <ApprovalHere
+                      request={item.request}
+                      botName={
+                        botsHere.find(
+                          (bot) => bot.id === item.request.action.botId,
+                        )?.name
+                      }
+                      busy={deciding}
+                      onDecide={(decision) =>
+                        void decide(item.request.id, decision)
+                      }
                     />
                   ) : (
-                    <StepsLine steps={item.steps} />
+                    <MessageLine
+                      message={item.message}
+                      bot={speakerOf(item.message)}
+                      named={isGroup && !liveIds.has(item.message.id)}
+                      decidingHere={waitingHere.length > 0}
+                      onReview={() =>
+                        router.push({
+                          pathname: "/approvals",
+                          params: { channelId },
+                        })
+                      }
+                    />
                   )
-                ) : item.kind === "approval" ? (
-                  <ApprovalHere
-                    request={item.request}
-                    botName={
-                      botsHere.find(
-                        (bot) => bot.id === item.request.action.botId,
-                      )?.name
-                    }
-                    busy={deciding}
-                    onDecide={(decision) =>
-                      void decide(item.request.id, decision)
-                    }
-                  />
-                ) : (
-                  <MessageLine
-                    message={item.message}
-                    bot={speakerOf(item.message)}
-                    named={isGroup && !liveIds.has(item.message.id)}
-                    decidingHere={waitingHere.length > 0}
-                    onReview={() =>
-                      router.push({
-                        pathname: "/approvals",
-                        params: { channelId },
-                      })
-                    }
-                  />
-                )
-              }
-            />
-          </DrawnContext.Provider>
-          {/* An empty conversation opens on the Bot: its orb, its name and what it does, in the middle of the page. */}
-          {empty && current ? (
-            <Animated.View
-              pointerEvents="none"
-              exiting={FadeOut.duration(180)}
-              className="absolute inset-0 items-center justify-center gap-4 px-10"
-              style={{ paddingTop: headerHeight }}
-            >
-              <View className="flex-row">
-                <View
-                  ref={introOrb}
-                  collapsable={false}
-                  style={{ opacity: flying ? 0 : 1 }}
-                >
-                  <BotOrb seed={current.seed} name={current.name} size={88} />
-                </View>
-                {/* A group shows up to four of its Bots, the one the flight carries up first. */}
-                {isGroup
-                  ? botsHere
-                      .filter((bot) => bot.id !== current.id)
-                      .slice(0, 3)
-                      .map((bot) => (
-                        <View key={bot.id} className="-ml-6">
-                          <BotOrb seed={bot.seed} name={bot.name} size={88} />
-                        </View>
-                      ))
-                  : null}
-              </View>
-              <View className="items-center gap-1.5">
-                <Text variant="title" className="text-center">
-                  {isGroup
-                    ? botsHere.map((bot) => bot.name).join(", ")
-                    : current.name}
-                </Text>
-                {isGroup ? (
-                  <Text tone="muted" className="text-center">
-                    A group chat: every Bot here reads what you send, and each
-                    answers in turn.
-                  </Text>
-                ) : current.about ? (
-                  <Text tone="muted" className="text-center">
-                    {current.about}
-                  </Text>
-                ) : null}
-              </View>
-            </Animated.View>
-          ) : null}
-        </View>
-        <KeyboardBar className="px-3 pt-1">
-          <View className="gap-2">
-            <Notice
-              message={
-                error ||
-                chatFiles.error ||
-                channels.error ||
-                history.error ||
-                undefined
-              }
-            />
-            {conversation && !conversation.active ? (
-              <Notice
-                tone="info"
-                message="This chat has ended. Start a new one from the Bot's page."
+                }
               />
+            </DrawnContext.Provider>
+            {/* An empty conversation opens on the Bot: its orb, its name and what it does, in the middle of the page. */}
+            {empty && current ? (
+              <Animated.View
+                pointerEvents="none"
+                exiting={FadeOut.duration(180)}
+                className="absolute inset-0 items-center justify-center gap-4 px-10"
+                style={{ paddingTop: headerHeight }}
+              >
+                <View className="flex-row">
+                  <View
+                    ref={introOrb}
+                    collapsable={false}
+                    style={{ opacity: flying ? 0 : 1 }}
+                  >
+                    <BotOrb seed={current.seed} name={current.name} size={88} />
+                  </View>
+                  {/* A group shows up to four of its Bots, the one the flight carries up first. */}
+                  {isGroup
+                    ? botsHere
+                        .filter((bot) => bot.id !== current.id)
+                        .slice(0, 3)
+                        .map((bot) => (
+                          <View key={bot.id} className="-ml-6">
+                            <BotOrb seed={bot.seed} name={bot.name} size={88} />
+                          </View>
+                        ))
+                    : null}
+                </View>
+                <View className="items-center gap-1.5">
+                  <Text variant="title" className="text-center">
+                    {isGroup
+                      ? botsHere.map((bot) => bot.name).join(", ")
+                      : current.name}
+                  </Text>
+                  {isGroup ? (
+                    <Text tone="muted" className="text-center">
+                      A group chat: every Bot here reads what you send, and each
+                      answers in turn.
+                    </Text>
+                  ) : current.about ? (
+                    <Text tone="muted" className="text-center">
+                      {current.about}
+                    </Text>
+                  ) : null}
+                </View>
+              </Animated.View>
             ) : null}
-            <Composer
-              value={text}
-              onChangeText={setText}
-              onSend={() => void send()}
-              placeholder={
-                isGroup
-                  ? "Message the group"
-                  : `Message ${current?.name ?? "this Bot"}`
-              }
-              disabled={!conversation?.active || (!agentId && !isGroup)}
-              sending={Boolean(sending)}
-              autoFocus={Boolean(draft)}
-              onAttach={(from) => void chatFiles.attach(from)}
-              files={chatFiles.files}
-              onRemoveFile={chatFiles.remove}
-              models={chatModel}
-              stop={
-                offer
-                  ? {
-                      onStop: () => void stop(),
-                      stopping: offer.stopping,
-                      label: "Stop the Bot",
-                    }
+          </View>
+          <KeyboardBar className="px-3 pt-1">
+            <View
+              className="gap-2"
+              style={
+                side
+                  ? { width: "100%", maxWidth: READING, alignSelf: "center" }
                   : undefined
               }
+            >
+              <Notice
+                message={
+                  error ||
+                  chatFiles.error ||
+                  channels.error ||
+                  history.error ||
+                  undefined
+                }
+              />
+              {conversation && !conversation.active ? (
+                <Notice
+                  tone="info"
+                  message="This chat has ended. Start a new one from the Bot's page."
+                />
+              ) : null}
+              <Composer
+                value={text}
+                onChangeText={setText}
+                onSend={() => void send()}
+                placeholder={
+                  isGroup
+                    ? "Message the group"
+                    : `Message ${current?.name ?? "this Bot"}`
+                }
+                disabled={!conversation?.active || (!agentId && !isGroup)}
+                sending={Boolean(sending)}
+                autoFocus={Boolean(draft)}
+                onAttach={(from) => void chatFiles.attach(from)}
+                files={chatFiles.files}
+                onRemoveFile={chatFiles.remove}
+                models={chatModel}
+                stop={
+                  offer
+                    ? {
+                        onStop: () => void stop(),
+                        stopping: offer.stopping,
+                        label: "Stop the Bot",
+                      }
+                    : undefined
+                }
+              />
+            </View>
+          </KeyboardBar>
+        </Animated.View>
+        <HidingHeader shown={header.shown} back={!inPane}>
+          {botsHere.length ? (
+            <ConversationHeading
+              onPress={() =>
+                isGroup
+                  ? router.push({
+                      pathname: "/conversation-info",
+                      params: { channelId },
+                    })
+                  : router.push({
+                      pathname: "/bot",
+                      params: { botId: agentId },
+                    })
+              }
+              bots={botsHere}
+              current={agentId}
+              working={working}
+              conversationName={conversation?.name}
+              revealed={revealed}
+              orbRef={headerOrb}
             />
-          </View>
-        </KeyboardBar>
-      </Animated.View>
-      <HidingHeader shown={header.shown}>
-        {botsHere.length ? (
-          <ConversationHeading
-            onPress={() =>
-              isGroup
-                ? router.push({
-                    pathname: "/conversation-info",
-                    params: { channelId },
-                  })
-                : router.push({
-                    pathname: "/bot",
-                    params: { botId: agentId },
-                  })
-            }
-            bots={botsHere}
-            current={agentId}
-            working={working}
-            conversationName={conversation?.name}
-            revealed={revealed}
-            orbRef={headerOrb}
-          />
-        ) : null}
-      </HidingHeader>
+          ) : null}
+        </HidingHeader>
+      </SideSafe>
     </Screen>
   );
 }

@@ -53,7 +53,12 @@ const SHEET_FULL = Platform.OS === "android" ? 0.94 : 1;
 
 const SHEET =
   Platform.OS === "ios"
-    ? ({ presentation: "modal", ...NO_HEADER_LEFT } as const)
+    ? ({
+        presentation: "modal",
+        ...NO_HEADER_LEFT,
+        // iOS's own title, centered over the sheet, never a page's moved in for a big screen (useHeaderOptions).
+        headerTitle: undefined,
+      } as const)
     : ({
         presentation: "formSheet",
         ...NO_HEADER_LEFT,
