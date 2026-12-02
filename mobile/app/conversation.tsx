@@ -96,6 +96,7 @@ import {
   arriving,
   asMessages,
   caughtUp,
+  idle,
   type LiveRuns,
   liveAnswers,
   liveStep,
@@ -158,6 +159,8 @@ const AWAIT_MS = 120_000;
 const SETTLE_MS = 20_000;
 /** How often a conversation with a reply owed or under way is read again while no socket carries it. */
 const FOLLOW_MS = 1_500;
+/** A live run the socket has said nothing about for this long is followed by reading the messages again too. */
+const QUIET_MS = 8_000;
 
 /**
  * A conversation: the Bot at the top, what was said, and the message box. The person's messages
@@ -267,6 +270,8 @@ export function Conversation({
   const liveNow = useRef(live);
   liveNow.current = live;
   const watcher = useRef<{ reconnect(): void } | null>(null);
+  // Whether the socket has gone quiet on a live run: true until it carries an event, and QUIET_MS after its last.
+  const [quiet, setQuiet] = useState(true);
   // The runs Stop was pressed for: they are ending on the server, and the button waits for them.
   const [stopAsked, setStopAsked] = useState<ReadonlySet<string>>(new Set());
   // Read through a ref, so the socket isn't opened again each time the reloads change who they read for.
@@ -298,28 +303,42 @@ export function Conversation({
       }, SETTLE_MS);
       settling.add(timer);
     };
+    let quietTimer: ReturnType<typeof setTimeout> | undefined;
+    const heard = () => {
+      setQuiet(false);
+      if (quietTimer) clearTimeout(quietTimer);
+      quietTimer = setTimeout(() => setQuiet(true), QUIET_MS);
+    };
     const watch = watchConversationLive(channelId, {
       onEvent(event, replayed) {
         if (replayed) {
           replay = reduce(replay ?? liveNow.current, event);
           return;
         }
+        heard();
         setLive((runs) => reduce(runs, event));
         if (event.type === "RUN_STARTED") void refreshConversation();
         if (event.type === "RUN_FINISHED" || event.type === "RUN_ERROR")
           ended();
       },
-      onCaughtUp() {
-        setLive(caughtUp(replay ?? liveNow.current));
+      onCaughtUp(runId) {
+        setLive(caughtUp(replay ?? liveNow.current, runId));
         replay = null;
         // Whatever ended while the socket was away is in the messages now.
         void refreshHistory();
+      },
+      onIdle() {
+        // Nothing is running here: a run still drawn as live ended without its end reaching the phone.
+        if (!liveNow.current.some((run) => !run.ended)) return;
+        setLive(idle);
+        ended();
       },
     });
     watcher.current = watch;
     return () => {
       watcher.current = null;
       watch.stop();
+      if (quietTimer) clearTimeout(quietTimer);
       for (const timer of settling) clearTimeout(timer);
     };
   }, [channelId, person]);
@@ -433,15 +452,28 @@ export function Conversation({
   // A run that ended and isn't in the messages in full yet is still being waited for.
   const unsettled = live.some((run) => run.ended && !run.error);
   const expecting = owed || working || replyUnderway || unsettled;
+  // A live run the socket went quiet on is followed this way too, so a reply never sits half written.
+  const carried = streaming && !quiet;
+  // A run still drawn as live after the socket went quiet, while the messages say nothing is under way, is over:
+  // its end never reached the phone.
+  const readBusy = (history.data?.messages ?? []).some(
+    (message) => message.status === "queued" || message.status === "running",
+  );
+  const haveRead = Boolean(history.data);
   useEffect(() => {
-    if (!expecting || streaming) return;
+    if (!quiet || !streaming || readBusy || !haveRead) return;
+    const timer = setTimeout(() => setLive(idle), QUIET_MS);
+    return () => clearTimeout(timer);
+  }, [quiet, streaming, readBusy, haveRead]);
+  useEffect(() => {
+    if (!expecting || carried) return;
     const timer = setInterval(() => {
       if (AppState.currentState !== "active") return;
       void reload.current.history();
       void reload.current.conversation();
     }, FOLLOW_MS);
     return () => clearInterval(timer);
-  }, [expecting, streaming]);
+  }, [expecting, carried]);
   // What a Bot asked the person to approve in this chat, decided right here as on the web app.
   const loadInbox = useCallback(() => loadApprovalInbox(), []);
   const inbox = useLoad(loadInbox, Boolean(session));

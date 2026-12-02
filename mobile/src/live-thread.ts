@@ -28,6 +28,8 @@ export type LiveHandlers = {
   onEvent(event: LiveEvent, replayed: boolean): void;
   /** The replay is over: what follows is live. `runId` is the run in progress when the token was made, if any. */
   onCaughtUp(runId: string | null): void;
+  /** The gateway says no run is in progress in the thread (`stream_idle`), as after a run ends. */
+  onIdle?(): void;
 };
 
 /** The socket answered nothing for this long: it is dead, and opened again. The gateway's own timeout. */
@@ -232,6 +234,10 @@ export function watchConversation(
       if (event === "replay_complete") {
         replaying = false;
         handlers.onCaughtUp(token.runId);
+        return;
+      }
+      if (event === "stream_idle") {
+        handlers.onIdle?.();
         return;
       }
       // Its time is up, its replay failed, or its topic failed or closed: open it again with a new token.
