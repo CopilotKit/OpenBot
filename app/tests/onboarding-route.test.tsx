@@ -901,6 +901,237 @@ test("Book a demo on onboarding's step sends one opened from onboarding; the ste
   expect(businessEvents).toHaveLength(1);
 });
 
+/** Every count sent, each held to the spec's schema with nothing else in it. */
+const counts = () =>
+  businessEvents.map((body) => RecordBusinessEventBody.strict().parse(body));
+const OPENED = {
+  action: "opened",
+  place: "onboarding",
+  surface: "web",
+} as const;
+const BOOKED = {
+  action: "booked",
+  place: "onboarding",
+  surface: "web",
+} as const;
+
+/** Calendly's message, from its origin and the calendar's own frame, saying a call was booked. */
+const scheduled = (view: ReturnType<typeof render>, payload: object = {}) =>
+  act(() => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { event: "calendly.event_scheduled", payload },
+        origin: "https://calendly.com",
+        source: calendar(view).contentWindow,
+      }),
+    );
+  });
+
+/*
+ * ARRIVING AT THE STEP IS NOT AN OPENING. However somebody comes to onboarding's OpenBot for
+ * Business step, nothing is sent until they press Book a demo: from Welcome's Continue, at the step
+ * the server saved, or on a reload of the step. An organization's person with the step in the
+ * address is sent on to the name step, and nothing is sent for them either.
+ */
+test.each([
+  ["from Welcome's Continue", "/onboarding?step=welcome", true, 0],
+  ["at the step the server saved", "/onboarding", true, 2],
+  ["on a reload of the step", "/onboarding?step=selfhost", true, 0],
+  [
+    "for an organization's person, sent on to the name step",
+    "/onboarding?step=selfhost",
+    false,
+    0,
+  ],
+] as const)(
+  "arriving at onboarding's OpenBot for Business step sends nothing: %s",
+  async (_label, path, local, stored) => {
+    localEvaluation = local;
+    saved = stored;
+    const view = open(path);
+    if (path.endsWith("=welcome")) {
+      await heading(view, "Welcome to OpenBot");
+      fireEvent.click(await continueButton(view));
+    }
+    expect(
+      await heading(
+        view,
+        local ? "OpenBot for Business" : "What should we call you?",
+      ),
+    ).toBeTruthy();
+    await countsSent();
+    expect(businessEvents).toEqual([]);
+  },
+);
+
+/*
+ * NOR IS COMING BACK TO IT, and each press of Book a demo is one opening. Back from the next step,
+ * the list of steps, and the browser's Forward and Back bring the step back and send nothing. Book a
+ * demo sends one opened; coming back to the step after it, its calendar still there, sends nothing
+ * more. A reload starts the step again, and Book a demo pressed there is a second opening, under
+ * the same event id on the server (the person, the action and the place).
+ */
+test("coming back to onboarding's step without pressing Book a demo sends nothing, and each press of Book a demo is one opened", async () => {
+  localEvaluation = true;
+  const view = open("/onboarding?step=welcome");
+  await heading(view, "Welcome to OpenBot");
+  fireEvent.click(await continueButton(view));
+  await heading(view, "OpenBot for Business");
+
+  // Not now, then Back.
+  fireEvent.click(view.getByRole("button", { name: "Not now" }));
+  await heading(view, "What should we call you?");
+  fireEvent.click(back(view));
+  await heading(view, "OpenBot for Business");
+  // Not now, then the list of steps.
+  fireEvent.click(view.getByRole("button", { name: "Not now" }));
+  await heading(view, "What should we call you?");
+  fireEvent.click(
+    within(await openSteps(view)).getByRole("button", {
+      name: /OpenBot for Business/,
+    }),
+  );
+  await heading(view, "OpenBot for Business");
+  // The browser's Forward, then Back.
+  await act(async () => view.history.forward());
+  await heading(view, "What should we call you?");
+  await act(async () => view.history.back());
+  await heading(view, "OpenBot for Business");
+  await countsSent();
+  expect(businessEvents).toEqual([]);
+
+  await bookDemo(view);
+  await waitFor(() => expect(counts()).toEqual([OPENED]));
+  fireEvent.click(view.getByRole("button", { name: "Not now" }));
+  await heading(view, "What should we call you?");
+  fireEvent.click(back(view));
+  await heading(view, "OpenBot for Business");
+  expect(calendar(view)).toBeTruthy();
+  await countsSent();
+  expect(counts()).toEqual([OPENED]);
+
+  // The same history, a new page: what a reload keeps.
+  const history = view.history;
+  view.unmount();
+  queryClient.clear();
+  const reloaded = open("/onboarding?step=selfhost", history);
+  await heading(reloaded, "OpenBot for Business");
+  await countsSent();
+  expect(counts()).toEqual([OPENED]);
+  await bookDemo(reloaded);
+  await waitFor(() => expect(counts()).toEqual([OPENED, OPENED]));
+  await countsSent();
+  expect(counts()).toEqual([OPENED, OPENED]);
+});
+
+/*
+ * A calendar that can't load (its frame fails, or the browser is offline) gives Book a demo's place
+ * to Book a call, which opens the OpenBot for Business page in a new tab and moves on. The press of
+ * Book a demo was the opening; Book a call and the move on send nothing more, since a booking then
+ * happens on the website.
+ */
+test.each([
+  ["its frame fails", false],
+  ["offline", true],
+] as const)(
+  "when the calendar can't load (%s), Book a call opens the website and moves on; the opening is counted, and nothing more",
+  async (_label, offline) => {
+    localEvaluation = true;
+    // Shadows the prototype's getter for this test only.
+    if (offline)
+      Object.defineProperty(navigator, "onLine", {
+        configurable: true,
+        get: () => false,
+      });
+    try {
+      await withOpen(async (opened) => {
+        const view = open("/onboarding?step=selfhost");
+        await heading(view, "OpenBot for Business");
+        fireEvent.click(
+          await view.findByRole("button", { name: "Book a demo" }),
+        );
+        if (!offline) fireEvent.error(await waitFor(() => calendar(view)));
+
+        fireEvent.click(await ready(view, "Book a call"));
+
+        expect(opened).toEqual([
+          [OPENBOT_FOR_BUSINESS, "_blank", "noopener,noreferrer"],
+        ]);
+        expect(await heading(view, "What should we call you?")).toBeTruthy();
+        await countsSent();
+        expect(counts()).toEqual([OPENED]);
+      });
+    } finally {
+      if (offline) Reflect.deleteProperty(navigator, "onLine");
+    }
+  },
+);
+
+/*
+ * With the name known, OpenBot for Business is the last step, and its buttons finish onboarding.
+ * Not now opens the app and sends nothing. Book a demo is one opened, a booking in its calendar one
+ * booked, and the button that then takes Not now's place opens the app with nothing more.
+ */
+test("on the last step, Not now opens the app and sends nothing", async () => {
+  named = "Maya";
+  localEvaluation = true;
+  const view = open("/onboarding?step=selfhost");
+  await heading(view, "OpenBot for Business");
+
+  fireEvent.click(await ready(view, "Not now"));
+
+  await waitFor(() => expect(view.getByText("Home")).toBeTruthy(), {
+    timeout: 3000,
+  });
+  await countsSent();
+  expect(businessEvents).toEqual([]);
+});
+
+test("on the last step, Book a demo is one opened and a booking one booked, and going on opens the app with nothing more", async () => {
+  named = "Maya";
+  localEvaluation = true;
+  const view = open("/onboarding?step=selfhost");
+  await heading(view, "OpenBot for Business");
+  await bookDemo(view);
+  scheduled(view);
+  await waitFor(() =>
+    expect(footerButtons(view)).toEqual(["Back", "Get started"]),
+  );
+
+  fireEvent.click(view.getByRole("button", { name: "Get started" }));
+
+  await waitFor(() => expect(view.getByText("Home")).toBeTruthy(), {
+    timeout: 3000,
+  });
+  await countsSent();
+  expect(counts()).toEqual([OPENED, BOOKED]);
+});
+
+/*
+ * Calendly's message about a booking carries the event and the invitee, by their addresses in
+ * Calendly's API (synthetic here). The app reads only which message it is: the count's body is
+ * exactly action, place and surface.
+ */
+test("a booking whose message carries Calendly's whole payload sends action, place and surface, and nothing of the payload", async () => {
+  localEvaluation = true;
+  const view = open("/onboarding?step=selfhost");
+  await heading(view, "OpenBot for Business");
+  await bookDemo(view);
+
+  scheduled(view, {
+    event: {
+      uri: "https://api.calendly.test/scheduled_events/SYNTHETIC-EVENT",
+    },
+    invitee: {
+      uri: "https://api.calendly.test/scheduled_events/SYNTHETIC-EVENT/invitees/SYNTHETIC-INVITEE",
+    },
+  });
+
+  await waitFor(() => expect(businessEvents).toHaveLength(2));
+  await countsSent();
+  expect(businessEvents).toStrictEqual([OPENED, BOOKED]);
+});
+
 test("a booking whose count the server can't take still turns Not now into Continue", async () => {
   localEvaluation = true;
   businessEventsFail = true;
