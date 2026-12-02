@@ -13,6 +13,11 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import {
+  BotRows,
+  switchedOn,
+  useBotCalled,
+} from "@/components/manage/bot-switch-rows";
 import { SkillAgents } from "@/components/skills/skill-agents";
 import { SkillFields } from "@/components/skills/skill-fields";
 import { SkillOverview, skillByline } from "@/components/skills/skill-overview";
@@ -33,7 +38,6 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
-import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { grantRoster } from "@/lib/agents/grant-roster";
@@ -91,6 +95,7 @@ export function SkillPage({
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
   const [error, setError] = useState<Failure | null>(null);
   const [removing, setRemoving] = useState(false);
+  const called = useBotCalled();
 
   const setGrant = useMutation({
     ...setPluginGrantMutationOptions(queryClient),
@@ -265,51 +270,49 @@ export function SkillPage({
                 </PageEmpty>
               )
             ) : (
-              <PageRows>
-                {bots.map((bot, index) => {
+              /*
+               * A row per Bot saying whose it is, each person's copy of one Bot gathered under one
+               * row (`BotRows`): under Admin this is every Bot in the organization, and a list of
+               * names alone drew "General Assistant" once per person.
+               */
+              <BotRows
+                bots={bots}
+                copies={(group) =>
+                  switchedOn(group, (bot) => skill.grantedTo.includes(bot.id))
+                }
+                row={(bot) => {
                   const held = skill.grantedTo.includes(bot.id);
-                  return (
-                    <div key={bot.id}>
-                      <Item size="sm">
-                        <ItemContent>
-                          <ItemTitle>{bot.name}</ItemTitle>
-                          <ItemDescription>
-                            {bot.hidden ? "Hidden from your roster. " : ""}
-                            {held
-                              ? "Offers this skill."
-                              : "Doesn't offer this skill."}
-                          </ItemDescription>
-                        </ItemContent>
-                        <ItemActions>
-                          {/*
-                           * Binary and immediate: it takes effect when switched and there is no save.
-                           * Disabled only while its own write is in flight, so switching one Bot does
-                           * not freeze the rest of the list.
-                           */}
-                          <Switch
-                            aria-label={`${bot.name} offers ${skill.title}`}
-                            checked={held}
-                            disabled={
-                              setGrant.isPending &&
-                              setGrant.variables?.agentId === bot.id
-                            }
-                            onCheckedChange={(next) => {
-                              setError(null);
-                              setGrant.mutate({
-                                agentId: bot.id,
-                                granted: next,
-                                kind: "skill",
-                                ref: skill.slug,
-                              });
-                            }}
-                          />
-                        </ItemActions>
-                      </Item>
-                      {index !== bots.length - 1 && <Separator />}
-                    </div>
-                  );
-                })}
-              </PageRows>
+                  return {
+                    note: `${bot.hidden ? "Hidden from your roster. " : ""}${
+                      held ? "Offers this skill." : "Doesn't offer this skill."
+                    }`,
+                    /*
+                     * Binary and immediate: it takes effect when switched and there is no save.
+                     * Disabled only while its own write is in flight, so switching one Bot does not
+                     * freeze the rest of the list.
+                     */
+                    action: (
+                      <Switch
+                        aria-label={`${called(bot)} offers ${skill.title}`}
+                        checked={held}
+                        disabled={
+                          setGrant.isPending &&
+                          setGrant.variables?.agentId === bot.id
+                        }
+                        onCheckedChange={(next) => {
+                          setError(null);
+                          setGrant.mutate({
+                            agentId: bot.id,
+                            granted: next,
+                            kind: "skill",
+                            ref: skill.slug,
+                          });
+                        }}
+                      />
+                    ),
+                  };
+                }}
+              />
             )}
           </PageSection>
 
