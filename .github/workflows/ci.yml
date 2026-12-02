@@ -586,6 +586,9 @@ jobs:
   # anything", wide and on a phone, light and dark.
   # And Audit's "Try a change" handing its action to What would happen by an all-digit handle: the
   # link, the page, a reload, and the bare address an older tab kept.
+  # And Admin's page of an app added by its address and reached as the person asking: its "How this
+  # is reached" row, through the app OpenBot is part of (named by its token endpoint's host) and
+  # through Microsoft Entra, with no token to paste.
   # And Report a bug, Your bug reports and Admin's Bug reports, wide and on a phone, light and dark,
   # held against Add credential and the Vault: a file taken, one refused, the report saved. In the image, as above:
   # WebKit's system packages are about 94 MB, which took nine minutes from the mirror on a slow day.
@@ -716,6 +719,7 @@ jobs:
             app/tests/plan-notices-layout.test.tsx
             app/tests/question-answer-prompt-browser.test.tsx
             app/tests/queue-send-now-layout.test.tsx
+            app/tests/reached-as-the-person-browser.test.tsx
             app/tests/rejoin-fresh-token-browser.test.tsx
             app/tests/renderer-crash.test.ts
             app/tests/renewal-keeps-typing-browser.test.tsx

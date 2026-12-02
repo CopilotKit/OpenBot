@@ -219,6 +219,20 @@ function listedTools<T extends { name: string }>(
 }
 
 /**
+ * The host a token endpoint is on (`auth.example.com`), which names the app OpenBot is part of on
+ * the row that says a server is reached through it. The server keeps the endpoint in the URL
+ * parser's own spelling, so it parses; anything that doesn't is shown as it is.
+ */
+function endpointHost(endpoint: string | null | undefined): string {
+  if (!endpoint) return "";
+  try {
+    return new URL(endpoint).host;
+  } catch {
+    return endpoint;
+  }
+}
+
+/**
  * How this vendor is reached, from whichever record we have.
  *
  * Where the app came from (its `source`) is asked first because it is a fact this deployment
@@ -239,9 +253,11 @@ function listedTools<T extends { name: string }>(
 export function connectionKindFor(
   server: PluginServer | undefined,
   auth: CatalogueItem["auth"] | undefined,
-): CatalogueItem["auth"] | "brokered" | "person-entra" {
+): CatalogueItem["auth"] | "brokered" | "person-entra" | "person-host" {
   if (server && fromDirectory(server)) return "brokered";
   if (server?.entraScope) return "person-entra";
+  // Reached as the person asking, on a token the app OpenBot is part of issues for them.
+  if (server?.hostTokenEndpoint) return "person-host";
   // Added by its address, and it signs each person in: the same shape as a catalogue OAuth vendor.
   if (server?.signIn) return "user-oauth";
   return auth ?? "deployment-bearer";
@@ -517,6 +533,7 @@ export function PluginPage({
     server?.source === "address" &&
     !server.signIn &&
     !server.entraScope &&
+    !server.hostTokenEndpoint &&
     !server.hasCredential;
   const title = entry?.title ?? server?.title ?? key;
 
@@ -1032,11 +1049,13 @@ export function PluginPage({
                     brokeredConnectionDescription(provider, brokeredApp)
                   : auth === "person-entra"
                     ? "This server answers as whoever is asking. Each call carries a token Microsoft Entra issues for that person, so a Bot only sees what they can see."
-                    : openByUrl
-                      ? `${title} answers without an account, so ${personal ? "your Bots use" : "Bots use"} it as it is. Add a key only if ${title} gives you one.`
-                      : personal
-                        ? `What OpenBot sends to ${title}. Your Bots all use it.`
-                        : "What OpenBot sends to the vendor. One credential for everybody in this organization."
+                    : auth === "person-host"
+                      ? "This server answers as whoever is asking. Each call carries that person's token from the app OpenBot is part of. A Bot only sees what they can see."
+                      : openByUrl
+                        ? `${title} answers without an account, so ${personal ? "your Bots use" : "Bots use"} it as it is. Add a key only if ${title} gives you one.`
+                        : personal
+                          ? `What OpenBot sends to ${title}. Your Bots all use it.`
+                          : "What OpenBot sends to the vendor. One credential for everybody in this organization."
           }
           title="Connection"
         >
@@ -1134,6 +1153,31 @@ export function PluginPage({
                 <ItemActions>
                   <span className="text-muted-foreground text-xs">
                     Microsoft Entra
+                  </span>
+                </ItemActions>
+              </Item>
+            ) : null}
+
+            {auth === "person-host" ? (
+              /*
+               * Nothing to click, as with Entra above. The token endpoint is set when the server is
+               * added by URL, and each call swaps a signed statement about the asking person for a
+               * token there.
+               */
+              <Item size="sm">
+                <ItemContent>
+                  <ItemTitle>How this is reached</ItemTitle>
+                  <ItemDescription>
+                    As the person asking, through the app OpenBot is part of.
+                    There is no token to paste.
+                  </ItemDescription>
+                  <code className="mt-1 block break-all font-mono text-muted-foreground text-xs">
+                    {server?.hostTokenEndpoint}
+                  </code>
+                </ItemContent>
+                <ItemActions>
+                  <span className="text-muted-foreground text-xs">
+                    {endpointHost(server?.hostTokenEndpoint)}
                   </span>
                 </ItemActions>
               </Item>
