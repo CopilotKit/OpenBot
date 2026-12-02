@@ -31940,6 +31940,9 @@ components:
         computerStepsByReference:
           type: boolean
           description: 'Whether a computer step (runComputerStep) may be sent by reference: its run, its call and the call''s arguments, without the conversation, which the server reads from what it kept of the run. Absent or false, send the whole conversation, as an OpenBot from before this answers any other body with VALIDATION_ERROR.'
+        runPartsByReference:
+          type: boolean
+          description: 'Whether a run sent to the chat runtime (`/api/copilotkit/agent/{botId}/run`) may carry its large parts by reference: its tools, its context and its generative UI catalog (`forwardedProps.copilotkit.ui["1.0"].inlineCatalogs`), each named by the SHA-256, in hex, of its JSON. In that form `tools` is empty, the catalog is left out, and `context` is an object, not a list: `{ "openbotRunParts": { "tools": { "hash", "value"? }, "context": {...}, "catalog": {...} } }`, with each part''s `value` while the server may not hold it yet. The server puts every part back before the run goes anywhere, so the run, and what each Bot is sent, is the run as it would have been sent whole. A run naming a part the server doesn''t hold is answered 409 with the problem code RUN_PARTS_NEEDED (type https://open.bot/errors/run-parts-needed) and nothing runs: send it again with every part''s value. Absent or false, send every run whole, as an OpenBot from before this refuses a run whose context is not a list (400).'
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
         api:
@@ -59610,6 +59613,7 @@ components:
         isolatedBots: false
         botComputers: true
         computerStepsByReference: true
+        runPartsByReference: true
         attachmentLimits:
           imageBytes: 104857600
           documentBytes: 104857600
