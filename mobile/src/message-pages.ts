@@ -1,6 +1,7 @@
 /**
- * A conversation's messages as the conversation screen reads them, newest first: the newest page, read again whenever
- * the conversation moves, and the older pages the person scrolls up to, each read once.
+ * A conversation's messages as the conversation screen reads them, newest first: the newest page, brought up to date
+ * whenever the conversation moves (only what was said since is asked for: {@link newestSettled}, {@link withNewer}),
+ * and the older pages the person scrolls up to, each read once.
  *
  * The older pages carry on from where the newest page ended when the first of them was read. New messages push the
  * oldest ones out of the newest page after that, so those are kept where the two pages meet (the seam), and nothing
@@ -67,4 +68,57 @@ export function joined(
   add(carried);
   for (const page of older) add(page.messages);
   return out;
+}
+
+/** A reply in one of these stands as it will stay; any other is still being written, and changes. */
+const SETTLED = new Set(["completed", "failed"]);
+
+/**
+ * What to ask for what is new after (`after`): the newest message held that stands as it will stay. A reply still being
+ * written above it is asked for again, with everything after it. None held, the newest page is read whole.
+ */
+export function newestSettled(
+  held: readonly ConversationMessage[],
+): string | undefined {
+  return held.find((message) => SETTLED.has(message.status))?.id;
+}
+
+/**
+ * What a read with `after` answered, put together with what was held:
+ *
+ * - `newer`: only what was said after `after`, all of it: in front of what was held from `after` on. An answer's copy
+ *   of a message held already replaces it, and each message is kept once.
+ * - `page`: the answer holds `after` itself, so the server doesn't know `after` and answered the newest page as if it
+ *   were absent. That page is the newest page, as before.
+ * - `gap`: more was said than one answer holds (it has a next page), or `after` isn't held. Read the newest page whole.
+ *
+ * A message older than `after` that changed or went is not in any answer: it is seen once the phone has let the
+ * conversation go (./query-client.ts keeps it half an hour after it was last shown) and reads its newest page whole.
+ */
+export function withNewer(
+  held: readonly ConversationMessage[],
+  after: string,
+  answer: {
+    messages: readonly ConversationMessage[];
+    nextCursor?: string | null;
+  },
+):
+  | { kind: "newer"; messages: readonly ConversationMessage[] }
+  | { kind: "page" }
+  | { kind: "gap" } {
+  if (answer.messages.some((message) => message.id === after))
+    return { kind: "page" };
+  const from = held.findIndex((message) => message.id === after);
+  if (answer.nextCursor || from < 0) return { kind: "gap" };
+  // Nothing new, and nothing written above `after`: what was held, as it was.
+  if (answer.messages.length === 0 && from === 0)
+    return { kind: "newer", messages: held };
+  const seen = new Set<string>();
+  const out: ConversationMessage[] = [];
+  for (const message of [...answer.messages, ...held.slice(from)]) {
+    if (seen.has(message.id)) continue;
+    seen.add(message.id);
+    out.push(message);
+  }
+  return { kind: "newer", messages: out };
 }

@@ -25,7 +25,7 @@ import {
 } from "../src/launch";
 import { notificationDestination } from "../src/links";
 import { startLiveUpdates } from "../src/live-updates";
-import { renewPush } from "../src/notifications";
+import { keepPushRegistered } from "../src/notifications";
 import { aboutShownConversation } from "../src/on-screen";
 import { OrbFlightProvider } from "../src/orb-flight";
 import { forgetEverything, queryClient } from "../src/query-client";
@@ -90,10 +90,9 @@ function Layout() {
   // Asked before sign-in: whether this app and its OpenBot can work together. When they can't, one sentence covers
   // the app, so no screen behind it is seen failing.
   const { verdict, check } = useVersionVerdict(Boolean(session), isPending);
-  // A phone that gets notifications sends its current push token each time the app starts signed in.
-  useEffect(() => {
-    if (person) void renewPush().catch(() => {});
-  }, [person]);
+  // A phone that gets notifications stays registered: at sign-in and each start, in each organization the person moves
+  // to, and with each new push token.
+  useEffect(() => (person ? keepPushRegistered() : undefined), [person]);
   const pending = useRef<unknown>(null);
   const handled = useRef<string | null>(null);
   useEffect(() => {

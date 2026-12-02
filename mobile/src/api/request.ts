@@ -26,7 +26,7 @@ import {
 import { reportOrganizationChosen } from "../organization-chosen";
 import { reportOrganizationGone } from "../organization-gone";
 import { clientHeaders } from "../release";
-import { reportRenewalNeedsClick } from "../renewal";
+import { renewOnce, reportRenewalNeedsClick, reportRenewed } from "../renewal";
 import { reportSessionRefused } from "../session-refused";
 import type { Deployment } from "./generated/model";
 import { getDeployment } from "./generated/organization-settings/organization-settings";
@@ -365,21 +365,26 @@ export async function apiRequest<T>(
       reportSessionRefused();
     }
     /*
-     * A hosted OpenBot's proof ran out: renewed through the hosted sign-in in the in-app browser, then the request is
-     * sent again, once, exactly as it was, its Idempotency-Key and all, so a write that did land is answered as a
-     * repeat and never done twice. Refused for renewal again, the person is offered "Sign in again".
+     * A hosted OpenBot's proof ran out. Under something the person did (a write), it is renewed through the hosted
+     * sign-in in the in-app browser, one renewal for every request refused together, then the request is sent again,
+     * once, exactly as it was, its Idempotency-Key and all, so a write that did land is answered as a repeat and never
+     * done twice. A read never opens the browser by itself, and neither does a write refused again: the person is
+     * offered "Sign in again".
      */
     if (code === RENEWAL_REQUIRED && token) {
       const signIn = signInAddress(response.headers.get(SIGN_IN_HEADER));
-      if (!renewed && auth.renewHostedSignIn) {
+      const renewHostedSignIn = auth.renewHostedSignIn;
+      if (!renewed && apiWrite(url, method) && renewHostedSignIn) {
         const { authorization: _sent, ...again } = headers;
-        await auth.renewHostedSignIn(signIn);
-        return apiRequest<T>(url, {
+        await renewOnce(() => renewHostedSignIn(signIn));
+        const answer = await apiRequest<T>(url, {
           ...init,
           headers: again,
           renewed: true,
           refreshed,
         });
+        reportRenewed();
+        return answer;
       }
       reportRenewalNeedsClick(signIn);
     }

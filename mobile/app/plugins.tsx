@@ -16,9 +16,11 @@ import {
   Section,
   Text,
   Toggle,
+  LoadMore,
 } from "../src/components";
 import { useAction } from "../src/use-action";
 import { useLoad } from "../src/use-load";
+import { useLoadPages } from "../src/use-load-pages";
 import { usePull } from "../src/use-pull";
 
 /** Apps: what a Bot can use. Its skills are switched on and off here; its connected tools are listed. */
@@ -47,18 +49,15 @@ export default function PluginsScreen() {
     { queryKey: ["bots", botId, "grants"], queryFn: loadGranted },
     Boolean(session && botId),
   );
-  // Every skill this person can see, page after page.
-  const loadCatalogue = useCallback(
-    async () => ({
-      skills: await everyPage(
-        (page) => listSkills(ORGANIZATION_ID, page),
-        (page) => page.skills,
-      ),
-    }),
-    [],
-  );
-  const catalogue = useLoad(
-    { queryKey: ["skills", "catalogue"], queryFn: loadCatalogue },
+  // The skills this person can see, a page at a time: the catalogue can run long.
+  const catalogue = useLoadPages(
+    {
+      queryKey: ["skills", "catalogue"],
+      readPage: async (page) => {
+        const answer = await listSkills(ORGANIZATION_ID, page);
+        return { items: answer.skills, nextCursor: answer.nextCursor };
+      },
+    },
     Boolean(session),
   );
   const pull = usePull(granted.refresh, catalogue.refresh);
@@ -82,7 +81,7 @@ export default function PluginsScreen() {
       await granted.refresh();
     });
 
-  const skills = catalogue.data?.skills;
+  const skills = catalogue.data;
   const tools = granted.data?.tools;
   return (
     <ScrollScreen refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
@@ -116,6 +115,11 @@ export default function PluginsScreen() {
             ))}
           </Rows>
         ) : null}
+        <LoadMore
+          more={catalogue.more}
+          loading={catalogue.loadingMore}
+          onPress={() => void catalogue.loadMore()}
+        />
       </Section>
       <Section title="Connected tools">
         {tools?.length === 0 ? (

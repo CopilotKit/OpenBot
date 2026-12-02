@@ -1,6 +1,6 @@
 import { Redirect, router, Stack, useLocalSearchParams } from "expo-router";
 import { Alert, View } from "react-native";
-import { everyPage, ORGANIZATION_ID } from "../src/api";
+import { ORGANIZATION_ID } from "../src/api";
 import {
   deleteRoutine,
   listRoutineRuns,
@@ -11,6 +11,7 @@ import {
 import { authClient } from "../src/auth";
 import {
   BotOrb,
+  LoadMore,
   Notice,
   Row,
   Rows,
@@ -26,6 +27,7 @@ import { runLabel, runTone, when } from "../src/routines";
 import { useAction } from "../src/use-action";
 import { useFocusRefresh } from "../src/use-focus-refresh";
 import { useLoad } from "../src/use-load";
+import { useLoadPages } from "../src/use-load-pages";
 import { took } from "../src/when";
 
 /** A time zone as a person says it: "America/Los_Angeles" as "Los Angeles". */
@@ -41,16 +43,18 @@ export default function RoutineScreen() {
   const { routineId = "" } = useLocalSearchParams<{ routineId: string }>();
   const { data: session, isPending } = authClient.useSession();
   const action = useAction();
-  const routines = useLoad(queries.routines(), Boolean(session));
-  // Its runs, read again as the socket says one started or ended.
-  const runs = useLoad(
+  const routines = useLoad(
+    queries.routine(routineId),
+    Boolean(session && routineId),
+  );
+  // Its runs, newest first, a page at a time: read again as the socket says one started or ended.
+  const runs = useLoadPages(
     {
       queryKey: ["routines", routineId, "runs"],
-      queryFn: () =>
-        everyPage(
-          (page) => listRoutineRuns(ORGANIZATION_ID, routineId, page),
-          (page) => page.runs,
-        ),
+      readPage: async (page) => {
+        const answer = await listRoutineRuns(ORGANIZATION_ID, routineId, page);
+        return { items: answer.runs, nextCursor: answer.nextCursor };
+      },
     },
     Boolean(session && routineId),
   );
@@ -59,7 +63,7 @@ export default function RoutineScreen() {
   // The Bot that runs it, for its orb and name at the top.
   const bots = useLoad(queries.bots(), Boolean(session));
   if (!session && !isPending) return <Redirect href="/" />;
-  const routine = routines.data?.find((item) => item.id === routineId);
+  const routine = routines.data ?? undefined;
   const running = runs.data?.some((run) => run.status === "running");
   const bot = bots.data?.find((item) => item.id === routine?.botId);
 
@@ -118,7 +122,7 @@ export default function RoutineScreen() {
       <Notice
         message={action.error || routines.error || runs.error || undefined}
       />
-      {routines.data && !routine ? (
+      {routines.data === null ? (
         <Text tone="muted">This routine no longer exists.</Text>
       ) : null}
       {routine ? (
@@ -234,6 +238,11 @@ export default function RoutineScreen() {
                 ))}
               </Rows>
             ) : null}
+            <LoadMore
+              more={runs.more}
+              loading={runs.loadingMore}
+              onPress={() => void runs.loadMore()}
+            />
           </Section>
           <Rows iconless>
             <Row

@@ -21,6 +21,7 @@ export {
 export { ConversationRow, type ConversationRowBot } from "./conversation-row";
 export { EmptyState } from "./empty-state";
 export { Icon } from "./icon";
+export { LoadMore } from "./load-more";
 export { IconButton } from "./icon-button";
 export { KeyboardBar } from "./keyboard-bar";
 export {

@@ -87,7 +87,25 @@ test("the PKCE challenge is RFC 7636's: SHA-256 of the verifier in base64url, no
   ).toBe(verifier);
 });
 
-test("the browser is sent to authorize as openbot-mobile, back to the app's own address, asking for every scope", () => {
+test("an OpenBot that offers openbot is asked for openbot and offline_access only", () => {
+  const url = new URL(
+    authorizationUrl(
+      readMetadata({
+        ...CLOUD,
+        scopes_supported: [
+          "bots:read",
+          "conversations:write",
+          "openbot",
+          "offline_access",
+        ],
+      }),
+      { state: "the-state", challenge: "the-challenge" },
+    ),
+  );
+  expect(url.searchParams.get("scope")).toBe("openbot offline_access");
+});
+
+test("the browser is sent to authorize as openbot-mobile, back to the app's own address, asking an OpenBot without openbot for every scope", () => {
   const url = new URL(
     authorizationUrl(readMetadata(CLOUD), {
       state: "the-state",
