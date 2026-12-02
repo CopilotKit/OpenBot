@@ -1236,7 +1236,8 @@ components:
             no credentialId, entraScope or tokenHeader, and no sign-in of the
             server's own. An organization that requires single sign-on refuses
             it, as it refuses entraScope. Null takes it away; absent keeps
-            what the server has.
+            what the server has. Needs OPENBOT_EMBED_HOST_TOKEN_KEY set on the
+            deployment.
         tokenHeader:
           type: [string, 'null']
           minLength: 1
@@ -1263,9 +1264,13 @@ components:
           maxLength: 2048
           pattern: \S
           description: >-
-            The host app's token endpoint. The assertion's audience is this
-            address exactly. HTTPS; plain HTTP only on the computer's own
-            loopback address.
+            The host app's token endpoint: on the same origin as the
+            deployment's embedded sign-in issuer, or one the deployment lists
+            in OPENBOT_EMBED_HOST_TOKEN_ENDPOINTS. HTTPS; plain HTTP only on
+            the computer's own loopback address where the deployment allows
+            loopback servers. Kept and answered in its normalized spelling,
+            which is also the assertion's audience. No user, password,
+            fragment, backslash or space.
         scope:
           type: [string, 'null']
           minLength: 1

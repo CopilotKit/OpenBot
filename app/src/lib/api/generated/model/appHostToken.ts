@@ -7,7 +7,7 @@
  */
 export interface AppHostToken {
   /**
-   * The host app's token endpoint. The assertion's audience is this address exactly. HTTPS; plain HTTP only on the computer's own loopback address.
+   * The host app's token endpoint: on the same origin as the deployment's embedded sign-in issuer, or one the deployment lists in OPENBOT_EMBED_HOST_TOKEN_ENDPOINTS. HTTPS; plain HTTP only on the computer's own loopback address where the deployment allows loopback servers. Kept and answered in its normalized spelling, which is also the assertion's audience. No user, password, fragment, backslash or space.
    * @minLength 1
    * @maxLength 2048
    * @pattern \S

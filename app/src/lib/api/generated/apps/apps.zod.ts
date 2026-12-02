@@ -957,7 +957,7 @@ export const ReplaceAppBody = zod.object({
             .max(replaceAppBodyHostTokenOneTokenEndpointMax)
             .regex(replaceAppBodyHostTokenOneTokenEndpointRegExp)
             .describe(
-              "The host app's token endpoint. The assertion's audience is this address exactly. HTTPS; plain HTTP only on the computer's own loopback address.",
+              "The host app's token endpoint: on the same origin as the deployment's embedded sign-in issuer, or one the deployment lists in OPENBOT_EMBED_HOST_TOKEN_ENDPOINTS. HTTPS; plain HTTP only on the computer's own loopback address where the deployment allows loopback servers. Kept and answered in its normalized spelling, which is also the assertion's audience. No user, password, fragment, backslash or space.",
             ),
           scope: zod
             .string()
@@ -976,7 +976,7 @@ export const ReplaceAppBody = zod.object({
     ])
     .optional()
     .describe(
-      "Reach the server as the signed-in person through the host app that signs them in (embedded sign-in). For each person, OpenBot signs a short assertion about them and swaps it at the host app's token endpoint for an access token, which it sends to the server as Authorization: Bearer. It needs embedded sign-in set up, and takes no credentialId, entraScope or tokenHeader, and no sign-in of the server's own. An organization that requires single sign-on refuses it, as it refuses entraScope. Null takes it away; absent keeps what the server has.",
+      "Reach the server as the signed-in person through the host app that signs them in (embedded sign-in). For each person, OpenBot signs a short assertion about them and swaps it at the host app's token endpoint for an access token, which it sends to the server as Authorization: Bearer. It needs embedded sign-in set up, and takes no credentialId, entraScope or tokenHeader, and no sign-in of the server's own. An organization that requires single sign-on refuses it, as it refuses entraScope. Null takes it away; absent keeps what the server has. Needs OPENBOT_EMBED_HOST_TOKEN_KEY set on the deployment.",
     ),
   tokenHeader: zod
     .string()
