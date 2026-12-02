@@ -91,6 +91,13 @@ export type DeploymentCapabilities = {
    * server that does not say, which every list is polled for, slowly.
    */
   dataChanged?: readonly string[];
+  /**
+   * Whether a Bot's computer step may go to the server's gate by reference: its run and its call,
+   * without the conversation, which the server reads from what it kept of the run
+   * (`frontendStepReference`). False from a server that doesn't say, which takes only the whole
+   * conversation.
+   */
+  computerStepsByReference?: boolean;
 };
 
 /**
@@ -318,6 +325,7 @@ export function deploymentCapabilitiesQueryOptions() {
         // The other way round from the rest: a server that doesn't say reads as having computers.
         botComputers: body.botComputers !== false,
         hostedSignIn: body.hostedSignIn === true,
+        computerStepsByReference: body.computerStepsByReference === true,
       };
     },
   });
