@@ -240,7 +240,7 @@ export type Stopped = NonNullable<ReturnType<typeof stoppedRecording>>;
 /** What a recording holds, which the person can go by next time: the browser's own pages (a new tab, its settings)
  * and the sites they leave out are never recorded (@openbot/shared/recorder-disclosure says it in full). */
 const WHAT_IT_RECORDS =
-  "The Recorder records the pages you open on websites and what you do there, with what each step saves, AI assistant conversations and your narration, in every tab you use while it records, except sites you leave out.";
+  "The Recorder records the pages you open and what you do on them, with what each step saves. It also records AI assistant conversations and your narration. It works in every tab you use while it records, except sites you leave out.";
 
 /** What a saved recording held: its actions, and its narrated phrases when there were any. */
 function heldIn(stopped: Stopped): string {

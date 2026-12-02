@@ -333,8 +333,8 @@ export function SkillPage({
                 <ItemContent>
                   <ItemTitle>Delete</ItemTitle>
                   <ItemDescription>
-                    People can't run it any more, and no Bot offers it. You
-                    can't undo this.
+                    People can't run it anymore, and no Bot offers it. You can't
+                    undo this.
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
@@ -349,7 +349,7 @@ export function SkillPage({
               <DialogHeader>
                 <DialogTitle>Delete {skill.title}?</DialogTitle>
                 <DialogDescription>
-                  People can't run it any more, and no Bot offers it. You can't
+                  People can't run it anymore, and no Bot offers it. You can't
                   undo this.
                 </DialogDescription>
               </DialogHeader>

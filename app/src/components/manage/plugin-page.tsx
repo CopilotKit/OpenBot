@@ -472,7 +472,7 @@ export function PluginPage({
       if (authorizationUrl === null) {
         setError({
           message:
-            "OpenBot got no consent link back, so nothing was connected. Try again, or check this connector's setup if it keeps happening.",
+            "Couldn't start connecting, so nothing was connected. Try again, or check this app's setup if it keeps happening.",
         });
         return;
       }
@@ -1290,7 +1290,7 @@ export function PluginPage({
                     disconnectedDescription={
                       personal
                         ? `Connect your ${vendorNameOf(title)} account so your Bots can use it.`
-                        : `Connect your own account to try this connector. ${reassurance}`
+                        : `Connect your own account to try this app. ${reassurance}`
                     }
                     /* The half of the line above that is true whichever way this app connects.
                        An app whose key somebody types gets a different first sentence from the
@@ -1325,7 +1325,7 @@ export function PluginPage({
                               : `Connect your ${vendorNameOf(title)} account so your Bots can use it.`
                             : youConnected
                               ? `Connected. A Bot with these tools uses your ${vendorNameOf(title)} as you. Everybody else connects their own.`
-                              : `Connect your own account to try this connector. ${reassurance}`}
+                              : `Connect your own account to try this app. ${reassurance}`}
                       </ItemDescription>
                     </ItemContent>
                     <ItemActions>
