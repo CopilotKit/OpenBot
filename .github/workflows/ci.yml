@@ -974,6 +974,10 @@ jobs:
       - name: Install WebKit
         if: needs.changes.outputs.webkit_tests != '[]' || contains(fromJSON(needs.changes.outputs.desktop_browser_tests), 'desktop/src/setupLayout.browser.test.ts')
         run: bunx playwright-core install --with-deps webkit
+      # The print-page test serves the shipped HTML, styles and assets from app/dist.
+      - name: Build the print page and app assets
+        if: contains(fromJSON(needs.changes.outputs.browser_tests), 'app/tests/artifact-print-browser.test.ts')
+        run: bun run --cwd app build
       - name: Run the changed tests
         env:
           TESTS: ${{ needs.changes.outputs.tests }}

@@ -15,6 +15,54 @@ import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
 const ROOT = join(import.meta.dir, "..");
 const SETUP_TEST = "desktop/src/setupLayout.browser.test.ts";
 
+test("the partial job builds the shipped app only for the print-page browser test, before testing", () => {
+  const workflow = Bun.YAML.parse(
+    readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+  ) as {
+    jobs: Record<string, { steps: { run?: string; if?: string }[] }>;
+  };
+  const steps = workflow.jobs["changed-tests"].steps;
+  const build = steps.findIndex(
+    (step) => step.run === "bun run --cwd app build",
+  );
+  const install = steps.findIndex(
+    (step) => step.run === "bun install --frozen-lockfile",
+  );
+  const tests = steps.findIndex(
+    (step) => step.run === "bun scripts/ci-run-tests.ts",
+  );
+  expect(build).toBeGreaterThan(install);
+  expect(build).toBeLessThan(tests);
+  const condition = steps[build]?.if;
+  expect(condition).toBeDefined();
+  const tree = new Parser(
+    new Lexer(condition ?? "").lex().tokens,
+    ["needs"],
+    [],
+  ).parse();
+  const print = "app/tests/artifact-print-browser.test.ts";
+  for (const [files, expected] of [
+    [[], false],
+    [["app/tests/composer-dictation-language.test.tsx"], false],
+    [[print], true],
+    [["app/tests/composer-dictation-language.test.tsx", print], true],
+    [[`${print}.other.test.ts`], false],
+    [[SETUP_TEST], false],
+  ] as const) {
+    const context = JSON.parse(
+      JSON.stringify({
+        needs: {
+          changes: { outputs: { browser_tests: JSON.stringify(files) } },
+        },
+      }),
+      data.reviver,
+    ) as data.Dictionary;
+    expect(new Evaluator(tree, context).evaluate()).toEqual(
+      new data.BooleanData(expected),
+    );
+  }
+});
+
 function runDesktopTests(files: string[], failWebKit = false) {
   const directory = mkdtempSync(join(tmpdir(), "openbot-ci-run-tests-"));
   try {
