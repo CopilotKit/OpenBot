@@ -292,17 +292,30 @@ function calendly(
   event: string,
   origin: string,
   source: MessageEventSource | null,
+  payload: object = {},
 ) {
   act(() => {
     window.dispatchEvent(
       new MessageEvent("message", {
-        data: { event, payload: {} },
+        data: { event, payload },
         origin,
         source,
       }),
     );
   });
 }
+
+/**
+ * What `calendly.event_scheduled` carries, as Calendly documents it: the booked event and the
+ * invitee, by their addresses in Calendly's API. Synthetic. The app reads only the message's
+ * `event`, so nothing of it may reach a count.
+ */
+const SCHEDULED_PAYLOAD = {
+  event: { uri: "https://api.calendly.test/scheduled_events/SYNTHETIC-EVENT" },
+  invitee: {
+    uri: "https://api.calendly.test/scheduled_events/SYNTHETIC-EVENT/invitees/SYNTHETIC-INVITEE",
+  },
+};
 
 async function opened(view: ReturnType<typeof render>) {
   return view.findByRole("dialog", { name: "OpenBot for Business" });
@@ -499,6 +512,38 @@ describe("opening OpenBot for Business", () => {
 });
 
 describe("a call booked in the dialog's calendar", () => {
+  /*
+   * Every signed-in entry, end to end: its opening, the place its calendar is tagged with and a call
+   * booked in it name the same place. The booking's message carries what Calendly sends with it
+   * (the event and the invitee), and the body sent is the three fields, with nothing of that in it.
+   */
+  test.each(ENTRIES)(
+    "%s: opened, booked and the calendar's utm_content all name its place; Calendly's payload adds nothing to the body",
+    async (_, { place, button, entry }) => {
+      const view = draw(entry);
+      fireEvent.click(view.getByRole("button", { name: button }));
+      await opened(view);
+      calendly(
+        "calendly.event_scheduled",
+        "https://calendly.com",
+        calendarFrame(view).contentWindow,
+        SCHEDULED_PAYLOAD,
+      );
+      await waitFor(() => expect(sent.length).toBe(2));
+      await sentAll();
+      expect({
+        calendar: calendarPlace(view),
+        bodies: sent.map((request) => request.body),
+      }).toStrictEqual({
+        calendar: place,
+        bodies: [
+          { action: "opened", place, surface: "web" },
+          { action: "booked", place, surface: "web" },
+        ],
+      });
+    },
+  );
+
   /*
    * Calendly says a call was booked by posting `calendly.event_scheduled` to this window. Only its
    * own origin, from this calendar's frame, is believed: the same message from another site, from
