@@ -3949,7 +3949,7 @@ paths:
         - Conversations
       operationId: listConversationMessages
       summary: List the messages in a conversation
-      description: Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it. A missing cursor starts at the newest page and nextCursor null ends the list.
+      description: Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
       security:
         - webSession: []
         - appOAuth:
@@ -3963,6 +3963,13 @@ paths:
             type: string
             minLength: 1
             maxLength: 200
+        - name: after
+          in: query
+          description: 'A message''s id. Only the messages said after it come back, newest first, and nextCursor pages back no further than it. Give the newest message held whose status is completed or failed: a reply still being written changes, so it is asked for again. An id that is not in the conversation, or no longer is, is refused with 400, and the client reads the conversation again without after.'
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 500
         - $ref: '#/components/parameters/ConversationLimit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -4562,13 +4569,24 @@ paths:
         - Tasks
       operationId: listTasks
       summary: List tasks
-      description: 'Return one page of the caller''s tasks: the open ones, and the ones marked done in the last 7 days, newest first. Each says where it stands and what it needs from the person. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the caller''s tasks: the open ones, and the ones marked done in the last 7 days, newest first. Each says where it stands and what it needs from the person. With status, only the tasks that stand at one of those, so a screen of what waits on the person reads those and not every task. A server from before status reads every task, so a client keeps its own check on each task''s status. A missing cursor starts at the first page and nextCursor null ends the list. How many tasks of each Bot''s wait on the person, with no list, is listBotAttention.'
       security:
         - webSession: []
         - appOAuth:
             - tasks:read
         - apiKey: []
       parameters:
+        - name: status
+          in: query
+          description: 'Only the tasks that stand at one of these. Repeat it for several: status=needs_input&status=ready_for_review&status=failed is what waits on the person. Every task when absent.'
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 20
+            items:
+              $ref: '#/components/schemas/TaskStatusFilter'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -11001,13 +11019,14 @@ paths:
         - Routines
       operationId: listRoutines
       summary: List routines
-      description: Return one page of the caller's own routines, newest first. A routine that runs a goal names it in goalId. A missing cursor starts at the first page and nextCursor null ends the list.
+      description: Return one page of the caller's own routines, newest first. A routine that runs a goal names it in goalId. With botId, only that Bot's. A server from before botId answers every routine, so a client keeps its own check on each routine's botId. A missing cursor starts at the first page and nextCursor null ends the list. One routine by its id is getRoutine.
       security:
         - webSession: []
         - appOAuth:
             - routines:read
         - apiKey: []
       parameters:
+        - $ref: '#/components/parameters/BotFilter'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -11198,6 +11217,46 @@ paths:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
       - $ref: '#/components/parameters/RoutineId'
+    get:
+      tags:
+        - Routines
+      operationId: getRoutine
+      summary: Get a routine
+      description: Return one of the caller's routines as it stands now, with its newest run in lastRun. lastRun with a null status is a run still going, so a screen that follows its runs reads them while one is and stops when none is. One that does not exist, or is somebody else's, is not found.
+      security:
+        - webSession: []
+        - appOAuth:
+            - routines:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The routine.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoutineResponse'
+              examples:
+                answer:
+                  $ref: '#/components/examples/RoutineResponseExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/RoutineNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
     patch:
       tags:
         - Routines
@@ -11742,13 +11801,14 @@ paths:
         - Check-ins
       operationId: listCheckInItems
       summary: List what check-ins found
-      description: 'Return one page of the open items the caller''s Bots raised in their check-ins, newest first: what each is, why it was raised and where the Bot read it. Starting or hiding an item takes it off this list. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the open items the caller''s Bots raised in their check-ins, newest first: what each is, why it was raised and where the Bot read it. Starting or hiding an item takes it off this list. With botId, only the items that Bot raised. A server from before botId answers every Bot''s, so a client keeps its own check on each item''s botId. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
             - check-ins:read
         - apiKey: []
       parameters:
+        - $ref: '#/components/parameters/BotFilter'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -15101,7 +15161,7 @@ paths:
         - Approvals
       operationId: runComputerStep
       summary: Take a step on a Bot's computer, asking first when it must
-      description: 'Run one computer action a Bot called from the person''s open conversation, through the same approval rules every other action goes through. The body names the Bot and carries the conversation with the unanswered call in it. The answer says what came of it: done, with what the computer answered; waiting, when the person must approve it first, and then the decision runs it once and carries the conversation on; held, when the computer is held for a person, with what to tell them; or taken, when the server already ran, or is running, this step (the same tool call in the same conversation), so it is not run a second time, with the first run''s result once it has one. Only computer tools may be called this way, and the call must match an unanswered one in the conversation. Only the person themselves may take a step.'
+      description: 'Run one computer action a Bot called from the person''s open conversation, through the same approval rules every other action goes through. The body names the Bot and carries the conversation with the unanswered call in it, or, where the deployment answer says computerStepsByReference, names only the run and the call: the server then reads the conversation from what it kept of that run as it ended, so a step in a long conversation sends a few hundred bytes, not the whole conversation, however often it is asked again. A step sent that way that the server kept nothing of (a run another server carried, or one that ended before it kept runs) is answered 409 with the code COMPUTER_STEP_CONVERSATION_NEEDED and nothing is done: send it again with the whole conversation. The answer says what came of it: done, with what the computer answered; waiting, when the person must approve it first, and then the decision runs it once and carries the conversation on; held, when the computer is held for a person, with what to tell them; or taken, when the server already ran, or is running, this step (the same tool call in the same conversation), so it is not run a second time, with the first run''s result once it has one. Only computer tools may be called this way, and the call must match an unanswered one in the conversation. Only the person themselves may take a step.'
       security:
         - webSession: []
         - appOAuth:
@@ -15139,6 +15199,17 @@ paths:
                               name: computer_click
                               arguments: '{"ref":"e12"}'
                     context: []
+              byReference:
+                summary: The same click, by reference
+                value:
+                  botId: research-assistant
+                  conversation:
+                    runId: run_41c7
+                    threadId: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+                    toolCallId: call_8c1f
+                    toolName: computer_click
+                    args:
+                      ref: e12
       responses:
         '200':
           description: What came of the step.
@@ -15171,7 +15242,7 @@ paths:
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
-          $ref: '#/components/responses/IdempotencyConflict'
+          $ref: '#/components/responses/ComputerStepConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -18542,13 +18613,21 @@ paths:
         - Computers
       operationId: getComputerScreenshot
       summary: Read one frame of a Bot's screen
-      description: 'Return a picture of the Bot''s screen as it is now, as a base64 PNG in JSON. A computer that is asleep or starting is not woken: the answer is ready false with its state.'
+      description: 'Return a picture of the Bot''s screen as it is now, in base64 in JSON: a PNG at the screen''s own size unless format or maxWidth ask for less. A computer that is asleep or starting is not woken: the answer is ready false with its state. getComputerScreenshotImage answers the same picture as bytes, without base64, which is what a client that draws the screen again and again should read.'
       x-openbot-singleton: true
       security:
         - webSession: []
         - appOAuth:
             - computers:read
         - apiKey: []
+      parameters:
+        - name: format
+          in: query
+          description: 'What kind of picture: png, the default, or jpeg or webp, which are several times smaller. mediaType in the answer says which it is.'
+          schema:
+            $ref: '#/components/schemas/ScreenshotFormat'
+        - $ref: '#/components/parameters/ScreenshotQuality'
+        - $ref: '#/components/parameters/ScreenshotMaxWidth'
       responses:
         '200':
           description: The frame, or the state of a computer that is not ready.
@@ -18572,6 +18651,84 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ComputerBotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ComputerUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/computers/{botId}/screenshot/image:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags:
+        - Computers
+      operationId: getComputerScreenshotImage
+      summary: Read one frame of a Bot's screen as a picture
+      description: 'Return a picture of the Bot''s screen as it is now, as the picture''s own bytes: a JPEG unless format asks for another, no wider than maxWidth when it is given. The screen''s own size, which a tap on the picture is scaled back to, is in X-Screen-Width and X-Screen-Height. A computer that is asleep or starting is not woken: there is no picture to answer, so it is refused with 409 COMPUTER_NOT_READY, whose state says which, and the client keeps the last picture it drew. An image view can load the address as it is, with the request''s own sign-in.'
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - computers:read
+        - apiKey: []
+      parameters:
+        - name: format
+          in: query
+          description: 'What kind of picture: jpeg, the default, webp, or png, which is the largest.'
+          schema:
+            $ref: '#/components/schemas/ScreenshotImageFormat'
+        - $ref: '#/components/parameters/ScreenshotQuality'
+        - $ref: '#/components/parameters/ScreenshotMaxWidth'
+      responses:
+        '200':
+          description: The frame.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            X-Screen-Width:
+              description: The screen's width, in the page's own pixels.
+              schema:
+                type: integer
+                minimum: 1
+            X-Screen-Height:
+              description: The screen's height, in the page's own pixels.
+              schema:
+                type: integer
+                minimum: 1
+            X-Captured-At:
+              description: When it was taken.
+              schema:
+                type: string
+                format: date-time
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ComputerBotNotFound'
+        '409':
+          $ref: '#/components/responses/ComputerNotReadyForPicture'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -29421,6 +29578,15 @@ components:
         minLength: 1
         maxLength: 200
         pattern: \S
+    BotFilter:
+      name: botId
+      in: query
+      description: Only this Bot's. Every Bot's when absent.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
     RoutineId:
       name: routineId
       in: path
@@ -29625,6 +29791,23 @@ components:
         maxLength: 200
         pattern: \S
       example: finance
+    ScreenshotQuality:
+      name: quality
+      in: query
+      description: How good a jpeg or webp picture is, from 1 to 100. Higher is sharper and larger. A png ignores it.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 75
+    ScreenshotMaxWidth:
+      name: maxWidth
+      in: query
+      description: The widest the picture may be, in pixels. A wider screen is scaled down to it, keeping its shape; a narrower one is never scaled up. The screen's own size when absent.
+      schema:
+        type: integer
+        minimum: 64
+        maximum: 4096
     ComputerToolCallId:
       name: toolCallId
       in: path
@@ -31507,6 +31690,9 @@ components:
         botComputers:
           type: boolean
           description: 'Whether this OpenBot has computers for Bots at all. False, a Bot has no computer, browser or sign-in to a website, and the computers answer 503 to every call. Not isolatedBots: an OpenBot whose Bots share one computer has computers (true) and cannot give a Bot one of its own (isolatedBots false).'
+        computerStepsByReference:
+          type: boolean
+          description: 'Whether a computer step (runComputerStep) may be sent by reference: its run, its call and the call''s arguments, without the conversation, which the server reads from what it kept of the run. Absent or false, send the whole conversation, as an OpenBot from before this answers any other body with VALIDATION_ERROR.'
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
         api:
@@ -34298,6 +34484,15 @@ components:
         liveThreadId:
           type: string
           description: The id that live updates about this thread carry. Compare an incoming update with this one, and use threadId everywhere else. It is threadId itself in the organization default. Left out by a server that names threads one way only, where it is threadId.
+    TaskStatusFilter:
+      type: string
+      enum:
+        - needs_input
+        - working
+        - resolved
+        - failed
+        - ready_for_review
+      description: A status listTasks is asked for, one of the values TaskStatus answers.
     TaskStatus:
       type: string
       x-extensible-enum:
@@ -39268,6 +39463,9 @@ components:
             - string
             - 'null'
           description: What its newest run said, or null.
+        running:
+          type: boolean
+          description: Whether one of its runs is queued or running now. A screen that follows its runs reads them while this is true and stops when it is false. A run waiting on the person is not running. Absent from a server that does not say, where a client reads the runs to know.
         subscriptions:
           type: array
           items:
@@ -41162,14 +41360,12 @@ components:
     ComputerStepConversation:
       type: object
       additionalProperties: false
-      description: 'The conversation a computer step was called in, as the client holds it: an AG-UI run input, with the call the step answers. The messages are AG-UI''s own, so each one is an open object here and is checked as AG-UI checks it.'
+      description: 'The conversation a computer step was called in, as the client holds it: an AG-UI run input, with the call the step answers. The messages are AG-UI''s own, so each one is an open object here and is checked as AG-UI checks it. Or, where the deployment answer says computerStepsByReference, by reference: the run, the call and its arguments, with no messages, state, context or forwardedProps. The server then reads the conversation from what it kept of the run as it ended (its messages, state, context and forwardedProps) and adds the answers sent. Sent with messages, it needs context too, as always.'
       required:
         - runId
         - threadId
         - toolCallId
         - toolName
-        - messages
-        - context
       properties:
         runId:
           type: string
@@ -41189,20 +41385,29 @@ components:
           description: The call's arguments, equal to the ones the call in the messages carries. Any JSON value.
         messages:
           type: array
+          description: The conversation's messages, as the client holds them. Left out, with state, context and forwardedProps, the step is sent by reference.
           items:
             type: object
             additionalProperties: true
             description: An AG-UI message.
         state:
-          description: The run's state. Any JSON value.
+          description: The run's state. Any JSON value. Not sent by reference.
         context:
           type: array
+          description: The run's context. Sent with messages, and only with them.
           items:
             type: object
             additionalProperties: true
             description: An AG-UI context entry.
         forwardedProps:
-          description: What the client forwards to the run. Any JSON value.
+          description: What the client forwards to the run. Any JSON value. Not sent by reference.
+        answers:
+          type: array
+          description: 'Only by reference: the answers the client gave, since the run ended, to the run''s other calls (the steps before this one in the same breath), as AG-UI tool messages in the order it gave them. Each one answers a call the run made. One the server already holds is left as the server holds it.'
+          items:
+            type: object
+            additionalProperties: true
+            description: An AG-UI tool message.
     ComputerStepRequest:
       type: object
       additionalProperties: false
@@ -43748,6 +43953,14 @@ components:
           type: string
         keepsPage:
           type: boolean
+    ComputerState:
+      type: string
+      x-extensible-enum:
+        - absent
+        - starting
+        - ready
+        - unreachable
+      description: 'Where a computer is in its life. absent is one that is not running: never started, or put to sleep after a quiet spell; it starts on the Bot''s next action. starting is on its way up. unreachable is the only one that is something wrong.'
     ComputerProblem:
       description: 'A problem from a Bot''s computer: the shared problem details, with what a Bot or the app needs to carry on when an action was refused or could not finish.'
       allOf:
@@ -43770,6 +43983,8 @@ components:
             unfinished:
               type: string
               description: Why an action on an element that is there did not finish, as the computer named it (COMPUTER_ACTION_UNFINISHED).
+            computerState:
+              $ref: '#/components/schemas/ComputerState'
     ComputerTarget:
       type: object
       additionalProperties: false
@@ -43819,14 +44034,6 @@ components:
         to:
           type: string
           description: The image it runs now.
-    ComputerState:
-      type: string
-      x-extensible-enum:
-        - absent
-        - starting
-        - ready
-        - unreachable
-      description: 'Where a computer is in its life. absent is one that is not running: never started, or put to sleep after a quiet spell; it starts on the Bot''s next action. starting is on its way up. unreachable is the only one that is something wrong.'
     ComputerStatus:
       type: object
       required:
@@ -43961,6 +44168,14 @@ components:
           maxLength: 300
           pattern: ^(person|bot):\S+$
           description: Whose computer, as person:<id> or bot:<id>. Absent, the one this Bot runs on for the caller.
+    ScreenshotFormat:
+      type: string
+      enum:
+        - png
+        - jpeg
+        - webp
+      default: png
+      description: What kind of picture getComputerScreenshot answers.
     ComputerFrame:
       type: object
       description: One picture of the screen.
@@ -43972,11 +44187,20 @@ components:
       properties:
         base64:
           type: string
-          description: The picture, a PNG in base64.
+          description: 'The picture in base64: a PNG unless format asked for another kind, which mediaType names.'
+        mediaType:
+          type: string
+          x-extensible-enum:
+            - image/png
+            - image/jpeg
+            - image/webp
+          description: What kind of picture base64 holds. Absent from a server that answers only PNG.
         width:
           type: number
+          description: The screen's width in the page's own pixels, which a tap on the picture is scaled back to. The picture itself may be narrower when maxWidth was given.
         height:
           type: number
+          description: The screen's height in the page's own pixels.
         capturedAt:
           type: string
           description: When it was taken.
@@ -44002,6 +44226,14 @@ components:
       oneOf:
         - $ref: '#/components/schemas/ComputerFrame'
         - $ref: '#/components/schemas/ComputerNotReady'
+    ScreenshotImageFormat:
+      type: string
+      enum:
+        - jpeg
+        - webp
+        - png
+      default: jpeg
+      description: What kind of picture getComputerScreenshotImage answers.
     ComputerPageFrame:
       type: object
       description: The picture kept when a tool call opened its page.
@@ -54767,6 +54999,38 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    ComputerStepConflict:
+      description: 'The Idempotency-Key was used for a different request, or the step was sent by reference and the server kept nothing of its run (COMPUTER_STEP_CONVERSATION_NEEDED): nothing was done, and the step goes again with the whole conversation.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            conversationNeeded:
+              value:
+                type: https://open.bot/errors/computer-step-conversation-needed
+                title: Send this step with its conversation.
+                status: 409
+                detail: OpenBot kept nothing of the run this step belongs to. Send it again with the whole conversation.
+                code: COMPUTER_STEP_CONVERSATION_NEEDED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     InvalidApprovalRuleDrafts:
       description: The rules are malformed, or one does not match a real tool, kind of action or Bot. The problem's problems member lists each one as its rule (row, counted from 1), its field and a message. Nothing is saved.
       headers:
@@ -55458,6 +55722,28 @@ components:
                 code: IDEMPOTENCY_KEY_CONFLICT
                 category: conflict
                 retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ComputerNotReadyForPicture:
+      description: The computer is asleep or starting and was not woken, so there is no picture of its screen yet. computerState says which.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ComputerProblem'
+          examples:
+            asleep:
+              value:
+                type: https://open.bot/errors/computer-not-ready
+                title: The computer is not ready.
+                status: 409
+                detail: This Bot's computer is asleep. It starts on the Bot's next action.
+                code: COMPUTER_NOT_READY
+                category: conflict
+                retryable: true
+                computerState: absent
                 requestId: req_example
                 traceId: trace_example
     ComputerActionConflict:
@@ -58791,6 +59077,7 @@ components:
         builtInBots: true
         isolatedBots: false
         botComputers: true
+        computerStepsByReference: true
         attachmentLimits:
           imageBytes: 104857600
           documentBytes: 104857600
@@ -61127,6 +61414,7 @@ components:
             status: active
             progress: ''
             lastResult: null
+            running: false
             subscriptions: []
             recurring: true
             endsWhenMet: false
@@ -61148,6 +61436,7 @@ components:
           status: active
           progress: ''
           lastResult: null
+          running: false
           subscriptions: []
           recurring: true
           endsWhenMet: false

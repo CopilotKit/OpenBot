@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return one page of the caller's tasks: the open ones, and the ones marked done in the last 7 days, newest first. Each says where it stands and what it needs from the person. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the caller's tasks: the open ones, and the ones marked done in the last 7 days, newest first. Each says where it stands and what it needs from the person. With status, only the tasks that stand at one of those, so a screen of what waits on the person reads those and not every task. A server from before status reads every task, so a client keeps its own check on each task's status. A missing cursor starts at the first page and nextCursor null ends the list. How many tasks of each Bot's wait on the person, with no list, is listBotAttention.
  * @summary List tasks
  */
 
@@ -17,6 +17,8 @@ export const ListTasksParams = zod.object({
     ),
 });
 
+export const listTasksQueryStatusMax = 20;
+
 export const listTasksQueryLimitDefault = 50;
 export const listTasksQueryLimitMax = 100;
 
@@ -25,6 +27,26 @@ export const listTasksQueryCursorMax = 4096;
 export const listTasksQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 
 export const ListTasksQueryParams = zod.object({
+  status: zod
+    .array(
+      zod
+        .enum([
+          "needs_input",
+          "working",
+          "resolved",
+          "failed",
+          "ready_for_review",
+        ])
+        .describe(
+          "A status listTasks is asked for, one of the values TaskStatus answers.",
+        ),
+    )
+    .min(1)
+    .max(listTasksQueryStatusMax)
+    .optional()
+    .describe(
+      "Only the tasks that stand at one of these. Repeat it for several: status=needs_input&status=ready_for_review&status=failed is what waits on the person. Every task when absent.",
+    ),
   limit: zod
     .int()
     .min(1)
