@@ -384,8 +384,10 @@ describe.skipIf(!asked)(
             try {
               await shot(page, `dialog-${state.name}-${theme}-${width}`);
               const dialog = page.getByRole("dialog");
+              // The dialog at the end says it in one sentence (#2692), as the suite's
+              // plan-free-trial.test.tsx reads it.
               await expect(dialog.textContent()).resolves.toContain(
-                "Your free trial was 500 Bot runs",
+                "All 500 Bot runs in your free trial are used.",
               );
               const link = dialog.getByRole("link", { name: "Add a card" });
               if (state.admin)
