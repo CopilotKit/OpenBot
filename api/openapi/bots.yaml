@@ -2903,7 +2903,7 @@ components:
             hidden: false
             pinned: false
             systemOwned: false
-            packageBotId: general-assistant
+            packageBotId: null
             endpoint: null
             hasAuth: false
             hasCallbackToken: false
