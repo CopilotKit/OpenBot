@@ -23,6 +23,7 @@ import {
   queuedPullRequest,
   SHARDS,
   SUITE_RULE,
+  testedCheckout,
 } from "./ci-changes";
 import type { CiRun } from "./release-ci-gate";
 
@@ -858,6 +859,32 @@ describe("a merge group", () => {
   const COMPONENTS = CI_RULES.find((rule) => rule.output === "components")
     ?.checks as string[];
   const GROUP: MergeGroup = { head: "g", pr: { labels: [], head: "h" } };
+
+  test("compares a PR's passing jobs with its tested merge tree, never its untested head", () => {
+    // h needs a fix on main. CI passed on merge m with that fix. Main later reverted it:
+    // g equals h, but differs from the actual passing merge m, so its checks are owed.
+    const base = groupDeps({
+      passed: { b: ALL_CI, h: ALL_CI },
+      changes: { b: ["app/src/feature.ts"], h: [], m: ["shared/fix.ts"] },
+    });
+    const proof = {
+      ...base,
+      testedTrees: (sha: string) =>
+        sha === "h" ? ["m"] : sha === "b" ? ["b"] : [],
+    };
+    const result = decideMergeGroup("ci", ["app/src/feature.ts"], proof, GROUP);
+    expect(result.run.suite).toBe(true);
+    expect(result.run.app_browser).toBe(true);
+    expect(result.run.build).toBe(true);
+  });
+
+  test("full-ci forces checks even for docs alone", () => {
+    const result = decideMergeGroup("ci", ["README.md"], REAL, {
+      head: "g",
+      pr: { labels: ["full-ci"] },
+    });
+    expect(running(result)).toEqual(everyJob);
+  });
   /** The pull request changed the app; main changed a harness since the pull request branched. */
   const APP_PR_HARNESS_MAIN = {
     passed: {
@@ -964,6 +991,30 @@ describe("a merge group", () => {
         pr: undefined,
       });
     }
+  });
+});
+
+describe("the checkout a passing run proves", () => {
+  const head = "a".repeat(40);
+  const merge = "b".repeat(40);
+  test("CI's PR run requires its recorded merge commit, with no fallback to its head", () => {
+    expect(testedCheckout("ci", head, "pull_request")).toBeUndefined();
+    expect(testedCheckout("ci", head, "pull_request", `${merge}\n`)).toBe(
+      merge,
+    );
+    for (const invalid of ["", "main", "b".repeat(39), `${merge}\n${head}`]) {
+      expect(
+        testedCheckout("ci", head, "pull_request", invalid),
+      ).toBeUndefined();
+    }
+  });
+  test("main and merge groups prove their SHA, and Desktop explicitly tests the PR head", () => {
+    expect(testedCheckout("ci", head, "push")).toBe(head);
+    expect(testedCheckout("ci", head, "merge_group")).toBe(head);
+    expect(testedCheckout("desktop", head, "pull_request")).toBe(head);
+    expect(
+      testedCheckout("ci", head, "pull_request_target", merge),
+    ).toBeUndefined();
   });
 });
 
@@ -1273,6 +1324,31 @@ function jobNames(workflow: string): string[] {
 }
 
 describe("the rules name the jobs the workflows run", () => {
+  test("the cross-browser list runs each engine in a separate job, retaining both required results", () => {
+    const ci = Bun.YAML.parse(
+      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+    ) as {
+      jobs: Record<
+        string,
+        {
+          strategy?: { matrix?: { engine?: string[] }; "fail-fast"?: boolean };
+          steps: { run?: string; if?: string }[];
+        }
+      >;
+    };
+    const job = ci.jobs["app-browser-webkit"];
+    expect(job.strategy?.matrix?.engine).toEqual(["Chromium", "WebKit"]);
+    expect(job.strategy?.["fail-fast"]).toBe(false);
+    const rule = CI_RULES.find((rule) => rule.output === "app_browser_webkit");
+    expect(rule?.checks).toEqual([
+      "app (real browser, Chromium)",
+      "app (real browser, WebKit)",
+    ]);
+    const clipboard = job.steps.find((step) =>
+      step.run?.includes("copies with one press"),
+    );
+    expect(clipboard?.if).toBe("matrix.engine == 'WebKit'");
+  });
   test("ci.yml: every check a rule waits on is a job, and the shards are the matrix's", () => {
     const names = jobNames("ci.yml");
     for (const check of ALL_CI) expect(names).toContain(check);

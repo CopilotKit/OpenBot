@@ -100,6 +100,18 @@ jobs:
           # Strings, since 0 is falsy and `&& 0 || 1` would always give 1.
           fetch-depth: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && '0' || '1' }}
           filter: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'blob:none' || '' }}
+      # The run API names the PR head, while these jobs test its merge with main. Keep the actual
+      # checkout commit so a later merge group compares against the tree the jobs really tested.
+      - name: Record the tested checkout
+        if: github.event_name == 'pull_request'
+        run: git rev-parse HEAD > "$RUNNER_TEMP/ci-tested-tree.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'pull_request'
+        with:
+          name: ci-tested-tree-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ci-tested-tree.txt
+          retention-days: 14
+          overwrite: true
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.3
@@ -597,7 +609,13 @@ jobs:
   # instead of 5, and the job has an hour. A test's own timeout and every bound a test asserts stay
   # as they are. On the larger runners nothing changes: eight workers, 5 seconds, 30 minutes.
   app-browser-webkit:
-    name: app (real browser, WebKit)
+    name: app (real browser, ${{ matrix.engine }})
+    # Each engine keeps all its coverage, on its own runner. A failure reruns only that engine,
+    # and eight workers no longer host Chromium and WebKit together on the same runner.
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [Chromium, WebKit]
     needs: changes
     # On a pull request, only when the app, what it imports or its tests change (scripts/ci-changes.ts,
     # app_browser_webkit). A merge group and main run it every time.
@@ -613,6 +631,7 @@ jobs:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
       TEST_WORKERS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '2' || '8' }}
       TEST_TIMEOUT_MS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '15000' || '5000' }}
+      BROWSER_ENGINE: ${{ matrix.engine == 'WebKit' && 'webkit' || 'chromium' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -695,12 +714,13 @@ jobs:
           docker run --rm --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
-            --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=chromium,webkit \
+            --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES="$BROWSER_ENGINE" \
             "$PLAYWRIGHT_IMAGE" \
             bun test --parallel="$TEST_WORKERS" --timeout="$TEST_TIMEOUT_MS" "${files[@]}"
       # Connect your AI's sign-in code, copied with one press and read back from WebKit's clipboard.
       # Only that test: the rest of the file runs in Chromium in the job above.
-      - run: |
+      - if: matrix.engine == 'WebKit'
+        run: |
           docker run --rm --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \

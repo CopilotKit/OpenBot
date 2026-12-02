@@ -47,7 +47,8 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { changedFiles } from "./release-candidate-check";
 import {
@@ -258,7 +259,7 @@ export const CI_RULES: Rule[] = [
     // the packages the app imports and its own tests, and no server: a pull request runs it when one
     // of those changes. A merge group and main run it every time.
     output: "app_browser_webkit",
-    checks: ["app (real browser, WebKit)"],
+    checks: ["app (real browser, Chromium)", "app (real browser, WebKit)"],
     reads: (path) => (isCode(path) && appInputs(path)) || ciInputs(path),
   },
   {
@@ -375,6 +376,8 @@ export type PullRequest = {
   headRepository: string;
   repository: string;
   head: string;
+  /** The actual CI checkout (a PR's synthetic merge). Desktop's jobs test the head itself. */
+  checkout?: string;
   base: string;
 };
 
@@ -385,6 +388,8 @@ export type Deps = {
   ancestors: (head: string) => string[];
   /** The job names that passed on a commit in this workflow's runs, the current run left out. */
   passed: (sha: string) => Set<string>;
+  /** Actual checkout trees where these jobs passed, rather than the run's PR head SHA. */
+  testedTrees?: (sha: string, checks: string[]) => string[];
   /** What changed between two commits. */
   diff: (from: string, to: string) => Change[];
   /** The suite's test files that name any of these paths. */
@@ -481,7 +486,12 @@ export function decide(
     // A release PR that changes more than the release files is checked like any other PR.
   }
 
-  return decideFrom(workflow, pr.head, [deps.ancestors(pr.head)], deps);
+  return decideFrom(
+    workflow,
+    pr.checkout ?? pr.head,
+    [deps.ancestors(pr.head)],
+    deps,
+  );
 }
 
 /**
@@ -509,14 +519,17 @@ function decideFrom(
   };
   /** Along each history, the newest commit where every one of these checks passed. */
   const baselinesOf = (checks: string[]) =>
-    histories
-      .map((ancestors) =>
-        ancestors.find((sha) => {
-          const names = passed(sha);
-          return checks.every((check) => names.has(check));
-        }),
-      )
-      .filter((sha): sha is string => sha !== undefined);
+    histories.flatMap((ancestors) => {
+      for (const sha of ancestors) {
+        const trees = deps.testedTrees
+          ? deps.testedTrees(sha, checks)
+          : checks.every((check) => passed(sha).has(check))
+            ? [sha]
+            : [];
+        if (trees.length > 0) return trees;
+      }
+      return [];
+    });
   const changesSince = new Map<string, Change[]>();
   const since = (sha: string) => {
     let changes = changesSince.get(sha);
@@ -894,6 +907,16 @@ export function decideMergeGroup(
   group?: MergeGroup,
 ): Decision & { ignoredOnly: boolean } {
   const rules = rulesOf(workflow);
+  // The explicit override applies even when every changed file is a document.
+  if (group?.pr?.labels.includes("full-ci")) {
+    return {
+      ...everything(
+        rules,
+        "A merge group of a pull request labelled full-ci: everything runs.",
+      ),
+      ignoredOnly: false,
+    };
+  }
   // A file no job's rule reads: CHANGELOG.md, and the docs. A test that names a doc still runs.
   const unread = (path: string) =>
     isIgnored(path) ||
@@ -964,6 +987,7 @@ export function decideMergeGroup(
   const decision = decideFrom(workflow, group.head, histories, {
     ancestors,
     passed,
+    testedTrees: deps.testedTrees,
     diff,
     releaseViolations,
     mentions: deps.mentions,
@@ -998,9 +1022,30 @@ function exec(cmd: string[], allowFailure = false): string {
 type ApiRun = {
   id: number;
   path: string;
+  event: string;
+  run_attempt: number;
   head_repository?: { full_name?: string } | null;
 };
 type ApiJob = { name: string; conclusion: string | null };
+
+/** The run API's SHA proves CI's PR head only when checkout explicitly used it (Desktop). */
+export function testedCheckout(
+  workflow: Workflow,
+  head: string,
+  event: string,
+  proof?: string,
+): string | undefined {
+  const sha = /^[0-9a-f]{40}$/;
+  if (!sha.test(head)) return undefined;
+  if (
+    workflow === "desktop" ||
+    ["push", "merge_group", "schedule", "workflow_dispatch"].includes(event)
+  )
+    return head;
+  if (event === "pull_request" && sha.test(proof?.trim() ?? ""))
+    return proof?.trim();
+  return undefined;
+}
 
 function liveDeps(
   workflow: Workflow,
@@ -1009,7 +1054,101 @@ function liveDeps(
   trustedRepositories: string[],
 ): Deps {
   const trusted = trustedRepositories.map((name) => name.toLowerCase());
+  const records = new Map<string, Map<string, Set<string>>>();
+  const recordsAt = (sha: string): Map<string, Set<string>> => {
+    const cached = records.get(sha);
+    if (cached) return cached;
+    const trees = new Map<string, Set<string>>();
+    const runs = (
+      JSON.parse(
+        exec([
+          "gh",
+          "api",
+          `repos/${repository}/actions/runs?head_sha=${sha}&per_page=100`,
+        ]),
+      ).workflow_runs as ApiRun[]
+    ).filter(
+      (run) =>
+        run.path === WORKFLOW_PATH[workflow] &&
+        run.id !== currentRun &&
+        trusted.includes(run.head_repository?.full_name?.toLowerCase() ?? ""),
+    );
+    for (const run of runs) {
+      let tree = testedCheckout(workflow, sha, run.event);
+      if (workflow === "ci" && run.event === "pull_request") {
+        // Actions attributes this run to the PR head, but checkout tested its temporary merge.
+        // Runs before this proof existed, expired artifacts and unreachable trees never stand in.
+        const directory = mkdtempSync(join(tmpdir(), "openbot-ci-tree-"));
+        try {
+          const downloaded = Bun.spawnSync(
+            [
+              "gh",
+              "run",
+              "download",
+              String(run.id),
+              "--repo",
+              repository,
+              "--name",
+              `ci-tested-tree-${run.id}-${run.run_attempt}`,
+              "--dir",
+              directory,
+            ],
+            { stdout: "pipe", stderr: "pipe", timeout: 15_000 },
+          );
+          if (downloaded.exitCode !== 0) continue;
+          tree = testedCheckout(
+            workflow,
+            sha,
+            run.event,
+            readFileSync(join(directory, "ci-tested-tree.txt"), "utf8"),
+          );
+          if (!tree) continue;
+          const present = () =>
+            Bun.spawnSync(["git", "cat-file", "-e", `${tree}^{commit}`], {
+              stdout: "pipe",
+              stderr: "pipe",
+            }).exitCode === 0;
+          if (!present()) {
+            const fetched = Bun.spawnSync(
+              [
+                "git",
+                "fetch",
+                "--no-tags",
+                "--filter=blob:none",
+                "origin",
+                tree,
+              ],
+              { stdout: "pipe", stderr: "pipe", timeout: 15_000 },
+            );
+            if (fetched.exitCode !== 0 || !present()) continue;
+          }
+        } catch {
+          continue;
+        } finally {
+          rmSync(directory, { recursive: true, force: true });
+        }
+      }
+      if (!tree) continue;
+      const names = trees.get(tree) ?? new Set<string>();
+      const jobs = JSON.parse(
+        exec([
+          "gh",
+          "api",
+          `repos/${repository}/actions/runs/${run.id}/jobs?filter=all&per_page=100`,
+        ]),
+      ).jobs as ApiJob[];
+      for (const job of jobs)
+        if (job.conclusion === "success") names.add(job.name);
+      trees.set(tree, names);
+    }
+    records.set(sha, trees);
+    return trees;
+  };
   return {
+    testedTrees: (sha, checks) =>
+      [...recordsAt(sha)]
+        .filter(([, names]) => checks.every((check) => names.has(check)))
+        .map(([tree]) => tree),
     ancestors: (head) =>
       exec([
         "git",
@@ -1020,36 +1159,8 @@ function liveDeps(
       ])
         .split("\n")
         .filter(Boolean),
-    passed: (sha) => {
-      const names = new Set<string>();
-      const runs = (
-        JSON.parse(
-          exec([
-            "gh",
-            "api",
-            `repos/${repository}/actions/runs?head_sha=${sha}&per_page=100`,
-          ]),
-        ).workflow_runs as ApiRun[]
-      ).filter(
-        (run) =>
-          run.path === WORKFLOW_PATH[workflow] &&
-          run.id !== currentRun &&
-          trusted.includes(run.head_repository?.full_name?.toLowerCase() ?? ""),
-      );
-      for (const run of runs) {
-        const jobs = JSON.parse(
-          exec([
-            "gh",
-            "api",
-            `repos/${repository}/actions/runs/${run.id}/jobs?filter=all&per_page=100`,
-          ]),
-        ).jobs as ApiJob[];
-        for (const job of jobs) {
-          if (job.conclusion === "success") names.add(job.name);
-        }
-      }
-      return names;
-    },
+    passed: (sha) =>
+      new Set([...recordsAt(sha).values()].flatMap((names) => [...names])),
     diff: (from, to) => {
       const out = exec([
         "git",
@@ -1248,6 +1359,7 @@ if (import.meta.main) {
       headRepository: pull.head.repo?.full_name ?? "",
       repository,
       head: pull.head.sha,
+      checkout: workflow === "ci" ? process.env.GITHUB_SHA : undefined,
       base: pull.base.sha,
     };
     // main's own run of a push. Not the release's call of these checks, which sees the push that
