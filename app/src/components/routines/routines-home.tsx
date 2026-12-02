@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence } from "motion/react";
 import { LoadingRows } from "@/components/layout/loading-rows";
-import { PageShell } from "@/components/layout/page-shell";
+import { PageSection, PageShell } from "@/components/layout/page-shell";
 import { BotGroupSection } from "@/components/routines/bot-group";
 import { RoutineBox } from "@/components/routines/routine-box";
 import { Unfold } from "@/components/routines/unfold";
@@ -71,10 +71,10 @@ export function RoutinesHome() {
         examples={empty ? EXAMPLES : undefined}
       />
 
-      <div className="mt-8">
-        {/* One read failing leaves the others listed, and says which part is missing. */}
-        {failed.length > 0 ? (
-          <p className="mb-4 text-destructive text-sm" role="alert">
+      {/* One read failing leaves the others listed, and says which part is missing. */}
+      {failed.length > 0 ? (
+        <PageSection>
+          <p className="text-destructive text-sm" role="alert">
             {loadFailure(
               [
                 routines.error,
@@ -86,21 +86,24 @@ export function RoutinesHome() {
               `Couldn't load your ${failed.join(" and ")}. Try again in a moment.`,
             )}
           </p>
-        ) : null}
-        {/* Pending draws the list's shape; rows already read stay while they refetch. */}
-        {pending ? (
+        </PageSection>
+      ) : null}
+      {/* Pending draws the list's shape; rows already read stay while they refetch. Each Bot's group
+          is a section of the page, 48px under what is above it. */}
+      {pending ? (
+        <PageSection>
           <LoadingRows label="Loading your routines" />
-        ) : (
-          // A Bot's first routine opens its group; its last one removed folds it away.
-          <AnimatePresence initial={false}>
-            {groups.map((group) => (
-              <Unfold key={group.botId}>
-                <BotGroupSection group={group} />
-              </Unfold>
-            ))}
-          </AnimatePresence>
-        )}
-      </div>
+        </PageSection>
+      ) : (
+        // A Bot's first routine opens its group; its last one removed folds it away.
+        <AnimatePresence initial={false}>
+          {groups.map((group) => (
+            <Unfold key={group.botId}>
+              <BotGroupSection group={group} />
+            </Unfold>
+          ))}
+        </AnimatePresence>
+      )}
     </PageShell>
   );
 }

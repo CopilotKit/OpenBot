@@ -40,10 +40,12 @@ import {
   channelListQueryOptions,
 } from "@/lib/channels/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { failureSaid } from "@/lib/load-failure";
 import {
   proactiveAllowedQueryOptions,
   proactiveSettingsQueryOptions,
 } from "@/lib/proactive";
+import { draftValues } from "@/lib/routines/draft";
 import {
   browserTimeZone,
   DOES,
@@ -54,7 +56,6 @@ import {
   type RoutineFormValues,
   STARTS,
 } from "@/lib/routines/form";
-import { draftValues } from "@/lib/routines/draft";
 import { CHECK_IN_INTERVALS } from "@/lib/routines/merged";
 import {
   createFromPlanMutationOptions,
@@ -68,8 +69,6 @@ import {
 } from "@/lib/routines/rules";
 import { openingOf } from "@/lib/voice/cut";
 import { queryClient } from "@/query-client";
-import { failureSaid } from "@/lib/load-failure";
-import { cn } from "@/lib/utils";
 
 /** The conversations a routine for this Bot may post in: live ones the Bot is in. */
 function conversationsWith(
@@ -297,11 +296,7 @@ export function NewRoutinePage({
           onValueChange={(value) => field.handleChange(value as Starts)}
           value={field.state.value}
         >
-          <SelectTrigger
-            aria-label="Starts"
-            className="min-w-44 flex-1"
-            id={field.name}
-          >
+          <SelectTrigger className="w-full sm:w-64" id={field.name}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -389,9 +384,9 @@ export function NewRoutinePage({
         }}
       >
         {/*
-         * One card, labels straight above their fields, so the whole form and its Create button fit
-         * a laptop window: who and how, what to do, when, as one line of compact controls. What most
-         * routines leave alone (when it's done, where it posts, its name) is behind Advanced settings.
+         * One card, its fields in a single column with labels straight above them: the Bot, what it
+         * should do, what to do, when it starts and what that start needs. What most routines leave
+         * alone (when it's done, where it posts, its name) is behind Advanced settings.
          */}
         <PageCard footer={buttons}>
           <FieldGroup>
@@ -400,13 +395,9 @@ export function NewRoutinePage({
                 // Not drawn without check-ins: a picker with only Act for you asks nothing. Still
                 // drawn for an Only tell you picked before an admin turned them off, to say so.
                 const asksDoes = allowed || does === "tell";
+                // Stacked, one field under another, as every form's fields are.
                 return (
-                  <div
-                    className={cn(
-                      "grid gap-5",
-                      asksDoes && "sm:grid-cols-2 sm:gap-4",
-                    )}
-                  >
+                  <>
                     <form.Field name="agentId">
                       {(field) => {
                         const isInvalid = field.name in shown;
@@ -536,7 +527,7 @@ export function NewRoutinePage({
                         }}
                       </form.Field>
                     ) : null}
-                  </div>
+                  </>
                 );
               }}
             </form.Subscribe>
@@ -573,8 +564,9 @@ export function NewRoutinePage({
               }}
             </form.Field>
 
-            {/* When, as one line: Starts, then what that start needs. Only tell you has no start of
-                its own, only how often it looks. */}
+            {/* Starts, then under it what that start needs: the schedule, as one line of controls
+                because it is one answer, or the event. Only tell you has no start of its own, only
+                how often it looks. */}
             <form.Subscribe
               selector={(state) => [
                 state.values.does,
@@ -618,21 +610,24 @@ export function NewRoutinePage({
                       </Field>
                     )}
                   </form.Field>
-                ) : starts === "schedule" ? (
-                  // The time is the browser's own, so its zone goes unsaid: it is the reader's.
-                  <ScheduleWhen
-                    disabled={saved}
-                    form={form}
-                    lead={startsSelect}
-                    timeError={shown.time}
-                  />
                 ) : (
-                  <Field data-invalid={"eventType" in shown}>
-                    <FieldLabel htmlFor="starts">When</FieldLabel>
-                    <div className="flex flex-wrap gap-3">
+                  <>
+                    <Field>
+                      <FieldLabel htmlFor="starts">Starts</FieldLabel>
                       {startsSelect}
-                      {starts === "event" ? (
-                        <>
+                    </Field>
+                    {starts === "schedule" ? (
+                      // The time is the browser's own, so its zone goes unsaid: it is the reader's.
+                      <ScheduleWhen
+                        disabled={saved}
+                        form={form}
+                        timeError={shown.time}
+                      />
+                    ) : starts === "event" ? (
+                      // Where it comes from and what it is, on one line: together they name one event.
+                      <Field data-invalid={"eventType" in shown}>
+                        <FieldLabel htmlFor="eventType">Event</FieldLabel>
+                        <div className="flex flex-wrap gap-3">
                           <form.Field name="eventSource">
                             {(field) => (
                               <Select
@@ -673,7 +668,6 @@ export function NewRoutinePage({
                                     isInvalid ? errorId(field.name) : undefined
                                   }
                                   aria-invalid={isInvalid}
-                                  aria-label="Event"
                                   className="min-w-40 flex-1"
                                   disabled={saved}
                                   id={field.name}
@@ -692,21 +686,21 @@ export function NewRoutinePage({
                               );
                             }}
                           </form.Field>
-                        </>
-                      ) : null}
-                    </div>
-                    {starts === "event" && eventSource === "github" ? (
-                      <FieldDescription>
-                        Events come from the repositories you connected in{" "}
-                        <Link to="/connections">Apps</Link>.
-                      </FieldDescription>
+                        </div>
+                        {eventSource === "github" ? (
+                          <FieldDescription>
+                            Events come from the repositories you connected in{" "}
+                            <Link to="/connections">Apps</Link>.
+                          </FieldDescription>
+                        ) : null}
+                        {"eventType" in shown ? (
+                          <FieldError id={errorId("eventType")}>
+                            {shown.eventType}
+                          </FieldError>
+                        ) : null}
+                      </Field>
                     ) : null}
-                    {starts === "event" && "eventType" in shown ? (
-                      <FieldError id={errorId("eventType")}>
-                        {shown.eventType}
-                      </FieldError>
-                    ) : null}
-                  </Field>
+                  </>
                 )
               }
             </form.Subscribe>
@@ -777,105 +771,100 @@ export function NewRoutinePage({
                     }
                   </form.Subscribe>
 
-                  <div className="grid gap-5 sm:grid-cols-2 sm:gap-4">
-                    <form.Subscribe selector={(state) => state.values.agentId}>
-                      {(agentId) => {
-                        const shared = conversationsWith(
-                          channels.data,
-                          agentId,
-                        );
-                        // The conversation the clock was pressed in, second and called what it is
-                        // to the person who just left it, even when it is past the roster's first
-                        // page. The server still checks the Bot is in it.
-                        const here =
-                          presetChannelId && agentId === presetAgentId
-                            ? { [presetChannelId]: "This conversation" }
-                            : {};
-                        const items: Record<string, string> = {
-                          [NEW_CONVERSATION]: "A new conversation",
-                          ...here,
-                          ...Object.fromEntries(
-                            shared.map((channel) => [
-                              channel.id,
-                              conversationName(channel),
-                            ]),
-                          ),
-                          ...here,
-                        };
-                        const choices = Object.entries(items);
-                        return (
-                          <form.Field name="channelId">
-                            {(field) => (
-                              <Field>
-                                <FieldLabel htmlFor={field.name}>
-                                  Posts in
-                                </FieldLabel>
-                                <Select
-                                  disabled={saved || !agentId}
-                                  items={items}
-                                  onValueChange={(value) =>
-                                    field.handleChange(String(value))
-                                  }
-                                  value={
-                                    field.state.value in items
-                                      ? field.state.value
-                                      : NEW_CONVERSATION
-                                  }
+                  <form.Subscribe selector={(state) => state.values.agentId}>
+                    {(agentId) => {
+                      const shared = conversationsWith(channels.data, agentId);
+                      // The conversation the clock was pressed in, second and called what it is
+                      // to the person who just left it, even when it is past the roster's first
+                      // page. The server still checks the Bot is in it.
+                      const here =
+                        presetChannelId && agentId === presetAgentId
+                          ? { [presetChannelId]: "This conversation" }
+                          : {};
+                      const items: Record<string, string> = {
+                        [NEW_CONVERSATION]: "A new conversation",
+                        ...here,
+                        ...Object.fromEntries(
+                          shared.map((channel) => [
+                            channel.id,
+                            conversationName(channel),
+                          ]),
+                        ),
+                        ...here,
+                      };
+                      const choices = Object.entries(items);
+                      return (
+                        <form.Field name="channelId">
+                          {(field) => (
+                            <Field>
+                              <FieldLabel htmlFor={field.name}>
+                                Posts in
+                              </FieldLabel>
+                              <Select
+                                disabled={saved || !agentId}
+                                items={items}
+                                onValueChange={(value) =>
+                                  field.handleChange(String(value))
+                                }
+                                value={
+                                  field.state.value in items
+                                    ? field.state.value
+                                    : NEW_CONVERSATION
+                                }
+                              >
+                                <SelectTrigger
+                                  className="w-full"
+                                  id={field.name}
                                 >
-                                  <SelectTrigger
-                                    className="w-full"
-                                    id={field.name}
-                                  >
-                                    <SelectValue />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    <SelectGroup>
-                                      {choices.map(([value, label]) => (
-                                        <SelectItem key={value} value={value}>
-                                          {label}
-                                        </SelectItem>
-                                      ))}
-                                    </SelectGroup>
-                                  </SelectContent>
-                                </Select>
-                              </Field>
-                            )}
-                          </form.Field>
-                        );
-                      }}
-                    </form.Subscribe>
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectGroup>
+                                    {choices.map(([value, label]) => (
+                                      <SelectItem key={value} value={value}>
+                                        {label}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectGroup>
+                                </SelectContent>
+                              </Select>
+                            </Field>
+                          )}
+                        </form.Field>
+                      );
+                    }}
+                  </form.Subscribe>
 
-                    <form.Field name="title">
-                      {(field) => {
-                        const isInvalid = field.name in shown;
-                        return (
-                          <Field data-invalid={isInvalid}>
-                            <FieldLabel htmlFor={field.name}>Name</FieldLabel>
-                            <Input
-                              disabled={saved}
-                              aria-invalid={isInvalid}
-                              aria-describedby={
-                                isInvalid ? errorId(field.name) : undefined
-                              }
-                              id={field.name}
-                              name={field.name}
-                              onBlur={field.handleBlur}
-                              onChange={(event) =>
-                                field.handleChange(event.target.value)
-                              }
-                              placeholder="Morning leads"
-                              value={field.state.value}
-                            />
-                            {isInvalid ? (
-                              <FieldError id={errorId(field.name)}>
-                                {shown[field.name]}
-                              </FieldError>
-                            ) : null}
-                          </Field>
-                        );
-                      }}
-                    </form.Field>
-                  </div>
+                  <form.Field name="title">
+                    {(field) => {
+                      const isInvalid = field.name in shown;
+                      return (
+                        <Field data-invalid={isInvalid}>
+                          <FieldLabel htmlFor={field.name}>Name</FieldLabel>
+                          <Input
+                            disabled={saved}
+                            aria-invalid={isInvalid}
+                            aria-describedby={
+                              isInvalid ? errorId(field.name) : undefined
+                            }
+                            id={field.name}
+                            name={field.name}
+                            onBlur={field.handleBlur}
+                            onChange={(event) =>
+                              field.handleChange(event.target.value)
+                            }
+                            placeholder="Morning leads"
+                            value={field.state.value}
+                          />
+                          {isInvalid ? (
+                            <FieldError id={errorId(field.name)}>
+                              {shown[field.name]}
+                            </FieldError>
+                          ) : null}
+                        </Field>
+                      );
+                    }}
+                  </form.Field>
                 </FieldGroup>
               </CollapsibleContent>
             </Collapsible>
