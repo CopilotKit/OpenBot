@@ -75,13 +75,21 @@ describe("the look's theme values", () => {
       });
   });
 
-  // A line is too faint to show that a list scrolls, so the thumb is drawn in secondary text.
-  test("the scrollbar's thumb is muted-foreground, never a line", () => {
+  /*
+   * A line is too faint for a mark someone has to find: the thumb that shows a list scrolls, and the
+   * grab handle on OpenFuse's sheets. Both are drawn in secondary text.
+   */
+  test("the scrollbar's thumb and OpenFuse's sheet handle are muted-foreground, never a line", () => {
     expect(withoutComments).toMatch(
       /::-webkit-scrollbar-thumb\s*\{[^}]*background:\s*var\(--muted-foreground\);/,
     );
     expect(withoutComments).toMatch(
       /scrollbar-color:\s*var\(--muted-foreground\) transparent;/,
     );
+    const openfuse = readFileSync(
+      new URL("../src/skins/openfuse/skin.css", import.meta.url),
+      "utf8",
+    ).replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(openfuse).toMatch(/--openfuse-handle:\s*var\(--muted-foreground\);/);
   });
 });
