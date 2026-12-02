@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   DESKTOP_PAGE_SCRIPT_SOURCES,
+  desktopPagesModule,
   readDesktopPageScripts,
   rustIncludeStr,
   rustRawString,
@@ -124,5 +125,58 @@ describe("readDesktopPageScripts on the real Rust source", () => {
     } finally {
       rmSync(fake, { recursive: true, force: true });
     }
+  });
+});
+
+/** Imports the module's source from a file, as Vite serves it. */
+async function load(source: string): Promise<{
+  DESKTOP_PAGE_SCRIPTS: { name: string; os: string; run: () => void }[];
+}> {
+  const dir = mkdtempSync(join(tmpdir(), "desktop-pages-"));
+  try {
+    const file = join(dir, "pages.mjs");
+    writeFileSync(file, source);
+    return await import(file);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe("desktopPagesModule", () => {
+  test("compiles each script into a function, with no eval", async () => {
+    const source = desktopPagesModule([
+      {
+        name: "FIRST_PAGE",
+        os: "mac",
+        code: "window.__ran = 'first'; // a comment",
+      },
+      { name: "SECOND_PAGE", os: "any", code: 'window.__ran += "/second";' },
+    ]);
+    expect(source).not.toContain("eval");
+    const { DESKTOP_PAGE_SCRIPTS } = await load(source);
+    expect(DESKTOP_PAGE_SCRIPTS.map(({ name, os }) => [name, os])).toEqual([
+      ["FIRST_PAGE", "mac"],
+      ["SECOND_PAGE", "any"],
+    ]);
+    const page = globalThis as { window?: unknown; __ran?: string };
+    const hadWindow = "window" in page;
+    page.window ??= globalThis;
+    try {
+      for (const script of DESKTOP_PAGE_SCRIPTS) script.run();
+      expect(page.__ran).toBe("first/second");
+    } finally {
+      delete page.__ran;
+      if (!hadWindow) delete page.window;
+    }
+  });
+
+  test("compiles every real Desktop page script", async () => {
+    const source = desktopPagesModule(
+      readDesktopPageScripts(join(import.meta.dir, "..", "..")),
+    );
+    const { DESKTOP_PAGE_SCRIPTS } = await load(source);
+    expect(DESKTOP_PAGE_SCRIPTS.length).toBeGreaterThan(0);
+    for (const script of DESKTOP_PAGE_SCRIPTS)
+      expect(typeof script.run).toBe("function");
   });
 });

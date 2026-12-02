@@ -1,7 +1,13 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { MemoryList, RememberFact } from "@/components/memory/memories";
@@ -78,7 +84,12 @@ function serving() {
           content: "Receipts go to finance@.",
           formedBy: "bot",
           formedByBotId: "expenses",
+          // As the server words it: the address and the timestamp, raw.
+          provenance:
+            "Gmail (https://mail.google.com/mail/u/0/#inbox/1), observed 2026-11-13T15:20:00.000Z",
           sourceApp: "Gmail",
+          sourceLink: "https://mail.google.com/mail/u/0/#inbox/1",
+          observedAt: "2026-11-13T15:20:00.000Z",
           reviewState: "unreviewed",
         }),
       ]);
@@ -99,6 +110,38 @@ test("a memory a Bot formed names the Bot that formed it", async () => {
   serving();
   const view = draw(<MemoryList />);
   expect(await view.findByText(/Formed by Expenses/)).toBeTruthy();
+});
+
+/*
+ * FOUND IN THE AUDIT: a Bot's memory said "Gmail (https://…), observed 2026-11-13T15:20:00.000Z ·
+ * Formed by Expenses · needs review". It says where it was read in words: the app, linked to the
+ * record, and the day, with "Needs review" as a label of its own.
+ */
+test("a memory a Bot formed says where it read it in plain words", async () => {
+  serving();
+  const view = draw(<MemoryList />);
+  const line = (await view.findByText(/Formed by Expenses/)).closest(
+    "[data-slot=item-description]",
+  ) as HTMLElement;
+  // The day in the person's locale, with the year only when it isn't this year.
+  const read = new Date("2026-11-13T15:20:00.000Z");
+  const day = read.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    ...(read.getFullYear() === new Date().getFullYear()
+      ? {}
+      : { year: "numeric" }),
+  });
+  expect(line.textContent).toBe(
+    `From Gmail · ${day} · Formed by ExpensesNeeds review`,
+  );
+  expect(line.textContent).not.toContain("https://");
+  expect(line.textContent).not.toContain("observed");
+  const source = within(line).getByRole("link", { name: "Gmail" });
+  expect(source.getAttribute("href")).toBe(
+    "https://mail.google.com/mail/u/0/#inbox/1",
+  );
+  expect(within(line).getByText("Needs review")).toBeTruthy();
 });
 
 test("remembering a fact saves it", async () => {

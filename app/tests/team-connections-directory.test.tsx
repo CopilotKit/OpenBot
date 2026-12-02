@@ -632,3 +632,26 @@ describe("apps open, a member adds and connects in one press", () => {
     }
   });
 });
+
+/*
+ * FOUND IN THE AUDIT: Linear's logo in Browse apps drew as a broken image. A logo that doesn't load
+ * falls back to the app's initial, the same tile an app with no logo gets, as on the Apps page.
+ */
+test("Browse apps draws an app's initial when its logo doesn't load", async () => {
+  const slack = DIRECTORY.find((app) => app.slug === "slack");
+  if (!slack) throw new Error("no Slack in the directory");
+  slack.logo = "https://logos.example/slack.svg";
+  try {
+    const drawn = draw("admin", "/connections/browse/composio");
+    const row = await drawn.view.findByTestId("directory-slack", undefined, {
+      timeout: 3_000,
+    });
+    const logo = row.querySelector("img");
+    expect(logo?.getAttribute("src")).toBe("https://logos.example/slack.svg");
+    logo?.dispatchEvent(new Event("error"));
+    await waitFor(() => expect(row.querySelector("img")).toBeNull());
+    expect(within(row).getByText("S")).toBeTruthy();
+  } finally {
+    slack.logo = null;
+  }
+});
