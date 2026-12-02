@@ -7,6 +7,7 @@ import { keySummary } from "@/components/bot-profile/key-page";
 import {
   AGENT_URL_FIELD,
   hasConnection,
+  IdentityForm,
   identityFieldsOf,
   type SetupField,
   setupFieldLink,
@@ -54,8 +55,9 @@ import { queryClient } from "@/query-client";
 /**
  * Who a Bot is and where it runs. Editable by whoever may manage it; read-only for everyone else.
  *
- * A row that edits text (Name, Title, What it does, Instructions, Agent URL) or the key is a summary
- * and a chevron, and a link to a screen of its own under the Bot's Setup (`setup-fields.tsx`,
+ * Name, Title, What it does and Instructions are fields edited in place, with one Save
+ * (`IdentityForm`), for whoever manages the Bot; anybody else reads them as rows. The Agent URL and
+ * the key are a summary and a chevron, and a link to a screen of their own (`setup-fields.tsx`,
  * `key-page.tsx`). Visibility and Isolated write when picked or switched, so they stay in the row.
  */
 export function SetupSections({ agent }: { agent: AgentProfile }) {
@@ -72,25 +74,33 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
   return (
     <>
       <PageSection title="Identity">
+        {agent.canManage ? (
+          <IdentityForm agent={agent} />
+        ) : (
+          <PageRows>
+            {identityFieldsOf(agent).map((entry, index) => (
+              <Fragment key={entry.slug}>
+                {index > 0 ? <Separator /> : null}
+                <FieldRow agent={agent} entry={entry} />
+              </Fragment>
+            ))}
+          </PageRows>
+        )}
+      </PageSection>
+      {/*
+       * Who can find it and where it runs: switches and picks that write at once, so a section of
+       * their own under the fields, not a second card stacked in Identity.
+       */}
+      <PageSection title={personal ? "Computer" : "Sharing and computer"}>
         <PageRows>
-          {identityFieldsOf(agent).map((entry, index) => (
-            <Fragment key={entry.slug}>
-              {index > 0 ? <Separator /> : null}
-              <FieldRow agent={agent} entry={entry} />
-            </Fragment>
-          ))}
           {personal ? (
-            <>
-              <Separator />
-              <Item size="sm">
-                <ItemContent>
-                  <BusinessComputerLink />
-                </ItemContent>
-              </Item>
-            </>
+            <Item size="sm">
+              <ItemContent>
+                <BusinessComputerLink />
+              </ItemContent>
+            </Item>
           ) : (
             <>
-              <Separator />
               <VisibilityRow
                 agent={agent}
                 onSave={(visibility) => save({ visibility })}

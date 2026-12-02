@@ -33,12 +33,15 @@ export function PageShell({
   className: given,
   description,
   learnMore,
+  media,
   title,
   width = "prose",
   backButton,
 }: {
   /** Sits on the title's baseline. For the page's one primary verb, if it has one. */
   action?: React.ReactNode;
+  /** A mark beside the title, for a page about one app: its logo tile. */
+  media?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
   /** One short sentence under the title. */
@@ -80,6 +83,7 @@ export function PageShell({
       action={action}
       description={description}
       learnMore={learnMore}
+      media={media}
     />
   );
 

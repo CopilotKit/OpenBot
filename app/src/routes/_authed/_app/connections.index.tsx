@@ -22,7 +22,11 @@ import {
 import { RowMark } from "@/components/layout/row-mark";
 import { MovedAppsNotice } from "@/components/moves/moved-apps-notice";
 import { directoryPressMode } from "@/components/plugins/broker-directory";
-import { AppInitial, PluginLogo } from "@/components/plugins/plugin-logo";
+import {
+  AppInitial,
+  identityVendorLogo,
+  PluginLogo,
+} from "@/components/plugins/plugin-logo";
 import { RefusalSaid } from "@/components/plugins/refusal-said";
 import {
   type DirectoryPress,
@@ -626,7 +630,12 @@ function RouteComponent() {
       title="Apps"
     >
       {browse && <AppsNavigation provider={provider} />}
-      <AppsToolbar search={search} onSearch={setSearch} mayAdd={mayAddServer} />
+      <AppsToolbar
+        browse={browse ? provider : null}
+        search={search}
+        onSearch={setSearch}
+        mayAdd={mayAddServer}
+      />
       {/*
        * For `?connected=` only the failure is worth saying. A success needs no sentence: the row it
        * came back to now reads "Connected", which is the same news told by the thing it is news
@@ -745,7 +754,7 @@ function RouteComponent() {
             title="No apps yet"
           >
             {openTeam
-              ? "Apps show up here once they're added. Add one with Add custom MCP."
+              ? "Apps show up here once they're added."
               : edition === "team"
                 ? "Apps show up here once an admin turns them on."
                 : edition === "personal"
@@ -1056,6 +1065,17 @@ function ConnectionMark({
   name: string;
 }) {
   if (mark.kind === "logo") return <PluginLogo logo={mark.logo} name={name} />;
+  // GitHub in its own bundled mark; Slack, with none bundled, keeps its icon.
+  if (mark.kind === "provider" && identityVendorLogo(mark.provider)) {
+    const Icon = providerIcon(mark.provider);
+    return (
+      <PluginLogo
+        fallback={<Icon className="size-4" />}
+        logo={identityVendorLogo(mark.provider)}
+        name={name}
+      />
+    );
+  }
   const Mark =
     mark.kind === "provider" ? providerIcon(mark.provider) : markFor(mark.key);
   if (!Mark) return <AppInitial name={name} />;

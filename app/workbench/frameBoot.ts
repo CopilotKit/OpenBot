@@ -14,7 +14,13 @@ import {
 import { forceTheme, watchTheme } from "../../desktop/workbench/frameTheme";
 import { getListBotsResponseMock } from "../src/lib/api/generated/bots/bots.msw";
 import { createAgentStreams } from "./api/agentStream";
-import { agentsForBots, BOTS_ROUTE, extraHandlers } from "./api/extraHandlers";
+import { getListComputersResponseMock } from "../src/lib/api/generated/computers/computers.msw";
+import {
+  agentsForBots,
+  BOTS_ROUTE,
+  computersForStatus,
+  extraHandlers,
+} from "./api/extraHandlers";
 import { installFakeApi } from "./api/fakeApi";
 import { generatedHandlers } from "./api/handlers";
 import { pageFallback } from "./pageDefaults";
@@ -134,6 +140,12 @@ function boot(): void {
         source: "extra",
         handlers: extraHandlers({
           agents: () => scene.start.agents ?? agentsForBots(api, botsPath),
+          computers: () =>
+            computersForStatus(
+              api,
+              `/api/v2/organizations/${organization}/computers`,
+              getListComputersResponseMock().computers,
+            ),
         }),
       },
       { source: "spec", handlers: generatedHandlers() },

@@ -152,7 +152,8 @@ function band(row: MergedRoutine): number {
   return nextStart(row) === null ? 3 : 2;
 }
 
-function sortedRows(rows: readonly MergedRoutine[]): MergedRoutine[] {
+/** The rows in the Routines page's order: the five bands of `band`, ties kept in their order. */
+export function sortedRows(rows: readonly MergedRoutine[]): MergedRoutine[] {
   return rows
     .map((row, index) => ({
       row,

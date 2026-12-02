@@ -604,22 +604,36 @@ describe("apps open, a member adds and connects in one press", () => {
     await waitFor(() => expect(writes).toEqual(["add catalogue:exa"]));
   });
 
-  test("Add custom MCP is offered to a member with apps open, and not locked down", async () => {
+  test("Add is offered to a member with apps open, and not locked down: Browse apps or a custom app", async () => {
     lockedDown = false;
     const open = draw("member");
-    const add = await open.view.findByRole("button", {
-      name: "Add custom MCP",
+    const add = await open.view.findByRole("button", { name: "Add" });
+    await open.user.click(add);
+    const browse = await open.view.findByRole("menuitem", {
+      name: "Browse apps",
     });
-    expect(add.getAttribute("href")).toBe("/connections/new");
+    expect(browse.getAttribute("href")).toBe("/connections/browse/composio");
+    const custom = open.view.getByRole("menuitem", {
+      name: "Custom app (MCP)",
+    });
+    expect(custom.getAttribute("href")).toBe("/connections/new");
     cleanup();
 
     lockedDown = true;
     const locked = draw("member");
     await locked.view.findByTestId("account-browse");
     await settleReactWork();
-    expect(
-      locked.view.queryByRole("button", { name: "Add custom MCP" }),
-    ).toBeNull();
+    expect(locked.view.queryByRole("button", { name: "Add" })).toBeNull();
+  });
+
+  test("on Browse apps, where there is nothing else to add, Add is one press: a plain button", async () => {
+    lockedDown = false;
+    const drawn = draw("admin", "/connections/browse/composio");
+    const add = await drawn.view.findByRole("button", {
+      name: "Add custom app",
+    });
+    expect(add.getAttribute("href")).toBe("/connections/new");
+    expect(drawn.view.queryByRole("button", { name: "Add" })).toBeNull();
   });
 
   test("locked down, the catalogue's apps nobody has added aren't offered to anybody", async () => {

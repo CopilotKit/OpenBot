@@ -12,7 +12,12 @@ import {
   type LinkableProvider,
   LinkedAccountSection,
   linkableProviderTitle,
+  providerIcon,
 } from "@/components/settings/linked-accounts";
+import {
+  identityVendorLogo,
+  PluginLogo,
+} from "@/components/plugins/plugin-logo";
 import {
   linkedNotice,
   visibleLinkedNotice,
@@ -22,6 +27,7 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { appSetupQueryOptions, appsQueryOptions } from "@/lib/apps/queries";
@@ -72,6 +78,7 @@ export function IdentityConnectionPage({
     <PageShell
       backButton={{ label: "Apps", linkProps: { to: "/connections" } }}
       description={IDENTITY_SUMMARIES[provider]}
+      media={<IdentityMark provider={provider} />}
       title={title}
     >
       {notice ? (
@@ -94,6 +101,23 @@ export function IdentityConnectionPage({
         </>
       ) : null}
     </PageShell>
+  );
+}
+
+/**
+ * The vendor's mark beside the page's title, as on its tile in Apps: GitHub's bundled mark, and
+ * Slack's own icon.
+ */
+function IdentityMark({ provider }: { provider: LinkableProvider }) {
+  const Icon = providerIcon(provider);
+  return (
+    <ItemMedia className="size-10" variant="icon">
+      <PluginLogo
+        fallback={<Icon className="size-5" />}
+        logo={identityVendorLogo(provider)}
+        name={linkableProviderTitle(provider)}
+      />
+    </ItemMedia>
   );
 }
 

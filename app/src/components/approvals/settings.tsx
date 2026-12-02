@@ -33,8 +33,9 @@ import { queryClient } from "@/query-client";
 import {
   ALWAYS_ASKS,
   ALWAYS_ASKS_SHORT,
-  ASK_FIRST_DESCRIPTION,
-  ASK_FIRST_TITLE,
+  ASK_BEFORE_DESCRIPTION,
+  ASK_BEFORE_LABELS,
+  ASK_BEFORE_TITLE,
   HANDED_TO_YOU,
 } from "./ask-first-copy";
 import { HOST_LABELS, LabelSelect, RuleForm, RuleRow } from "./rules";
@@ -122,17 +123,20 @@ export function ApprovalSettings() {
           <PageRows>
             <Item size="sm">
               <ItemContent>
-                <ItemTitle>{ASK_FIRST_TITLE}</ItemTitle>
+                <ItemTitle>{ASK_BEFORE_TITLE}</ItemTitle>
                 <ItemDescription className="line-clamp-none">
-                  {ASK_FIRST_DESCRIPTION}
+                  {ASK_BEFORE_DESCRIPTION}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
-                <Switch
-                  aria-label={ASK_FIRST_TITLE}
-                  checked={inbox.data?.enabled ?? false}
+                <LabelSelect
                   disabled={inbox.isLoading || preferences.isPending}
-                  onCheckedChange={(enabled) => preferences.mutate({ enabled })}
+                  label={ASK_BEFORE_TITLE}
+                  labels={ASK_BEFORE_LABELS}
+                  onChange={(value) =>
+                    preferences.mutate({ enabled: value === "every" })
+                  }
+                  value={inbox.data?.enabled ? "every" : "risky"}
                 />
               </ItemActions>
             </Item>
