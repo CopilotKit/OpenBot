@@ -41,6 +41,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   Desktop signed in before `openbot` holds the list of scopes there were then, and a refresh can't
   widen it, so each new scope refused it. Now it reaches every scope, new ones included. A token of
   any other app is allowed exactly the scopes it was granted.
+- **Fixed: an open artifact hears who may see it in OpenBot Desktop connected to an OpenBot that
+  runs elsewhere.** The artifact's socket (`artifactEvents`) took only the web app's session, an
+  invitation's cookie, or nobody. Desktop's window signs in with an app's access token, so its
+  socket was refused as not found on a private artifact that the same token could read, and Desktop
+  missed every change to who could see it. The socket now also takes an app's access token or an
+  API key, with the scope and organization it has on the artifact's REST operations. A credential
+  that isn't good there opens what nobody signed in opens, as before.
 
 **Smaller addresses.**
 
