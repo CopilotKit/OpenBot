@@ -188,5 +188,14 @@ describe("the failing job cancels its own run", () => {
     expect(script).toContain("success|skipped) ;;");
     expect(script).toContain('echo "::error::A required check reported');
     expect(script).toContain('.conclusion == "failure"');
+    // Named before every red exit, `changes` reporting cancelled included: a run stopped at its
+    // first failure cancels `changes` too (seen live on the first proof run).
+    for (const red of [
+      "::error::Deciding what runs reported",
+      "::error::A required check reported",
+    ])
+      expect(script).toMatch(
+        new RegExp(`name_failures\\n\\s*echo "${red.replace(/[.*]/g, "\\$&")}`),
+      );
   });
 });
