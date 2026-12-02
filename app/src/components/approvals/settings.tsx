@@ -226,7 +226,7 @@ export function ApprovalSettings() {
         {saved === 0 && inbox.data !== undefined ? (
           <PageEmpty icon={IconChecklist} title="No rules yet">
             {canAdd
-              ? "Add one with Add a rule to choose what a Bot does before it uses a tool or app."
+              ? "A rule chooses what a Bot does before it uses a tool or app."
               : null}
           </PageEmpty>
         ) : null}
