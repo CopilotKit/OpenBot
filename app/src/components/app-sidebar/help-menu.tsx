@@ -8,15 +8,15 @@ import {
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { cn } from "@/lib/utils";
 import { OpenBotVersion } from "../layout/openbot-version";
 import { DesktopAppMenuItem } from "./desktop-app-item";
+import { ReportBugMenuItem } from "./report-bug-item";
 import { TroubleshootingLogsMenuItem } from "./troubleshooting-logs-item";
 
 /**
- * Help, in the account menu: what a person needs now and then, out of the menu's main list. Get the
- * desktop app (on OpenBot Cloud in a browser), Get troubleshooting logs, and the release the server
- * runs, so a bug report can say which one it was.
+ * Help, in the account menu: what a person needs now and then, out of the menu's main list. Report a
+ * bug, Get the desktop app (on OpenBot Cloud in a browser), Get troubleshooting logs, and the release
+ * the server runs.
  */
 export function HelpMenu({ itemClassName }: { itemClassName: string }) {
   return (
@@ -25,17 +25,8 @@ export function HelpMenu({ itemClassName }: { itemClassName: string }) {
         <IconHelpCircle />
         <span className="flex-1">Help</span>
       </DropdownMenuSubTrigger>
-      <DropdownMenuSubContent
-        className={cn(
-          accountSubmenuClassName,
-          /*
-           * Both rows above the version can be absent: in the phone app on an OpenBot a company runs
-           * itself there is no desktop app to get and no download to take. The version's divider
-           * then has nothing to divide, so it is not drawn when it comes first.
-           */
-          "[&>[data-slot=dropdown-menu-separator]:first-child]:hidden",
-        )}
-      >
+      <DropdownMenuSubContent className={accountSubmenuClassName}>
+        <ReportBugMenuItem className={itemClassName} />
         <DesktopAppMenuItem className={itemClassName} />
         <TroubleshootingLogsMenuItem className={itemClassName} />
         <HelpVersion />

@@ -188,6 +188,7 @@ tags:
   - { name: Artifact comments, description: "The comment threads people leave on an artifact, and sending one to a Bot, which answers for the person who sent it. Only people who open the artifact in OpenBot see them." }
   - { name: Artifact presence, description: "Who has an artifact open right now, shown as their pictures in the viewer. An admin can turn it off." }
   - { name: Artifact pages, description: "What a page artifact may use while a person views it, with their yes first: data it keeps, the model, their connected apps, and who they are." }
+  - { name: Bug reports, description: "A person reporting something that went wrong, with what they expected and a screenshot or file if they like. OpenBot adds what is needed to look into it by itself, and never answers that part back. Each person sees their own reports and where each stands; an admin sees everybody's." }
 paths:
   /api/v2/organizations/{organizationId}/reactions: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reactions' }
   /api/v2/organizations/{organizationId}/bots: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots' }
@@ -633,6 +634,9 @@ paths:
   /api/v2/organizations/{organizationId}/artifacts/{artifactId}/page/apps: { $ref: './artifact-pages.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1page~1apps' }
   /api/v2/organizations/{organizationId}/artifacts/{artifactId}/page/apps/call: { $ref: './artifact-pages.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1page~1apps~1call' }
   /api/v2/organizations/{organizationId}/artifacts/{artifactId}/page/user: { $ref: './artifact-pages.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1page~1user' }
+  /api/v2/organizations/{organizationId}/bug-reports: { $ref: './bug-reports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bug-reports' }
+  /api/v2/organizations/{organizationId}/bug-reports/{reportId}: { $ref: './bug-reports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bug-reports~1{reportId}' }
+  /api/v2/organizations/{organizationId}/bug-reports/{reportId}/attachments/{attachmentId}: { $ref: './bug-reports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bug-reports~1{reportId}~1attachments~1{attachmentId}' }
 components:
   securitySchemes:
     webSession:
@@ -829,6 +833,8 @@ components:
             artifact-comments:write: Comment on artifacts the signed-in person may view, resolve and reopen threads, send them to a Bot, and say the person has an artifact open.
             artifact-pages:read: Read what page artifacts may use for the signed-in person, and the data, apps and identity they allowed a page.
             artifact-pages:write: Allow or refuse page artifacts a capability, and write page data, ask the model and run app actions for a page, as the signed-in person.
+            bug-reports:read: Read the signed-in person's bug reports and download their files, and for an administrator every bug report in the organization.
+            bug-reports:write: Report a bug as the signed-in person.
     apiKey:
       type: http
       scheme: bearer

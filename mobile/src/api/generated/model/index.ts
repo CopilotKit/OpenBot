@@ -159,6 +159,7 @@ export * from "./botName";
 export * from "./botNotFoundResponse";
 export * from "./botNotify";
 export * from "./botOrAppNotFoundResponse";
+export * from "./botOwner";
 export * from "./botPage";
 export * from "./botPause";
 export * from "./botReset";

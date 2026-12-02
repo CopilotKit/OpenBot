@@ -331,11 +331,11 @@ describe("the frame", () => {
         name: "Get troubleshooting logs",
       }),
     ).toBeNull();
-    // With no row above it, the version's divider would divide nothing: Help does not draw one
-    // that comes first.
-    expect(help.className).toContain(
-      "[&>[data-slot=dropdown-menu-separator]:first-child]:hidden",
-    );
+    // Help is never empty there: Report a bug is offered in the phone app as anywhere, at a
+    // thumb's height, and says which page the person was on.
+    const report = within(help).getByRole("menuitem", { name: "Report a bug" });
+    expect(report.getAttribute("href")).toBe("/report-a-bug?from=%2F");
+    expect(report.className).toContain("py-3");
   });
 
   test("in the shell, the account button and its menu's rows are a thumb's size", async () => {
