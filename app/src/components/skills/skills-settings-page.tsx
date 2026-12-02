@@ -3,7 +3,6 @@ import {
   IconChalkboardTeacher,
   IconChevronRight,
   IconDots,
-  IconPlus,
 } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -11,6 +10,7 @@ import { useState } from "react";
 import { TEACH_A_BOT } from "@/components/browser/browser-nav-item";
 import { DetailPanel } from "@/components/layout/detail-panel";
 import {
+  PageAddButton,
   PageRows,
   PageSection,
   PageShell,
@@ -256,6 +256,19 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
       open={creating}
     >
       <PageShell
+        action={
+          // The personal edition's skills each have a switch per Bot, so a new one is written on the
+          // page that leads to those switches. Elsewhere it is written in the panel beside the list.
+          <PageAddButton
+            link={
+              personal
+                ? paths.newSkill()
+                : { search: { new: true }, to: "/skills" }
+            }
+          >
+            New skill
+          </PageAddButton>
+        }
         className="@container"
         description="Skills are how your Bots do a task your way. Write one, teach a Bot by showing it, or review what OpenBot proposes."
         title="Skills"
@@ -275,25 +288,6 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
         ) : null}
 
         <LearningSharing
-          action={
-            <Button
-              render={(props) =>
-                // The personal edition's skills each have a switch per Bot, so a new one is written
-                // on the page that leads to those switches. Elsewhere a person's own skill is
-                // written in the panel beside the list.
-                personal ? (
-                  <Link {...props} {...paths.newSkill()} />
-                ) : (
-                  <Link {...props} search={{ new: true }} to="/skills" />
-                )
-              }
-              size="sm"
-              variant="ghost"
-            >
-              <IconPlus />
-              New skill
-            </Button>
-          }
           afterSkills={workspace}
           heldAbove={heldAbove}
           written={written}

@@ -1,9 +1,10 @@
-import { IconPlus } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { PageSection, PageShell } from "@/components/layout/page-shell";
+import {
+  PageAddButton,
+  PageSection,
+  PageShell,
+} from "@/components/layout/page-shell";
 import { CredentialsList } from "@/components/manage/credentials-page";
-import { Button } from "@/components/ui/button";
 import { useManagePaths } from "@/lib/manage-paths";
 import { savedLoginsQueryOptions } from "@/lib/passwords/queries";
 import { SavedLogins } from "./saved-logins";
@@ -24,6 +25,12 @@ export function VaultPage() {
   const loginsTitle = count > 0 ? `Saved logins (${count})` : "Saved logins";
   return (
     <PageShell
+      // Keys only: a login is saved while signing a Bot in. Its own screen, `vault_.new.tsx`.
+      action={
+        personal ? (
+          <PageAddButton link={paths.newCredential()}>Add key</PageAddButton>
+        ) : undefined
+      }
       description={
         personal
           ? "Your saved logins and keys are kept here. Bots never see them."
@@ -49,17 +56,6 @@ export function VaultPage() {
       )}
       {personal ? (
         <PageSection
-          action={
-            // Its own screen, `vault_.new.tsx`, which says why the form is not on this page.
-            <Button
-              render={(props) => <Link {...props} {...paths.newCredential()} />}
-              size="sm"
-              variant="ghost"
-            >
-              <IconPlus />
-              Add key
-            </Button>
-          }
           description="API keys and tokens your apps and models use. A saved key can't be viewed again."
           title="Keys"
         >
