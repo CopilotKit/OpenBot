@@ -23,7 +23,8 @@ export function nextCursorOf<T>(
   last: Page<T>,
   read: readonly (string | undefined)[],
 ): string | undefined {
-  const next = typeof last.nextCursor === "string" ? last.nextCursor : undefined;
+  const next =
+    typeof last.nextCursor === "string" ? last.nextCursor : undefined;
   return next && !read.includes(next) ? next : undefined;
 }
 

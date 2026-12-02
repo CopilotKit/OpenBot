@@ -39,7 +39,10 @@ const server = Bun.serve({
       if (refusing.includes(organization))
         return Response.json(
           { detail: "Push is off here.", code: "FORBIDDEN" },
-          { status: 403, headers: { "content-type": "application/problem+json" } },
+          {
+            status: 403,
+            headers: { "content-type": "application/problem+json" },
+          },
         );
       const { token } = (await request.json()) as { token: string };
       registered.push(`${organization} ${device[2]} ${token}`);

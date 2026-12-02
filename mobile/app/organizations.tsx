@@ -2,11 +2,7 @@ import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Alert, View } from "react-native";
 import { useCSSVariable } from "uniwind";
-import {
-  chooseOrganization,
-  ME,
-  rereadOrganizations,
-} from "../src/api";
+import { chooseOrganization, ME, rereadOrganizations } from "../src/api";
 import { removeOrganizationMember } from "../src/api/generated/organizations/organizations";
 import { authClient } from "../src/auth";
 import {
