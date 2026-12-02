@@ -39,14 +39,6 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   permission, `openbot`, which stands for all of them, decided on each request, including ones
   added later. An OpenBot that doesn't offer `openbot` is asked for every permission it lists, as
   before.
-- **OpenBot Desktop connected to an OpenBot elsewhere no longer counts as setup abandoned.** While
-  you share usage data, quitting OpenBot Desktop, or a crash, once it is connected to an OpenBot
-  that runs elsewhere no longer counts as setup abandoned, at any launch or at its first screen
-  shown again (Sign in again, or Change from Settings): setup ended with that connection. The screen
-  is still counted. A first setup left at the same screen still counts. Choosing This computer
-  there now counts its first screen, `welcome`, at once, even when the window then resumes past
-  Welcome, and usage data turned off and back on in Settings counts the first screen after it
-  again ([desktop/TELEMETRY.md](desktop/TELEMETRY.md)).
 
 **API.**
 
