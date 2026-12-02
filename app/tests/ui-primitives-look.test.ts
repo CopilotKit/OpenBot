@@ -120,6 +120,40 @@ describe("the primitives keep the look", () => {
     expect(sizes).toContain('page: "h-9 text-sm"');
   });
 
+  /*
+   * A radio is shadcn's, drawn as the checkbox beside it is (components/ui/radio-group.tsx): an
+   * edge that can be seen, a ring with a dot when chosen, and the button's solid focus ring.
+   */
+  test("a radio's edge can be seen: muted-foreground, never a field's faint input", () => {
+    expect(has("radio-group.tsx", "border-muted-foreground")).toBe(true);
+    expect(has("radio-group.tsx", "border-input")).toBe(false);
+  });
+
+  test("a chosen radio is a ring in primary with a dot, never a filled disc", () => {
+    const all = classes(source("radio-group.tsx"));
+    expect(all).toContain("data-checked:border-primary");
+    // Invalid too: `aria-invalid` comes after `data-checked` in Tailwind's order.
+    expect(all).toContain("aria-invalid:aria-checked:border-primary");
+    expect(all.filter((name) => name.startsWith("data-checked:bg-"))).toEqual(
+      [],
+    );
+    // The dot.
+    expect(all).toContain("bg-primary");
+  });
+
+  test("a radio's keyboard focus is a solid ring in --ring, chosen or not", () => {
+    const all = classes(source("radio-group.tsx"));
+    expect(all).toContain("focus-visible:border-ring");
+    expect(all).toContain("focus-visible:ring-3");
+    expect(all).toContain("focus-visible:ring-ring");
+    // A chosen radio's `primary` edge would otherwise win over the focus edge.
+    expect(all).toContain("data-checked:focus-visible:border-ring");
+    // No faded ring, and no invalid halo laid over it.
+    expect(
+      all.filter((name) => /(^|:)ring-(ring|destructive)\/\d+$/.test(name)),
+    ).toEqual([]);
+  });
+
   test("the page's panel is flat, with the card's corner", () => {
     const inset = classes(source("sidebar.tsx")).filter((name) =>
       name.includes("peer-data-[variant=inset]:"),

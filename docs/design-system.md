@@ -29,9 +29,9 @@ compatible means two things stay true, and a change is checked against both:
 
 1. **A stock shadcn component fits in.** Copy a component from shadcn's registry into
    `components/ui`, in its Base UI flavor, and it takes our colors, corners and type from the
-   tokens as it is. The one edit it may need is to its corner and shadow steps, to the ones
-   [the look](app-guidelines.md#the-look) names. If it needs more than that, the system has
-   drifted.
+   tokens as it is. The edits it may need are its corner and shadow steps, to the ones
+   [the look](app-guidelines.md#the-look) names, and its focus ring, made solid (see
+   [Primitives](#primitives)). If it needs more than that, the system has drifted.
 2. **A stock shadcn theme restyles everything.** Set only shadcn's standard variables
    (`--background`, `--primary`, `--radius` and the rest) and the whole app follows: every
    primitive, every screen, light and dark.
@@ -96,7 +96,8 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   `--spacing-menu-item-x`, not `--radius-card`. A stock shadcn theme doesn't set them, so they stay
   at our values while everything else changes, and the theme is broken. A state is made from the
   tokens there are, as shadcn does it: hover is `hover:bg-primary/80` or `hover:bg-muted`, disabled
-  is `disabled:opacity-50`, focus is `ring-ring/50`, invalid is `destructive`.
+  is `disabled:opacity-50`, focus is a solid ring in `ring` (see [Primitives](#primitives)),
+  invalid is `destructive`.
 - **A token is a token wherever it is declared.** `:root`, `.dark`, `@theme` or a component's own
   stylesheet: the rules above hold for all of them. The test reads only `:root` and `.dark`; the
   rule is wider than the test.
@@ -132,6 +133,14 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   screens as they were, it is the wrong change.
 - **Every state, both modes.** A primitive is done when rest, hover, focus, pressed, disabled and
   invalid are all drawn, in light and in dark, and the keyboard reaches it.
+- **Keyboard focus is a solid ring in `ring`, drawn outside the control.** The edge turns `ring`
+  and 3px more are drawn outside it, 4px in all: `focus-visible:border-ring focus-visible:ring-3
+  focus-visible:ring-ring`, or the same on `has-[…:focus-visible]` where a field is a group.
+  Outside, the ring is read against what the control stands on, which
+  `tokens/tests/contrast.test.ts` holds at 3:1; shadcn's half-strength `ring-ring/50` is 1.75:1 on
+  the page in light. No state fades the ring or gives it another color: an invalid field keeps its
+  `destructive` edge and gets the same ring. A primitive that still draws the half ring moves to
+  this one in a pull request of its own.
 
 ## The rest of the look
 
@@ -156,10 +165,10 @@ icons a screen draws with. What it leaves to this page:
   onboarding and empty states included. If a design hands you a video of an animation, build the
   animation.
 - **Check contrast before you choose a color,** in light and in dark: 4.5:1 for text, 3:1 for the
-  edge of a control that has no other cue, such as a checkbox, and for the focus ring. A line
-  (`border`, `input`) is about 1.25:1 against a card in light and 1.38:1 in dark, so such an edge,
-  and a mark like the scrollbar's thumb, is `muted-foreground`, never a line. A color that fails as
-  text is not rescued with a second token for "the same color, as text".
+  edge of a control that has no other cue, such as a checkbox or a radio, and for the focus ring. A
+  line (`border`, `input`) is about 1.25:1 against a card in light and 1.38:1 in dark, so such an
+  edge, and a mark like the scrollbar's thumb, is `muted-foreground`, never a line. A color that
+  fails as text is not rescued with a second token for "the same color, as text".
 - **Motion stops when less motion is asked for.** An animation in code can stand still. Don't
   swap in a picture of one frame.
 
