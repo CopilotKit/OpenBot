@@ -513,19 +513,19 @@ export function decide(
     // A release PR that changes more than the release files is checked like any other PR.
   }
 
-  return decideFrom(
-    workflow,
-    pr.checkout ?? pr.head,
-    [deps.ancestors(pr.head)],
-    deps,
-    () => deps.diff(pr.base, pr.checkout ?? pr.head),
+  const checkout = workflow === "ci" ? (pr.checkout ?? pr.head) : pr.head;
+  const histories = [deps.ancestors(checkout)];
+  if (workflow === "ci" && checkout !== pr.head)
+    histories.push(deps.ancestors(pr.head));
+  return decideFrom(workflow, checkout, histories, deps, () =>
+    deps.diff(pr.base, checkout),
   );
 }
 
 /**
  * Decides every job for the tree at `head`, from the commits where each job last passed. `histories`
- * are lists of commits newest first, each a line of first parents: for a pull request its own, for a
- * merge group main's and the pull request's. A job is skipped when, along any one of them, nothing it
+ * are lists of commits newest first, each a line of first parents: CI uses the checkout/main and PR
+ * lines, Desktop the PR head alone. A job is skipped when, along any one of them, nothing it
  * reads changed between the newest commit where it passed and `head`: its inputs are then the very
  * files a passing run already checked.
  */
@@ -548,7 +548,7 @@ function decideFrom(
   };
   /** Visit each history at the same depth before looking farther back on either one. */
   const baselinesOf = (checks: string[]) => {
-    const baselines: string[] = [];
+    const baselines: string[][] = histories.map(() => []);
     const found = new Set<number>();
     const depth = Math.max(0, ...histories.map((history) => history.length));
     for (let index = 0; index < depth; index++) {
@@ -563,13 +563,14 @@ function decideFrom(
             : [];
         if (trees.length > 0) found.add(lane);
         for (const tree of trees) {
-          baselines.push(tree);
-          if (since(tree).length === 0) return baselines;
+          baselines[lane].push(tree);
+          if (since(tree).length === 0) return baselines.flat();
         }
       }
       if (found.size === histories.length) break;
     }
-    return baselines;
+    // Equal-input ties prefer the checkout/main lane, independent of interleaved discovery order.
+    return baselines.flat();
   };
   const changesSince = new Map<string, Change[]>();
   const since = (sha: string) => {
@@ -658,6 +659,7 @@ function decideFrom(
         (change) =>
           !change.deleted &&
           isBunTest(change.path) &&
+          isBrowserTest(change.path, deps) &&
           (deps.read(change.path)?.includes("OPENBOT_APP_ENGINES") ?? false),
       );
       if (webkitTest) {
@@ -874,11 +876,20 @@ function fullBrowserFiles(
   }
 }
 
-/** A test that drives a real browser, which `bun test` alone skips. */
-function isBrowserTest(file: string, deps: Pick<Deps, "read">): boolean {
+const browserMarkerRoot = matcher(
+  "app/tests/**",
+  "desktop/src/**",
+  "desktop/tests/**",
+  "extension/tests/**",
+  "tests/**",
+);
+
+/** Frontend/root tests may opt in by marker; explicit browser filenames opt in anywhere. */
+export function isBrowserTest(file: string, deps: Pick<Deps, "read">): boolean {
   return (
     file.endsWith(".browser.test.ts") ||
-    (deps.read(file)?.includes("OPENBOT_APP_BROWSER") ?? false)
+    (browserMarkerRoot(file) &&
+      (deps.read(file)?.includes("OPENBOT_APP_BROWSER") ?? false))
   );
 }
 

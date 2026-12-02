@@ -22,6 +22,7 @@ import {
   decideMainPush,
   decideMergeGroup,
   isBunTest,
+  isBrowserTest,
   isCode,
   isDocs,
   isIgnored,
@@ -133,8 +134,7 @@ const readTracked = (path: string) => {
 
 /** A test that drives a real browser, as ci-changes.ts tells one. */
 const isBrowserFile = (file: string) =>
-  file.endsWith(".browser.test.ts") ||
-  (readTracked(file)?.includes("OPENBOT_APP_BROWSER") ?? false);
+  isBrowserTest(file, { read: readTracked });
 
 /** This checkout, as the merge group's `changes` job reads it. */
 const REAL = { mentions: realMentions, read: readTracked };
@@ -445,6 +445,105 @@ describe("what a changed file is", () => {
 });
 
 describe("a pull request push", () => {
+  test("CI compares checkout/main and PR history without replaying upstream-only browser edits", () => {
+    const own = "app/tests/composer-dictation-language.test.tsx";
+    const upstream = "app/tests/upstream-only.browser.test.ts";
+    const base = deps({
+      passed: {},
+      changes: {},
+      files: {
+        [own]:
+          "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+        ".github/workflows/ci.yml": readTracked(
+          ".github/workflows/ci.yml",
+        ) as string,
+      },
+    });
+    const histories = {
+      checkout: ["checkout", "main", "old"],
+      head: ["head", "old"],
+    };
+    const result = decide(
+      "ci",
+      { ...PR, head: "head", checkout: "checkout", base: "main" },
+      {
+        ...base,
+        ancestors: (head) => histories[head as keyof typeof histories],
+        passed: (sha) =>
+          new Set(["main", "head", "old"].includes(sha) ? ALL_CI : []),
+        diff: (from, to) => {
+          expect(to).toBe("checkout");
+          return (
+            from === "main"
+              ? [own]
+              : from === "head"
+                ? [upstream]
+                : [own, upstream]
+          ).map((path) => ({ path, deleted: false }));
+        },
+      },
+    );
+    expect(result.browserTests).toEqual([own]);
+    expect(result.webkitTests).toEqual([own]);
+    expect(result.run.suite).toBe(false);
+  });
+
+  test("script fixture markers stay ordinary suite tests rather than browser obligations", () => {
+    const scripts = [
+      "scripts/ci-changes.test.ts",
+      "scripts/ci-run-tests.test.ts",
+    ];
+    for (const source of [false, true]) {
+      const paths = [...scripts, ...(source ? ["server/src/main.ts"] : [])];
+      const base = deps({
+        passed: { c2: ALL_CI },
+        changes: { c2: paths },
+        files: Object.fromEntries(
+          scripts.map((file) => [
+            file,
+            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+          ]),
+        ),
+      });
+      const result = decide("ci", PR, {
+        ...base,
+        diff: (from, to) =>
+          from === PR.base
+            ? paths.map((path) => ({ path, deleted: false }))
+            : base.diff(from, to),
+      });
+      expect(result.tests).toEqual(source ? [] : scripts);
+      expect(result.browserTests).toEqual([]);
+      expect(result.webkitTests).toEqual([]);
+      expect(result.run.partial).toBe(!source);
+      expect(result.run.app_browser_webkit).toBe(false);
+    }
+  });
+
+  test("frontend/root test markers and explicit browser filenames still select browsers", () => {
+    const files = [
+      "app/tests/view.test.tsx",
+      "desktop/src/view.test.tsx",
+      "extension/tests/view.test.ts",
+      "tests/view.test.ts",
+      "scripts/opt-in.browser.test.ts",
+    ];
+    const base = deps({
+      passed: { c2: ALL_CI },
+      changes: { c2: files },
+      files: Object.fromEntries(
+        files
+          .filter((file) => !file.startsWith("scripts/"))
+          .map((file) => [file, "process.env.OPENBOT_APP_BROWSER"]),
+      ),
+    });
+    const result = decide("ci", PR, base);
+    expect(result.browserTests).toEqual(
+      files.filter((file) => !file.startsWith("desktop/")).sort(),
+    );
+    expect(result.desktopBrowserTests).toEqual(["desktop/src/view.test.tsx"]);
+    expect(result.tests).toEqual([]);
+  });
   test("scheduled cross-browser jobs cover listed files without duplicate partial work", () => {
     const listed = "app/tests/composer-dictation-language.test.tsx";
     const unlisted = "app/tests/access-requests-layout.test.tsx";
@@ -2348,6 +2447,28 @@ describe("a release PR", () => {
 
 describe("the Desktop workflow", () => {
   const ALL_DESKTOP = DESKTOP_RULES.flatMap((rule) => rule.checks);
+
+  test("Desktop keeps only raw PR-head history and compares the raw head", () => {
+    const base = deps({ passed: {}, changes: {} });
+    const result = decide(
+      "desktop",
+      { ...PR, head: "desktop-head", checkout: "ci-merge" },
+      {
+        ...base,
+        ancestors: (head) => {
+          expect(head).toBe("desktop-head");
+          return [head];
+        },
+        passed: () => new Set(ALL_DESKTOP),
+        diff: (from, to) => {
+          expect(from).toBe("desktop-head");
+          expect(to).toBe("desktop-head");
+          return [];
+        },
+      },
+    );
+    expect(running(result)).toEqual([]);
+  });
 
   test("a Desktop test-only edit gets a frozen install and Desktop types in static CI", () => {
     for (const source of [false, true]) {
