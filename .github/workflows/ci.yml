@@ -447,7 +447,9 @@ jobs:
       # changes, disconnects and connects the organization's AI, told apart from their own, and
       # People's Remove dialog and the SCIM row fitting wide and on a phone, and an unsent reply and
       # its files staying with their conversation across a switch and a reload, and a picture a Bot
-      # made drawn as the sent file's card is, in every state, opening full size. And the Recorder,
+      # made drawn as the sent file's card is, in every state, opening full size. And a component
+      # published in the Playground drawn in a conversation for a Bot holding it, and refused for
+      # one held back from it, with its grants arriving after the page opened. And the Recorder,
       # built as it ships and loaded in Chromium: a tab it followed lets its service worker stay
       # stopped once nothing records, and its recording mark asks what lies under it only when the
       # page changes. The
@@ -483,6 +485,7 @@ jobs:
             app/tests/onboarding-window-buttons.test.tsx
             app/tests/opendots-rail-badge.test.tsx
             app/tests/organization-menu-names.test.tsx
+            app/tests/playground-component-in-chat.test.tsx
             app/tests/skins-window-buttons.test.tsx
             app/tests/task-report-chip.test.tsx
             app/tests/team-grants-screens-layout.test.tsx

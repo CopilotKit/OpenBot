@@ -2,19 +2,21 @@ import {
   OpenGenerativeUIActivityRenderer,
   useFrontendTool,
 } from "@copilotkit/react-core/v2";
+import { NOT_SHOWN, NOT_SHOWN_TAIL } from "@openbot/shared/component-markers";
 import {
   answeredTooEarly,
   drawnTooEarlyAnswer,
 } from "@openbot/shared/tool-steps";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import * as z from "zod";
 import { ToolLine } from "@/components/channels/tool-line";
 import { RefusedCard } from "@/components/gallery/refused";
 import {
   agentComponentsQueryOptions,
   decideComponent,
-  type GrantedComponent,
+  type PublishedPlayground,
+  publishedPlaygroundQueryOptions,
 } from "@/lib/components/queries";
 import {
   type ToolCallContext,
@@ -22,15 +24,27 @@ import {
   useDeclaredBotId,
 } from "@/lib/copilot/active-bot";
 import { heldComponent, useOfferedTo } from "@/lib/copilot/bot-offer";
-import { drawnTooEarlyIn } from "@/lib/copilot/tool-steps";
 import {
-  type PublishedPlayground,
-  publishedPlaygroundQueryOptions,
-} from "@/lib/components/queries";
+  cardState,
+  createGrantStore,
+  type GrantStore,
+  grantsFrom,
+} from "@/lib/copilot/grant-store";
+import { drawnTooEarlyIn } from "@/lib/copilot/tool-steps";
 
 /**
  * Browser-authored components use the same component grants as compiled gallery components, but
  * render published runtime markup in the SDK sandbox.
+ *
+ * REGISTERED ONCE FOR THE WHOLE APP, AND THE SDK KEEPS THE FIRST RENDER. These mount with the
+ * provider, on whatever page the app opened on, and `useFrontendTool` registers a tool's renderer
+ * when it mounts and never again unless its `deps` change. The renderer used to close over whether
+ * the Bot on screen held the component. The published list arrives before any conversation has
+ * declared its Bot, and always before that Bot's grants, so the renderer registered was the one that
+ * said "not available to this Bot", and it stayed: a component published in the Playground was
+ * refused in every conversation, while the server listed it for the Bot and allowed the call. Now
+ * the renderer is made once per published source and reads the grants from a store, as the
+ * gallery's cards do (`grant-store.ts`), so grants arriving re-render the card in place.
  */
 export function SandboxedTools() {
   // The grants of the Bot on screen, for the cards drawn in its conversation. Fetched only once a
@@ -38,7 +52,8 @@ export function SandboxedTools() {
   // on every poll.
   const declared = useDeclaredBotId();
   const { data: published } = useQuery(publishedPlaygroundQueryOptions());
-  const { data: granted } = useQuery(agentComponentsQueryOptions(declared));
+  const grantsQuery = useQuery(agentComponentsQueryOptions(declared));
+  const granted = grantsQuery.data;
   // Each one offered to the run of a Bot holding it, never by what the screen shows; see
   // `bot-offer.ts`.
   const offered = useMemo(
@@ -50,20 +65,25 @@ export function SandboxedTools() {
   );
   useOfferedTo(offered);
 
-  const held = new Map(
-    (granted ?? []).map((component: GrantedComponent) => [
-      component.name,
-      component.description,
-    ]),
-  );
+  // One store per mount; every card reads its grants and its call's refusal from here.
+  const [store] = useState(createGrantStore);
+  useEffect(() => {
+    store.set({
+      grants: grantsFrom({
+        data: granted,
+        isError: grantsQuery.isError,
+        enabled: declared !== undefined,
+      }),
+    });
+  }, [store, granted, grantsQuery.isError, declared]);
 
   return (
     <>
       {(published ?? []).map((component) => (
         <SandboxedTool
           component={component}
-          description={held.get(component.name)}
           key={component.name}
+          store={store}
         />
       ))}
     </>
@@ -83,99 +103,135 @@ function parametersFor(schema: Record<string, unknown>) {
 
 function SandboxedTool({
   component,
-  description,
+  store,
 }: {
   component: PublishedPlayground;
-  description: string | undefined;
+  store: GrantStore;
 }) {
-  const [refusals, setRefusals] = useState<Map<string, string>>(new Map());
-  const isHeld = description !== undefined;
   const botOf = useBotOfCall();
-
-  const render = useCallback(
-    // `toolCallId`, not `toolCall.id`: a renderer's props carry the id flat,
-    // which is the shape gallery-tools and computer-tools already read and
-    // the one the library's own DefaultToolCallRenderer destructures. The
-    // handler below is the other shape, `context.toolCall.id`, and reading
-    // that one here meant the key was always undefined -- so a refusal the
-    // server had just recorded was never found, and the component the server
-    // refused was drawn instead of the card saying it was not allowed.
-    (props: {
-      args?: Record<string, unknown>;
-      result?: string;
-      status?: string;
-      toolCallId?: string;
-    }) => {
-      // Asked for too early, so never drawn. See `shared/tool-steps.ts`.
-      if (answeredTooEarly(props.result)) return null;
-      const refusal = props.toolCallId
-        ? refusals.get(props.toolCallId)
-        : undefined;
-      if (refusal) {
-        return <RefusedCard reason={refusal} title={component.name} />;
-      }
-      if (!isHeld) {
-        return (
-          <RefusedCard
-            reason={`${component.name} is not available to this Bot at the moment. An administrator grants components per Bot.`}
-            title={component.name}
-          />
-        );
-      }
-
-      // Wait for complete arguments because sandbox source is injected once per keyed instance.
-      if (props.status !== "complete") {
-        return <ToolLine label="Drawing" detail={component.name} running />;
-      }
-
-      return (
-        <div className="my-2">
-          <OpenGenerativeUIActivityRenderer
-            activityType="open-generative-ui"
-            agent={null}
-            content={{
-              css: component.css,
-              cssComplete: true,
-              html: [component.html],
-              htmlComplete: true,
-              jsFunctions: `window.__args = ${JSON.stringify(props.args ?? {})};\n${component.jsFunctions}`,
-              jsFunctionsComplete: true,
-              generating: false,
-            }}
-            key={JSON.stringify(props.args ?? {})}
-            message={null}
-          />
-        </div>
-      );
-    },
-    [component, isHeld, refusals],
+  /*
+   * Made again only when the published source changes, which is also when the SDK is told to take
+   * the tool again (the `deps` below): it keeps whatever it was first given otherwise, and a card
+   * drawn from the source before a republish would stay. The query keeps the source's identity while
+   * it is unchanged, so grants arriving never rebuild a card.
+   */
+  const render = useMemo(
+    () => makeSandboxedRender(component, store),
+    [component, store],
+  );
+  const parameters = useMemo(
+    () => parametersFor(component.argumentSchema),
+    [component.argumentSchema],
   );
 
-  useFrontendTool({
-    name: component.name,
-    description:
-      description ??
-      `A component authored in this deployment: ${component.name}.`,
-    parameters: parametersFor(component.argumentSchema),
-    handler: async (_args: unknown, context: ToolCallContext = {}) => {
-      // Asked for in the same step as another kind of call: not drawn. See `shared/tool-steps.ts`.
-      if (drawnTooEarlyIn(context?.agent?.messages, context?.toolCall?.id))
-        return drawnTooEarlyAnswer(component.name);
-      // The Bot that drew it, not the one on screen; see `botOfCall`.
-      const decision = await decideComponent(
-        component.name,
-        botOf(context?.agent),
-      );
-      if (!decision.allowed) {
-        const reason = decision.reason ?? "That component is not allowed here.";
-        const id = context?.toolCall?.id;
-        if (id) setRefusals((current) => new Map(current).set(id, reason));
-        return reason;
-      }
-      return "It is now on screen for the person.";
+  useFrontendTool(
+    {
+      name: component.name,
+      // A run is told its own Bot's words for it (`heldComponent` in `bot-offer.ts`), never these.
+      description: `A component authored in this deployment: ${component.title}.`,
+      parameters,
+      handler: async (_args: unknown, context: ToolCallContext = {}) => {
+        // Asked for in the same step as another kind of call: not drawn. See `shared/tool-steps.ts`.
+        if (drawnTooEarlyIn(context?.agent?.messages, context?.toolCall?.id))
+          return drawnTooEarlyAnswer(component.name);
+        // The Bot that drew it, not the one on screen; see `botOfCall`.
+        const decision = await decideComponent(
+          component.name,
+          botOf(context?.agent),
+        );
+        if (!decision.allowed) {
+          const reason =
+            decision.reason ?? "That component is not allowed here.";
+          const id = context?.toolCall?.id;
+          if (id) {
+            store.set({
+              refusals: new Map(store.get().refusals).set(id, reason),
+            });
+          }
+          // Led with the same words the card shows, so the card is the refusal after a reload too.
+          return `${NOT_SHOWN}${component.title}. ${reason}${NOT_SHOWN_TAIL}`;
+        }
+        return "It is now on screen for the person.";
+      },
+      render,
     },
-    render,
-  });
+    [render, parameters],
+  );
 
   return null;
+}
+
+/**
+ * The card a call of a published component draws. Reads the grants from the store, so it re-renders
+ * when they arrive instead of being drawn with what was known when it was made. Exported for its
+ * tests.
+ */
+export function makeSandboxedRender(
+  component: PublishedPlayground,
+  store: GrantStore,
+) {
+  return function SandboxedRender(props: {
+    args?: Record<string, unknown>;
+    result?: string;
+    status?: string;
+    // `toolCallId`, flat: a renderer's props carry the id this way, and the handler's
+    // `context.toolCall.id` is the other shape. Reading that one here never found a refusal.
+    toolCallId?: string;
+  }) {
+    const snapshot = useSyncExternalStore(
+      store.subscribe,
+      store.get,
+      store.get,
+    );
+    // Asked for too early, so never drawn. See `shared/tool-steps.ts`.
+    if (answeredTooEarly(props.result)) return null;
+    /*
+     * A stored refusal: the in-memory one is gone once the page reloads, and the result is what
+     * survives, so a call that drew nothing is drawn as the refusal it was.
+     */
+    if (props.result?.startsWith(NOT_SHOWN)) {
+      const lead = `${NOT_SHOWN}${component.title}. `;
+      const reason = (
+        props.result.startsWith(lead)
+          ? props.result.slice(lead.length)
+          : props.result.slice(NOT_SHOWN.length)
+      ).replace(NOT_SHOWN_TAIL, "");
+      return <RefusedCard reason={reason} title={component.title} />;
+    }
+    // A refusal at call time, or the Bot's grants saying it does not hold this. Unknown draws.
+    const state = cardState(
+      snapshot,
+      component.name,
+      component.title,
+      props.toolCallId,
+    );
+    if (typeof state === "object") {
+      return <RefusedCard reason={state.refused} title={component.title} />;
+    }
+
+    // Wait for complete arguments because sandbox source is injected once per keyed instance.
+    if (props.status !== "complete") {
+      return <ToolLine label="Drawing" detail={component.title} running />;
+    }
+
+    return (
+      <div className="my-2" data-component={component.name}>
+        <OpenGenerativeUIActivityRenderer
+          activityType="open-generative-ui"
+          agent={null}
+          content={{
+            css: component.css,
+            cssComplete: true,
+            html: [component.html],
+            htmlComplete: true,
+            jsFunctions: `window.__args = ${JSON.stringify(props.args ?? {})};\n${component.jsFunctions}`,
+            jsFunctionsComplete: true,
+            generating: false,
+          }}
+          key={JSON.stringify(props.args ?? {})}
+          message={null}
+        />
+      </div>
+    );
+  };
 }
