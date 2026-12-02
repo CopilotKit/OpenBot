@@ -32,8 +32,8 @@ export function VaultPage() {
       title="Vault"
     >
       {/*
-       * A heading with a count over the rows. The team edition's Vault is its logins alone, so
-       * there the heading shows only over rows: an empty state says what it needs on its own.
+       * The team edition's Vault is its logins alone, one section, so it carries no heading: the
+       * page title already names it. The personal edition's has keys too, so each part is named.
        */}
       {personal ? (
         <PageSection
@@ -43,7 +43,7 @@ export function VaultPage() {
           <SavedLogins />
         </PageSection>
       ) : (
-        <PageSection {...(count > 0 ? { title: loginsTitle } : {})}>
+        <PageSection>
           <SavedLogins />
         </PageSection>
       )}

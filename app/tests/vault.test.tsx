@@ -107,7 +107,7 @@ describe("the Vault", () => {
     expect(view.queryByText("openai")).toBeNull();
   });
 
-  test("in the team edition says it keeps logins alone, under a heading that counts them", async () => {
+  test("in the team edition says it keeps logins alone, under no second heading", async () => {
     const view = draw("team");
     await view.findByText("https://example.com");
     expect(
@@ -116,21 +116,14 @@ describe("the Vault", () => {
       ),
     ).toBeTruthy();
     expect(view.queryByText(/logins and keys/)).toBeNull();
-    // One section, with a count over its rows.
+    // One section: the page title already names it.
     expect(view.getAllByRole("heading").map((h) => h.textContent)).toEqual([
       "Vault",
-      "Saved logins (1)",
     ]);
   });
 
-  test("in the team edition, no heading over the empty state: it says what it needs on its own", async () => {
-    const view = draw("team", []);
-    expect(await view.findByText("No saved logins yet")).toBeTruthy();
-    expect(view.queryByRole("heading", { name: /Saved logins/ })).toBeNull();
-  });
-
-  test("the heading counts every saved login", async () => {
-    const view = draw("team", [
+  test("in the personal edition, the logins heading counts every saved login", async () => {
+    const view = draw("personal", [
       LOGIN,
       { ...LOGIN, id: "l2", origin: "https://github.com" },
       { ...LOGIN, id: "l3", origin: "https://acme.test" },

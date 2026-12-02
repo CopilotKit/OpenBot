@@ -53,45 +53,25 @@ import { useManagePaths } from "@/lib/manage-paths";
 import { removeSkillMutationOptions } from "@/lib/skills/mutations";
 import { type Skill, skillListQueryOptions } from "@/lib/skills/queries";
 import { queryClient } from "@/query-client";
-import { EditSkill } from "./edit-skill";
 import { NewSkill } from "./new-skill";
-import { SkillDetail } from "./skill-detail";
 
 /**
  * Skills: the one page, for every Bot, that answers "what does it know how to do?", in the main
  * menu. It was Capabilities → Skills, Settings → Skills, and Settings → Learning.
  *
- * 1. Your skills: one list of the skills that are yours, each marked with how it was made. Skills
- *    you wrote open the side panel, read first, with Edit for the form; in the personal edition the
- *    skills written for every Bot open their own page with a switch per Bot (`/skills/$slug`);
- *    learned ones open their dialog and keep the team edition's sharing switches
+ * 1. Your skills: one list of the skills that are yours, each marked with how it was made. Every
+ *    skill someone wrote opens its own screen, read first, with Edit for the form
+ *    (`/skills/$slug`); learned ones open their dialog and keep the team edition's sharing switches
  *    (`LearningSharing`).
- * 2. Workspace skills, team edition only: the admin's, read-only. Each opens the same panel, with
- *    no Edit.
+ * 2. Workspace skills, team edition only: the admin's. Each opens the same screen, with no Edit.
  * 3. Who else's Bots use your skills, team edition only: after the lists, so both are read first.
  * 4. Waiting for your review: what OpenBot proposes, with Learn now and automatic approval.
  * 5. Teach a Bot: one row to the recording page, where OpenBot can run a browser for you.
  *
- * Reading, writing and editing a skill is a search parameter, as it was on Capabilities, so the list
- * stays behind the panel and the panel is linkable and closed by Back.
+ * Writing a new skill in the team edition is a search parameter, as it was on Capabilities, so the
+ * list stays behind the panel and the panel is linkable and closed by Back.
  */
-/**
- * Wider than the panel's 400px when a skill is read or edited, so its instructions have room beside
- * the tools box (`SkillOverview`). Writing a new one keeps the default.
- */
-const SKILL_PANEL_WIDTH = 600;
-
-export function SkillsSettingsPage({
-  creating,
-  editing,
-  viewing,
-}: {
-  creating: boolean;
-  /** The slug being edited, or undefined. */
-  editing?: string;
-  /** The slug being read, or undefined. */
-  viewing?: string;
-}) {
+export function SkillsSettingsPage({ creating }: { creating: boolean }) {
   const navigate = useNavigate();
   const paths = useManagePaths();
   const personal = paths.edition === "personal";
@@ -108,10 +88,6 @@ export function SkillsSettingsPage({
     onSuccess: () => setError(null),
   });
 
-  // Creating wins if both are somehow set: it is the more recent intent.
-  const showCreate = creating;
-  const showEdit = !showCreate && editing !== undefined;
-  const showView = !showCreate && !showEdit && viewing !== undefined;
   const loaded = !skillList.isPending && !me.isPending;
   /** Both reads answered, so `written` is the whole truth and an empty list means none. */
   const writtenKnown = skillList.data !== undefined && me.data !== undefined;
@@ -132,11 +108,11 @@ export function SkillsSettingsPage({
 
   const writtenRow = (skill: Skill) => (
     <Item size="sm">
-      {/* The row opens the skill to read; the menu sits beside that link, not inside it. */}
+      {/* The row opens the skill's screen; the menu sits beside that link, not inside it. */}
       <Link
         className="flex min-w-0 flex-1 items-center gap-3 text-left"
-        search={{ skill: skill.slug }}
-        to="/skills"
+        params={{ slug: skill.slug }}
+        to="/skills/$slug"
       >
         <ItemMedia variant="icon">
           <IconBook />
@@ -170,8 +146,9 @@ export function SkillsSettingsPage({
               <DropdownMenuItem
                 onClick={() =>
                   navigate({
-                    to: "/skills",
-                    search: { edit: skill.slug },
+                    to: "/skills/$slug",
+                    params: { slug: skill.slug },
+                    search: { edit: true },
                   })
                 }
               >
@@ -190,6 +167,7 @@ export function SkillsSettingsPage({
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
+        <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
       </ItemActions>
     </Item>
   );
@@ -233,8 +211,8 @@ export function SkillsSettingsPage({
 
   /*
    * No menu on these rows: a workspace skill is the admin's, and the person reading this can't
-   * edit it, delete it or choose which Bots carry it. Each opens to be read. Hidden when there are
-   * none.
+   * edit it, delete it or choose which Bots carry it. Each opens its screen to be read. Hidden
+   * when there are none.
    */
   const workspace =
     !personal && everyBot.length > 0 ? (
@@ -246,7 +224,9 @@ export function SkillsSettingsPage({
           {everyBot.map((skill, index) => (
             <StaggerItem index={index} key={skill.id}>
               <Item
-                render={<Link search={{ skill: skill.slug }} to="/skills" />}
+                render={
+                  <Link params={{ slug: skill.slug }} to="/skills/$slug" />
+                }
                 size="sm"
               >
                 <ItemMedia variant="icon">
@@ -271,18 +251,9 @@ export function SkillsSettingsPage({
 
   return (
     <DetailPanel
-      detail={
-        showCreate ? (
-          <NewSkill />
-        ) : editing ? (
-          <EditSkill slug={editing} />
-        ) : viewing ? (
-          <SkillDetail slug={viewing} />
-        ) : null
-      }
-      {...(showEdit || showView ? { detailWidth: SKILL_PANEL_WIDTH } : {})}
+      detail={creating ? <NewSkill /> : null}
       onClose={() => navigate({ to: "/skills", search: {} })}
-      open={showCreate || showEdit || showView}
+      open={creating}
     >
       <PageShell
         className="@container"

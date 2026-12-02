@@ -165,7 +165,7 @@ function renderAt(path: string) {
     path: "/admin/skills/$slug",
     component: function One() {
       const { slug } = one.useParams();
-      return <SkillPage slug={slug} />;
+      return <SkillPage place="admin" slug={slug} />;
     },
   });
   const router = createRouter({

@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { z } from "zod";
 import { SkillsSettingsPage } from "@/components/skills/skills-settings-page";
 import { agentListQueryOptions } from "@/lib/agents/queries";
@@ -12,20 +12,31 @@ import { skillListQueryOptions } from "@/lib/skills/queries";
  * `SkillsSettingsPage`. A skill proposed in a conversation links here, and so do the old addresses
  * (`/settings/skills`, `/capabilities/skills`).
  *
- * Reading and writing a skill are search parameters rather than routes, so the list stays on screen
- * behind the panel and the form is linkable, reloadable, and closed by Back. `/skills/new` and `/skills/$slug`
- * are the personal edition's pages for a skill written for every Bot.
+ * Writing a skill in the team edition is a search parameter, so the list stays on screen behind the
+ * panel and the form is linkable, reloadable, and closed by Back. A skill someone wrote opens on
+ * its own screen, `/skills/$slug`, in both editions.
  */
 const skillsSearchSchema = z.object({
   new: z.boolean().optional(),
-  /** The slug being edited. Absent means nothing is. */
+  /**
+   * An older address for editing a skill in the panel. It opens the skill's own screen, on its
+   * form, so links already sent keep working.
+   */
   edit: z.string().optional(),
-  /** The slug being read, in the panel, before anyone edits it. */
-  skill: z.string().optional(),
 });
 
 export const Route = createFileRoute("/_authed/_app/skills")({
   validateSearch: skillsSearchSchema,
+  beforeLoad: ({ search }) => {
+    if (search.edit !== undefined) {
+      throw redirect({
+        to: "/skills/$slug",
+        params: { slug: search.edit },
+        search: { edit: true },
+        replace: true,
+      });
+    }
+  },
   loader: ({ context }) =>
     loadFirstScreen(context.queryClient, [
       skillListQueryOptions(),
@@ -38,12 +49,6 @@ export const Route = createFileRoute("/_authed/_app/skills")({
 });
 
 function SkillsRoute() {
-  const { new: creating, edit, skill } = Route.useSearch();
-  return (
-    <SkillsSettingsPage
-      creating={creating === true}
-      editing={edit}
-      viewing={skill}
-    />
-  );
+  const { new: creating } = Route.useSearch();
+  return <SkillsSettingsPage creating={creating === true} />;
 }
