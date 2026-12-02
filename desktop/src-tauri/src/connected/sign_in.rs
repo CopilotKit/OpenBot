@@ -1249,7 +1249,7 @@ fn token_request(endpoint: &str, form: &[(&str, &str)]) -> Result<Granted, Refus
 /// Wait for the browser to come back to the listener with this sign-in's code. The code comes
 /// with the browser's request, still unanswered: the tab's page is chosen once the app knows how
 /// the sign-in ended.
-fn wait_for_code(
+pub(crate) fn wait_for_code(
     listener: &TcpListener,
     state: &str,
     attempt: &Attempt,
@@ -1271,6 +1271,11 @@ fn wait_for_code(
                 Callback::Code(code) => return Ok((code, stream)),
                 Callback::Refused(error) if error == "access_denied" => {
                     return Err(Kind::SignInCancelled.problem(host, "consent was not given"))
+                }
+                // Over its limit for now (RFC 6749 §4.1.2.1): the person tries again in a moment.
+                Callback::Refused(error) if error == "temporarily_unavailable" => {
+                    return Err(Kind::Busy
+                        .problem(host, "the sign-in came back with temporarily_unavailable"))
                 }
                 Callback::Refused(error) => {
                     return Err(Kind::SignInFailed
@@ -1504,7 +1509,7 @@ pub fn end_page(heading: &str, sentence: &str) -> String {
 }
 
 /// Answer the browser tab with its page, which loads nothing (`END_PAGE_POLICY`).
-fn page(stream: &mut TcpStream, status: &str, ending: Ending) {
+pub(crate) fn page(stream: &mut TcpStream, status: &str, ending: Ending) {
     let body = end_page_for(ending);
     // A tab closed meanwhile does not hold the app up.
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
@@ -2716,6 +2721,7 @@ mod tests {
                 mode: super::super::choice::Mode::Connected,
                 address: Some(address.clone()),
                 organization_id: None,
+                window: None,
             },
         )
         .unwrap();

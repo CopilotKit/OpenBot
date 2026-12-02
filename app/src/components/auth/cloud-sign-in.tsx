@@ -1,10 +1,10 @@
-import { IconBuilding, IconChevronRight } from "@/components/icons";
 import { useEffect, useRef, useState } from "react";
 import { Trademark } from "@/components/edition/brand-name";
 import {
   openTeamFeatures,
   TeamFeaturesDialog,
 } from "@/components/edition/team-features-dialog";
+import { IconBuilding, IconChevronRight } from "@/components/icons";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -18,6 +18,12 @@ import {
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { hostedSignInAddress } from "@/lib/auth/hosted";
+import {
+  inDesktopCookieMode,
+  signInWithBrowser,
+  windowReturnPath,
+} from "@/lib/desktop/window-sign-in";
+import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
 
 /** The sign-in screen's heading on OpenBot Cloud. */
@@ -99,6 +105,8 @@ export function CloudSignIn({
   resumeUrl?: string;
 }) {
   const [opening, setOpening] = useState(false);
+  // Why the sign-in in the person's browser didn't go through, as OpenBot Desktop said it.
+  const [failed, setFailed] = useState<Failure | null>(null);
   const [goingElsewhere, setGoingElsewhere] = useState(false);
   return (
     <div className="flex w-full flex-col">
@@ -119,7 +127,29 @@ export function CloudSignIn({
           opening && "pointer-events-none opacity-50",
         )}
         href={hostedSignInAddress(resumeUrl)}
-        onClick={() => setOpening(true)}
+        onClick={(event) => {
+          setOpening(true);
+          /*
+           * Inside OpenBot Desktop's window on this OpenBot's own address, the person signs in in
+           * their own browser, and Desktop brings the window back signed in. A desktop app from
+           * before follows the link as it always did.
+           */
+          if (!inDesktopCookieMode()) return;
+          event.preventDefault();
+          setFailed(null);
+          const address = event.currentTarget.href;
+          signInWithBrowser(windowReturnPath(resumeUrl)).then(
+            (way) =>
+              way === "here"
+                ? cloudSignInDeps.open(address)
+                : setOpening(false),
+            (error: unknown) => {
+              // Desktop's own sentence for why, in the sign-in screen's place for one.
+              setFailed(failureOf(error, "Couldn't open sign-in. Try again."));
+              setOpening(false);
+            },
+          );
+        }}
       >
         {opening ? "Opening sign-in…" : "Sign in or create an account"}
       </a>
@@ -133,6 +163,11 @@ export function CloudSignIn({
       >
         {trialLineWords()}
       </p>
+      {failed ? (
+        <p className="mt-3 text-center text-sm text-destructive" role="alert">
+          {failureSaid(failed)}
+        </p>
+      ) : null}
       <div className="my-6 flex items-center gap-3">
         <Separator className="flex-1" />
         <span className="text-muted-foreground text-xs">or</span>

@@ -87,6 +87,7 @@ mod tests {
             mode: choice::Mode::Connected,
             address: Some(address.to_owned()),
             organization_id: None,
+            window: None,
         }
     }
 

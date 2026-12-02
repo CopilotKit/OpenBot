@@ -1925,6 +1925,7 @@ mod tests {
             mode: super::super::choice::Mode::Connected,
             address: Some(rig.openbot.address()),
             organization_id: Some("org_kept".into()),
+            window: None,
         };
         super::super::choice::write(&config, &chosen).unwrap();
         let read = super::super::choice::read(&config);
@@ -1954,6 +1955,7 @@ mod tests {
             mode: choice::Mode::Connected,
             address: Some(openbot.address()),
             organization_id: Some("org_kai".into()),
+            window: None,
         };
         choice::write(&config, &left).unwrap();
         first.sign_out(no_browser).unwrap();
