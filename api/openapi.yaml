@@ -30034,10 +30034,12 @@ components:
         maxLength: 128
       example: req_5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
     PrivateRevalidate:
-      description: The page is the caller's alone, and may be kept by the caller's own browser only to ask with its ETag whether it changed.
+      description: 'The page is the caller''s alone. private, no-cache when the request sent If-None-Match or named a view: the caller''s own browser may keep the page only to ask with its ETag whether it changed. private, no-store otherwise, as every release before the ETag answered. The ETag, and the 304 to a request naming it, are the same either way, so a client sends If-None-Match itself from the ETag it holds rather than relying on the browser''s cache.'
       schema:
         type: string
-        const: private, no-cache
+        enum:
+          - private, no-store
+          - private, no-cache
     ComponentPageETag:
       description: Names this page as the caller sees it. Sent back in If-None-Match, it is answered 304 with no body while the page is unchanged.
       schema:

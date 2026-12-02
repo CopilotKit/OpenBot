@@ -139,6 +139,7 @@ import { releaseServerOwnedInterrupts } from "@/lib/copilot/server-owned-interru
 import { watchSnapshotRemovals } from "@/lib/copilot/snapshot-removed";
 import {
   asksToCarryOn,
+  CONNECTION_CUT_OFF,
   failedRunReason,
   followLastRun,
   laterRunFailure,
@@ -150,6 +151,7 @@ import {
   runErrorCode,
   stoppedReason,
   TURN_CUT_OFF,
+  TURN_INTERRUPTED,
 } from "@/lib/copilot/stopped-turn";
 import {
   HISTORY_READ_CEILING_MS,
@@ -202,6 +204,8 @@ const JOIN_LIVENESS_MS = 5_000;
 /** The notices of a turn cut off part way, which Carry on can pick up. */
 const CUT_OFF = new Set([
   TURN_CUT_OFF,
+  TURN_INTERRUPTED,
+  CONNECTION_CUT_OFF,
   RUN_ENDED_UNHEARD,
   RUN_UNREACHABLE,
   STREAM_BROKE,
