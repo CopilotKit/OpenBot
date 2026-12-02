@@ -27,19 +27,27 @@ export function nextCursorOf<T>(
   return next && !read.includes(next) ? next : undefined;
 }
 
-export function useLoadPages<T>(load: LoadPages<T>, enabled = true) {
-  const query = useInfiniteQuery({
+/** The infinite query a list read a page at a time is: the first page with no cursor, each next one only when asked. */
+export function pagesOptions<T>(load: LoadPages<T>) {
+  return {
     queryKey: load.queryKey,
-    queryFn: ({ pageParam }) =>
+    queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
       load.readPage({
         limit: PAGE_SIZE,
         ...(pageParam ? { cursor: pageParam } : {}),
       }),
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last, _all, _lastParam, params) =>
-      nextCursorOf(last, params),
-    enabled,
-  });
+    getNextPageParam: (
+      last: Page<T>,
+      _all: Page<T>[],
+      _lastParam: string | undefined,
+      params: (string | undefined)[],
+    ) => nextCursorOf(last, params),
+  };
+}
+
+export function useLoadPages<T>(load: LoadPages<T>, enabled = true) {
+  const query = useInfiniteQuery({ ...pagesOptions(load), enabled });
   const { refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = query;
   const items = useMemo(
     () => query.data?.pages.flatMap((page) => page.items),
