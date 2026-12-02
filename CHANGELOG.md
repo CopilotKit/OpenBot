@@ -63,9 +63,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   routines with an on/off switch each, paused ones included. Setup edits the name, title and what
   the Bot does in place, with one Save. On Activity a routine says Running now, or On and when it
   runs ("Every weekday at 9:00") in place of "due · 2 weeks ago", and a task's buttons sit on the
-  right. The Computer
-  page starts with whether the Bot's computer is asleep or awake, and Skills counts what it lists.
-  No API or database change.
+  right. The Computer page starts with whether the Bot's computer is asleep or awake, and Skills
+  counts what it lists. No API or database change.
 
 ## 1.2.7
 
