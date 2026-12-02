@@ -907,7 +907,9 @@ export const replaceAppBodyHostTokenOneTokenEndpointMax = 2048;
 export const replaceAppBodyHostTokenOneTokenEndpointRegExp = new RegExp("\\S");
 export const replaceAppBodyHostTokenOneScopeMax = 1024;
 
-export const replaceAppBodyHostTokenOneScopeRegExp = new RegExp("\\S");
+export const replaceAppBodyHostTokenOneScopeRegExp = new RegExp(
+  "^[!#-\\[\\]-~]+( [!#-\\[\\]-~]+)*$",
+);
 export const replaceAppBodyTokenHeaderMax = 100;
 
 export const replaceAppBodyTokenHeaderRegExp = new RegExp(
@@ -957,7 +959,7 @@ export const ReplaceAppBody = zod.object({
             .max(replaceAppBodyHostTokenOneTokenEndpointMax)
             .regex(replaceAppBodyHostTokenOneTokenEndpointRegExp)
             .describe(
-              "The host app's token endpoint: on the same origin as the deployment's embedded sign-in issuer, or one the deployment lists in OPENBOT_EMBED_HOST_TOKEN_ENDPOINTS. HTTPS; plain HTTP only on the computer's own loopback address where the deployment allows loopback servers. Kept and answered in its normalized spelling, which is also the assertion's audience. No user, password, fragment, backslash or space.",
+              "The host app's token endpoint: on the same origin as the deployment's embedded sign-in issuer, or one the deployment lists in OPENBOT_EMBED_HOST_TOKEN_ENDPOINTS. HTTPS; plain HTTP only on 127.0.0.1 or [::1] (never localhost), where the deployment allows loopback servers. Kept and answered in its normalized spelling, which is also the assertion's audience. No user, password, fragment, backslash or space.",
             ),
           scope: zod
             .string()
@@ -966,7 +968,7 @@ export const ReplaceAppBody = zod.object({
             .regex(replaceAppBodyHostTokenOneScopeRegExp)
             .nullish()
             .describe(
-              "The scope to ask the token endpoint for, sent as scope. Null or absent asks for none.",
+              "The scope to ask the token endpoint for, sent as scope: words of printable ASCII, with no quotes, backslashes or spaces in them, separated by single spaces (RFC 6749 §3.3). Null or absent asks for none.",
             ),
         })
         .describe(
@@ -976,7 +978,7 @@ export const ReplaceAppBody = zod.object({
     ])
     .optional()
     .describe(
-      "Reach the server as the signed-in person through the host app that signs them in (embedded sign-in). For each person, OpenBot signs a short assertion about them and swaps it at the host app's token endpoint for an access token, which it sends to the server as Authorization: Bearer. It needs embedded sign-in set up, and takes no credentialId, entraScope or tokenHeader, and no sign-in of the server's own. An organization that requires single sign-on refuses it, as it refuses entraScope. Null takes it away; absent keeps what the server has. Needs OPENBOT_EMBED_HOST_TOKEN_KEY set on the deployment.",
+      "Reach the server as the signed-in person through the host app that signs them in (embedded sign-in). For each person, OpenBot signs a short assertion about them and swaps it at the host app's token endpoint for an access token, which it sends to the server as Authorization: Bearer. It needs embedded sign-in set up, and takes no credentialId, entraScope or tokenHeader, and no sign-in of the server's own. An organization that requires single sign-on refuses it, as it refuses entraScope. Null takes it away; absent keeps what the server has. Needs OPENBOT_EMBED_HOST_TOKEN_KEY set on the deployment. Where the deployment no longer has embedded sign-in or OPENBOT_EMBED_HOST_TOKEN_KEY, a server already marked can still be replaced by sending hostToken as null.",
     ),
   tokenHeader: zod
     .string()

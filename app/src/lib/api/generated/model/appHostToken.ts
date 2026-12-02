@@ -7,18 +7,18 @@
  */
 export interface AppHostToken {
   /**
-   * The host app's token endpoint: on the same origin as the deployment's embedded sign-in issuer, or one the deployment lists in OPENBOT_EMBED_HOST_TOKEN_ENDPOINTS. HTTPS; plain HTTP only on the computer's own loopback address where the deployment allows loopback servers. Kept and answered in its normalized spelling, which is also the assertion's audience. No user, password, fragment, backslash or space.
+   * The host app's token endpoint: on the same origin as the deployment's embedded sign-in issuer, or one the deployment lists in OPENBOT_EMBED_HOST_TOKEN_ENDPOINTS. HTTPS; plain HTTP only on 127.0.0.1 or [::1] (never localhost), where the deployment allows loopback servers. Kept and answered in its normalized spelling, which is also the assertion's audience. No user, password, fragment, backslash or space.
    * @minLength 1
    * @maxLength 2048
    * @pattern \S
    */
   tokenEndpoint: string;
   /**
-   * The scope to ask the token endpoint for, sent as scope. Null or absent asks for none.
+   * The scope to ask the token endpoint for, sent as scope: words of printable ASCII, with no quotes, backslashes or spaces in them, separated by single spaces (RFC 6749 §3.3). Null or absent asks for none.
    * @minLength 1
    * @maxLength 1024
    * @nullable
-   * @pattern \S
+   * @pattern ^[!#-\[\]-~]+( [!#-\[\]-~]+)*$
    */
   scope?: string | null;
 }

@@ -852,8 +852,10 @@ short assertion about the person and swaps it at the host's own token endpoint f
 There is no consent screen and no shared key.
 
 It is on where `OPENBOT_EMBED_HOST_TOKEN_KEY` is set: OpenBot signs with that key, and publishes its
-public half. Without the key, `hostToken` is refused. An administrator sets it per server, in their
-own organization, with `hostToken` on `replaceApp`. `scope` is optional:
+public half. Without the key, `hostToken` is refused with a `400` that names both
+`OPENBOT_EMBED_ISSUER` and `OPENBOT_EMBED_HOST_TOKEN_KEY`. A server that already has it can still be
+replaced: send `"hostToken": null`. An administrator sets it per server, in their own organization,
+with `hostToken` on `replaceApp`. `scope` is optional:
 
 ```http
 PUT /api/v2/organizations/{organizationId}/apps/orders
@@ -871,9 +873,14 @@ host has several organizations, each organization's admin adds the server in the
 origin (scheme, host and port) as `OPENBOT_EMBED_ISSUER`, or one listed exactly in
 `OPENBOT_EMBED_HOST_TOKEN_ENDPOINTS`. Anything else is refused. The rule is checked again on every
 call, so a server whose endpoint is no longer allowed is refused, and the host isn't asked. The
-endpoint is `https`; plain `http` works only on this machine's loopback address, and only where
-`OPENBOT_ALLOW_LOOPBACK_MCP=1`, as for MCP servers. The token request follows
-`REFUSE_PRIVATE_ADDRESSES` like every other address an admin gives.
+endpoint is `https`; plain `http` works only on `127.0.0.1` or `[::1]`, never `localhost`, which can
+resolve anywhere, and only where `OPENBOT_ALLOW_LOOPBACK_MCP=1`, as for MCP servers. The token
+request follows `REFUSE_PRIVATE_ADDRESSES` like every other address an admin gives.
+
+`OPENBOT_EMBED_HOST_TOKEN_ENDPOINTS` refuses an `http` entry on any other host at start, `localhost`
+and `127.0.0.2` included, so start never takes an endpoint no call could reach. Blank entries are
+skipped. An entry with a control character in it, or longer than 2048 characters, is refused. The
+chart refuses the same entries at install.
 
 OpenBot keeps the endpoint in one spelling, the way the URL parser writes it: lower-case scheme and
 host, no default port, dot segments resolved. That spelling is what `hostTokenEndpoint` answers, what
@@ -889,12 +896,15 @@ Content-Type: application/x-www-form-urlencoded
 grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=<jwt>&scope=orders:read
 ```
 
-`scope` is sent only when one is set.
+`scope` is sent only when one is set. It must be spelled as OAuth spells it (RFC 6749 §3.3): words
+of printable ASCII with no quotes, backslashes or spaces in them, separated by single spaces.
+Anything else is refused with `400`. An empty or blank scope is the same as none.
 
 **The assertion.** OpenBot signs it with its own key. The header's `alg` is `ES256`, its `typ` is
 `JWT`, and its `kid` is the key's own `kid`, or its RFC 7638 thumbprint where it has none. OpenBot
 publishes the public key at `<OpenBot API address>/.well-known/jwks.json`. Check the assertion
-against that key set, and look a key up by `kid`.
+against that key set, and look a key up by `kid`. The chart refuses a key whose `alg` isn't `ES256`,
+whose `use` isn't `sig` or whose `kid` is malformed, as the server does at start.
 
 | Claim | Value                                                                                                                                       |
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -903,39 +913,59 @@ against that key set, and look a key up by `kid`.
 | `org` | `{ "id": "<host org id>" }`, under the claim name `OPENBOT_EMBED_CLAIM_ORG` sets. Left out where everyone works in one organization.        |
 | `aud` | The token endpoint, in the spelling above.                                                                                                  |
 | `iat` | When it is signed.                                                                                                                          |
-| `nbf` | The same as `iat`.                                                                                                                          |
 | `exp` | 60 seconds after it is signed.                                                                                                              |
 | `jti` | A new random id for every assertion. Accept each one once.                                                                                  |
 
-With the key set, `OPENBOT_EMBED_CLAIM_ORG` can't name a claim the assertion already carries (`iss`,
-`sub`, `aud`, `iat`, `nbf`, `exp`, `jti`) or a dotted path such as `app_metadata.org`. It is written
-as one top-level name; a namespaced name like `https://example.com/org` is fine.
+There is no `nbf`. RFC 7523 doesn't ask for one, and one equal to `iat` makes a host whose clock
+runs a second behind OpenBot's refuse the assertion. jose, for one, checks `nbf` with no tolerance
+by default. `iat` and the 60-second `exp` bound it. A host that sets jose's `maxTokenAge` still
+checks `iat` with no tolerance. With its clock behind OpenBot's, it should set a `clockTolerance` of
+a few seconds.
 
-**What OpenBot needs back.** A `200` with JSON naming `token_type` `Bearer` and an `access_token` of
-printable characters with no spaces, and `expires_in` (a number, or a numeric string) for how long
-the token lasts. OpenBot follows no redirects and gives up after 15 seconds. What the person reads
-depends on the answer:
+With the key set, `OPENBOT_EMBED_CLAIM_ORG` can't name a registered claim (RFC 7519 §4.1) the
+assertion uses or a host reads as one (`iss`, `sub`, `aud`, `iat`, `nbf`, `exp`, `jti`) or a dotted
+path such as `app_metadata.org`. It is written as one top-level name; a namespaced name like
+`https://example.com/org` is fine.
 
-| The host answers                                                                | The person reads that                                          |
-| ------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `invalid_grant`                                                                 | The host doesn't recognize them.                               |
-| `invalid_client`, `unauthorized_client`, `invalid_scope` or `invalid_request`   | The setup needs an admin, not them.                            |
-| Nothing (network error or timeout), or a `5xx`                                  | OpenBot couldn't reach the host, and to try again in a moment. |
-| Anything else                                                                   | The host refused them.                                         |
+**What OpenBot needs back.** A `200` with JSON naming `token_type` `Bearer`, in any case (`bearer`
+too, as RFC 6749 §5.1 allows), and an `access_token` of printable characters with no spaces, and
+`expires_in` (a number, or a numeric string) for how long the token lasts. OpenBot follows no
+redirects and gives up after 15 seconds. What the person reads depends on the answer:
+
+| The host answers                                                                                                    | The person reads that                                                   |
+| ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `invalid_grant`                                                                                                     | The host app doesn't recognize them.                                    |
+| `invalid_client`, `unauthorized_client`, `invalid_scope` or `invalid_request`                                       | The setup needs an admin, not them.                                     |
+| Nothing (network error, DNS failure, TLS failure or timeout), a `5xx`, or an answer cut off before its body arrived | OpenBot couldn't reach the host, and to try again in a moment.          |
+| The endpoint resolves to a private address the deployment refuses (`REFUSE_PRIVATE_ADDRESSES`)                      | An address OpenBot no longer trusts; ask an admin.                      |
+| Anything else (a redirect, another `4xx`, a `200` with no usable token)                                             | The host app wouldn't let OpenBot use the server as them; ask an admin. |
+
+For `invalid_grant` and anything else, the person reads that the host app refused, not the MCP
+server, which was never reached.
 
 OpenBot logs the status and the `error` code, never `error_description`, the assertion or the token.
 
 **Caching and re-checks.** A token is kept for each person, organization, host account and host
-organization, until five minutes before its `expires_in`. One that lives five minutes or less, or
-comes with no `expires_in`, is used for that one call. Before it hands out any token, cached or new,
-OpenBot checks again that the person is still admitted, still a member of the organization, still
-has their host account, and that their organization still maps to the same host organization. A
-refusal drops whatever OpenBot held for them.
+organization, until five minutes before its `expires_in`, and never longer than a day, whatever
+`expires_in` says. OpenBot takes `expires_in` as a positive number of seconds, or as a string of
+digits (spaces around it are ignored). Anything else (`0`, a negative number, `"1e3"`, `"3600.5"`,
+words) means the token is used for that one call and not kept, and the operator's log says so. One
+that lives five minutes or less, or comes with no `expires_in`, is used for that one call. Before it
+hands out any token, cached or new, OpenBot checks again that the person is still admitted, still a
+member of the organization, still has their host account, and that their organization still maps to
+the same host organization. A refusal about the person, the host's `invalid_grant`, or the endpoint
+no longer allowed drops what OpenBot held for them (or from that endpoint). This includes a token
+that was on its way when the refusal came. A host that is down, or that turns down how OpenBot
+asked, drops nothing.
 
 **Requirements.**
 
 - Embedded sign-in is set up, with `OPENBOT_EMBED_HOST_TOKEN_KEY`, and the person signed in through
   the host app. Anyone who signed in another way is refused.
+- The person's host account names a subject. An account whose `sub` is empty is refused, and nothing
+  is signed.
+- Only a server added by URL takes `hostToken`. A row for a catalogue app that has `hostToken` is
+  refused, not resolved.
 - The server has no credential, `entraScope`, key header (`tokenHeader`) or sign-in of its own
   beside it. A request that gives one with `hostToken` is refused with `400`, and so is `hostToken`
   on a server that already signs people in or holds a token of its own: remove it and add it again.
