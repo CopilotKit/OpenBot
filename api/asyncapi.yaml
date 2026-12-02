@@ -129,6 +129,16 @@ channels:
                 can name the person's own turn (ConversationWork);
                 data-changed, the socket is sent dataChanged; and
                 artifact-activity, the socket is sent artifactActivity.
+            client:
+              type: string
+              maxLength: 200
+              description: >-
+                The app that opens the socket, as the OpenBot-Client header
+                names it on a request (`<kind>/<version>`, such as
+                `web/1.2.8`), since a browser can't set a header on a
+                WebSocket. Optional, and used only to name the app in the
+                server's log when it refuses the socket: nothing is refused
+                for it, and a socket opened without it is answered the same.
         bindingVersion: 0.1.0
     messages:
       conversationActivity:

@@ -3,6 +3,7 @@
  */
 import type { BotDefaultModel } from "./botDefaultModel";
 import type { BotIsolationOffReason } from "./botIsolationOffReason";
+import type { BotOwner } from "./botOwner";
 import type { BotVisibility } from "./botVisibility";
 
 /**
@@ -54,7 +55,9 @@ export interface Bot {
   canManage: boolean;
   /** Whether the caller created it. Separate from canManage, which is also true for an administrator on everybody's Bots. */
   mine: boolean;
-  /** Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot. */
+  /** The person who owns it, on listBots with scope=organization only, so an admin's screens can tell one person's Bot from another's of the same name (each person's own copy of a Bot OpenBot starts with, for one). Absent on a Bot nobody owns (see ownerless), on every other list and read, and from a server older than this field, where a client names the Bot alone. Never accepted when a Bot is created or changed. */
+  readonly owner?: BotOwner;
+  /** Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot. */
   withheld?: boolean;
   /** Whether an administrator assigned this Bot to the caller. */
   assignedToMe: boolean;
