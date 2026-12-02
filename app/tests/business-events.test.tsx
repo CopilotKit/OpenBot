@@ -282,6 +282,11 @@ function calendarFrame(view: ReturnType<typeof render>) {
   return frame;
 }
 
+/** The place the dialog's calendar is tagged with (`utm_content`), which Calendly keeps on a booking. */
+function calendarPlace(view: ReturnType<typeof render>) {
+  return new URL(calendarFrame(view).src).searchParams.get("utm_content");
+}
+
 /** A message to this window, as Calendly posts one: from `origin`, by `source`. */
 function calendly(
   event: string,
@@ -428,6 +433,68 @@ describe("opening OpenBot for Business", () => {
       { action: "opened", place: "home", surface: "web" },
       { action: "opened", place: "admin", surface: "web" },
     ]);
+  });
+
+  /*
+   * THE OPENING'S PLACE HOLDS FOR THE DIALOG'S LIFE. Two entries reached before the dialog has
+   * drawn (a second press handled before React commits the first) are one opening, by the first:
+   * its count, the calendar's `utm_content` and a call booked in it all name that entry, never the
+   * second. Closed and opened again from the other entry, all three name that one.
+   */
+  test("two entries reached before the dialog draws are one opening by the first: its count, the calendar's tag and a booking all name it; closed and opened again, all three name the new entry", async () => {
+    const view = draw(() => (
+      <>
+        <BusinessLink />
+        <ForATeam />
+      </>
+    ));
+    const [home, admin] = view.getAllByRole("button", {
+      name: "Meet OpenBot for Business",
+    });
+    if (!home || !admin) throw new Error("no entries");
+
+    // One act: React draws nothing until both presses are handled.
+    act(() => {
+      fireEvent.click(home);
+      fireEvent.click(admin);
+    });
+    await opened(view);
+    calendly(
+      "calendly.event_scheduled",
+      "https://calendly.com",
+      calendarFrame(view).contentWindow,
+    );
+    await waitFor(() => expect(sent.length).toBe(2));
+    await sentAll();
+    expect({ counts: bodies(), calendar: calendarPlace(view) }).toEqual({
+      counts: [
+        { action: "opened", place: "home", surface: "web" },
+        { action: "booked", place: "home", surface: "web" },
+      ],
+      calendar: "home",
+    });
+
+    fireEvent.click(view.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    fireEvent.click(admin);
+    await opened(view);
+    calendly(
+      "calendly.event_scheduled",
+      "https://calendly.com",
+      calendarFrame(view).contentWindow,
+    );
+    await waitFor(() => expect(sent.length).toBe(4));
+    await sentAll();
+    expect({
+      counts: bodies().slice(2),
+      calendar: calendarPlace(view),
+    }).toEqual({
+      counts: [
+        { action: "opened", place: "admin", surface: "web" },
+        { action: "booked", place: "admin", surface: "web" },
+      ],
+      calendar: "admin",
+    });
   });
 });
 
