@@ -21,6 +21,12 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 **OpenBot Desktop.**
 
+- **Desktop's backend log no longer holds your email address.** Signing in wrote the signed-in
+  person's email in plain text into `~/.copilotkit/cli.log`, the log of the tool Desktop sets up
+  the backend with. It now writes the account's ids instead, and every line it writes has email
+  addresses, tokens, keys and the user name in a home folder path taken out. A `cli.log` written
+  before this update keeps what it already holds.
+
 - **Desktop's sign-in address stays short, and a sign-in gets new features without signing in
   again.** Desktop asked for every permission the server listed, more than ninety, by name in the
   address it sends the browser to. That address grew past 2,048 characters, which broke sign-in to
