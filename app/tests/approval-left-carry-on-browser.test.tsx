@@ -5,10 +5,7 @@ import type { Server } from "bun";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
-import type {
-  ApprovalQueueData,
-  ApprovalSettingsData,
-} from "@/lib/approvals";
+import type { ApprovalQueueData, ApprovalSettingsData } from "@/lib/approvals";
 import { TURN_INTERRUPTED } from "@/lib/copilot/stopped-turn";
 import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
