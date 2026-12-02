@@ -98,7 +98,11 @@ test("a connected repository copies the webhook address the server answers, to p
         `${window.location.origin}/api/events/github/hook-g1`,
       ]),
     );
-    expect(await view.findByText("Copied")).toBeTruthy();
+    // Said on the button, and to a screen reader: the button's name is its words once copied.
+    expect(await view.findByRole("button", { name: "Copied" })).toBeTruthy();
+    expect(
+      view.container.querySelector("[aria-live=polite]")?.textContent,
+    ).toBe("Copied");
     // The row is removed with Remove; Disconnect is the account's.
     expect(view.getByRole("button", { name: "Remove acme/app" })).toBeTruthy();
     expect(view.queryByRole("button", { name: "Disconnect" })).toBeNull();
@@ -125,11 +129,15 @@ test("a webhook address that can't be copied is shown, to copy by hand", async (
     fireEvent.click(
       view.getByRole("button", { name: "Copy webhook address for acme/app" }),
     );
-    expect(
-      await view.findByText(
-        `${window.location.origin}/api/events/github/hook-g1`,
-      ),
-    ).toBeTruthy();
+    // It says the copy failed, and shows the address on a line of its own, to select.
+    expect((await view.findByRole("alert")).textContent).toBe(
+      "Couldn't copy. Select the address and copy it yourself.",
+    );
+    const address = view.getByText(
+      `${window.location.origin}/api/events/github/hook-g1`,
+    );
+    expect(address.closest("[data-slot=item-footer]")).toBeTruthy();
+    expect(address.className).toContain("select-all");
   } finally {
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,

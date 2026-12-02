@@ -61,6 +61,16 @@ function browsePath(provider: PluginsProvider) {
  * named the rarer of the two and in words most people don't use.
  */
 function AddMenu({ browse }: { browse: PluginsProvider | null }) {
+  // With nothing to browse (on Browse apps itself, or with no directory), there is one thing to add:
+  // a plain button, one press, as before.
+  if (!browse) {
+    return (
+      <Button size="sm" render={<Link to="/connections/new" />}>
+        <IconPlus data-icon="inline-start" />
+        Add custom app
+      </Button>
+    );
+  }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button size="sm" />}>
@@ -69,11 +79,9 @@ function AddMenu({ browse }: { browse: PluginsProvider | null }) {
         <IconChevronDown data-icon="inline-end" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-44">
-        {browse ? (
-          <DropdownMenuItem render={<Link to={browsePath(browse)} />}>
-            Browse apps
-          </DropdownMenuItem>
-        ) : null}
+        <DropdownMenuItem render={<Link to={browsePath(browse)} />}>
+          Browse apps
+        </DropdownMenuItem>
         <DropdownMenuItem render={<Link to="/connections/new" />}>
           Custom app (MCP)
         </DropdownMenuItem>

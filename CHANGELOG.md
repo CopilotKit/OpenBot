@@ -26,8 +26,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - Apps has one Add button, with Browse apps and Custom app (MCP) in its menu. GitHub and Slack
   show their own logo where the API has one. GitHub's page says that your account is connected,
   copies a repository's webhook address with one button, and removes a repository with Remove.
-- Approvals uses a select on every row. Extra vigilant and Auto-review were switches, and an
-  organization's locked rule now shows its setting in a select you can't change.
+- Approvals asks "Ask before: Risky changes or Every change" with a select, beside the other
+  selects on the page. An organization's locked rule shows its setting in a select you can't change.
 
 **OpenBot Desktop.**
 

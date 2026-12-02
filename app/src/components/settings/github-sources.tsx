@@ -33,6 +33,7 @@ import {
   Item,
   ItemActions,
   ItemContent,
+  ItemFooter,
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
@@ -93,30 +94,12 @@ export function GithubSources() {
           {bindings.data.map((binding, index) => (
             <Fragment key={binding.id}>
               {index > 0 ? <Separator /> : null}
-              <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconBrandGithub />
-                </ItemMedia>
-                <ItemContent>
-                  <ItemTitle>{binding.repository}</ItemTitle>
-                </ItemContent>
-                <ItemActions>
-                  <CopyWebhookAddress
-                    address={`${window.location.origin}${binding.webhookPath}`}
-                    repository={binding.repository}
-                  />
-                  {/* Remove, not Disconnect: Disconnect is the account's, above. */}
-                  <Button
-                    aria-label={`Remove ${binding.repository}`}
-                    disabled={remove.isPending}
-                    onClick={() => remove.mutate(binding.id)}
-                    size="sm"
-                    variant="outline"
-                  >
-                    Remove
-                  </Button>
-                </ItemActions>
-              </Item>
+              <RepositoryRow
+                address={`${window.location.origin}${binding.webhookPath}`}
+                onRemove={() => remove.mutate(binding.id)}
+                removing={remove.isPending}
+                repository={binding.repository}
+              />
             </Fragment>
           ))}
         </PageRows>
@@ -157,37 +140,72 @@ function HowToSetUp() {
 }
 
 /**
- * The address GitHub sends a repository's events to, copied with one press. It used to be drawn in
- * full on the row, a long raw address nobody reads. If the copy fails, the address is shown so it
- * can be copied by hand.
+ * One repository: Copy webhook address and Remove. The address used to be drawn in full on the row,
+ * a long raw address nobody reads, so one press copies it.
+ *
+ * Where the copy fails (OpenBot served over plain http has no clipboard), the row says so and shows
+ * the address on a line of its own, the row's full width, selected with one click. "Copied" is
+ * said to a screen reader too, since the button's own words change only on screen.
  */
-function CopyWebhookAddress({
+function RepositoryRow({
   address,
   repository,
+  removing,
+  onRemove,
 }: {
   address: string;
   repository: string;
+  removing: boolean;
+  onRemove: () => void;
 }) {
   const [copied, setCopied] = useState<boolean | null>(null);
   return (
-    <>
-      {copied === false ? (
-        <span className="break-all font-mono text-muted-foreground text-xs">
-          {address}
+    <Item size="sm">
+      <ItemMedia variant="icon">
+        <IconBrandGithub />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>{repository}</ItemTitle>
+      </ItemContent>
+      <ItemActions>
+        <Button
+          aria-label={
+            copied ? undefined : `Copy webhook address for ${repository}`
+          }
+          onClick={async () =>
+            setCopied(await copyText(address, navigator.clipboard))
+          }
+          size="sm"
+          variant="outline"
+        >
+          {copied ? <IconCheck data-icon="inline-start" /> : null}
+          {copied ? "Copied" : "Copy webhook address"}
+        </Button>
+        <span aria-live="polite" className="sr-only">
+          {copied ? "Copied" : ""}
         </span>
+        {/* Remove, not Disconnect: Disconnect is the account's, above. */}
+        <Button
+          aria-label={`Remove ${repository}`}
+          disabled={removing}
+          onClick={onRemove}
+          size="sm"
+          variant="outline"
+        >
+          Remove
+        </Button>
+      </ItemActions>
+      {copied === false ? (
+        <ItemFooter className="flex-col items-start gap-1">
+          <p className="text-destructive text-xs" role="alert">
+            Couldn't copy. Select the address and copy it yourself.
+          </p>
+          <code className="w-full select-all break-all font-mono text-muted-foreground text-xs">
+            {address}
+          </code>
+        </ItemFooter>
       ) : null}
-      <Button
-        aria-label={`Copy webhook address for ${repository}`}
-        onClick={async () =>
-          setCopied(await copyText(address, navigator.clipboard))
-        }
-        size="sm"
-        variant="outline"
-      >
-        {copied ? <IconCheck data-icon="inline-start" /> : null}
-        {copied ? "Copied" : "Copy webhook address"}
-      </Button>
-    </>
+    </Item>
   );
 }
 

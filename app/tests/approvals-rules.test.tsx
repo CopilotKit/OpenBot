@@ -198,9 +198,8 @@ test("organization rules are locked for members, enforced auto-review is shown a
   expect(mine.textContent).toContain("Take action without asking");
   expect(mine.hasAttribute("disabled")).toBe(false);
   expect(view.getByText("Locked")).toBeTruthy();
-  const review = view.getByRole("combobox", { name: "Auto-review" });
-  expect(review.textContent).toContain("On");
-  expect(review.hasAttribute("disabled")).toBe(true);
+  const review = view.getByRole("switch", { name: "Auto-review" });
+  expect(review.getAttribute("aria-checked")).toBe("true");
   expect(view.getByText(/An admin requires this/)).toBeTruthy();
   expect(
     view.getByText(/An admin limits this to "Ask every time"/),
@@ -519,10 +518,9 @@ test("personal approvals keep the person's controls without team-only explanatio
   await view.findByText("Rules for every Bot");
   expect(view.queryByText(/Organization rules are locked/)).toBeNull();
   expect(view.queryByText("Shared Bots")).toBeNull();
-  // One kind of control on every row: a select, never a switch.
-  expect(view.getByRole("combobox", { name: "Extra vigilant" })).toBeTruthy();
-  expect(view.getByRole("combobox", { name: "Auto-review" })).toBeTruthy();
-  expect(view.queryByRole("switch")).toBeNull();
+  // Which changes a Bot asks before is a choice; Auto-review is on or off.
+  expect(view.getByRole("combobox", { name: "Ask before" })).toBeTruthy();
+  expect(view.getByRole("switch", { name: "Auto-review" })).toBeTruthy();
 });
 test("team approvals still show the shared Bot account controls", async () => {
   const view = draw(<TeamBotConsents />);
@@ -579,7 +577,7 @@ test.each(["team", "personal"] as const)(
       "They also ask before every edit or command in a folder on your own computer.",
       "Bots leave changing a password on a website for you to do yourself.",
       "Bots can create, edit, and delete files in their own workspace without asking, unless your settings or rules say so.",
-      "Require your approval for every change to your apps, websites, and files, including routine edits and updates.",
+      "Bots always ask before risky changes. Choose Every change to approve routine edits and updates to your apps, websites, and files too.",
     ])
       expect(said.replace(/\s+/g, " ")).toContain(sentence);
     expect(said).not.toContain(
@@ -626,4 +624,52 @@ test("a saved rule is titled in its approval card's words, never by its tool id"
   expect(text).not.toContain("computer_click");
   expect(text).not.toContain("composio");
   expect(text).not.toContain("GMAIL_SEND_EMAIL");
+});
+
+/*
+ * The two answers save what they say. Ask before is a select of two words over one switch on the
+ * server, so an inverted mapping would read right and save the opposite.
+ */
+test("Ask before: Every change saves the switch on, and Risky changes saves it off", async () => {
+  const view = draw(<ApprovalSettings />);
+  const user = userEvent.setup({ document });
+  const select = await view.findByRole("combobox", { name: "Ask before" });
+  expect(select.textContent).toContain("Risky changes");
+  await user.click(select);
+  await user.click(await view.findByRole("option", { name: "Every change" }));
+  await waitFor(() =>
+    expect(sent.map((write) => write.body)).toContainEqual({ enabled: true }),
+  );
+});
+
+test("Ask before shows Every change when the switch is on, and Risky changes saves it off", async () => {
+  inboxOverride = {
+    preferences: { enabled: true, autoReview: false, hostCommands: "allow" },
+  };
+  const view = draw(<ApprovalSettings />);
+  const user = userEvent.setup({ document });
+  const select = await view.findByRole("combobox", { name: "Ask before" });
+  expect(select.textContent).toContain("Every change");
+  await user.click(select);
+  await user.click(await view.findByRole("option", { name: "Risky changes" }));
+  await waitFor(() =>
+    expect(sent.map((write) => write.body)).toContainEqual({ enabled: false }),
+  );
+});
+
+test("turning Auto-review off saves it off", async () => {
+  inboxOverride = {
+    preferences: { enabled: false, autoReview: true, hostCommands: "allow" },
+    team: { enforceAutoReview: false, customRulesEnabled: true },
+  };
+  const view = draw(<ApprovalSettings />);
+  const user = userEvent.setup({ document });
+  const review = await view.findByRole("switch", { name: "Auto-review" });
+  expect(review.getAttribute("aria-checked")).toBe("true");
+  await user.click(review);
+  await waitFor(() =>
+    expect(sent.map((write) => write.body)).toContainEqual({
+      autoReview: false,
+    }),
+  );
 });

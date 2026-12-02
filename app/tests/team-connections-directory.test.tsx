@@ -626,6 +626,16 @@ describe("apps open, a member adds and connects in one press", () => {
     expect(locked.view.queryByRole("button", { name: "Add" })).toBeNull();
   });
 
+  test("on Browse apps, where there is nothing else to add, Add is one press: a plain button", async () => {
+    lockedDown = false;
+    const drawn = draw("admin", "/connections/browse/composio");
+    const add = await drawn.view.findByRole("button", {
+      name: "Add custom app",
+    });
+    expect(add.getAttribute("href")).toBe("/connections/new");
+    expect(drawn.view.queryByRole("button", { name: "Add" })).toBeNull();
+  });
+
   test("locked down, the catalogue's apps nobody has added aren't offered to anybody", async () => {
     for (const role of ["member", "admin"] as const) {
       const drawn = draw(role);
