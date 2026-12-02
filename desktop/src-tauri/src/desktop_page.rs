@@ -141,7 +141,7 @@ async fn status(
     app: tauri::AppHandle,
     memory: Option<bool>,
 ) -> Result<crate::DesktopStatus, String> {
-    crate::desktop_status(app, memory).await
+    crate::desktop_status_for(app, memory, false).await
 }
 
 #[tauri::command]

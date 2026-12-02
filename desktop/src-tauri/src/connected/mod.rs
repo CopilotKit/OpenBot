@@ -10,6 +10,7 @@ installation is started, read or written while the app is connected.
 - `choice`: which of the two the person chose, in `connection.json`.
 - `address`: a typed address made into one the app can use, and checked to be an OpenBot it can
   connect to.
+- `cloud`: OpenBot Cloud's names, and its staging copy's.
 - `sign_in`: the browser sign-in, the token exchange, refresh and sign-out.
 - `credentials`: the refresh token, in Keychain, Credential Manager or the Secret Service.
 - `relay`: the loopback HTTP server the window loads.
@@ -18,6 +19,7 @@ installation is started, read or written while the app is connected.
 pub mod about;
 pub mod address;
 pub mod choice;
+pub mod cloud;
 pub mod credentials;
 pub mod relay;
 pub mod sign_in;
