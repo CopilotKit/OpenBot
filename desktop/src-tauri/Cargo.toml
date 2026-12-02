@@ -142,6 +142,9 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Globalizati
 # Where WSL keeps a Podman machine's disk, so its drive's free space is checked before Start. See
 # `windows::podman_machine_drive`. The version reqwest already uses.
 windows-registry = "0.6"
+# Clearing the window's history, which WebView2 keeps on disk, before it enters OpenBot. See
+# `install_token::forget_window_history`. The version Tauri's wry already uses.
+webview2-com = "0.39"
 
 [[test]]
 # On the main thread, which AppKit needs, so without the test harness. See the file.
