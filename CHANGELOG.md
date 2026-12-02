@@ -69,23 +69,6 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 **Conversations.**
 
-- **Long answers are easier to read.** A Bot's reply, and the Markdown in an interface it draws,
-  are set with shadcn/typeset: more space between paragraphs and above headings, a longer line
-  height, list markers outside the text, and a quote as a plain rule instead of grey italics.
-  Tables, code blocks and formulas are drawn as before.
-- **A document a Bot cites is a link at the size of the sentence.** A Google Doc, Sheet, Slides,
-  Drive file or Notion page was a small bordered pill; it is now underlined like any other link,
-  with a small glyph for its kind in front. Screen readers still hear its kind.
-- **A conversation's text is 15px.** The person's messages and the Bot's replies are set at 15px,
-  down from 16px, and so is the message box on a computer: still a size above the 14px of the app's
-  rows and buttons. On a phone or a tablet the message box stays at 16px, so Safari doesn't zoom the
-  page when it's tapped.
-- **A Bot keeps a plan on a long job, and the person watches it fill in.** On a job of three or more
-  steps, a Bot whose server offers the `update_plan` tool writes a short checklist and ticks it off
-  as it goes. It is drawn as a quiet list under the question while the job runs, and folds with the
-  rest of the work once the answer is in. Each firing of a routine keeps a plan of its own, and
-  answering a question the Bot asks mid-way carries the same plan on. An app from before this
-  release shows the plan's calls as ordinary steps.
 - **A long conversation opened again comes to rest at its newest message.** When it was laid out
   shorter for a moment as it opened (its rows drawn again as the Bot's last turn was replayed), the
   browser pulled the view up to fit, and the view took that for the person scrolling up and stopped
