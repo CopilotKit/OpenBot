@@ -50,7 +50,7 @@ const CLOUDFLARE_PORTS: [u16; 3] = [47823, 47824, 47825];
  */
 const CLOUDFLARE_CLIENT_ID: &str = "3c01c6ce4175c6d14165de77a18fc1d0";
 const CLOUDFLARE_UNREGISTERED: &str =
-    "Cloudflare sign-in needs this OpenBot build's registered Cloudflare OAuth client. Use another provider until it is configured.";
+    "Cloudflare sign-in isn't set up in this version of OpenBot. Choose another provider.";
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -291,11 +291,16 @@ fn xai_verification_url(body: &serde_json::Value) -> Result<String, String> {
     Ok(parsed.into())
 }
 
-/// Cloudflare's dashboard or API, or an override for driving this client against a mock of either.
+/// Cloudflare's dashboard or API. A debug build takes another address from the environment, for
+/// driving this client against a mock; a released build never does, because whatever stands at that
+/// address is handed the authorization code, its PKCE verifier and then the session.
 fn cloudflare_address(name: &str, official: &str) -> String {
-    configured(name)
-        .map(|url| url.trim_end_matches('/').to_owned())
-        .unwrap_or_else(|| official.into())
+    if cfg!(debug_assertions) {
+        if let Some(url) = configured(name) {
+            return url.trim_end_matches('/').to_owned();
+        }
+    }
+    official.into()
 }
 
 /// Step one of the Cloudflare flow: hold one of the registered callback ports and build the address
@@ -387,8 +392,9 @@ fn cloudflare_tokens(
         .and_then(|v| v.as_str())
         .is_none_or(str::is_empty)
     {
+        // The build's OAuth client lacks the Refresh Token grant (desktop/PROVIDER_OAUTH.md).
         return Err(
-            "Cloudflare did not return a renewable sign-in. This OpenBot build's Cloudflare OAuth client needs the Refresh Token grant."
+            "Cloudflare sign-in isn't set up correctly in this version of OpenBot. Choose another provider."
                 .into(),
         );
     }
@@ -437,7 +443,7 @@ fn cloudflare_account(api: &str, access_token: &str) -> Result<String, String> {
         .unwrap_or_default();
     match accounts.as_slice() {
         [] => Err(
-            "The Cloudflare sign-in covers no account. Sign in again and choose the account whose AI Gateway credits OpenBot should use. If the account is missing there, its administrator has turned off access for OAuth apps."
+            "The Cloudflare sign-in didn't include an account. Sign in again and choose the account whose AI Gateway credits OpenBot should use. If it isn't listed, an admin of that Cloudflare account has turned off sign-in for other apps."
                 .into(),
         ),
         [id] if is_cloudflare_account_id(id) => Ok((*id).into()),
@@ -525,17 +531,22 @@ fn receive_callback(
     provider: &str,
     issuer: Option<&str>,
 ) -> Result<Option<String>, String> {
-    let request =
-        read_callback_request(stream, Duration::from_secs(2)).map_err(|error| error.to_string())?;
+    // Not the browser's answer: a connection that says nothing, half a request, or closes early
+    // (a port scan, a browser's speculative connection). The sign-in keeps waiting for the real one.
+    let Ok(request) = read_callback_request(stream, Duration::from_secs(2)) else {
+        return Ok(None);
+    };
     let path = request
         .lines()
         .next()
         .and_then(|line| line.split_whitespace().nth(1))
         .unwrap_or("");
-    let parsed = reqwest::Url::parse(&format!("http://localhost{path}"))
-        .map_err(|_| "Invalid sign-in callback.")?;
-    let query: std::collections::HashMap<_, _> = parsed.query_pairs().into_owned().collect();
-    if parsed.path() != "/oauth/callback"
+    let parsed = reqwest::Url::parse(&format!("http://localhost{path}")).ok();
+    let query: std::collections::HashMap<_, _> = parsed
+        .as_ref()
+        .map(|parsed| parsed.query_pairs().into_owned().collect())
+        .unwrap_or_default();
+    if parsed.is_none_or(|parsed| parsed.path() != "/oauth/callback")
         || query.get("state").map(String::as_str) != Some(state)
         || issuer.is_some_and(|issuer| {
             query
@@ -550,15 +561,37 @@ fn receive_callback(
     }
     if let Some(error) = query.get("error") {
         let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\nSign-in was not approved. Return to OpenBot.");
-        return Err(format!("{provider} sign-in was not approved: {error}"));
+        return Err(declined(provider, error));
     }
     let code = query
         .get("code")
         .filter(|v| !v.is_empty())
         .cloned()
         .ok_or_else(|| format!("{provider} did not return an authorization code."))?;
-    stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nReturn to OpenBot to finish signing in.").map_err(|e| e.to_string())?;
+    // The code is in hand: a tab that closed before reading this does not fail the sign-in.
+    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nReturn to OpenBot to finish signing in.");
     Ok(Some(code))
+}
+
+/// What to say when the provider sent the person back with an error in place of a code. The value
+/// comes straight from the address bar, so only a code's own characters are kept, and the one a
+/// person causes by pressing Deny gets a sentence of its own.
+fn declined(provider: &str, error: &str) -> String {
+    if error == "access_denied" {
+        return format!(
+            "You didn't approve the {provider} sign-in. Sign in again to use {provider}."
+        );
+    }
+    let code: String = error
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .take(64)
+        .collect();
+    if code.is_empty() {
+        format!("{provider} sign-in didn't finish. Sign in again.")
+    } else {
+        format!("{provider} sign-in didn't finish ({code}). Sign in again.")
+    }
 }
 
 /// Wait for the browser to come back to the loopback listener with the authorization code.
@@ -1276,10 +1309,68 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    /// Anything on the computer can touch the port before the browser comes back: a connection that
+    /// closes without a word, half a request, a request that is not the callback. None of them is
+    /// the answer, and none ends the sign-in.
+    #[test]
+    fn cloudflare_sign_in_outlasts_connections_that_are_not_the_callback() {
+        let root = crate::test_support::temp_root("provider-oauth-cloudflare-stray");
+        let mock = mock_platform(vec![
+            cloudflare_session(),
+            cloudflare_accounts(&[CLOUDFLARE_ACCOUNT]),
+        ]);
+        let finished = cloudflare_sign_in(&mock, &root, |redirect, state| {
+            let port = reqwest::Url::parse(redirect).unwrap().port().unwrap();
+            // Closed before a byte is sent.
+            drop(TcpStream::connect(("127.0.0.1", port)).unwrap());
+            // Half a request line, then gone.
+            let mut half = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            half.write_all(b"GET /oauth/call").unwrap();
+            drop(half);
+            // A whole request for something else.
+            let mut other = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            other
+                .write_all(b"GET /favicon.ico HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                .unwrap();
+            drop(other);
+            format!("/oauth/callback?code=synthetic-code&state={state}")
+        });
+        assert_eq!(finished, Ok(()));
+        assert_eq!(
+            read(&root, "cloudflare").unwrap().account_id.as_deref(),
+            Some(CLOUDFLARE_ACCOUNT)
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// The error in the address bar is whatever the address bar holds: only a code's own characters
+    /// reach the person or a log.
+    #[test]
+    fn a_declined_sign_in_repeats_only_a_code() {
+        assert_eq!(
+            declined("Cloudflare", "server_error"),
+            "Cloudflare sign-in didn't finish (server_error). Sign in again."
+        );
+        assert_eq!(
+            declined("Cloudflare", "<script>alert(1)</script> token=abc"),
+            "Cloudflare sign-in didn't finish (scriptalert1scripttokenabc). Sign in again."
+        );
+        assert_eq!(
+            declined("Cloudflare", "!!!"),
+            "Cloudflare sign-in didn't finish. Sign in again."
+        );
+        assert_eq!(
+            declined("Cloudflare", &"x".repeat(200))
+                .matches('x')
+                .count(),
+            64
+        );
+    }
+
     #[test]
     fn cloudflare_sign_in_refuses_a_grant_it_cannot_bill_to_one_account() {
         for (accounts, says) in [
-            (vec![], "covers no account"),
+            (vec![], "didn't include an account"),
             (
                 vec![CLOUDFLARE_ACCOUNT, "fedcba9876543210fedcba9876543210"],
                 "choose only the account",
@@ -1311,7 +1402,7 @@ mod tests {
             format!("/oauth/callback?code=synthetic-code&state={state}")
         })
         .unwrap_err();
-        assert!(refused.contains("Refresh Token grant"), "{refused}");
+        assert!(refused.contains("isn't set up correctly"), "{refused}");
         assert_eq!(mock.requests.lock().unwrap().len(), 1);
         assert!(read(&root, "cloudflare").is_err());
         let _ = std::fs::remove_dir_all(root);
@@ -1327,7 +1418,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             refused,
-            "Cloudflare sign-in was not approved: access_denied"
+            "You didn't approve the Cloudflare sign-in. Sign in again to use Cloudflare."
         );
         assert!(mock.requests.lock().unwrap().is_empty());
         let _ = std::fs::remove_dir_all(root);

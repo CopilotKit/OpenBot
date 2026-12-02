@@ -123,8 +123,10 @@ app, or in the process environment at run time. For GitHub-built artifacts it is
 a repository Actions **variable** of that name, passed to the native build.
 Unset or empty, the build uses the built-in client.
 
-`OPENBOT_CLOUDFLARE_DASHBOARD_URL` and `OPENBOT_CLOUDFLARE_API_URL` point the
-flow at another dashboard and API for testing against a mock.
+In a debug build only, `OPENBOT_CLOUDFLARE_DASHBOARD_URL` and
+`OPENBOT_CLOUDFLARE_API_URL` point the flow at another dashboard and API for
+testing against a mock. A released build ignores them: whatever stands at those
+addresses receives the authorization code and then the session.
 
 An account's administrator can turn off **Public OAuth App access**, which hides
 that account on the consent page.
