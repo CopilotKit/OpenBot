@@ -25,6 +25,11 @@ import {
   signInReturnUrlFor,
   verifierPathFor,
 } from "@/lib/auth/resume";
+import {
+  signInWithBrowser,
+  startsWindowSignIn,
+  windowReturnPath,
+} from "@/lib/desktop/window-sign-in";
 import { appConfig } from "@/lib/generated/application-config";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { nativeShell } from "@/lib/native-shell/shell";
@@ -119,11 +124,19 @@ export const Route = createFileRoute("/sign")({
         shellHandoffPathFor(search) ?? verifierPathFor(search.flow_id);
       // Signed in already (in another tab, say): straight on to the page they were sent here from.
       const next = signInReturnPath(search.next);
+      /*
+       * OpenBot Desktop's sign-in in this browser (`/api/auth/window/sign-in?…`), which the server
+       * sent here to sign in first: the server's own address, so a document navigation, as the
+       * verifier's is above. Only that path: any other `next` stays a page of this app.
+       */
+      const windowSignIn = next !== undefined && startsWindowSignIn(next);
       throw onward
         ? redirect({ href: onward, reloadDocument: true })
-        : next
-          ? redirect({ href: next, replace: true })
-          : redirect({ to: "/" });
+        : windowSignIn
+          ? redirect({ href: next, reloadDocument: true, replace: true })
+          : next
+            ? redirect({ href: next, replace: true })
+            : redirect({ to: "/" });
     }
     // The phone app's native shell signs in on its own screen: nothing of this one is drawn.
     if (signsInNatively(search)) return;
@@ -155,6 +168,13 @@ function SignScreen() {
   // Where every way in below brings the browser back: the phone app's hand-off, else the app's
   // flow, else the page they were on, else home.
   const returnUrl = signInReturnUrlFor(window.location.origin, search);
+  // Without the phone app's hand-off: where OpenBot Desktop's window and OpenBot Cloud's own screen
+  // come back to. Neither is a phone app's sign-in sheet, so the sheet's values never move them.
+  const resumeUrl = resumeUrlFor(
+    window.location.origin,
+    search.flow_id,
+    search.next,
+  );
   // Which provider is being opened, rather than whether one is: with three buttons, a single
   // boolean would put "Opening…" on all of them.
   const [opening, setOpening] = useState<AuthProviderId | "sso" | null>(null);
@@ -164,6 +184,19 @@ function SignScreen() {
   // OpenBot Cloud: its own screen (`CloudSignIn`), and none of the ways in below.
   const hosted = options?.hosted === true;
   const [email, setEmail] = useState("");
+
+  /**
+   * Inside OpenBot Desktop's window on this OpenBot's own address, every way in signs in in the
+   * person's own browser instead (Google refuses this window), and Desktop brings the window back
+   * signed in (`lib/desktop/window-sign-in.ts`). True when Desktop took it. Anywhere else, and in a
+   * desktop app from before, false: the sign-in happens here as it always did.
+   */
+  async function signedInInBrowser(): Promise<boolean> {
+    if ((await signInWithBrowser(windowReturnPath(resumeUrl))) === "here")
+      return false;
+    setOpening(null);
+    return true;
+  }
 
   /**
    * Sign in through whichever identity provider covers this address.
@@ -177,6 +210,7 @@ function SignScreen() {
     setOpening("sso");
 
     try {
+      if (await signedInInBrowser()) return;
       await signInWithEmailDomain(email, undefined, returnUrl);
     } catch (caughtError) {
       setError(
@@ -194,6 +228,7 @@ function SignScreen() {
     setOpening(provider);
 
     try {
+      if (await signedInInBrowser()) return;
       await signInWith(provider, undefined, returnUrl);
     } catch (caughtError) {
       setError(
@@ -291,13 +326,7 @@ function SignScreen() {
            * OpenBot keeps the ways in it was set up with, below.
            */}
           {hosted ? (
-            <CloudSignIn
-              resumeUrl={resumeUrlFor(
-                window.location.origin,
-                search.flow_id,
-                search.next,
-              )}
-            />
+            <CloudSignIn resumeUrl={resumeUrl} />
           ) : (
             <>
               {options?.ssoRequired ? (

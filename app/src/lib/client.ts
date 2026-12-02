@@ -34,6 +34,7 @@ import {
   noteUnreachable,
 } from "@/lib/desktop/reachability";
 import { desktopShell } from "@/lib/desktop/shell";
+import { inDesktopCookieMode } from "@/lib/desktop/window-sign-in";
 import { PLAN_REQUIRED, showCardNeeded } from "@/lib/plan/card-needed";
 import { apiUrl, embedConfig } from "./embed/config";
 import {
@@ -157,11 +158,12 @@ export class NoAnswerError extends TypeError {
  */
 function answeredByAPage(response: Response): boolean {
   /*
-   * In a browser. Inside OpenBot Desktop the desktop app's relay carries every request and says
-   * itself when OpenBot did not answer (`reachability.ts`); a page passed on from beyond it is that
-   * address's own gateway answering, and the line is not shown for it.
+   * In a browser, and in OpenBot Desktop's window on the OpenBot's own address, which talks to it as
+   * a browser does (`inDesktopCookieMode`). On the relay the desktop app carries every request and
+   * says itself when OpenBot did not answer (`reachability.ts`); a page passed on from beyond it is
+   * that address's own gateway answering, and the line is not shown for it.
    */
-  if (desktopShell() !== null) return false;
+  if (desktopShell() !== null && !inDesktopCookieMode()) return false;
   const type = response.headers.get("content-type") ?? "";
   return /^\s*(text\/html|application\/xhtml\+xml)\b/i.test(type);
 }

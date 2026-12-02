@@ -467,3 +467,34 @@ test("already signed in with sheet values and a page to return to: the hand-off,
   expect(toThePage.options.href).toBe("/bots");
   expect(toThePage.options.reloadDocument).toBeUndefined();
 });
+
+test("already signed in: the phone app's hand-off comes before OpenBot Desktop's sign-in in this browser", async () => {
+  const validate = Route.options.validateSearch as (
+    s: unknown,
+  ) => ShellReturnSearch & { flow_id?: string; next?: string };
+  const DESKTOP = "/api/auth/window/sign-in?code=abc";
+  // Without sheet values, Desktop's sign-in is a document navigation, as on main.
+  const desktop = (await redirectFrom(validate({ next: DESKTOP }))) as {
+    options: { href?: string; reloadDocument?: boolean };
+  };
+  expect(desktop.options.href).toBe(DESKTOP);
+  expect(desktop.options.reloadDocument).toBe(true);
+  // With well-formed sheet values the sheet is the phone app's: on to its hand-off.
+  const sheet = (await redirectFrom(
+    validate({
+      next: DESKTOP,
+      shell_challenge: CHALLENGE,
+      shell_platform: "android",
+    }),
+  )) as { options: { href?: string; reloadDocument?: boolean } };
+  expect(sheet.options.href).toBe(
+    `/api/auth/shell/handoff?challenge=${CHALLENGE}&platform=android`,
+  );
+  expect(sheet.options.reloadDocument).toBe(true);
+  // Malformed sheet values move nothing: Desktop's sign-in goes ahead.
+  const ignored = (await redirectFrom(
+    validate({ next: DESKTOP, shell_challenge: "nope" }),
+  )) as { options: { href?: string; reloadDocument?: boolean } };
+  expect(ignored.options.href).toBe(DESKTOP);
+  expect(ignored.options.reloadDocument).toBe(true);
+});

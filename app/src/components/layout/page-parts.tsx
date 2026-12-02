@@ -92,21 +92,34 @@ export function PageColumn({
 export function PageHeader({
   action,
   description,
+  media,
   title,
 }: {
   action?: React.ReactNode;
   description?: React.ReactNode;
+  /** A mark before the title, such as an app's logo tile. */
+  media?: React.ReactNode;
   title: string;
 }) {
+  const heading = (
+    <h1
+      className="font-semibold text-2xl tracking-tight"
+      data-slot="page-title"
+    >
+      {title}
+    </h1>
+  );
   return (
     <header className="flex flex-col gap-2" data-slot="page-header">
       <div className="flex flex-row items-center justify-between gap-4">
-        <h1
-          className="font-semibold text-2xl tracking-tight"
-          data-slot="page-title"
-        >
-          {title}
-        </h1>
+        {media ? (
+          <div className="flex min-w-0 items-center gap-3">
+            {media}
+            {heading}
+          </div>
+        ) : (
+          heading
+        )}
         {action}
       </div>
       {description ? (
@@ -129,6 +142,7 @@ export function PageSection({
   action,
   children,
   className,
+  count,
   description,
   id,
   title,
@@ -136,6 +150,8 @@ export function PageSection({
   action?: React.ReactNode;
   children?: React.ReactNode;
   className?: string;
+  /** How many things the section lists, said beside its title ("Skills 22"). */
+  count?: number;
   description?: React.ReactNode;
   /** For an address that opens the page at this section, as its hash. */
   id?: string;
@@ -149,7 +165,14 @@ export function PageSection({
            * Close to body size and lighter than the page title, so the sections read as parts of
            * the page rather than as a second row of titles competing with it.
            */}
-          <h2 className="font-semibold text-base">{title}</h2>
+          <h2 className="font-semibold text-base">
+            {title}
+            {count === undefined ? null : (
+              <span className="ml-2 font-normal text-muted-foreground tabular-nums">
+                {count}
+              </span>
+            )}
+          </h2>
           {action}
         </div>
       ) : null}

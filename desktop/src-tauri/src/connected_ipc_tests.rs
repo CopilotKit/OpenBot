@@ -116,6 +116,7 @@ mod connected_ipc {
                     mode,
                     address: Some(address.into()),
                     organization_id: organization.map(str::to_owned),
+                    window: None,
                 },
             )
             .unwrap();
@@ -318,11 +319,24 @@ mod connected_ipc {
         // And each is one of the plugin's own commands, built with a permission of its own.
         let build = include_str!("../build.rs");
         let page_source = include_str!("desktop_page.rs");
-        for command in ["connection", "sign_out", "change_connection", "set_organization"] {
+        for command in [
+            "connection",
+            "sign_out",
+            "change_connection",
+            "set_organization",
+            "sign_in_with_browser",
+            "window_sign_in_failed",
+            "open_in_browser",
+        ] {
             assert!(build.contains(&format!("\"{command}\",")), "{command}");
             assert!(
-                page_source.contains(&format!("async fn {command}(")),
+                page_source.contains(&format!("async fn {command}("))
+                    || page_source.contains(&format!("async fn {command}<")),
                 "{command}"
+            );
+            assert!(
+                page_source.contains(&format!("            {command},\n")),
+                "{command} is not in the plugin's handler"
             );
             assert!(desktop_page::PERMISSIONS.contains(
                 &format!("openbot-desktop:allow-{}", command.replace('_', "-")).as_str()
@@ -916,6 +930,7 @@ mod connected_ipc {
             revocation_endpoint: None,
             end_session_endpoint: None,
             scopes: vec!["openid".into(), "offline_access".into()],
+            window: None,
         };
         Arc::new(
             openbot_desktop_lib::connected::sign_in::resume(address, &metadata, store.clone())
@@ -1594,7 +1609,7 @@ mod connected_ipc {
         let connect = body("connect_now");
         assert!(connect.contains("open_in_browser(authorize)"));
         assert_eq!(connect.matches(".sign_out(keep_browser)").count(), 2);
-        let sign_out = body("sign_out_now");
+        let sign_out = body("sign_out_with");
         // Opened on a thread of its own: a sign-out never waits on the browser.
         assert!(sign_out.contains(".sign_out(sign_in::without_waiting(open_in_browser))"));
         let saved = &sign_out[sign_out.find("sign_in::sign_out_saved(").unwrap()..];
@@ -1610,8 +1625,15 @@ mod connected_ipc {
         ] {
             assert!(body(caller).contains("sign_out_now("), "{caller}");
         }
+        // The page's Sign out goes the same way through the relay; with the window signed in at
+        // OpenBot's own origin, the page has signed out there itself (`sign_out_after_page`).
         let page = include_str!("desktop_page.rs");
-        let page = &page[page.find("async fn sign_out(").unwrap()..];
-        assert!(page[..page.find("\n}\n").unwrap()].contains("sign_out_now(&app)"));
+        let page = &page[page.find("async fn sign_out<").unwrap()..];
+        assert!(page[..page.find("\n}\n").unwrap()].contains("sign_out_after_page(&app)"));
+        let after_page = body("sign_out_after_page");
+        assert!(after_page.contains("sign_out_with(app, false)"));
+        assert!(body("sign_out_now").contains("sign_out_with(app, true)"));
     }
+
+    include!("window_ipc_tests.rs");
 }

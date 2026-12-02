@@ -36,6 +36,9 @@ pub struct Metadata {
     /// and a sign-in also gets scopes the OpenBot adds later. One that does not, a release from
     /// before `openbot`, is asked for every scope it lists.
     pub scopes: Vec<String>,
+    /// Where the window signs in and keeps OpenBot's own session cookie, when that OpenBot
+    /// supports it (`window`). None: the relay and this app's own sign-in, as always.
+    pub window: Option<super::window::WindowSignIn>,
 }
 
 /// `typed` as the app keeps it: scheme and host (and a port that is not the scheme's own), with
@@ -256,12 +259,13 @@ fn metadata_from(
             None
         }),
         scopes,
+        window: super::window::from_metadata(&home, document),
     })
 }
 
 /// Two names under the same parent domain, which itself has a dot in it: `api.open.bot` and
 /// `my.open.bot`, never `open.bot` and `bot`. Names only: an IP address has no parent domain.
-fn siblings(one: &reqwest::Url, other: &reqwest::Url) -> bool {
+pub(crate) fn siblings(one: &reqwest::Url, other: &reqwest::Url) -> bool {
     let parent = |url: &reqwest::Url| {
         url.domain()
             .and_then(|domain| domain.split_once('.'))

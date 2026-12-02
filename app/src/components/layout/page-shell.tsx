@@ -55,12 +55,15 @@ export function PageShell({
   children,
   className: given,
   description,
+  media,
   title,
   width = "prose",
   backButton,
 }: {
   /** Sits on the title's baseline. For the page's one primary verb, if it has one. */
   action?: React.ReactNode;
+  /** A mark beside the title, for a page about one app: its logo tile. */
+  media?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
   description?: React.ReactNode;
@@ -114,7 +117,12 @@ export function PageShell({
   const bar = showToggle || !!back;
 
   const header = (
-    <PageHeader title={title} action={action} description={description} />
+    <PageHeader
+      title={title}
+      action={action}
+      description={description}
+      media={media}
+    />
   );
 
   const barRow = bar ? (
