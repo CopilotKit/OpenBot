@@ -571,6 +571,9 @@ jobs:
   # arrives.
   # And an interrupted turn's notice, dismissed with its button or Escape, staying dismissed
   # through a reload until the next turn, wide and on a phone.
+  # And a Bot waiting on one question: the message box says "Type your answer…" and a screen reader
+  # calls it that, the answer sent from it closes the question, and the box goes back to "Ask
+  # anything", wide and on a phone, light and dark.
   # And Audit's "Try a change" handing its action to What would happen by an all-digit handle: the
   # link, the page, a reload, and the bare address an older tab kept. In the image, as above:
   # WebKit's system packages are about 94 MB, which took nine minutes from the mirror on a slow day.
@@ -663,6 +666,7 @@ jobs:
             app/tests/organization-unavailable-chat.test.tsx
             app/tests/organization-unavailable-pages.test.tsx
             app/tests/people-lists.test.tsx
+            app/tests/question-answer-prompt-browser.test.tsx
             app/tests/rejoin-fresh-token-browser.test.tsx
             app/tests/renderer-crash.test.ts
             app/tests/roster-working.test.tsx

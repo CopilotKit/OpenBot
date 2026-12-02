@@ -30,6 +30,16 @@ import { queryClient } from "@/query-client";
 export type WaitingQuestion = ApprovalQueueData["questions"][number];
 
 /**
+ * What the message box says while a question waits above it, and what a screen reader calls it:
+ * what the person sends next is their answer. Without it the box said "Ask anything" under the
+ * question, and a person reading the card looked for somewhere else to answer it.
+ */
+export const ANSWER_PROMPT = {
+  placeholder: "Type your answer…",
+  label: "Type your answer",
+} as const;
+
+/**
  * The question this conversation's Bot is waiting on, if one is: the newest open question asked in
  * this conversation. While there is one, what the person sends here is their answer to it.
  */

@@ -17,6 +17,7 @@ import {
 import { BotOrb } from "@/components/agents/bot-orb";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
 import {
+  ANSWER_PROMPT,
   answerMessage,
   askedSinceLastMessage,
   conversationQuestion,
@@ -3263,6 +3264,10 @@ export function ChannelChat({
                 />
               ) : undefined
             }
+            // While it waits, what is sent next answers it (`onSubmit`), and the box says so.
+            {...(question && channel.active
+              ? { composerPrompt: ANSWER_PROMPT }
+              : {})}
             notice={
               /*
                * Two things can be worth saying at once — a deleted coworker and a history with holes in
