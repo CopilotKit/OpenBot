@@ -105,6 +105,7 @@ import {
   useHidingHeader,
 } from "../src/hiding-header";
 import { connectAiRouteFor } from "../src/setup";
+import { shownMessages } from "../src/shown-messages";
 import { useLoad } from "../src/use-load";
 import { watchConversationLive } from "../src/watch-conversation";
 import { dayAndTime } from "../src/when";
@@ -487,7 +488,7 @@ export default function ConversationScreen() {
   }, [history.data, live, readReport, botList]);
   // Newest first, as the API answers and as an inverted list draws from the bottom up.
   const items = useMemo<Item[]>(() => {
-    const all = history.data?.messages ?? [];
+    const all = shownMessages(history.data?.messages ?? []);
     // While the person's own message is still on its way it is drawn last; the Bot's reply joins after it.
     const writing = sending ? [] : asMessages(live, all);
     // A reply the run is still writing is drawn from the run, which is ahead of what was read of it.
