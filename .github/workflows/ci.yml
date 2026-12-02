@@ -588,7 +588,9 @@ jobs:
   # link, the page, a reload, and the bare address an older tab kept.
   # And Admin's page of an app added by its address and reached as the person asking: its "How this
   # is reached" row, through the app OpenBot is part of (named by its token endpoint's host) and
-  # through Microsoft Entra, with no token to paste. In the image, as above:
+  # through Microsoft Entra, with no token to paste.
+  # And Report a bug, Your bug reports and Admin's Bug reports, wide and on a phone, light and dark,
+  # held against Add credential and the Vault: a file taken, one refused, the report saved. In the image, as above:
   # WebKit's system packages are about 94 MB, which took nine minutes from the mirror on a slow day.
   #
   # The files run side by side, like the Chromium list's, but eight at a time rather than a worker
@@ -672,8 +674,10 @@ jobs:
             app/tests/bots-panel-start-conversation.test.tsx
             app/tests/browse-apps-pages.test.tsx
             app/tests/browse-steps-layout.test.tsx
+            app/tests/bug-reports-layout.test.tsx
             app/tests/chunk-recovery.test.tsx
             app/tests/command-card-layout.test.tsx
+            app/tests/component-bots-layout.test.tsx
             app/tests/composer-dictation-language.test.tsx
             app/tests/composer-keeps-draft-browser.test.tsx
             app/tests/composer-touch-return.test.tsx
