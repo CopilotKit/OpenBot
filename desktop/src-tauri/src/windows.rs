@@ -3165,6 +3165,35 @@ mod tests {
         assert!(inner.contains(r"'C:\Users\o''brien\fix.txt'"), "{inner}");
     }
 
+    /// The WSL fix's launcher, in real Windows PowerShell, answered No as Windows answers
+    /// `Start-Process -Verb RunAs` on Windows Server 2022: an `InvalidOperationException` with no
+    /// inner exception and no Win32 code. The window said "That didn't finish" for a No.
+    #[test]
+    #[cfg(windows)]
+    fn the_elevated_launcher_exits_1223_on_a_no_as_windows_says_it() {
+        let scratch = std::env::temp_dir().join(format!("openbot-runas-no-{}", std::process::id()));
+        std::fs::create_dir_all(&scratch).unwrap();
+        let said_no = "function Start-Process { throw [System.InvalidOperationException]::new(\
+                       'This command cannot be run due to the error: The operation was canceled \
+                       by the user.') }\n";
+        let script = format!(
+            "{said_no}{}",
+            elevated_launcher("exit 0", &scratch.join("fix.txt"))
+        );
+        let output = crate::quiet::command("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-EncodedCommand",
+            ])
+            .arg(encoded(&script))
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(DECLINED));
+    }
+
     #[test]
     fn a_fix_says_restart_done_declined_or_failed_with_its_log() {
         let enable = Blocker::WslAbsent.fix().unwrap();

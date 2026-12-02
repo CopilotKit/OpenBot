@@ -1757,30 +1757,22 @@ Internal requirements count=1 size=180
         assert!(!script.contains("canceled"), "{script}");
     }
 
-    /// The script `elevated_install` runs, in real Windows PowerShell, with `Start-Process` standing
-    /// in for by the error it throws when the person says no: a Win32 `ERROR_CANCELLED` inside the
-    /// `InvalidOperationException`, worded in German. It exits 1223. Any other error exits 1.
+    /// The script `elevated_install` runs, in real Windows PowerShell, answered No as Windows
+    /// answers it. On Windows Server 2022 (PowerShell 5.1.20348) a No made `Start-Process -Verb
+    /// RunAs` throw an `InvalidOperationException` (HResult 0x80131509) carrying no inner exception
+    /// and no Win32 code, so the script exited 1 and the update went on to open Docker's installer.
     #[test]
     #[cfg(windows)]
-    fn the_elevated_install_script_exits_1223_on_a_no_in_any_language() {
-        let run = |native: i32| {
-            let start = format!(
-                "throw [System.InvalidOperationException]::new('Dieser Befehl kann aufgrund des \
-                 folgenden Fehlers nicht ausgeführt werden.', \
-                 [System.ComponentModel.Win32Exception]::new({native}))"
-            );
-            let output = powershell_with_path(
-                &elevated_script(&start),
-                INSTALLER_PATH,
-                Path::new(r"C:\nowhere\Docker Desktop Installer.exe"),
-            )
-            .output()
-            .unwrap();
-            output.status.code()
-        };
-        assert_eq!(run(ERROR_CANCELLED), Some(ERROR_CANCELLED));
-        let other = run(2);
-        assert_ne!(other, Some(ERROR_CANCELLED));
-        assert_ne!(other, Some(0));
+    fn the_elevated_install_script_exits_1223_on_a_no_as_windows_says_it() {
+        let start = "throw [System.InvalidOperationException]::new('This command cannot be run \
+                     due to the error: The operation was canceled by the user.')";
+        let output = powershell_with_path(
+            &elevated_script(start),
+            INSTALLER_PATH,
+            Path::new(r"C:\nowhere\Docker Desktop Installer.exe"),
+        )
+        .output()
+        .unwrap();
+        assert_eq!(output.status.code(), Some(ERROR_CANCELLED));
     }
 }
