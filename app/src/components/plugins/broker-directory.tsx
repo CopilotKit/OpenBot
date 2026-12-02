@@ -1,4 +1,3 @@
-import { IconKey, IconPlug, IconSearch } from "@/components/icons";
 import {
   type UseInfiniteQueryResult,
   useInfiniteQuery,
@@ -6,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { Link, type LinkOptions } from "@tanstack/react-router";
 import * as React from "react";
+import { IconKey, IconPlug, IconSearch } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -261,9 +261,6 @@ export function BrokerDirectory({
                 <React.Fragment key={key}>
                   {index > 0 ? <Separator /> : null}
                   <Item size="sm">
-                    <ItemMedia variant="icon">
-                      <Skeleton className="size-full" />
-                    </ItemMedia>
                     <ItemContent className="gap-1.5">
                       <Skeleton className="h-3.5 w-32" />
                       <Skeleton className="h-3 w-64" />

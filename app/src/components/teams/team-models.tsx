@@ -1,13 +1,8 @@
-import {
-  IconBrain,
-  IconChevronRight,
-  IconCube,
-  IconSearch,
-} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { allowlistNarrows } from "@/components/admin/controls/model-sections";
 import { HarnessMark } from "@/components/agents/harness-mark";
+import { IconChevronRight, IconCube, IconSearch } from "@/components/icons";
 import { PageEmpty } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -144,9 +139,6 @@ export function TeamModelsRow({ team }: { team: TeamSummary }) {
         }
         size="sm"
       >
-        <ItemMedia variant="icon">
-          <IconBrain />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>Models</ItemTitle>
           <ItemDescription

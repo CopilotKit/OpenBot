@@ -227,10 +227,7 @@ export function PluginsListPage({
                 Pick one from the list below.
               </PageEmpty>
             ) : (
-              <PageRows
-                // Each app is told apart by its own mark, so the tiles stay.
-                icons
-              >
+              <PageRows>
                 {plugins.data?.map((server, index) => {
                   const note = toolsListError(server.lastError, {
                     title: server.title,
@@ -304,10 +301,7 @@ export function PluginsListPage({
                 Every app in the catalogue is connected.
               </PageEmpty>
             ) : (
-              <PageRows
-                // Each app is told apart by its own mark, so the tiles stay.
-                icons
-              >
+              <PageRows>
                 {explore.map((entry: CatalogueItem, index) => {
                   return (
                     <React.Fragment key={entry.key}>

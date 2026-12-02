@@ -45,7 +45,7 @@ Four components make the frame. They compose in this order and nest no other way
 
 ```
 PageShell        the page: header (title, one-sentence description, action, backButton) then children
-  PageSection    a group of unrelated decisions under a small grey label, a large gap above it
+  PageSection    a group of unrelated decisions under a small label, a large gap above it
     PageRows     the list: flat rows, no card, split by hairline dividers
       Item       one row, size="sm", divided from its neighbours by <Separator />
     PageEmpty    what a section says when it has nothing to list
@@ -72,7 +72,7 @@ components above; a screen that sets its own is drifting.
 | Section → section | 48px | `PageSection` (`mt-12`) |
 | Label block → section content | 8px | `PageRows` / `PageEmpty` (`mt-2`) |
 | Controls stacked inside a section | 12px | the screen, with `gap-3` |
-| A row in `PageRows` | about 53px with a description, never under 48px | `Item size="sm"` (`py-2 gap-3`), `PageRows` (`min-h-12`) |
+| A row in `PageRows` | about 60px with a description, never under 48px | `PageRows` sets each row's `py-2` and `min-h-12` |
 | Row text → column edge | 0px: the text lines up with the label above | `PageRows` (`-mx-2`, rows `px-2`) |
 | Divider between rows | lined up with the rows' text | `PageRows`, on every horizontal `Separator` inside it |
 
@@ -96,11 +96,14 @@ the action is right there. A search with no results uses `IconSearch` and "No ma
 A page's `description` and a section's `description` are each **one short sentence**: what the page
 or the group is for. A longer explanation (how rules combine, what happens in each case, an
 exception) goes in `learnMore`, on `PageShell` or `PageSection`. It opens under the sentence when the
-person presses "Learn more", and stays in the page while closed, so find-in-page reaches it. A
+person presses "Learn more". While closed it is hidden until found, so find-in-page still reaches
+it. A
 section whose title and rows already say it needs no description.
 
-The section title is a label, not a heading to read: 13px, medium weight, `muted-foreground`. The
-rows under it are what a person reads.
+The section title is a small label, not a heading to read: `text-sm`, medium weight, in the text
+color so it reads as a title over the grey description. A count of what the section lists goes in
+`count`, after the title, muted and in tabular figures. That is the one way to show a section's
+count. The rows under it are what a person reads.
 
 ## Screens, Not Dialogs
 
@@ -138,9 +141,8 @@ button.
 1. A row has no leading icon by default: a glyph beside every row repeats what its title says.
    Give the rows icons only where the icon tells them apart: an app's mark, a file's kind. Then
    each row's `ItemMedia variant="icon"` holds the icon from `@/components/icons` (a 16px glyph on a
-   32px tile), and the list is `<PageRows icons>`. Without `icons`, `PageRows` does not draw the
-   tile. Plain `ItemMedia` is for something that is its own picture, such as a Bot's avatar or an
-   app's logo, and is always drawn.
+   32px tile). Plain `ItemMedia` is for something that is its own picture, such as a Bot's avatar
+   or an app's logo.
 2. `ItemContent` holds `ItemTitle` and, where the row needs a second line, `ItemDescription`.
 3. `ItemActions` holds the control, or the value when the row is read-only.
 4. `ItemHeader` and `ItemFooter` are `basis-full`, so they wrap onto a line of their own inside the
@@ -254,7 +256,7 @@ is actually on screen. The root was once 15px, and every constant taken from the
 |--------|---------------|------------|
 | A hand-written `rounded-lg border border-border bg-card` div wrapping rows | A card around a list, which `PageRows` no longer draws | Use `PageRows` |
 | Rows separated by `gap-*` instead of `<Separator />` | A stack of cards rather than one list of rows | `<Separator />` between rows, none after the last |
-| `<PageRows icons>` on a list whose icons are one per kind of setting | A tile that repeats the title, the look this layout dropped | Leave `icons` off; keep it for app marks and file kinds |
+| `ItemMedia variant="icon"` on rows whose icons are one per kind of setting | A tile that repeats the title, the look this layout dropped | No media; keep tiles for app marks and file kinds |
 | A page or section description of two or more sentences | A paragraph between the title and the rows | One sentence; the rest in `learnMore` |
 | `width="wide"` on anything that is not a table | Prose width is the default for a reason; wide was for the audit log | Leave `width` alone |
 | A `max-w-*`, `p-*` or text size invented for one screen | A fifth container width, which is what this layout exists to stop | Reach for the existing component |

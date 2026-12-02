@@ -2,13 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { TEACH_A_BOT } from "@/components/browser/browser-nav-item";
-import {
-  IconBook,
-  IconChalkboardTeacher,
-  IconChevronRight,
-  IconDots,
-  IconPlus,
-} from "@/components/icons";
+import { IconChevronRight, IconDots, IconPlus } from "@/components/icons";
 import { DetailPanel } from "@/components/layout/detail-panel";
 import {
   PageRows,
@@ -34,7 +28,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -118,9 +111,6 @@ export function SkillsSettingsPage({
 
   const writtenRow = (skill: Skill) => (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        <IconBook />
-      </ItemMedia>
       <ItemContent>
         <ItemTitle>
           {skill.title}
@@ -184,9 +174,6 @@ export function SkillsSettingsPage({
     return (
       // A real link with no children: children passed to `render` replace the row's own.
       <Item render={<Link {...paths.skill(skill.slug)} />} size="sm">
-        <ItemMedia variant="icon">
-          <IconBook />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>
             {skill.title}
@@ -224,8 +211,8 @@ export function SkillsSettingsPage({
     >
       <PageShell
         className="@container"
-        description="Skills are how your Bots do a task your way."
-        learnMore="Write one, teach a Bot by showing it, or review what OpenBot proposes."
+        description="Write a skill, teach a Bot by showing it, or review what OpenBot proposes."
+        learnMore="Skills are how your Bots do a task your way."
         title="Skills"
       >
         {error ? (
@@ -280,9 +267,6 @@ export function SkillsSettingsPage({
               {everyBot.map((skill, index) => (
                 <StaggerItem index={index} key={skill.id}>
                   <Item size="sm">
-                    <ItemMedia variant="icon">
-                      <IconBook />
-                    </ItemMedia>
                     <ItemContent>
                       <ItemTitle>{skill.title}</ItemTitle>
                       {skill.summary ? (
@@ -304,9 +288,6 @@ export function SkillsSettingsPage({
           <PageSection title={TEACH_A_BOT}>
             <PageRows>
               <Item render={<Link to="/browser" />} size="sm">
-                <ItemMedia variant="icon">
-                  <IconChalkboardTeacher />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Record a task</ItemTitle>
                   <ItemDescription>

@@ -1,6 +1,6 @@
-import { IconBrandGithub, IconPlus } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useId, useState } from "react";
+import { IconBrandGithub, IconPlus } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -23,17 +23,16 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { failureSaid } from "@/lib/load-failure";
 import {
   createGithubBindingMutationOptions,
   githubBindingsQueryOptions,
   removeGithubBindingMutationOptions,
 } from "@/lib/responsibilities";
 import { queryClient } from "@/query-client";
-import { failureSaid } from "@/lib/load-failure";
 
 /**
  * The repositories whose GitHub events can start this person's responsibilities. One per person, not
@@ -83,9 +82,6 @@ export function GithubSources() {
             <Fragment key={binding.id}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconBrandGithub />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{binding.repository}</ItemTitle>
                   <ItemDescription className="line-clamp-none break-all font-mono text-xs">

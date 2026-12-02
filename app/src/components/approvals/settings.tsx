@@ -1,12 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
-import {
-  IconChecklist,
-  IconEyeCheck,
-  IconHandStop,
-  IconTerminal2,
-} from "@/components/icons";
+import { IconChecklist } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -17,7 +12,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -127,9 +121,6 @@ export function ApprovalSettings() {
         {inbox.data === undefined ? null : (
           <PageRows>
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconHandStop />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>{ASK_FIRST_TITLE}</ItemTitle>
                 <ItemDescription className="line-clamp-none">
@@ -149,9 +140,6 @@ export function ApprovalSettings() {
               <>
                 <Separator />
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <IconEyeCheck />
-                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle id="auto-review-title">Auto-review</ItemTitle>
                     <ItemDescription
@@ -181,9 +169,6 @@ export function ApprovalSettings() {
                 </Item>
                 <Separator />
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <IconTerminal2 />
-                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle>Commands on your computer</ItemTitle>
                     <ItemDescription className="line-clamp-none">

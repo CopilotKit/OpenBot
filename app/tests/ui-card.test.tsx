@@ -8,8 +8,8 @@ import { settleReactWork } from "./settle-react-work";
 
 /*
  * Cards and rows in the web app's look (docs/app-guidelines.md, "The look"): a card is flat with a
- * hairline border in both themes, a list of rows has no card at all, and a row's icon sits on a small
- * tile where the list asks for one.
+ * hairline border in both themes, a list of rows has no card at all, and a row's icon, where it has
+ * one, sits on a small tile.
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -78,21 +78,4 @@ test("a list of rows is flat: no border, no fill and no corners of its own", () 
   for (const card of ["border", "border-border", "bg-card", "rounded-lg"])
     expect(classes).not.toContain(card);
   expect(classes.filter((name) => name.startsWith("dark:"))).toEqual([]);
-});
-
-test("a list draws its rows' icon tiles only when it asks for them", () => {
-  const HIDES = "[&_[data-slot=item-media][data-variant=icon]]:hidden";
-  const plain = render(
-    <PageRows>
-      <div>A row</div>
-    </PageRows>,
-  );
-  expect(classesOf(plain.container.firstElementChild)).toContain(HIDES);
-  cleanup();
-  const marked = render(
-    <PageRows icons>
-      <div>An app</div>
-    </PageRows>,
-  );
-  expect(classesOf(marked.container.firstElementChild)).not.toContain(HIDES);
 });

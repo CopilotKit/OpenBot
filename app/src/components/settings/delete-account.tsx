@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
-import { IconArchive, IconBuilding, IconTrash } from "@/components/icons";
+import { IconArchive, IconTrash } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { LeaveOrganizationDialog } from "@/components/organizations/organization-settings-page";
 import { Button } from "@/components/ui/button";
@@ -29,7 +29,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -171,9 +170,6 @@ function BlockerRow({ blocker }: { blocker: AccountDeletionBlocker }) {
   };
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        <IconBuilding />
-      </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle>
           <span className="truncate">{blocker.organizationName}</span>

@@ -1,12 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import {
-  IconBolt,
-  IconChevronRight,
-  IconFileOff,
-  IconTrash,
-} from "@/components/icons";
+import { IconBolt, IconChevronRight, IconFileOff } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -29,7 +24,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -243,9 +237,6 @@ export function SkillPage({ slug }: { slug: string }) {
             render={<button onClick={() => setRemoving(true)} type="button" />}
             size="sm"
           >
-            <ItemMedia variant="icon">
-              <IconTrash />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Delete</ItemTitle>
               <ItemDescription>

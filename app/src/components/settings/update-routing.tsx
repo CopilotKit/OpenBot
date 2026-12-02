@@ -12,7 +12,6 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -165,16 +164,13 @@ export function UpdateRoutingSection() {
               <Fragment key={kind}>
                 {index > 0 ? <Separator /> : null}
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <IconRoute />
-                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle>{KIND_LABEL[kind].title}</ItemTitle>
                     <ItemDescription>
                       {KIND_LABEL[kind].description}
                     </ItemDescription>
                   </ItemContent>
-                  <ItemFooter className="flex-wrap justify-start gap-x-6 gap-y-3 pl-8">
+                  <ItemFooter className="flex-wrap justify-start gap-x-6 gap-y-3">
                     {shown.map((transport) => (
                       <div
                         className="flex items-center gap-2 text-sm"
@@ -299,14 +295,11 @@ export function AppRequestRoutingSection() {
       ) : (
         <PageRows>
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconInbox />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>{APP_REQUESTS_ROW.title}</ItemTitle>
               <ItemDescription>{APP_REQUESTS_ROW.description}</ItemDescription>
             </ItemContent>
-            <ItemFooter className="flex-wrap justify-start gap-x-6 gap-y-3 pl-8">
+            <ItemFooter className="flex-wrap justify-start gap-x-6 gap-y-3">
               {channels.map((channel) => (
                 <div
                   className="flex items-center gap-2 text-sm"

@@ -219,10 +219,7 @@ function YourApps({ agent }: { agent: AgentProfile }) {
           Connect an app to let your Bots use it.
         </PageEmpty>
       ) : (
-        <PageRows
-          // Each app is told apart by its own mark, so the tiles stay.
-          icons
-        >
+        <PageRows>
           {rows.map((app, index) => {
             const granted = app.access?.granted ?? false;
             const locked = granted && !app.access?.givenByOwner;
@@ -330,9 +327,6 @@ function YourSkills({ agentId }: { agentId: string }) {
             <Fragment key={skill.slug}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconBox />
-                </ItemMedia>
                 {/* By its title, as What it can use names it below; the section says how to run it. */}
                 <ItemContent>
                   <ItemTitle>{skill.title}</ItemTitle>
@@ -537,10 +531,7 @@ function Granted({
           )}
         </PageEmpty>
       ) : (
-        <PageRows
-          // Each app is told apart by its own mark, so the tiles stay.
-          icons
-        >
+        <PageRows>
           {shownStates.map((app, index) => {
             const labels = tools.get(app.key) ?? [];
             return (
@@ -601,9 +592,6 @@ function Granted({
             <Fragment key={key}>
               {shownStates.length + index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconApps />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{connectorName(key)}</ItemTitle>
                   <ItemDescription>{toolList(labels)}</ItemDescription>
@@ -627,9 +615,6 @@ function Granted({
                 <Separator />
               ) : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconBox />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{skill.title}</ItemTitle>
                   <ItemDescription>{skill.summary}</ItemDescription>

@@ -1,13 +1,11 @@
-import {
-  IconBuilding,
-  IconChevronDown,
-  IconChevronRight,
-  IconCreditCard,
-  IconSearch,
-} from "@/components/icons";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Fragment, useEffect, useId, useState } from "react";
+import {
+  IconChevronDown,
+  IconChevronRight,
+  IconSearch,
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -150,15 +148,9 @@ function NameRow({
   organization: OrganizationSummary;
 }) {
   const [open, setOpen] = useState(false);
-  const media = (
-    <ItemMedia variant="icon">
-      <IconBuilding />
-    </ItemMedia>
-  );
   if (!canManage) {
     return (
       <Item size="sm">
-        {media}
         <ItemContent>
           <ItemTitle>Name</ItemTitle>
         </ItemContent>
@@ -176,7 +168,6 @@ function NameRow({
         render={<button onClick={() => setOpen(true)} type="button" />}
         size="sm"
       >
-        {media}
         <ItemContent>
           <ItemTitle>Name</ItemTitle>
           <ItemDescription>{organization.name}</ItemDescription>
@@ -218,9 +209,6 @@ function PlanRow() {
         <Separator />
         <Item size="sm">
           {/* Level with the title, as beside a row's description. */}
-          <ItemMedia className="translate-y-0.5 self-start" variant="icon">
-            <IconCreditCard />
-          </ItemMedia>
           <ItemContent className="min-w-0">
             <ItemTitle>Plan</ItemTitle>
             <Progress className="mt-0.5 gap-x-3 gap-y-2" value={used}>
@@ -265,9 +253,6 @@ function PlanRow() {
     <>
       <Separator />
       <Item size="sm">
-        <ItemMedia variant="icon">
-          <IconCreditCard />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>Plan</ItemTitle>
           <ItemDescription>{planSummary(plan)}</ItemDescription>

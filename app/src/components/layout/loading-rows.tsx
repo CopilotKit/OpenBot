@@ -27,8 +27,8 @@ export function LoadingRows({
   label: string;
   rows?: number;
   /**
-   * The leading mark the loaded rows have: a 32px icon tile (only on a list that draws its tiles,
-   * `PageRows icons`), a round avatar, or none, as most lists have.
+   * The leading mark the loaded rows have: a 32px icon tile (only where the icon tells rows apart),
+   * a round avatar, or none, as most lists have.
    */
   media?: "icon" | "avatar" | "none";
   className?: string;

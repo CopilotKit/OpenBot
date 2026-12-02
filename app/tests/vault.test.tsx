@@ -125,19 +125,16 @@ describe("the Vault", () => {
     ).toBeTruthy();
   });
 
-  test("a key's row has an icon tile, as a login's row above it does", async () => {
+  test("a key's row has no icon tile, as a login's row above it has none", async () => {
     const view = draw("personal");
     for (const name of ["https://example.com", "openai"]) {
       const row = (await view.findByText(name)).closest(
         "[data-slot=item]",
       ) as HTMLElement;
-      const media = row.querySelector(
-        "[data-slot=item-media][data-variant=icon]",
-      );
-      expect({ name, icon: media?.querySelector(".icon-key") }).toEqual({
+      expect({
         name,
-        icon: expect.anything(),
-      });
+        tile: row.querySelector("[data-slot=item-media][data-variant=icon]"),
+      }).toEqual({ name, tile: null });
     }
   });
 });

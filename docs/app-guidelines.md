@@ -240,12 +240,13 @@ things are drawn, not how big they are.
 6. **Sizes.** Heights, padding and spacing come from the primitives and `PageShell`. A screen
    writes no size by hand (`h-[43px]`); it uses the nearest Tailwind step, never a smaller one.
 7. **Rows and sections.** A list is flat rows split by hairline dividers (`PageRows`), with no
-   card around it. A row is as tall as its content: about 53px with a description, never under
+   card around it. A row is as tall as its content: about 60px with a description, never under
    48px. A row has no leading icon, unless the icon tells the rows apart: an app's mark, a file's
-   kind, an avatar. Such a list sets `icons`, and the icon is a 16px glyph in `muted-foreground` on
-   a 32px tile with a hairline ring. A section's title is a small grey label above its rows
-   (`PageSection`: `text-sm`, `font-medium`, `muted-foreground`). A page or a section says what it
-   is for in one short sentence. A longer explanation goes behind "Learn more" (`learnMore`).
+   kind, an avatar. There the icon is a 16px glyph in `muted-foreground` on a 32px tile with a
+   hairline ring (`ItemMedia variant="icon"`). A section's title is a small label above its rows
+   (`PageSection`: `text-sm`, `font-medium`, `foreground`), with a count after it when it has one
+   (`count`). A page or a section says what it is for in one short sentence. A longer explanation
+   goes behind "Learn more" (`learnMore`).
 8. **The message box** is a flat card at rest. While someone types in it, it glows in `ring`. It
    is the only control that glows.
 9. **Icons.** Hugeicons' free set, at their usual sizes, imported from `components/icons` and never

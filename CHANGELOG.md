@@ -53,7 +53,7 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 - **Settings and list pages read as lists, not admin forms.** Rows sit flat, split by thin lines,
   with no box around each list and no icon beside every row. Icons stay where they tell rows apart,
-  such as app marks and file kinds. Section titles are small grey labels, and each page and section
+  such as app marks and file kinds. Section titles are small labels, and each page and section
   opens with one short sentence. A longer explanation, such as the full approval rules, is behind
   "Learn more".
 

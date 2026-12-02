@@ -823,10 +823,7 @@ export function WaitingForYou({
         </p>
       ) : null}
       {rows.length > 0 ? (
-        <PageRows
-          // A question and an approval are told apart by their marks, so the tiles stay.
-          icons
-        >
+        <PageRows>
           {rows.map((row, index) => (
             <Fragment key={row.key}>
               {index > 0 ? <Separator /> : null}

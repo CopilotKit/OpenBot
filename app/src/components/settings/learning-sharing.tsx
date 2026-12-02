@@ -1,14 +1,13 @@
 import type { LearningSharingMode } from "@openbot/shared/learning";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import React from "react";
 import {
   IconCheck,
   IconChevronRight,
   IconListCheck,
   IconLock,
-  IconSparkles,
   IconUsersGroup,
 } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import React from "react";
 import {
   PageEmpty,
   PageRows,
@@ -21,7 +20,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -233,9 +231,6 @@ export function LearningSharing({
                     />
                   }
                 >
-                  <ItemMedia variant="icon">
-                    <IconSparkles />
-                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle>
                       {skillTitle(skill.name, skill.description)}
@@ -288,9 +283,6 @@ export function LearningSharing({
                 />
               }
             >
-              <ItemMedia variant="icon">
-                <choice.icon />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>{choice.title}</ItemTitle>
                 <ItemDescription className="line-clamp-none">
@@ -357,9 +349,6 @@ export function LearningSharing({
                         onClick={() => setReading(skill.name)}
                         type="button"
                       >
-                        <ItemMedia variant="icon">
-                          <IconSparkles />
-                        </ItemMedia>
                         <ItemContent>
                           <ItemTitle>
                             {skillTitle(skill.name, skill.description)}
@@ -449,9 +438,6 @@ export function LearningSharing({
                         />
                       }
                     >
-                      <ItemMedia variant="icon">
-                        <IconSparkles />
-                      </ItemMedia>
                       <ItemContent>
                         <ItemTitle>
                           {skillTitle(skill.name, skill.description)}

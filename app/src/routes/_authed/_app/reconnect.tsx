@@ -145,10 +145,7 @@ export function ReconnectList({
       description={DESCRIPTION}
       title={TITLE}
     >
-      <PageRows
-        // Each app is told apart by its own mark, so the tiles stay.
-        icons
-      >
+      <PageRows>
         {moved.apps.map((app, index) => (
           <React.Fragment key={app.appId}>
             <MovedAppRow

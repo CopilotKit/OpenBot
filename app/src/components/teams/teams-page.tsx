@@ -1,14 +1,13 @@
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { TeamPage } from "@/components/edition/for-a-team";
 import {
-  IconBuildingBank,
   IconChevronRight,
   IconPlus,
   IconSearch,
   IconUsersGroup,
 } from "@/components/icons";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { TeamPage } from "@/components/edition/for-a-team";
 import { PageEmpty, PageRows, PageShell } from "@/components/layout/page-shell";
 import { StaggerItem } from "@/components/layout/stagger";
 import { Button } from "@/components/ui/button";
@@ -17,10 +16,10 @@ import {
   Item,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { failureSaid } from "@/lib/load-failure";
 import { SEARCH_MAX } from "@/lib/people/queries";
 import {
   type TeamSummary,
@@ -29,7 +28,6 @@ import {
 } from "@/lib/teams/queries";
 import { type TeamPaths, type TeamsShell, teamPaths } from "./team-paths";
 import { TEAMS_DESCRIPTION, teamFacts } from "./team-words";
-import { failureSaid } from "@/lib/load-failure";
 
 /**
  * The organization's teams: each one's name, what it is for, how many people are in it, whether it
@@ -109,13 +107,6 @@ function Teams({ paths }: { paths: TeamPaths }) {
                 render={(props) => <Link {...props} {...paths.team(team.id)} />}
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  {team.source === "directory" ? (
-                    <IconBuildingBank />
-                  ) : (
-                    <IconUsersGroup />
-                  )}
-                </ItemMedia>
                 <ItemContent className="min-w-0">
                   <ItemTitle>{team.name}</ItemTitle>
                   {team.description ? (

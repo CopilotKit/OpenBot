@@ -20,8 +20,6 @@ import { cn } from "@/lib/utils";
  * One component rather than a class literal at every call site, because the whole value is that the
  * tiles are identical: copies of `size-9 rounded-lg bg-muted/60` are chances for one of them to
  * drift, and a list with one tile a pixel out looks broken rather than varied.
- *
- * Inside `PageRows` it is drawn only where the list sets `icons`, as every icon tile is.
  */
 export function RowMark({
   className,
