@@ -16,6 +16,7 @@ import {
   type ReactNode,
   type RefObject,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -42,27 +43,34 @@ import { useCSSVariable, withUniwind } from "uniwind";
 import {
   ApiError,
   type ConversationMessage,
+  everyPage,
   ME,
   ORGANIZATION_ID,
 } from "../src/api";
 import { decideApproval } from "../src/api/generated/approvals/approvals";
 import { callComponentFunction } from "../src/api/generated/components/components";
 import {
+  listConversationMembers,
   listConversationMessages,
+  listRefusedTurns,
   markConversationRead,
   sendConversationMessage,
   stopConversationRun,
 } from "../src/api/generated/conversations/conversations";
 import type { Approval } from "../src/api/generated/model";
+import { appPromptOf } from "../src/app-access";
 import {
+  approvalCaption,
   approvalChange,
   approvalChoices,
   approvalDetails,
   approvalTitle,
-  DECISION_LABELS,
+  DECISION_WORDS,
+  decisionLabel,
   type PhoneDecision,
 } from "../src/approval-words";
 import { authClient } from "../src/auth";
+import { CarryOnGroup } from "../src/carry-on";
 import { useChatFiles, useChatModel } from "../src/chat-extras";
 import {
   BotOrb,
@@ -76,10 +84,16 @@ import {
   MessageEvent,
   MessageWorking,
   Notice,
+  RefusalNotice,
   Screen,
   StepsLine,
   Text,
 } from "../src/components";
+import {
+  AppAccessCard,
+  AppCardsContext,
+  TeamBotConsentCard,
+} from "../src/components/app-access-card";
 import {
   type Answer,
   answersIn,
@@ -121,6 +135,7 @@ import { conversationOf, showConversation } from "../src/on-screen";
 import { measure, useOrbFlight, type ViewHandle } from "../src/orb-flight";
 import { KINDS, queries } from "../src/queries";
 import { queryClient, readAgain } from "../src/query-client";
+import { withRefusedTurns } from "../src/refused-turns";
 import {
   type KnownCalls,
   knownCalls,
@@ -215,10 +230,12 @@ const keyOf = (item: Item) => item.key;
  * A step a Bot took rather than something it said: a tool's own line, or a finished reply that only
  * called tools. A run of them folds into one line, as the web app's transcript folds them, and is
  * said in its words when it is drawn (`stepLines`). A reply that drew cards is not a step: its cards
- * are drawn.
+ * are drawn. Nor is a step whose answer names an app the Bot couldn't use: it is drawn as that app's card.
  */
 function stepsOf(message: ConversationMessage): ConversationMessage[] | null {
-  if (message.role === "tool") return [message];
+  // An app the step couldn't use is drawn as its card, on a row of its own (../src/app-access.ts).
+  if (message.role === "tool")
+    return appPromptOf(message.text) ? null : [message];
   if (drawable(message).length > 0) return null;
   if (
     message.role === "bot" &&
@@ -255,7 +272,18 @@ function rowsOf(read: readonly ConversationMessage[]): Item[] {
     if (steps && last?.kind === "steps") last.steps.push(...steps);
     else if (steps)
       out.push({ kind: "steps", key: `steps:${message.id}`, steps });
-    else out.push(messageItem(message, false));
+    else {
+      // A Bot's turn that only put up an app's card is said by the card, as on the web app: not "Used a tool" too.
+      if (
+        message.role === "tool" &&
+        last?.kind === "steps" &&
+        appPromptOf(message.text)
+      ) {
+        while (last.steps.at(-1)?.role === "bot") last.steps.pop();
+        if (last.steps.length === 0) out.pop();
+      }
+      out.push(messageItem(message, false));
+    }
   }
   return out.reverse();
 }
@@ -508,6 +536,37 @@ export function Conversation({
    * names it (../src/run-steps.ts). The list adds what the runs it draws carry (Transcript).
    */
   const [calls] = useState(() => ({ held: NO_CALLS as KnownCalls }));
+  // In a group, the people in it, so somebody else's message is headed with their name (as the web app's group).
+  const members = useLoad(
+    {
+      queryKey: [...KINDS.conversations, channelId, "members"],
+      queryFn: () =>
+        everyPage(
+          (page) => listConversationMembers(ORGANIZATION_ID, channelId, page),
+          (page) => page.members,
+        ),
+    },
+    isGroup,
+  ).data;
+  const people = useMemo(
+    () =>
+      new Map(
+        (members ?? [])
+          .filter((member) => member.kind === "person")
+          .map((member) => [
+            member.id,
+            member.name?.trim() || member.email?.trim() || DELETED_USER,
+          ]),
+      ),
+    [members],
+  );
+  // The app cards that are the latest thing here carry the task on together once their apps are ready (../src/carry-on.ts).
+  const [carryOn] = useState(() => new CarryOnGroup());
+  const sendAsPerson = useRef<(text: string) => void>(() => {});
+  useEffect(() => {
+    carryOn.setAsk((said) => sendAsPerson.current(said));
+    return () => carryOn.setAsk(null);
+  }, [carryOn]);
   // Whether the socket has gone quiet on a live run: true until it carries an event, and QUIET_MS after its last.
   const [quiet, setQuiet] = useState(true);
   // When the last run's end was heard (nextInOrder): a read numbered after it was made after the run ended.
@@ -811,8 +870,28 @@ export function Conversation({
     (id: string) => botList?.find((bot) => bot.id === id)?.name,
     [botList],
   );
+  // The turns the server refused, put back with why (../src/refused-turns.ts), read again as the messages are.
+  const refusedTurns = useLoad(
+    {
+      queryKey: [...KINDS.conversations, channelId, "refused"],
+      queryFn: () =>
+        everyPage(
+          (page) => listRefusedTurns(ORGANIZATION_ID, channelId, page),
+          (page) => page.refusedTurns,
+        ),
+    },
+    Boolean(channelId && person),
+  );
+  const refreshRefused = refusedTurns.refresh;
+  useEffect(() => {
+    if (read.length) void refreshRefused();
+  }, [read.length, refreshRefused]);
   // What a run records for itself (system messages) is never drawn (../src/shown-messages.ts).
-  const shown = useMemo(() => shownMessages(read), [read]);
+  const refusedIn = useMemo(
+    () => withRefusedTurns(shownMessages(read), refusedTurns.data ?? []),
+    [read, refusedTurns.data],
+  );
+  const shown = refusedIn.messages;
   const shownNewest = useMemo(
     () => (newest ? shownMessages(newest) : NO_MESSAGES),
     [newest],
@@ -935,19 +1014,21 @@ export function Conversation({
           onDecide={decide}
         />
       ) : (
-        <MessageLine
-          message={item.message}
-          bot={
-            (isGroup &&
-              item.message.botId &&
-              speakers.get(item.message.botId)) ||
-            currentSpeaker
-          }
-          // A live reply doesn't say which Bot in a group is writing it: it is named once it is read back.
-          named={isGroup && !item.live}
-          decidingHere={decidingHere}
-          onReview={onReview}
-        />
+        <WithRefusal id={item.message.id}>
+          <MessageLine
+            message={item.message}
+            bot={
+              (isGroup &&
+                item.message.botId &&
+                speakers.get(item.message.botId)) ||
+              currentSpeaker
+            }
+            // A live reply doesn't say which Bot in a group is writing it: it is named once it is read back.
+            named={isGroup && !item.live}
+            decidingHere={decidingHere}
+            onReview={onReview}
+          />
+        </WithRefusal>
       ),
     [
       botsHere,
@@ -1041,10 +1122,12 @@ export function Conversation({
     />
   ) : null;
   if (!session && !isPending) return <Redirect href="/" />;
+  sendAsPerson.current = (said) => void send(said);
 
-  async function send() {
-    if (!text.trim() || (!agentId && !isGroup) || sending) return;
-    const pendingText = text;
+  /** Sends what is in the box, or `given` as the person (an app card carrying the task on), leaving the box alone. */
+  async function send(given?: string) {
+    const pendingText = given ?? text;
+    if (!pendingText.trim() || (!agentId && !isGroup) || sending) return;
     // The first message: the Bot's orb leaves the middle of the page and settles into the header.
     if (empty && current && !revealed) {
       const [from, to] = await Promise.all([
@@ -1066,7 +1149,7 @@ export function Conversation({
     // What they send shows at once, wherever they had scrolled to: the newest end is offset 0.
     list.current?.scrollToOffset({ offset: 0, animated: true });
     setError("");
-    setText("");
+    if (given === undefined) setText("");
     try {
       const id = Crypto.randomUUID();
       await sendConversationMessage(ORGANIZATION_ID, channelId, {
@@ -1088,7 +1171,7 @@ export function Conversation({
     } catch (failure) {
       // What they wrote goes back in the box, so nothing is lost; a first message that didn't go leaves the
       // conversation as it was, its Bot in the middle of the page.
-      setText(pendingText);
+      if (given === undefined) setText(pendingText);
       if (!drawnAnything) setRevealed(false);
       setError(
         failure instanceof Error
@@ -1144,6 +1227,11 @@ export function Conversation({
               onLoadOlder={loadOlder}
               sending={Boolean(sending)}
               calls={calls}
+              carryOn={carryOn}
+              botId={agentId}
+              me={person}
+              people={people}
+              refusals={refusedIn.refusals}
               speaker={
                 speakers.get(agentId) ??
                 speakers.get(botsHere[0]?.id ?? "") ??
@@ -1221,7 +1309,11 @@ export function Conversation({
               {conversation && !conversation.active ? (
                 <Notice
                   tone="info"
-                  message="This chat has ended. Start a new one from the Bot's page."
+                  message={
+                    isGroup
+                      ? "This chat has ended. Start a new one from the Bot's page."
+                      : "This Bot was deleted. You can still read this conversation, but the Bot can't reply."
+                  }
                 />
               ) : null}
               <Composer
@@ -1283,6 +1375,11 @@ const Transcript = memo(function Transcript({
   onLoadOlder,
   sending,
   calls,
+  carryOn,
+  botId,
+  me,
+  people,
+  refusals,
   speaker,
   scroll,
   side,
@@ -1305,6 +1402,16 @@ const Transcript = memo(function Transcript({
   sending: boolean;
   /** The tool calls the socket carried here, kept after their runs go, which steps are named from. */
   calls: { held: KnownCalls };
+  /** The app cards' carry-on group (../src/carry-on.ts). */
+  carryOn: CarryOnGroup;
+  /** The Bot the conversation is with: whose app a card asks about, where its step doesn't say. */
+  botId: string;
+  /** The person signed in. */
+  me?: string;
+  /** In a group, the people in it by id. */
+  people: ReadonlyMap<string, string>;
+  /** Why the server refused a turn, under the message it is about. */
+  refusals: ReadonlyMap<string, string>;
   /** The Bot a live run's step under way is drawn for. */
   speaker: Speaker;
   /** What the hiding header follows of the list's scrolling (../src/hiding-header.tsx). */
@@ -1371,33 +1478,63 @@ const Transcript = memo(function Transcript({
     () => ({ arriving: arrivingNow, answers, readReport, botName }),
     [arrivingNow, answers, readReport, botName],
   );
+  /*
+   * The app cards that are the latest thing here: newest first, the cards before anything the person said or has on its
+   * way, while the Bot is not working. Only these carry the task on (../src/carry-on.ts), as on the web app.
+   */
+  const working = sending || runs.some((run) => !run.ended);
+  const latest = useMemo(() => {
+    const found = new Set<string>();
+    if (working || mineItems.length) return found;
+    for (const item of items) {
+      if (item.kind !== "message") continue;
+      if (item.message.role === "person") break;
+      if (item.message.role === "tool" && appPromptOf(item.message.text))
+        found.add(item.message.id);
+    }
+    return found;
+  }, [items, working, mineItems.length]);
+  const cards = useMemo(
+    () => ({
+      group: carryOn,
+      botId,
+      botName,
+      latest,
+      people,
+      refusals,
+      ...(me ? { me } : {}),
+    }),
+    [carryOn, botId, botName, latest, me, people, refusals],
+  );
   return (
-    <DrawnContext.Provider value={setting}>
-      <FlatList
-        ref={list}
-        className="flex-1"
-        inverted
-        data={items}
-        // A run of steps is named from the calls, which can change while its messages don't.
-        extraData={known}
-        keyExtractor={keyOf}
-        keyboardDismissMode="interactive"
-        keyboardShouldPersistTaps="handled"
-        {...scroll}
-        // Drawn bottom up, so a long conversation opens at its newest message; a short one is pushed to the top
-        // rather than hanging at the bottom over an empty page. On the list itself, so the messages' own margins
-        // stay inside the column.
-        style={side ? { paddingHorizontal: side } : undefined}
-        contentContainerClassName="grow justify-end gap-5 px-4 py-5"
-        ListHeaderComponent={header}
-        // The top of an inverted list: room for the header, and the older messages are read once the person
-        // scrolls near it.
-        ListFooterComponent={footer}
-        onEndReached={onLoadOlder}
-        onEndReachedThreshold={0.5}
-        renderItem={drawRow}
-      />
-    </DrawnContext.Provider>
+    <AppCardsContext.Provider value={cards}>
+      <DrawnContext.Provider value={setting}>
+        <FlatList
+          ref={list}
+          className="flex-1"
+          inverted
+          data={items}
+          // A run of steps is named from the calls, which can change while its messages don't.
+          extraData={known}
+          keyExtractor={keyOf}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+          {...scroll}
+          // Drawn bottom up, so a long conversation opens at its newest message; a short one is pushed to the top
+          // rather than hanging at the bottom over an empty page. On the list itself, so the messages' own margins
+          // stay inside the column.
+          style={side ? { paddingHorizontal: side } : undefined}
+          contentContainerClassName="grow justify-end gap-5 px-4 py-5"
+          ListHeaderComponent={header}
+          // The top of an inverted list: room for the header, and the older messages are read once the person
+          // scrolls near it.
+          ListFooterComponent={footer}
+          onEndReached={onLoadOlder}
+          onEndReachedThreshold={0.5}
+          renderItem={drawRow}
+        />
+      </DrawnContext.Provider>
+    </AppCardsContext.Provider>
   );
 });
 
@@ -1452,7 +1589,11 @@ const MessageLine = memo(function MessageLine({
   onReview: () => void;
 }) {
   if (message.role === "person")
-    return <Message from="person" text={message.text} />;
+    return named ? (
+      <PersonHere message={message} />
+    ) : (
+      <Message from="person" text={message.text} />
+    );
   if (message.role === "bot") {
     const unfinished =
       message.status === "queued" || message.status === "running";
@@ -1494,6 +1635,14 @@ const MessageLine = memo(function MessageLine({
     ) : null;
     // Waiting on the person: one quiet line, as the web app says it; the decision's card is below it in this
     // chat, or, when it isn't one this chat can answer, a link to where it is.
+    // A Team Bot asking to use the person's own account (a group's reply): their card, or for anybody else, the ask.
+    if (message.consent)
+      return (
+        <View className="gap-2">
+          {named ? said : null}
+          <ConsentHere message={message} />
+        </View>
+      );
     if (message.status === "waiting")
       return (
         <View className="gap-2">
@@ -1520,6 +1669,26 @@ const MessageLine = memo(function MessageLine({
           </View>
         </View>
       );
+    // In a group, as the web app's group says it: the failure's own words in red, or that the Bot couldn't answer.
+    if (message.status === "failed" && !message.declined && named)
+      return (
+        <View className="gap-2">
+          <View className="flex-row items-center gap-2">
+            <BotOrb seed={bot.seed} name={bot.name} size={20} />
+            <Text variant="caption" tone="muted" className="font-medium">
+              {bot.name}
+            </Text>
+          </View>
+          <Text
+            tone="danger"
+            accessibilityRole="alert"
+            className="pl-7 text-sm leading-5"
+          >
+            {message.text || "This Bot couldn't answer."}
+          </Text>
+          <ConnectAi reasons={[message.text, message.reason]} />
+        </View>
+      );
     if (message.status === "failed" && !message.declined)
       return (
         <View className="gap-2">
@@ -1541,14 +1710,73 @@ const MessageLine = memo(function MessageLine({
       );
     return said ?? <ToolLine count={0} />;
   }
-  if (message.role === "tool")
+  if (message.role === "tool") {
+    const card = appPromptOf(message.text);
+    if (card) return <AppAccessCard card={card} stepId={message.id} />;
     return message.text ? (
       <MessageEvent icon={IconTool} text={message.text} />
     ) : (
       <ToolLine count={0} />
     );
+  }
   return message.text ? <MessageEvent text={message.text} /> : null;
 });
+
+/**
+ * A message, and under it why the server refused the turn it started, where it did: the web app's notice, one outlined
+ * row with the sentence in the foreground and a warning beside it.
+ */
+function WithRefusal({ id, children }: { id: string; children: ReactNode }) {
+  const refusal = useContext(AppCardsContext)?.refusals?.get(id);
+  if (!refusal) return <>{children}</>;
+  return (
+    <View className="gap-3">
+      {children}
+      <RefusalNotice said={refusal} />
+    </View>
+  );
+}
+
+/** Whose a deleted account's message was: it stays, with no sender (`DELETED_USER`, app/src/lib/people/deleted-user.ts). */
+const DELETED_USER = "Deleted user";
+/** A deleted account's id: a pseudonym the server leaves in its place (`isDeletedUser`). */
+const PSEUDONYM_PREFIX = "deleted-user:";
+
+/**
+ * A person's message in a group: their own on the right, anybody else's on the left under their name, as the web app's
+ * group conversation names them. Somebody taken out of the group is no longer the reader's to see.
+ */
+function PersonHere({ message }: { message: ConversationMessage }) {
+  const cards = useContext(AppCardsContext);
+  const id = message.personId;
+  if (!id || id === cards?.me)
+    return <Message from="person" text={message.text} />;
+  const sender = id.startsWith(PSEUDONYM_PREFIX)
+    ? DELETED_USER
+    : cards?.people?.get(id) || "Someone who left";
+  return <Message from="person" text={message.text} sender={sender} />;
+}
+
+/**
+ * A Team Bot's ask in a group: only the person whose account it asked for answers it; everyone else sees the ask, as on
+ * the web app's group conversation.
+ */
+function ConsentHere({ message }: { message: ConversationMessage }) {
+  const cards = useContext(AppCardsContext);
+  const consent = message.consent;
+  if (!consent) return null;
+  return message.personId && message.personId === cards?.me ? (
+    <TeamBotConsentCard
+      botId={consent.botId}
+      serverId={consent.serverId}
+      message={message.text}
+    />
+  ) : (
+    <Text tone="muted" className="text-sm leading-5">
+      {`Asked someone else for permission to use their own ${consent.serverId} account.`}
+    </Text>
+  );
+}
 
 /**
  * A Bot's request to act, waiting in this chat, on the web app's decision card: what it wants to do,
@@ -1558,39 +1786,45 @@ const ApprovalHere = memo(function ApprovalHere({
   request,
   botName,
   busy,
+  error,
   onDecide,
 }: {
   request: Approval;
   botName?: string;
   busy: boolean;
+  /** Why the last decision didn't go through. */
+  error?: string;
   /** Decides the request with the given id. */
   onDecide: (id: string, decision: PhoneDecision) => Promise<void>;
 }) {
   const change = approvalChange(request.action.target);
-  const choices = approvalChoices(request.action);
-  const standing = choices.find((choice) => choice === "allow_always");
+  const details = change ? [] : approvalDetails(request.action.args);
   return (
     <DecisionCard
       title={approvalTitle(request.action, botName)}
-      caption={request.action.policy?.reason ?? change?.summary}
-      details={change ? [] : approvalDetails(request.action.args)}
+      caption={approvalCaption(request.action) ?? change?.summary}
       busy={busy}
-      choices={choices
-        .filter((choice) => choice !== "allow_always")
-        .map((choice) => ({
-          label: DECISION_LABELS[choice],
-          primary: choice !== "deny",
-          onPress: () => void onDecide(request.id, choice),
-        }))}
-      standing={
-        standing
-          ? {
-              label: DECISION_LABELS[standing],
-              onPress: () => void onDecide(request.id, standing),
-            }
-          : undefined
-      }
-    />
+      error={error}
+      options={approvalChoices(request.action).map((choice) => ({
+        value: choice,
+        label: decisionLabel(request.action, choice),
+        description: DECISION_WORDS[choice].description,
+      }))}
+      onSubmit={(choice) => void onDecide(request.id, choice as PhoneDecision)}
+    >
+      {details.length ? (
+        <View className="gap-1">
+          {details.map((line) => (
+            <View key={line.label} className="flex-row gap-3">
+              <Text tone="muted" className="w-20 text-sm leading-5">
+                {line.label}
+              </Text>
+              <Text className="flex-1 text-sm leading-5">{line.value}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </DecisionCard>
   );
 });
 
