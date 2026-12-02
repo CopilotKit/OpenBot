@@ -206,3 +206,25 @@ test("GitHub's row shows GitHub's logo where an added GitHub app has one", () =>
     logo: null,
   });
 });
+
+test("the logo changes only the mark: a connected GitHub account with its tools connected still reads Connected", () => {
+  const brokered = [
+    app("composio-github", "GitHub", "composio", {
+      logo: "https://logos.example/github.svg",
+    }),
+  ];
+  const github = connectionRows({
+    ...none,
+    brokered,
+    connected: new Set(["composio-github"]),
+    links: [link("github")],
+    providers: { github: true, slack: false },
+  }).find((row) => row.key === "github");
+  expect(github?.state).toBe("connected");
+  expect(github?.notConnected).toBeUndefined();
+  expect(github?.mark).toEqual({
+    kind: "provider",
+    provider: "github",
+    logo: "https://logos.example/github.svg",
+  });
+});
