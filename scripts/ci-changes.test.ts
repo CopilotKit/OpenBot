@@ -159,6 +159,7 @@ function actionsDecision(options: {
       return result.stdout.toString().trim();
     };
     git("init", "--quiet");
+    git("config", "--local", "commit.gpgsign", "false");
     git(
       "-c",
       "user.name=CI",
