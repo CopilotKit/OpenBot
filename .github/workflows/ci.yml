@@ -1092,7 +1092,18 @@ jobs:
             echo "::notice::Tested in the merge queue: $QUEUE_RUN"
             echo "Tested in the merge queue: $QUEUE_RUN" >> "$GITHUB_STEP_SUMMARY"
           fi
+          # The jobs with a failed step, named first: a job that stopped its run at its first failure
+          # is recorded as cancelled, and so is every job it stopped, `changes` included.
+          name_failures() {
+            if ! failed=$(gh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
+              --jq '.jobs[] | select(any(.steps[]?; .conclusion == "failure")) | .name'); then
+              echo "::warning::Could not read this run's jobs to name the ones that failed."
+            elif [ -n "$failed" ]; then
+              echo "::error::Failed: $(echo "$failed" | paste -sd ',' - | sed 's/,/, /g'). Their logs show the step that failed."
+            fi
+          }
           if [ "$CHANGES" != success ]; then
+            name_failures
             echo "::error::Deciding what runs reported $CHANGES, so the skipped checks are not passes."
             exit 1
           fi
@@ -1100,12 +1111,7 @@ jobs:
             case "$result" in
               success|skipped) ;;
               *)
-                if ! failed=$(gh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
-                  --jq '.jobs[] | select(any(.steps[]?; .conclusion == "failure")) | .name'); then
-                  echo "::warning::Could not read this run's jobs to name the ones that failed."
-                elif [ -n "$failed" ]; then
-                  echo "::error::Failed: $(echo "$failed" | paste -sd ',' - | sed 's/,/, /g'). Their logs show the step that failed."
-                fi
+                name_failures
                 echo "::error::A required check reported $result"; exit 1 ;;
             esac
           done
