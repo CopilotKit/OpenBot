@@ -546,7 +546,7 @@ export const RestoreComputerResponse = zod
   .describe("One restore of a computer from a saved copy.");
 
 /**
- * Return a picture of the Bot's screen as it is now, as a base64 PNG in JSON. A computer that is asleep or starting is not woken: the answer is ready false with its state.
+ * Return a picture of the Bot's screen as it is now, in base64 in JSON: a PNG at the screen's own size unless format or maxWidth ask for less. A computer that is asleep or starting is not woken: the answer is ready false with its state. getComputerScreenshotImage answers the same picture as bytes, without base64, which is what a client that draws the screen again and again should read.
  * @summary Read one frame of a Bot's screen
  */
 
@@ -566,12 +566,60 @@ export const GetComputerScreenshotParams = zod.object({
     .describe("The Bot's id."),
 });
 
+export const getComputerScreenshotQueryFormatDefault = `png`;
+export const getComputerScreenshotQueryQualityDefault = 75;
+export const getComputerScreenshotQueryQualityMax = 100;
+
+export const getComputerScreenshotQueryMaxWidthMin = 64;
+export const getComputerScreenshotQueryMaxWidthMax = 4096;
+
+export const GetComputerScreenshotQueryParams = zod.object({
+  format: zod
+    .enum(["png", "jpeg", "webp"])
+    .default(getComputerScreenshotQueryFormatDefault)
+    .describe(
+      "What kind of picture: png, the default, or jpeg or webp, which are several times smaller. mediaType in the answer says which it is.",
+    ),
+  quality: zod
+    .int()
+    .min(1)
+    .max(getComputerScreenshotQueryQualityMax)
+    .default(getComputerScreenshotQueryQualityDefault)
+    .describe(
+      "How good a jpeg or webp picture is, from 1 to 100. Higher is sharper and larger. A png ignores it.",
+    ),
+  maxWidth: zod
+    .int()
+    .min(getComputerScreenshotQueryMaxWidthMin)
+    .max(getComputerScreenshotQueryMaxWidthMax)
+    .optional()
+    .describe(
+      "The widest the picture may be, in pixels. A wider screen is scaled down to it, keeping its shape; a narrower one is never scaled up. The screen's own size when absent.",
+    ),
+});
+
 export const GetComputerScreenshotResponse = zod.union([
   zod
     .object({
-      base64: zod.string().describe("The picture, a PNG in base64."),
-      width: zod.number(),
-      height: zod.number(),
+      base64: zod
+        .string()
+        .describe(
+          "The picture in base64: a PNG unless format asked for another kind, which mediaType names.",
+        ),
+      mediaType: zod
+        .string()
+        .optional()
+        .describe(
+          "What kind of picture base64 holds. Absent from a server that answers only PNG.",
+        ),
+      width: zod
+        .number()
+        .describe(
+          "The screen's width in the page's own pixels, which a tap on the picture is scaled back to. The picture itself may be narrower when maxWidth was given.",
+        ),
+      height: zod
+        .number()
+        .describe("The screen's height in the page's own pixels."),
       capturedAt: zod.string().describe("When it was taken."),
       url: zod
         .string()
@@ -598,6 +646,61 @@ export const GetComputerScreenshotResponse = zod.union([
       "A computer that is asleep or starting, which reading its screen does not wake.",
     ),
 ]);
+
+/**
+ * Return a picture of the Bot's screen as it is now, as the picture's own bytes: a JPEG unless format asks for another, no wider than maxWidth when it is given. The screen's own size, which a tap on the picture is scaled back to, is in X-Screen-Width and X-Screen-Height. A computer that is asleep or starting is not woken: there is no picture to answer, so it is refused with 409 COMPUTER_NOT_READY, whose state says which, and the client keeps the last picture it drew. An image view can load the address as it is, with the request's own sign-in.
+ * @summary Read one frame of a Bot's screen as a picture
+ */
+
+export const getComputerScreenshotImagePathBotIdRegExp = new RegExp("\\S");
+
+export const GetComputerScreenshotImageParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(getComputerScreenshotImagePathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const getComputerScreenshotImageQueryFormatDefault = `jpeg`;
+export const getComputerScreenshotImageQueryQualityDefault = 75;
+export const getComputerScreenshotImageQueryQualityMax = 100;
+
+export const getComputerScreenshotImageQueryMaxWidthMin = 64;
+export const getComputerScreenshotImageQueryMaxWidthMax = 4096;
+
+export const GetComputerScreenshotImageQueryParams = zod.object({
+  format: zod
+    .enum(["jpeg", "webp", "png"])
+    .default(getComputerScreenshotImageQueryFormatDefault)
+    .describe(
+      "What kind of picture: jpeg, the default, webp, or png, which is the largest.",
+    ),
+  quality: zod
+    .int()
+    .min(1)
+    .max(getComputerScreenshotImageQueryQualityMax)
+    .default(getComputerScreenshotImageQueryQualityDefault)
+    .describe(
+      "How good a jpeg or webp picture is, from 1 to 100. Higher is sharper and larger. A png ignores it.",
+    ),
+  maxWidth: zod
+    .int()
+    .min(getComputerScreenshotImageQueryMaxWidthMin)
+    .max(getComputerScreenshotImageQueryMaxWidthMax)
+    .optional()
+    .describe(
+      "The widest the picture may be, in pixels. A wider screen is scaled down to it, keeping its shape; a narrower one is never scaled up. The screen's own size when absent.",
+    ),
+});
+
+export const GetComputerScreenshotImageResponse = zod.unknown();
 
 /**
  * Return the picture taken when one tool call of the caller's opened its page, for reading a conversation back. frame is null when none was kept. Only the caller's own frames are ever returned.

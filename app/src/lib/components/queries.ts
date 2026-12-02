@@ -92,6 +92,8 @@ export type PlaygroundRecord = {
 /** What a Bot may actually draw with. The draft never appears here. */
 export type PublishedPlayground = {
   name: string;
+  /** What a person is shown it as, on its card and on a refusal, rather than its tool name. */
+  title: string;
   html: string;
   css: string;
   jsFunctions: string;
@@ -304,6 +306,7 @@ export function publishedPlaygroundQueryOptions() {
           ? [
               {
                 name: component.name,
+                title: component.title,
                 html: component.source.html,
                 css: component.source.css,
                 jsFunctions: component.source.jsFunctions,
