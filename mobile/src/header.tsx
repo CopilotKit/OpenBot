@@ -34,6 +34,11 @@ export function useHeaderOptions() {
           ),
         }
       : {}),
+    // Android's top app bar starts its title at the display's edge too: on a big screen (a foldable open, a tablet)
+    // it is Material's center-aligned top app bar instead, its title over the page's column.
+    ...(wide && Platform.OS === "android"
+      ? { headerTitleAlign: "center" as const }
+      : {}),
     /*
      * The header's own light or dark, for what the system draws in it: the search field, its
      * keyboard, a menu. Left alone it follows React Navigation's theme, which is always light here.
