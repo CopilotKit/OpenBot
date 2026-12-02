@@ -368,9 +368,13 @@ test.skipIf(!compose)(
           >;
         }
       ).services;
+      // With the artifacts store and its bucket set-up, which `server` waits on, so Compose brings
+      // them up for those apps too.
       expect(Object.keys(services).sort()).toEqual([
         "agent-computer",
         "migrate",
+        "object-storage",
+        "object-storage-init",
         "postgres",
         "server",
         "worker",
@@ -391,7 +395,15 @@ test.skipIf(!compose)(
         ]),
       );
       expect(startedAs).toEqual({
-        server: { image: OPENBOT_IMAGE, runs: ["/app/bin/openbot", "server"] },
+        // The server, in the shell that waits after a refusal (docker-compose.yml).
+        server: {
+          image: OPENBOT_IMAGE,
+          runs: [
+            "/bin/sh",
+            "-c",
+            expect.stringContaining("/app/bin/openbot server &\n"),
+          ],
+        },
         "agent-computer": {
           image: OPENBOT_IMAGE,
           runs: ["/app/bin/openbot-computer"],

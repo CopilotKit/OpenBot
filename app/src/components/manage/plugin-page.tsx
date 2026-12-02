@@ -1,3 +1,8 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
+import * as React from "react";
+import { useEffect, useRef, useState } from "react";
+import { ASK_FIRST_TITLE } from "@/components/approvals/ask-first-copy";
 import {
   IconArrowUpRight,
   IconChevronRight,
@@ -5,11 +10,6 @@ import {
   IconPuzzle,
   IconTool,
 } from "@/components/icons";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
-import * as React from "react";
-import { useEffect, useRef, useState } from "react";
-import { ASK_FIRST_TITLE } from "@/components/approvals/ask-first-copy";
 import {
   PageEmpty,
   PageRows,
@@ -993,14 +993,9 @@ export function PluginPage({
               </Item>
               {/*
                * Which teams may give it to their own Bots without asking. A set of teams, so a
-               * summary and a dialog. No icon, as no other row of this card has one.
+               * summary and a dialog.
                */}
-              <AppTeamGrantsRow
-                appId={key}
-                icon={false}
-                separator="before"
-                title={title}
-              />
+              <AppTeamGrantsRow appId={key} separator="before" title={title} />
             </>
           ) : null}
         </PageRows>

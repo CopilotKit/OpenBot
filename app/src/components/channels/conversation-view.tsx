@@ -45,6 +45,7 @@ export function ConversationView({
   busy = false,
   notice,
   attached,
+  composerPrompt,
   agents = [],
   commands,
   channelId,
@@ -58,6 +59,8 @@ export function ConversationView({
   refusals,
   stoppedNotice,
   onCarryOn,
+  stoppedDismissed,
+  onDismissStopped,
   working,
   stoppable,
   queueWhileBusy = false,
@@ -83,6 +86,11 @@ export function ConversationView({
    * the composer, and tucked under it, so the two read as one control.
    */
   attached?: ReactNode;
+  /**
+   * What the empty box says, and what a screen reader calls it, when the next message is not a new
+   * request: an answer to the question in `attached`. Absent, the composer's own "Ask anything".
+   */
+  composerPrompt?: { placeholder: string; label: string };
   agents?: readonly AgentOption[];
   /**
    * The `/` menu for this Bot's granted skills, supplied by the route that owns grant loading.
@@ -124,6 +132,10 @@ export function ConversationView({
   stoppedNotice?: ReactNode;
   /** Carry on with a turn that was cut off part way; a button beside `stopped`. */
   onCarryOn?: () => void;
+  /** `stopped` was dismissed for this turn: see the transcript's `stoppedDismissed`. */
+  stoppedDismissed?: boolean;
+  /** Dismiss `stopped`; see the transcript's `onDismissStopped`. */
+  onDismissStopped?: () => void;
   /** Work the conversation waits on that is not this tab's run. Drawn at the end of the transcript. */
   working?: ReactNode;
   /**
@@ -579,6 +591,8 @@ export function ConversationView({
           {...(refusals ? { refusals } : {})}
           {...((stopped || refusals) && stoppedNotice ? { stoppedNotice } : {})}
           {...(stopped && onCarryOn && !disabled ? { onCarryOn } : {})}
+          {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
+          {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
           working={working}
         />
       </div>
@@ -639,6 +653,7 @@ export function ConversationView({
         <Composer
           key={composerOpening}
           modelPicker={modelPicker}
+          {...(composerPrompt ?? {})}
           {...(draftKey ? { draftKey } : {})}
           agents={agents}
           autoFocus={autoFocus}

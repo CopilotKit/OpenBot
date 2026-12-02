@@ -8,6 +8,7 @@ import {
   coveredIn,
   INDICATOR_TAG,
   type IndicatorView,
+  LOOK_MS,
   type MarkSpot,
   showIndicator,
   spotBox,
@@ -449,7 +450,62 @@ test("the mark moves only when something usable comes under it and a spot is cle
   expect(chooseSpot(covers(crowded), spot)).toEqual({ edge: "top", at: 0.75 });
 });
 
-test("the shown mark takes the spot the page leaves clear, hangs from that edge, and holds still under the pointer", () => {
+/** The browser's clock, frames and timers, run by the test: a frame or a timer runs only when the test says. */
+function browserTime() {
+  let clock = 0;
+  const frames: (() => void)[] = [];
+  const timers: { at: number; fn: () => void }[] = [];
+  return {
+    now: () => clock,
+    frames: {
+      request: (fn: () => void) => {
+        frames.push(fn);
+        return fn;
+      },
+      cancel: (handle: unknown) => {
+        const index = frames.indexOf(handle as () => void);
+        if (index >= 0) frames.splice(index, 1);
+      },
+    },
+    timers: {
+      set: (fn: () => void, ms: number) => {
+        const timer = { at: clock + ms, fn };
+        timers.push(timer);
+        return timer;
+      },
+      clear: (handle: unknown) => {
+        const index = timers.indexOf(handle as { at: number; fn: () => void });
+        if (index >= 0) timers.splice(index, 1);
+      },
+    },
+    /** What is waiting to run. */
+    pending: () => frames.length + timers.length,
+    /** The next frame: everything that asked for one runs. */
+    frame() {
+      for (const fn of frames.splice(0)) fn();
+    },
+    /** Moves the clock, running each timer that falls due and then the frame after it. */
+    async advance(ms: number) {
+      const end = clock + ms;
+      for (;;) {
+        const due = timers
+          .filter((timer) => timer.at <= end)
+          .sort((a, b) => a.at - b.at)[0];
+        if (!due) break;
+        timers.splice(timers.indexOf(due), 1);
+        clock = due.at;
+        due.fn();
+        this.frame();
+      }
+      clock = end;
+      // Mutation observers report at the end of the microtask.
+      await Promise.resolve();
+    },
+  };
+}
+
+/** A mark whose size is the one Chromium drew, so the spots it may take are the real ones. */
+function markOfRealSize<T>(work: () => T): T {
   const rect = HTMLElement.prototype.getBoundingClientRect;
   HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
     return this.className === "mark"
@@ -464,6 +520,14 @@ test("the shown mark takes the spot the page leaves clear, hangs from that edge,
         } as DOMRect)
       : rect.call(this);
   };
+  try {
+    return work();
+  } finally {
+    HTMLElement.prototype.getBoundingClientRect = rect;
+  }
+}
+
+test("the shown mark takes the spot the page leaves clear, hangs from that edge, and holds still under the pointer", async () => {
   const width = document.documentElement.clientWidth || window.innerWidth;
   const height = document.documentElement.clientHeight || window.innerHeight;
   // The whole top edge is a toolbar: the mark rises from the middle of the bottom edge.
@@ -474,45 +538,202 @@ test("the shown mark takes the spot the page leaves clear, hangs from that edge,
       box: { left: 0, top: 0, width, height: 40 },
     },
   ];
-  const looks: (() => void)[] = [];
-  try {
-    const mark = showIndicator({
+  const time = browserTime();
+  const mark = markOfRealSize(() =>
+    showIndicator({
       view: RECORDING,
       choose: () => {},
       stop: () => {},
       isTrusted: () => true,
       under: (x, y) => pageOf(usable)(x, y),
-      timers: { set: (fn) => looks.push(fn), clear: () => {} },
-    });
-    shown = mark;
-    const inside = mark.root.querySelector<HTMLElement>(".mark");
-    const edge = () => inside?.dataset.edge;
-    expect(edge()).toBe("bottom");
-    expect(inside?.style.getPropertyValue("top")).toBe(
-      `${height - MARK_SIZE.height}px`,
-    );
-    expect(inside?.style.getPropertyValue("left")).toBe(
-      `${width / 2 - MARK_SIZE.width / 2}px`,
-    );
-    // The toolbar goes away while the person points at the mark: it does not move from under them.
-    usable = [];
-    mark.host.dispatchEvent(new Event("pointerenter"));
-    for (const look of looks) look();
-    expect(edge()).toBe("bottom");
-    // Once they move away and a cookie banner comes up under it, it hangs from the top edge again.
-    mark.host.dispatchEvent(new Event("pointerleave"));
-    usable = [
-      {
-        what: "cookie banner",
-        tag: "button",
-        box: { left: 0, top: height - 60, width, height: 60 },
+      timers: time.timers,
+      frames: time.frames,
+      now: time.now,
+    }),
+  );
+  shown = mark;
+  const inside = mark.root.querySelector<HTMLElement>(".mark");
+  const edge = () => inside?.dataset.edge;
+  expect(edge()).toBe("bottom");
+  expect(inside?.style.getPropertyValue("top")).toBe(
+    `${height - MARK_SIZE.height}px`,
+  );
+  expect(inside?.style.getPropertyValue("left")).toBe(
+    `${width / 2 - MARK_SIZE.width / 2}px`,
+  );
+  // The toolbar goes away while the person points at the mark: it does not move from under them.
+  mark.host.dispatchEvent(new Event("pointerenter"));
+  usable = [];
+  document.body.append(document.createElement("div"));
+  await Promise.resolve();
+  await markOfRealSize(() => time.advance(LOOK_MS));
+  expect(edge()).toBe("bottom");
+  // Once they move away, with a cookie banner come up under it, it hangs from the top edge again, in the next frame.
+  usable = [
+    {
+      what: "cookie banner",
+      tag: "button",
+      box: { left: 0, top: height - 60, width, height: 60 },
+    },
+  ];
+  mark.host.dispatchEvent(new Event("pointerleave"));
+  markOfRealSize(() => time.frame());
+  expect(edge()).toBe("top");
+  expect(inside?.style.getPropertyValue("top")).toBe("0px");
+});
+
+/*
+ * The mark looked at the page every 2 s whatever it did: about 150 hit tests (elementsFromPoint) each time, for as long
+ * as the tab was recorded, and on every resize event as well, unthrottled. A page that changes nothing is now never
+ * looked at again, a burst of resizes is one look, a busy DOM at most one look every LOOK_MS, and a hidden page none.
+ */
+test("a page that changes nothing is never looked at again after the mark is placed", async () => {
+  const time = browserTime();
+  let hits = 0;
+  const mark = markOfRealSize(() =>
+    showIndicator({
+      view: RECORDING,
+      choose: () => {},
+      stop: () => {},
+      under: () => {
+        hits += 1;
+        return null;
       },
-    ];
-    for (const look of looks) look();
-    expect(edge()).toBe("top");
-    expect(inside?.style.getPropertyValue("top")).toBe("0px");
+      timers: time.timers,
+      frames: time.frames,
+      now: time.now,
+    }),
+  );
+  shown = mark;
+  // One look to place it: every spot, a hit test every 24 px across, at its top, middle and bottom.
+  expect(hits).toBeGreaterThan(100);
+  const placed = hits;
+  await time.advance(60_000);
+  expect(hits).toBe(placed);
+  expect(time.pending()).toBe(0);
+});
+
+test("a burst of resize events is one look, in the next frame", async () => {
+  const time = browserTime();
+  let hits = 0;
+  const mark = markOfRealSize(() =>
+    showIndicator({
+      view: RECORDING,
+      choose: () => {},
+      stop: () => {},
+      under: () => {
+        hits += 1;
+        return null;
+      },
+      timers: time.timers,
+      frames: time.frames,
+      now: time.now,
+    }),
+  );
+  shown = mark;
+  // The hit tests of one look: the one that placed it.
+  const look = hits;
+  for (let n = 0; n < 40; n++) window.dispatchEvent(new Event("resize"));
+  expect(hits).toBe(look);
+  markOfRealSize(() => time.frame());
+  expect(hits).toBe(look * 2);
+  markOfRealSize(() => time.frame());
+  expect(hits).toBe(look * 2);
+});
+
+test("a page whose DOM keeps changing is looked at no more than once every LOOK_MS, and a change it makes is seen within that", async () => {
+  const width = document.documentElement.clientWidth || window.innerWidth;
+  const time = browserTime();
+  let usable: Usable[] = [];
+  let hits = 0;
+  const mark = markOfRealSize(() =>
+    showIndicator({
+      view: RECORDING,
+      choose: () => {},
+      stop: () => {},
+      under: (x, y) => {
+        hits += 1;
+        return pageOf(usable)(x, y);
+      },
+      timers: time.timers,
+      frames: time.frames,
+      now: time.now,
+    }),
+  );
+  shown = mark;
+  const inside = mark.root.querySelector<HTMLElement>(".mark");
+  expect(inside?.dataset.edge).toBe("top");
+  const look = hits;
+  // A chat app changes its DOM ten times a second for ten seconds.
+  const list = document.createElement("ul");
+  document.body.append(list);
+  for (let tick = 0; tick < 100; tick++) {
+    list.append(document.createElement("li"));
+    list.className = `tick-${tick}`;
+    await Promise.resolve();
+    await markOfRealSize(() => time.advance(100));
+  }
+  // Ten seconds: a look every LOOK_MS at most, never one for each of the hundred changes.
+  const looks = hits / look - 1;
+  expect(looks).toBeGreaterThanOrEqual(4);
+  expect(looks).toBeLessThanOrEqual(10_000 / LOOK_MS);
+
+  // A banner it draws under the mark is seen at the next look, LOOK_MS at most after the last.
+  usable = [
+    {
+      what: "help bar",
+      tag: "a",
+      box: { left: 0, top: 0, width, height: 40 },
+    },
+  ];
+  document.body.append(document.createElement("aside"));
+  await Promise.resolve();
+  await markOfRealSize(() => time.advance(LOOK_MS));
+  expect(inside?.dataset.edge).toBe("bottom");
+});
+
+test("a hidden page is not looked at, whatever changes, and is looked at once when it is shown", async () => {
+  const time = browserTime();
+  let hits = 0;
+  const mark = markOfRealSize(() =>
+    showIndicator({
+      view: RECORDING,
+      choose: () => {},
+      stop: () => {},
+      under: () => {
+        hits += 1;
+        return null;
+      },
+      timers: time.timers,
+      frames: time.frames,
+      now: time.now,
+    }),
+  );
+  shown = mark;
+  const placed = hits;
+  let state: DocumentVisibilityState = "hidden";
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => state,
+  });
+  try {
+    document.dispatchEvent(new Event("visibilitychange"));
+    for (let n = 0; n < 20; n++) {
+      document.body.append(document.createElement("p"));
+      window.dispatchEvent(new Event("resize"));
+      await Promise.resolve();
+      await markOfRealSize(() => time.advance(1_000));
+    }
+    expect(hits).toBe(placed);
+
+    state = "visible";
+    document.dispatchEvent(new Event("visibilitychange"));
+    markOfRealSize(() => time.frame());
+    expect(hits).toBe(placed * 2);
+    await markOfRealSize(() => time.advance(10_000));
+    expect(hits).toBe(placed * 2);
   } finally {
-    HTMLElement.prototype.getBoundingClientRect = rect;
+    Reflect.deleteProperty(document, "visibilityState");
   }
 });
 

@@ -4,6 +4,7 @@ import { humanise, readToolName } from "@openbot/shared/tool-name";
 import { useQuery } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 import { TurnInFlightContext } from "@/components/gallery/streaming";
+import { IconChevronRight } from "@/components/icons";
 import { subagentStepsQueryOptions } from "@/lib/subagents/queries";
 import { toVisibleChatItems, type VisibleChatItem } from "./chat-messages";
 import {
@@ -64,8 +65,8 @@ export function SubtaskStep({
     threadId: result?.threadId,
     agentId: chat?.agentId ?? "default",
     live: running,
-    // Opened, its steps are followed closely; closed, often enough for its line to keep up.
-    every: open ? undefined : SUBTASK_LINE_EVERY_MS,
+    // Opened or closed, as often as its line in the folded turn: one read serves both.
+    every: SUBTASK_LINE_EVERY_MS,
   });
   /*
    * READ WHILE IT WORKS, OPEN OR NOT. FOUND ON OPENBOT CLOUD: a Bot gave each row of a table to a
@@ -90,11 +91,12 @@ export function SubtaskStep({
         onToggle={(event) => setOpen(event.currentTarget.open)}
       >
         <summary className="flex cursor-pointer list-none items-center gap-1.5">
+          {/* The chevron every line that opens wears (`ToolLine`). */}
           <span
             aria-hidden
-            className="tool-line-chevron shrink-0 text-xs text-muted-foreground transition-transform"
+            className="tool-line-chevron shrink-0 text-muted-foreground motion-safe:transition-transform"
           >
-            ▸
+            <IconChevronRight className="size-3.5" />
           </span>
           <span className="flex min-w-0 items-center gap-2">
             <StepIcon kind="subtask" />

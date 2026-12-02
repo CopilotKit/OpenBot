@@ -16,6 +16,7 @@ import { ConnectAppCard } from "@/components/channels/connect-app-card";
 import { CAPABILITIES, CLIENT_NAME } from "@/lib/client";
 import { carryOnMessage } from "@/lib/copilot/carry-on";
 import { ConversationProvider } from "@/lib/copilot/conversation";
+import { queryClient as appQueryClient } from "@/query-client";
 import {
   connectionPage,
   connectionsCall,
@@ -201,6 +202,7 @@ function mounted(
   );
   return {
     view,
+    client,
     sentTo,
     tabsClosed: () => closed,
     tabsClaimed: () => claimed,
@@ -302,6 +304,44 @@ test("says connected when the press records an account the vendor already held",
   // Nothing to visit: the claimed tab is let go without ever being pointed anywhere.
   expect(card.tabsClosed()).toBe(1);
   expect(card.sentTo).toEqual([]);
+});
+
+/*
+ * An account connected reads again what it changed: the person's connections, the app's access and
+ * what each Bot holds. It used to read every query on screen again, the Bots, the conversations and
+ * the inbox among them, for one app.
+ */
+test("connecting reads the app's reads again, and leaves the Bots and conversations alone", async () => {
+  const card = mounted({ answers: "connected" });
+  await waitFor(() => card.view.getByRole("button", { name: /^Connect$/ }));
+  // A session that has seen the Bots, the conversations and the inbox, in both clients the card uses.
+  const elsewhere = [
+    ["agents", "list", { hidden: false }],
+    ["channels", "list"],
+    ["approvals"],
+  ] as const;
+  for (const client of [card.client, appQueryClient])
+    for (const key of elsewhere) client.setQueryData(key, { read: 1 });
+
+  press(card);
+
+  await waitFor(() =>
+    expect(card.view.getByText(/Notion is connected/)).toBeTruthy(),
+  );
+  for (const client of [card.client, appQueryClient]) {
+    for (const key of elsewhere)
+      expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+  }
+  // What the press changed was read again.
+  await waitFor(() =>
+    expect(
+      card.client
+        .getQueryCache()
+        .findAll({ queryKey: ["plugins", "connections"] })
+        .some((query) => query.state.dataUpdateCount > 1),
+    ).toBe(true),
+  );
+  appQueryClient.clear();
 });
 
 test("lets go of the claimed tab when connecting fails", async () => {

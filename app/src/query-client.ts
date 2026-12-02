@@ -22,6 +22,7 @@ import {
   holdOut,
   releaseHold,
 } from "@/lib/auth/held-out";
+import { askWhetherOpenBotAnswers } from "@/lib/deployment/queries";
 import {
   holdReadsWhileConnectionLost,
   retryWhileConnectionLost,
@@ -445,7 +446,7 @@ export const queryClient = new OpenBotQueryClient({
   },
 });
 
-holdReadsWhileConnectionLost(queryClient);
+holdReadsWhileConnectionLost(queryClient, askWhetherOpenBotAnswers);
 
 /**
  * Moving from one organization to another drops everything the app held for the one left, in

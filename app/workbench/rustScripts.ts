@@ -114,3 +114,23 @@ export function readDesktopPageScripts(repoRoot: string): DesktopPageScript[] {
     },
   );
 }
+
+/**
+ * The source of the virtual module `virtual:workbench-desktop-pages`: each script with its code as
+ * the body of a function the frame calls.
+ *
+ * NOT TEXT TO EVAL. The app's page requires Trusted Types (`app/index.html`), and its policy
+ * refuses code from a string, so an `eval` of the scripts failed and none of them ran: on the Mac,
+ * the window's buttons drew over every sidebar, because `OVERLAY_TITLE_BAR_PAGE` never marked the
+ * page. Desktop itself is not held to it: `window.eval` comes from the native side. Compiled into
+ * the module, the code runs as the page's own. A module is strict, which these scripts already are.
+ */
+export function desktopPagesModule(
+  scripts: readonly DesktopPageScript[],
+): string {
+  const entries = scripts.map(
+    ({ name, os, code }) =>
+      `  { name: ${JSON.stringify(name)}, os: ${JSON.stringify(os)}, run() {\n${code}\n} },`,
+  );
+  return `export const DESKTOP_PAGE_SCRIPTS = [\n${entries.join("\n")}\n];\n`;
+}

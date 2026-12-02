@@ -1,0 +1,340 @@
+/**
+ * A pull request's newer push cancels the run of the push before it, in every workflow a pull
+ * request starts, and nothing else is ever cancelled.
+ *
+ * CI waits on the 16-core runners. A pull request pushed again while its run is in progress leaves
+ * that run spending minutes on a commit nobody will merge, so each workflow's `concurrency` cancels
+ * it. What must never be cancelled: a push to main or to a release branch (each commit on main
+ * keeps its own run, for the badge and for the release), a tag, a scheduled or manual run, the
+ * release's own call of a workflow, and another contributor's run.
+ *
+ * Each workflow's `concurrency` is evaluated here with GitHub's own expression evaluator
+ * (@actions/expressions) against the contexts GitHub gives each kind of run.
+ */
+import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
+
+const root = join(import.meta.dir, "..");
+const directory = join(root, ".github/workflows");
+const REPOSITORY = "CopilotKit/OpenBot";
+
+type Trigger = {
+  branches?: string[];
+  tags?: string[];
+  types?: string[];
+};
+type Workflow = {
+  name?: string;
+  on?: string | string[] | Record<string, Trigger | null>;
+  concurrency?:
+    | string
+    | { group?: string; "cancel-in-progress"?: boolean | string };
+  jobs?: Record<string, { uses?: string }>;
+};
+
+const files = readdirSync(directory)
+  .filter((file) => /\.ya?ml$/.test(file))
+  .sort();
+const workflows = new Map(
+  files.map((file) => [
+    file,
+    Bun.YAML.parse(readFileSync(join(directory, file), "utf8")) as Workflow,
+  ]),
+);
+const workflow = (file: string) => {
+  const found = workflows.get(file);
+  if (!found) throw new Error(`no workflow ${file}`);
+  return found;
+};
+
+function triggers(file: string): Record<string, Trigger> {
+  const on = workflow(file).on;
+  if (typeof on === "string") return { [on]: {} };
+  if (Array.isArray(on))
+    return Object.fromEntries(on.map((event) => [event, {}]));
+  return Object.fromEntries(
+    Object.entries(on ?? {}).map(([event, trigger]) => [event, trigger ?? {}]),
+  );
+}
+
+/** A run, as the `github` context describes it. */
+type Run = {
+  workflow: string;
+  event_name: string;
+  ref: string;
+  sha: string;
+  event?: Record<string, unknown>;
+};
+
+let runs = 0;
+const context = (run: Run) => ({
+  github: {
+    ...run,
+    repository: REPOSITORY,
+    ref_name: run.ref.replace(/^refs\/(heads|tags)\//, ""),
+    run_id: String(1_000_000 + ++runs),
+    event: run.event ?? {},
+  },
+  inputs: {},
+  vars: {},
+});
+
+/** A push to a pull request: from a branch of this repository, or from someone's fork. */
+const pullRequest = (
+  file: string,
+  number: number,
+  sha: string,
+  options: { from?: string; action?: string; label?: string } = {},
+): Run => ({
+  workflow: workflow(file).name ?? `.github/workflows/${file}`,
+  event_name: "pull_request",
+  ref: `refs/pull/${number}/merge`,
+  sha: `merge-${sha}`,
+  event: {
+    action: options.action ?? "synchronize",
+    number,
+    ...(options.label ? { label: { name: options.label } } : {}),
+    pull_request: {
+      number,
+      head: {
+        sha,
+        ref: "a-branch",
+        repo: { full_name: options.from ?? REPOSITORY },
+      },
+      base: { ref: "main", repo: { full_name: REPOSITORY } },
+    },
+  },
+});
+
+const run = (
+  file: string,
+  event_name: string,
+  ref: string,
+  sha: string,
+): Run => ({
+  workflow: workflow(file).name ?? `.github/workflows/${file}`,
+  event_name,
+  ref,
+  sha,
+});
+
+/** One `${{ }}` expression, evaluated as GitHub does. */
+function expression(body: string, run: Run): data.ExpressionData {
+  const lexed = new Lexer(body).lex();
+  const tree = new Parser(
+    lexed.tokens,
+    ["github", "inputs", "vars"],
+    [],
+  ).parse();
+  const values = JSON.parse(
+    JSON.stringify(context(run)),
+    data.reviver,
+  ) as data.Dictionary;
+  return new Evaluator(tree, values).evaluate();
+}
+
+/**
+ * A workflow value: a value that is one expression keeps its type (so `cancel-in-progress` can be a
+ * boolean), and a string with expressions inside it is that string with each one in its place.
+ */
+function evaluate(value: unknown, run: Run): unknown {
+  if (typeof value !== "string") return value;
+  const whole = /^\s*\$\{\{([\s\S]*)\}\}\s*$/.exec(value);
+  if (whole?.[1] !== undefined && !whole[1].includes("}}")) {
+    const result = expression(whole[1], run);
+    return result.kind === data.Kind.Boolean
+      ? (result as data.BooleanData).value
+      : result.coerceString();
+  }
+  return value.replace(/\$\{\{([\s\S]*?)\}\}/g, (_, body: string) =>
+    expression(body, run).coerceString(),
+  );
+}
+
+/** The group a run joins and whether it cancels the run in progress there, or none. */
+function concurrency(file: string, run: Run) {
+  const declared = workflow(file).concurrency;
+  if (declared === undefined) return undefined;
+  const { group, "cancel-in-progress": cancel = false } =
+    typeof declared === "string" ? { group: declared } : declared;
+  return { group: evaluate(group, run), cancel: evaluate(cancel, run) };
+}
+
+const pullRequestWorkflows = files.filter(
+  (file) => "pull_request" in triggers(file),
+);
+
+/** The runs of a workflow that are never cancelled: main, release branches, tags, schedules, by hand. */
+function protectedRuns(file: string): Run[] {
+  const on = triggers(file);
+  const found: Run[] = [];
+  const push = on.push;
+  if (push) {
+    const branches = push.branches ?? (push.tags ? [] : ["**"]);
+    if (branches.some((branch) => branch === "main" || branch === "**")) {
+      found.push(run(file, "push", "refs/heads/main", "main-commit"));
+    }
+    if (
+      branches.some(
+        (branch) => branch.startsWith("release/") || branch === "**",
+      )
+    ) {
+      found.push(run(file, "push", "refs/heads/release/1.2", "release-commit"));
+    }
+    if (push.tags)
+      found.push(run(file, "push", "refs/tags/v1.2.3", "tag-commit"));
+  }
+  if (on.schedule)
+    found.push(run(file, "schedule", "refs/heads/main", "main-commit"));
+  if (on.workflow_dispatch) {
+    found.push(
+      run(file, "workflow_dispatch", "refs/heads/main", "main-commit"),
+    );
+  }
+  return found;
+}
+
+/** The runs that start a workflow, one of each kind it has. */
+function startingRuns(file: string): Run[] {
+  return [
+    ...("pull_request" in triggers(file)
+      ? [pullRequest(file, 101, "head-commit")]
+      : []),
+    ...protectedRuns(file),
+  ];
+}
+
+/** Where a job calls a workflow of this repository, the file it calls. */
+function called(uses: string | undefined) {
+  return /^(?:\$|\.)\/\.github\/workflows\/([^@]+)$/.exec(uses ?? "")?.[1];
+}
+
+describe("a pull request's newer push cancels the run before it", () => {
+  test.each(pullRequestWorkflows)("%s", (file) => {
+    const older = concurrency(file, pullRequest(file, 101, "first-push"));
+    const newer = concurrency(file, pullRequest(file, 101, "second-push"));
+    if (!newer)
+      throw new Error(
+        `${file} starts on a pull request and has no concurrency`,
+      );
+    expect(newer.group).toBe(older?.group);
+    expect(newer.cancel).toBe(true);
+    // Another pull request's run is in a group of its own.
+    expect(
+      concurrency(file, pullRequest(file, 102, "other-push"))?.group,
+    ).not.toBe(newer.group);
+  });
+});
+
+describe("a push from a fork never cancels another contributor's run, nor one of CopilotKit's", () => {
+  test.each(pullRequestWorkflows)("%s", (file) => {
+    const alice = concurrency(
+      file,
+      pullRequest(file, 201, "alice", { from: "alice/OpenBot" }),
+    );
+    const bob = concurrency(
+      file,
+      pullRequest(file, 202, "bob", { from: "bob/OpenBot" }),
+    );
+    const ours = concurrency(file, pullRequest(file, 101, "ours"));
+    // Forks that share one group (CI's and Desktop's, one run at a time) wait their turn there.
+    expect(bob?.group !== alice?.group || bob?.cancel === false).toBe(true);
+    expect(bob?.group).not.toBe(ours?.group);
+  });
+});
+
+describe("main, a release branch, a tag, a schedule and a manual run are never cancelled", () => {
+  test.each(pullRequestWorkflows)("%s", (file) => {
+    for (const protectedRun of protectedRuns(file)) {
+      expect({
+        ...protectedRun,
+        cancel: concurrency(file, protectedRun)?.cancel,
+      }).toEqual({
+        ...protectedRun,
+        cancel: false,
+      });
+    }
+    // Each commit on main keeps its own run: one group would hold one pending run, and the next
+    // push to main would replace it, leaving that commit with no result.
+    if (
+      protectedRuns(file).some(
+        (run) => run.event_name === "push" && run.ref === "refs/heads/main",
+      )
+    ) {
+      const first = concurrency(
+        file,
+        run(file, "push", "refs/heads/main", "main-one"),
+      );
+      const second = concurrency(
+        file,
+        run(file, "push", "refs/heads/main", "main-two"),
+      );
+      expect(second?.group).not.toBe(first?.group);
+    }
+  });
+});
+
+describe("a pull request labelled while its run is in progress keeps that run", () => {
+  const labelled = pullRequestWorkflows.filter((file) =>
+    triggers(file).pull_request?.types?.includes("labeled"),
+  );
+  test.each(labelled)("%s", (file) => {
+    const label = pullRequest(file, 101, "same-push", {
+      action: "labeled",
+      label: "full-ci",
+    });
+    expect(concurrency(file, label)?.cancel).toBe(false);
+  });
+});
+
+describe("a called workflow never cancels its caller's run, nor waits on its caller's group", () => {
+  const calls = files.flatMap((caller) =>
+    Object.values(workflow(caller).jobs ?? {}).flatMap((job) => {
+      const callee = called(job.uses);
+      return callee ? [[caller, callee] as const] : [];
+    }),
+  );
+
+  test("the calls are found", () => {
+    expect(calls).toContainEqual(["publish-release.yml", "ci.yml"]);
+  });
+
+  test.each(calls)("%s calls %s", (caller, callee) => {
+    for (const callerRun of startingRuns(caller)) {
+      // A called workflow sees its caller's context.
+      const call = concurrency(callee, callerRun);
+      if (!call) continue;
+      const own = concurrency(caller, callerRun);
+      // In its caller's group the call would wait for the run that is waiting for it.
+      expect(call.group).not.toBe(own?.group);
+      if (callerRun.event_name !== "pull_request")
+        expect(call.cancel).toBe(false);
+      // Out of the group of the callee's own run of the same commit, so neither replaces the other.
+      const alone = { ...callerRun, workflow: workflow(callee).name ?? callee };
+      if (callerRun.event_name === "push" && "push" in triggers(callee)) {
+        expect(call.group).not.toBe(concurrency(callee, alone)?.group);
+      }
+    }
+  });
+
+  // A workflow that can be called but is not called yet: the release that calls it one day must
+  // not have its run cancelled.
+  test.each(files.filter((file) => "workflow_call" in triggers(file)))(
+    "%s",
+    (file) => {
+      for (const ref of [
+        "refs/heads/main",
+        "refs/heads/release/1.2",
+        "refs/tags/v1.2.3",
+      ]) {
+        const call = {
+          ...run(file, "push", ref, "release-commit"),
+          workflow: "Publish release",
+        };
+        expect(concurrency(file, call)?.cancel ?? false).toBe(false);
+      }
+    },
+  );
+});

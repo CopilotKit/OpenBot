@@ -21,6 +21,11 @@ import {
   signInReturnPath,
   verifierPathFor,
 } from "@/lib/auth/resume";
+import {
+  signInWithBrowser,
+  startsWindowSignIn,
+  windowReturnPath,
+} from "@/lib/desktop/window-sign-in";
 import { appConfig } from "@/lib/generated/application-config";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { inNoOrganization } from "@/lib/organizations/in-no-organization";
@@ -101,11 +106,19 @@ export const Route = createFileRoute("/sign")({
       const verifier = verifierPathFor(search.flow_id);
       // Signed in already (in another tab, say): straight on to the page they were sent here from.
       const next = signInReturnPath(search.next);
+      /*
+       * OpenBot Desktop's sign-in in this browser (`/api/auth/window/sign-in?…`), which the server
+       * sent here to sign in first: the server's own address, so a document navigation, as the
+       * verifier's is above. Only that path: any other `next` stays a page of this app.
+       */
+      const windowSignIn = next !== undefined && startsWindowSignIn(next);
       throw verifier
         ? redirect({ href: verifier, reloadDocument: true })
-        : next
-          ? redirect({ href: next, replace: true })
-          : redirect({ to: "/" });
+        : windowSignIn
+          ? redirect({ href: next, reloadDocument: true, replace: true })
+          : next
+            ? redirect({ href: next, replace: true })
+            : redirect({ to: "/" });
     }
     // Loaded here so the screen paints with its buttons rather than painting empty and then
     // growing them, which reads as "no providers" for exactly as long as the request takes.
@@ -129,6 +142,19 @@ function SignScreen() {
   const [email, setEmail] = useState("");
 
   /**
+   * Inside OpenBot Desktop's window on this OpenBot's own address, every way in signs in in the
+   * person's own browser instead (Google refuses this window), and Desktop brings the window back
+   * signed in (`lib/desktop/window-sign-in.ts`). True when Desktop took it. Anywhere else, and in a
+   * desktop app from before, false: the sign-in happens here as it always did.
+   */
+  async function signedInInBrowser(): Promise<boolean> {
+    if ((await signInWithBrowser(windowReturnPath(resumeUrl))) === "here")
+      return false;
+    setOpening(null);
+    return true;
+  }
+
+  /**
    * Sign in through whichever identity provider covers this address.
    *
    * No password is asked for and none is checked here: only the part after the @ is used, to decide
@@ -140,6 +166,7 @@ function SignScreen() {
     setOpening("sso");
 
     try {
+      if (await signedInInBrowser()) return;
       await signInWithEmailDomain(email, undefined, resumeUrl);
     } catch (caughtError) {
       setError(
@@ -157,6 +184,7 @@ function SignScreen() {
     setOpening(provider);
 
     try {
+      if (await signedInInBrowser()) return;
       await signInWith(provider, undefined, resumeUrl);
     } catch (caughtError) {
       setError(

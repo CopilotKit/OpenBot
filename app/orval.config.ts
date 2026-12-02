@@ -44,6 +44,9 @@ export default defineConfig({
         operations: {
           // A part of a move's bundle is bytes, which no example in the spec can be: an empty one.
           downloadExportPart: { mock: { data: new Blob([]) } },
+          // An artifact's asset is bytes too, and so is an artifact export's file.
+          downloadArtifactAsset: { mock: { data: new Blob([]) } },
+          downloadArtifactExport: { mock: { data: new Blob([]) } },
         },
       },
     },

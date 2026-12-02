@@ -42,6 +42,20 @@ export type DesktopStatus = {
  */
 export const STATUS_REFRESH_EVENT = "status:refresh";
 
+/**
+ * Said by the native side when this window comes on screen (`true`) and when it leaves it, closed
+ * to the tray or minimized (`false`). On Windows the page is not told so by the webview: a window
+ * closed to the tray kept reading, and one shown again was not told it is visible.
+ */
+export const STATUS_SHOWN_EVENT = "status:shown";
+
+/**
+ * How often the window reads while it shows. Each read measures every part's memory, which starts
+ * the engine's `stats`; starts, stops and updates are told to the window as they finish, so the
+ * rows do not wait for this.
+ */
+export const READ_EVERY_MS = 30_000;
+
 /** "1.2 GB", "340 MB": decimal, as macOS reports memory and disk. */
 export function formatBytes(bytes: number): string {
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
@@ -128,12 +142,17 @@ const BUSY_SAID: Record<Busy, string> = {
 /**
  * What OpenBot is running, what each part costs, and Start, Restart and Stop for each.
  *
- * Memory is read every few seconds while the window shows; it is Docker's figure per container,
- * OpenBot's own server among them. Intelligence's readiness is the CLI's, asked only on
+ * Memory is read every 30 seconds while the window shows, and at once when it is shown again; it
+ * is Docker's figure per container, OpenBot's own server among them. Nothing is read while the
+ * window is closed to the tray or minimized. Intelligence's readiness is the CLI's, asked only on
  * opening, on Refresh and after an action here: the main window's own Intelligence calls take the
  * same lock, and a status window polling it would make them fail as busy.
  */
-export function StatusWindow({ readEveryMs = 5000 }: { readEveryMs?: number }) {
+export function StatusWindow({
+  readEveryMs = READ_EVERY_MS,
+}: {
+  readEveryMs?: number;
+}) {
   const [status, setStatus] = useState<DesktopStatus | null>(null);
   const [readiness, setReadiness] = useState<LocalReadiness | null>(null);
   const [busy, setBusy] = useState<Busy | null>(null);
@@ -146,7 +165,9 @@ export function StatusWindow({ readEveryMs = 5000 }: { readEveryMs?: number }) {
 
   const read = useCallback(async () => {
     try {
-      const found = await invoke<DesktopStatus>("desktop_status");
+      const found = await invoke<DesktopStatus>("desktop_status", {
+        memory: true,
+      });
       stack.current = found.intelligenceStack;
       setStatus(found);
       return found;
@@ -197,27 +218,42 @@ export function StatusWindow({ readEveryMs = 5000 }: { readEveryMs?: number }) {
   }, [read, checkIntelligence]);
 
   useEffect(() => {
-    void refresh();
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") void read();
-    }, readEveryMs);
-    // Closing the window hides it; showing it again reads everything afresh.
-    const shown = () => {
-      if (document.visibilityState === "visible") void refresh();
+    /*
+     * Read only while the window shows. Closing it hides it, and showing it again reads everything
+     * afresh. Two things say which: the webview (Page Visibility), which on a Mac follows a
+     * minimize and a hide, and the native side (`status:shown`), which on Windows is the only one
+     * that does. Whichever spoke last is taken; each change is acted on once.
+     */
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let shows: boolean | null = null;
+    const show = (now: boolean) => {
+      if (now === shows) return;
+      shows = now;
+      clearInterval(timer);
+      timer = undefined;
+      if (!now) return;
+      void refresh();
+      timer = setInterval(() => void read(), readEveryMs);
     };
-    document.addEventListener("visibilitychange", shown);
+    show(document.visibilityState !== "hidden");
+    const pageSays = () => show(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", pageSays);
+    const shellSays = listen<boolean>(STATUS_SHOWN_EVENT, (event) =>
+      show(event.payload !== false),
+    ).catch(() => null);
     /*
      * And when the native side says so: a start, a stop or an update finished, or the window was
-     * shown again. The services' readiness is asked only then. Seen on a Mac and on Windows: after
-     * the App row's Start brought everything up, the services row said Stopped, with Start, until
-     * Refresh. On Windows a window shown again is not told it is visible.
+     * asked for again. The services' readiness is asked only then. Seen on a Mac and on Windows:
+     * after the App row's Start brought everything up, the services row said Stopped, with Start,
+     * until Refresh. Hidden, the window reads it all when it is shown, not now.
      */
-    const told = listen(STATUS_REFRESH_EVENT, () => void refresh()).catch(
-      () => null,
-    );
+    const told = listen(STATUS_REFRESH_EVENT, () => {
+      if (shows) void refresh();
+    }).catch(() => null);
     return () => {
       clearInterval(timer);
-      document.removeEventListener("visibilitychange", shown);
+      document.removeEventListener("visibilitychange", pageSays);
+      void shellSays.then((unlisten) => unlisten?.());
       void told.then((unlisten) => unlisten?.());
     };
   }, [read, refresh, readEveryMs]);

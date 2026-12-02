@@ -1,6 +1,6 @@
-import { IconChevronRight, IconNotes } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { IconChevronRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,7 +15,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Textarea } from "@/components/ui/textarea";
@@ -53,9 +52,6 @@ export function StandingInstructionsRow() {
         render={<button onClick={() => setOpen(true)} type="button" />}
         size="sm"
       >
-        <ItemMedia variant="icon">
-          <IconNotes />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>Standing instructions</ItemTitle>
           <ItemDescription>

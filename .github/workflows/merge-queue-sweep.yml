@@ -1,0 +1,56 @@
+name: Merge queue sweep
+
+# Cancels the merge queue's abandoned runs (scripts/merge-queue-sweep.ts): the merge_group runs of
+# groups the queue has dropped, which GitHub leaves queued, each a full CI run waiting for the
+# 16-core runners. Nothing here checks out or runs a pull request's code: it reads refs and runs
+# through the API and cancels runs.
+on:
+  schedule:
+    # Off the top of the hour, when scheduled runs are most often delayed.
+    - cron: "4,14,24,34,44,54 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Say what would be cancelled, and do nothing.
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: merge-queue-sweep
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    name: cancel abandoned merge group runs
+    # A standard runner: a few API calls, and it must not wait behind the runs it cancels.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # To read the merge queue's refs.
+      contents: read
+      # To list and cancel runs.
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/merge-queue-sweep.ts
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+          no-cache: true
+      - name: Cancel abandoned merge group runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [ "$DRY_RUN" = true ]; then
+            bun scripts/merge-queue-sweep.ts --dry-run
+          else
+            bun scripts/merge-queue-sweep.ts
+          fi

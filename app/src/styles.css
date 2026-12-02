@@ -6,6 +6,12 @@
 @import "@fontsource-variable/figtree";
 @import "./theme.css";
 @import "./skins/skins.css";
+/*
+ * shadcn/typeset, for a Bot's reply in a conversation: shadcn's file as published at
+ * https://ui.shadcn.com/typeset.css. Replace it whole with a newer copy and never edit it; the
+ * conversation's tuning is `.typeset-reply` below.
+ */
+@import "./typeset.css";
 
 /*
  * Streamdown draws a Bot's prose, and Tailwind only ships classes it can see used. Its markup lives
@@ -18,37 +24,72 @@
 /* And its maths plugin, likewise. */
 @source "../node_modules/@streamdown/math/dist/*.js";
 
-/* Conversation prose uses the chat type scale and keeps embedded code in one surface. */
-[data-reply-prose] [data-streamdown^="heading-"] {
-  margin-block: 1.2em 0.35em;
-  line-height: 1.3;
+/*
+ * A Bot's reply in a conversation, set by shadcn/typeset (`replyMarkdownComponents` in
+ * lib/markdown.tsx draws the prose bare so typeset reaches it). Tuned for a chat column: the
+ * conversation's size, the one its messages and the composer use, on every window (typeset would set
+ * it 1.125 times larger on a narrow one, an article's choice that a phone's chat does not need), the
+ * leading and paragraph spacing of a long read, and headings on the chat's own smaller scale rather
+ * than an article's.
+ */
+@layer components {
+  .typeset-reply {
+    --typeset-size: var(--text-conversation);
+    --typeset-leading: 1.7;
+    --typeset-flow: 1em;
+    font-size: var(--typeset-size);
+  }
+
+  .typeset-reply :where(h1) {
+    font-size: 1.35em;
+  }
+
+  .typeset-reply :where(h2) {
+    font-size: 1.2em;
+  }
+
+  .typeset-reply :where(h3) {
+    font-size: 1.08em;
+  }
+
+  /*
+   * Blocks Streamdown draws as components of its own, which typeset does not know: the same space
+   * above as a paragraph.
+   */
+  .typeset-reply
+  > :where(
+    [data-streamdown="code-block"],
+    [data-streamdown="table-wrapper"],
+    [data-streamdown="mermaid-block"],
+    .katex-display
+  ) {
+    margin-block-start: var(--typeset-flow);
+  }
+
+  /*
+   * Streamdown's code block is a component with its own `pre`, and typeset's code rules (a muted
+   * ground, padding, a smaller size) would set what its utilities leave unset. Inside one, code is
+   * drawn as if typeset were not there.
+   */
+  .typeset-reply
+    :is([data-streamdown="code-block"], [data-streamdown="mermaid-block"])
+    :is(pre, code) {
+    all: revert-layer;
+  }
 }
 
-[data-reply-prose] > :first-child > [data-streamdown^="heading-"]:first-child {
-  margin-block-start: 0;
+/*
+ * Streamdown spaces a reply's blocks with `space-y-4` and the like, utilities, which outrank typeset.
+ * The blocks' margins go back to what the layers below give them: typeset's, and the block rule just
+ * above. A first block still starts flush (Streamdown's `[&>*:first-child]:mt-0` is more specific).
+ */
+@layer utilities {
+  .typeset-reply > * {
+    margin-block: revert-layer;
+  }
 }
 
-[data-reply-prose] [data-streamdown="heading-1"] {
-  font-size: 1.35em;
-}
-
-[data-reply-prose] [data-streamdown="heading-2"] {
-  font-size: 1.2em;
-}
-
-[data-reply-prose] [data-streamdown="heading-3"] {
-  font-size: 1.08em;
-}
-
-[data-reply-prose] [data-streamdown="list-item"] {
-  padding-block: 0.125em;
-}
-
-[data-reply-prose] [data-streamdown="blockquote"] {
-  border-inline-start: 1px solid var(--border);
-  font-style: normal;
-}
-
+/* Embedded code and tables keep to one surface in a conversation's reply. */
 [data-reply-prose] [data-streamdown="code-block"] {
   background: var(--card);
   gap: 0;

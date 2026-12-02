@@ -5,7 +5,7 @@
  * `bun run tokens:generate` rather than approximated, so the
  * window someone sets up in looks like the product it turns into: Figtree, OpenBot's lavender frame
  * with a white card on it, its near-black primary button, its periwinkle focus ring, its 10px radius
- * and its type scale (on a 15px base, as the app sets text). The app's shadcn names are kept as
+ * and its type scale (Tailwind's, in whole pixels, as the app's). The app's shadcn names are kept as
  * written (`--background`, `--card`, `--muted-foreground`, ...) and the names these screens were
  * first written against are mapped onto them below, so every rule still reads one vocabulary.
  *
@@ -32,8 +32,8 @@
   --muted-foreground: oklch(0.506 0.045 257.4);
   --destructive: oklch(0.46 0.173 22.6);
   --success: oklch(0.514 0.1 167.2);
-  --border: oklch(0.108 0.042 264.7 / 20%);
-  --input: oklch(0.108 0.042 264.7 / 20%);
+  --border: oklch(0.108 0.042 264.7 / 10%);
+  --input: oklch(0.108 0.042 264.7 / 10%);
   --ring: oklch(0.638 0.167 276.1);
   --sidebar: oklch(0.948 0.01 251.8);
   --sidebar-accent: oklch(0.832 0.085 281.4 / 30%);
@@ -46,13 +46,13 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
 
-  /* OpenBot's type scale: Tailwind's sizes times 15/16 (theme.css `@theme`). */
-  --text-xs: 0.703125rem; /* 11.25px */
-  --text-sm: 0.8203125rem; /* 13.125px */
-  --text-base: 0.9375rem; /* 15px */
-  --text-lg: 1.0546875rem; /* 16.875px */
-  --text-2xl: 1.40625rem; /* 22.5px */
-  --text-3xl: 1.7578125rem; /* 28.125px */
+  /* OpenBot's type scale: Tailwind's own, in whole pixels, as the app's (theme.css). */
+  --text-xs: 0.75rem; /* 12px */
+  --text-sm: 0.875rem; /* 14px */
+  --text-base: 1rem; /* 16px */
+  --text-lg: 1.125rem; /* 18px */
+  --text-2xl: 1.5rem; /* 24px */
+  --text-3xl: 1.875rem; /* 30px */
 
   /* Tailwind's shadows, which the app's cards and popovers use. */
   --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.05);
@@ -621,6 +621,116 @@ button.text-link:hover:not(:disabled) {
 .field input:disabled {
   opacity: 0.5;
   background: var(--muted);
+}
+
+/*
+ * The app's `InputGroup`, for the API key fields (`KeyInput`): the group draws the field's border,
+ * ground and focus ring, as `.field input` does, and the input inside it is bare, its end padding
+ * InputGroup's `pr-1.5` before the addon. The addon at the inline end holds the app's ghost
+ * `icon-xs` `InputGroupButton`, which shows and hides the key.
+ */
+.field .input-group {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  border-radius: var(--r-card);
+  border: 1px solid var(--input);
+  background: var(--card);
+  transition:
+    border-color 150ms ease-out,
+    box-shadow 150ms ease-out;
+}
+
+.field .input-group:has(> input:focus-visible) {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px var(--lilac-30);
+}
+
+.field .input-group:has(> input:disabled) {
+  opacity: 0.5;
+  background: var(--muted);
+}
+
+.field .input-group > input {
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.field .input-group > input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.field .input-group > input:disabled {
+  opacity: 1;
+  background: transparent;
+}
+
+.field .input-group:has(> .input-group-addon[data-align="inline-end"]) > input {
+  padding-right: 0.375rem;
+}
+
+/* WebView2 draws Edge's own eye inside a password field: one eye only, the addon's. */
+.field .input-group > input::-ms-reveal {
+  display: none;
+}
+
+.input-group-addon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding-block: 0.375rem;
+  color: var(--muted-foreground);
+  user-select: none;
+}
+
+.input-group-addon[data-align="inline-end"] {
+  order: 1;
+  padding-right: 0.5rem;
+}
+
+/*
+ * InputGroup's `pr-2` and `mr-[-0.3rem]` for an addon holding a button, as one padding: the button
+ * lands where InputGroup puts it, and the addon's box stays inside the field. As a negative margin
+ * it stuck out past the field's edge and gave the step's body a sideways scroll.
+ */
+.input-group-addon[data-align="inline-end"]:has(> button) {
+  padding-right: calc(0.5rem - 0.3rem);
+}
+
+/* The app's `ghost` button at InputGroupButton's `icon-xs`: 24px, its icon 16px. */
+button.input-group-button {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+button.input-group-button:hover:not(:disabled) {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.input-group-button svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
 }
 
 /* The list of choices. Rows, not a grid of same-size cards. */
@@ -2417,8 +2527,8 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
     --muted-foreground: oklch(0.69 0.016 252);
     --destructive: oklch(0.792 0.121 16.4);
     --success: oklch(0.832 0.13 170.1);
-    --border: oklch(0.956 0.004 252 / 16%);
-    --input: oklch(0.956 0.004 252 / 16%);
+    --border: oklch(0.956 0.004 252 / 12%);
+    --input: oklch(0.956 0.004 252 / 12%);
     --ring: oklch(0.713 0.151 277.7);
     --sidebar: oklch(0.156 0.017 252);
     --sidebar-accent: oklch(0.832 0.085 281.4 / 12%);
@@ -2444,7 +2554,8 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
     background: color-mix(in srgb, var(--input) 50%, transparent);
   }
 
-  .field input {
+  .field input,
+  .field .input-group {
     background: color-mix(in srgb, var(--input) 30%, transparent);
   }
 

@@ -1,13 +1,11 @@
-import {
-  IconBuilding,
-  IconChevronDown,
-  IconChevronRight,
-  IconCreditCard,
-  IconSearch,
-} from "@/components/icons";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Fragment, useEffect, useId, useState } from "react";
+import {
+  IconChevronDown,
+  IconChevronRight,
+  IconSearch,
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -78,6 +76,7 @@ import {
   employeePaysForOthers,
   employeeTrialUsedUp,
   organizationNeedsCard,
+  trialRunningLow,
   usePlan,
 } from "@/lib/plan/queries";
 import {
@@ -86,6 +85,7 @@ import {
   OTHERS_NEED_A_CARD,
   planSummary,
   trialUsed,
+  WHEN_USED_UP,
 } from "@/lib/plan/words";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -150,15 +150,9 @@ function NameRow({
   organization: OrganizationSummary;
 }) {
   const [open, setOpen] = useState(false);
-  const media = (
-    <ItemMedia variant="icon">
-      <IconBuilding />
-    </ItemMedia>
-  );
   if (!canManage) {
     return (
       <Item size="sm">
-        {media}
         <ItemContent>
           <ItemTitle>Name</ItemTitle>
         </ItemContent>
@@ -176,7 +170,6 @@ function NameRow({
         render={<button onClick={() => setOpen(true)} type="button" />}
         size="sm"
       >
-        {media}
         <ItemContent>
           <ItemTitle>Name</ItemTitle>
           <ItemDescription>{organization.name}</ItemDescription>
@@ -201,9 +194,10 @@ function NameRow({
  * divider, where no plan is needed or while it is read.
  *
  * On the free trial it shows how much of it is used, as a bar and a percentage
- * (`freeRunsUsedPercent`, the person's own share). Never a count or a limit: the server sends
- * neither while runs are left. A CopilotKit employee who has used it all keeps the full bar, with
- * the line that says their runs are free.
+ * (`freeRunsUsedPercent`, the person's own share), and a line on what happens at 100%. Never a
+ * count or a limit: the server sends neither while runs are left. From 80% used it offers the card
+ * under the bar, where the server sent the way to add one (`addCardUrl`). A CopilotKit employee
+ * who has used it all keeps the full bar, with the line that says their runs are free.
  */
 function PlanRow() {
   const plan = usePlan();
@@ -218,20 +212,23 @@ function PlanRow() {
         <Separator />
         <Item size="sm">
           {/* Level with the title, as beside a row's description. */}
-          <ItemMedia className="translate-y-0.5 self-start" variant="icon">
-            <IconCreditCard />
-          </ItemMedia>
           <ItemContent className="min-w-0">
             <ItemTitle>Plan</ItemTitle>
-            <Progress className="mt-0.5 gap-x-3 gap-y-2" value={used}>
-              <ProgressLabel className="font-normal text-muted-foreground text-xs">
+            {/* The primitive's own bar, with the row's own text size. */}
+            <Progress className="mt-1 gap-x-3 gap-y-2" value={used}>
+              <ProgressLabel className="font-normal text-muted-foreground">
                 Free trial
               </ProgressLabel>
-              <ProgressValue className="text-xs">
+              <ProgressValue className="text-foreground">
                 {() => trialUsed(used)}
               </ProgressValue>
             </Progress>
-            {employeeTrialUsedUp(plan) ? (
+            {/* An employee's runs never pause: they get their own line once it is all used. */}
+            {plan.copilotKitEmployee !== true ? (
+              <ItemDescription className="mt-1.5 line-clamp-none">
+                {WHEN_USED_UP}
+              </ItemDescription>
+            ) : employeeTrialUsedUp(plan) ? (
               <ItemDescription className="mt-1.5 line-clamp-none">
                 {COPILOTKIT_EMPLOYEE_LINE}
               </ItemDescription>
@@ -257,6 +254,21 @@ function PlanRow() {
                 </a>
               </>
             ) : null}
+            {/*
+             * Once most of it is used, where the server sent the way to add a card. Under the bar,
+             * as the employee's button is, so the bar keeps its width in a narrow window.
+             */}
+            {trialRunningLow(plan) && plan.addCardUrl ? (
+              <a
+                className={cn(
+                  buttonVariants({ size: "sm", variant: "outline" }),
+                  "mt-2 self-start",
+                )}
+                href={plan.addCardUrl}
+              >
+                {cardAction(plan)}
+              </a>
+            ) : null}
           </ItemContent>
         </Item>
       </>
@@ -265,9 +277,6 @@ function PlanRow() {
     <>
       <Separator />
       <Item size="sm">
-        <ItemMedia variant="icon">
-          <IconCreditCard />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>Plan</ItemTitle>
           <ItemDescription>{planSummary(plan)}</ItemDescription>

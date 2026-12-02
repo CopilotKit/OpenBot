@@ -2,7 +2,9 @@ import {
   mutationOptions,
   type QueryClient,
   queryOptions,
+  useQuery,
 } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import {
   createApprovalRule as createOrganizationRule,
   deleteApprovalRule as deleteOrganizationRule,
@@ -30,6 +32,8 @@ import {
 } from "@/lib/api/generated/approvals/approvals";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import { hinted } from "@/lib/live/hinted";
+import { taskKeys } from "@/lib/tasks/queries";
 
 /** The person asking: every approval, question, preference and rule here is their own. */
 const ME = "me";
@@ -104,8 +108,11 @@ export const BEHAVIOUR_LABELS: Record<RuleBehaviour, string> = {
   ask: "Ask before taking action",
   hand_off: "Hand off to you",
 };
-export type ApprovalInboxData = {
-  enabled: boolean;
+/**
+ * What waits on the person and what they decided lately: the live half of the inbox, read again on
+ * the server's `approvals` hint ({@link approvalQueueOptions}).
+ */
+export type ApprovalQueueData = {
   requests: {
     id: string;
     status: string;
@@ -140,24 +147,6 @@ export type ApprovalInboxData = {
       };
     };
   }[];
-  rules: ApprovalRuleRow[];
-  teamRules: ApprovalRuleRow[];
-  /** "Allow for this conversation" answers still in force, in every conversation. */
-  conversationGrants?: ConversationGrant[];
-  preferences?: {
-    enabled: boolean;
-    autoReview: boolean;
-    hostCommands: HostCommandPolicy;
-  };
-  team?: {
-    enforceAutoReview: boolean;
-    customRulesEnabled: boolean;
-    hostCommandsCap: HostCommandPolicy;
-    /** The kinds the admin closed. A kind not named is open. */
-    actionKinds?: Partial<Record<ActionKind, ActionKindPolicy>>;
-  };
-  /** The member's command policy after the team cap. */
-  hostCommands?: HostCommandPolicy;
   questions: {
     id: string;
     botId: string;
@@ -173,13 +162,38 @@ export type ApprovalInboxData = {
     createdAt: string;
   }[];
 };
+
+/**
+ * What the person set for themselves and what the organization set for everybody: the settings half
+ * of the inbox, read once and again only when one of them is changed here
+ * ({@link approvalSettingsOptions}).
+ */
+export type ApprovalSettingsData = {
+  enabled: boolean;
+  rules: ApprovalRuleRow[];
+  teamRules: ApprovalRuleRow[];
+  preferences?: {
+    enabled: boolean;
+    autoReview: boolean;
+    hostCommands: HostCommandPolicy;
+  };
+  team?: {
+    enforceAutoReview: boolean;
+    customRulesEnabled: boolean;
+    hostCommandsCap: HostCommandPolicy;
+    /** The kinds the admin closed. A kind not named is open. */
+    actionKinds?: Partial<Record<ActionKind, ActionKindPolicy>>;
+  };
+  /** The member's command policy after the team cap. */
+  hostCommands?: HostCommandPolicy;
+};
 /**
  * The answers the Bot never received, by the call each belongs to: actions decided whose
  * conversation could not be carried on (`left`). Sent with the next message in place of "no result
  * came back", so the Bot knows a post it asked for went out and does not make it again.
  */
 export function leftAnswers(
-  inbox: ApprovalInboxData | undefined,
+  inbox: Pick<ApprovalQueueData, "requests"> | undefined,
 ): ReadonlyMap<string, string> {
   const answers = new Map<string, string>();
   for (const request of inbox?.requests ?? [])
@@ -188,32 +202,50 @@ export function leftAnswers(
   return answers;
 }
 
-export const approvalInboxOptions = () =>
+/** The inbox's keys. Every approval write invalidates the root: the queue, the settings and the grants. */
+export const approvalKeys = {
+  all: ["approvals"] as const,
+  queue: ["approvals", "queue"] as const,
+  settings: ["approvals", "settings"] as const,
+  grants: ["approvals", "grants"] as const,
+  conversations: ["approvals", "conversation"] as const,
+  conversation: (threadId: string) =>
+    ["approvals", "conversation", threadId] as const,
+};
+
+/**
+ * Every read of what waits on the person, and none of their settings: what a Bot asking something
+ * changes. The queue, each conversation's own list, and the conversation grants a decision makes.
+ */
+export const approvalsWaiting = {
+  queryKey: approvalKeys.all,
+  predicate: (query: { queryKey: readonly unknown[] }) =>
+    query.queryKey[1] !== "settings",
+};
+
+const page = (cursor: string | undefined) => ({
+  limit: 100,
+  ...(cursor ? { cursor } : {}),
+});
+
+/**
+ * What waits on the person, and what they decided lately: their approvals and their questions.
+ *
+ * READ ON THE SERVER'S WORD. It used to be one read of seven lists, each to its last page, every ten
+ * seconds (every two while a Bot carried a conversation on), and again on every approval card's mount:
+ * 42 requests a minute from an idle tab, 210 during a carry-on. Now the two lists that move are their
+ * own read, kept until the server's `approvals` hint says they changed (`lib/live/hinted.ts`), and the
+ * settings ({@link approvalSettingsOptions}) are read once.
+ */
+export const approvalQueueOptions = () =>
   queryOptions({
-    queryKey: ["approvals"],
-    /*
-     * One inbox for the screens, read from the API's separate resources: what waits on the person,
-     * what they set for themselves, and what the organization set for everybody. Each list is read
-     * to its last page.
-     */
-    queryFn: async ({ signal }): Promise<ApprovalInboxData> => {
+    queryKey: approvalKeys.queue,
+    queryFn: async ({ signal }): Promise<ApprovalQueueData> => {
       const options = {
         signal,
         fallback: "Your approvals could not be loaded.",
       };
-      const page = (cursor: string | undefined) => ({
-        limit: 100,
-        ...(cursor ? { cursor } : {}),
-      });
-      const [
-        requests,
-        questions,
-        preferences,
-        rules,
-        conversationGrants,
-        team,
-        teamRules,
-      ] = await Promise.all([
+      const [requests, questions] = await Promise.all([
         everyPage(async (cursor) => {
           const answer = await listApprovals(
             organizationId(),
@@ -232,6 +264,26 @@ export const approvalInboxOptions = () =>
           );
           return { items: answer.questions, nextCursor: answer.nextCursor };
         }),
+      ]);
+      return { requests, questions };
+    },
+    ...hinted("approvals"),
+  });
+
+/**
+ * What the person set for themselves and what the organization set for everybody: their preferences
+ * and rules, and the organization's settings and rules. They change when somebody changes them, and
+ * every write that does invalidates {@link approvalKeys.all}, so they are read once and kept.
+ */
+export const approvalSettingsOptions = () =>
+  queryOptions({
+    queryKey: approvalKeys.settings,
+    queryFn: async ({ signal }): Promise<ApprovalSettingsData> => {
+      const options = {
+        signal,
+        fallback: "Your approval settings could not be loaded.",
+      };
+      const [preferences, rules, team, teamRules] = await Promise.all([
         getApprovalPreferences(organizationId(), ME, options),
         everyPage(async (cursor) => {
           const answer = await listPersonApprovalRules(
@@ -241,18 +293,6 @@ export const approvalInboxOptions = () =>
             options,
           );
           return { items: answer.approvalRules, nextCursor: answer.nextCursor };
-        }),
-        everyPage(async (cursor) => {
-          const answer = await listConversationGrants(
-            organizationId(),
-            ME,
-            page(cursor),
-            options,
-          );
-          return {
-            items: answer.conversationGrants,
-            nextCursor: answer.nextCursor,
-          };
         }),
         getApprovalSettings(organizationId(), options),
         everyPage(async (cursor) => {
@@ -266,10 +306,8 @@ export const approvalInboxOptions = () =>
       ]);
       return {
         enabled: preferences.enabled,
-        requests,
         rules,
         teamRules,
-        conversationGrants,
         preferences: {
           enabled: preferences.enabled,
           autoReview: preferences.autoReview,
@@ -277,13 +315,37 @@ export const approvalInboxOptions = () =>
         },
         team,
         hostCommands: preferences.effectiveHostCommands,
-        questions,
       };
     },
-    refetchInterval: 10_000,
+    staleTime: Number.POSITIVE_INFINITY,
   });
+
+/**
+ * "Allow for this conversation" answers still in force, in every conversation. Made by a decision,
+ * which the server announces as an `approvals` change, so read again on that hint, and by every
+ * approval write here.
+ */
+export const conversationGrantsOptions = () =>
+  queryOptions({
+    queryKey: approvalKeys.grants,
+    queryFn: ({ signal }): Promise<ConversationGrant[]> =>
+      everyPage(async (cursor) => {
+        const answer = await listConversationGrants(
+          organizationId(),
+          ME,
+          page(cursor),
+          { signal, fallback: "Your approvals could not be loaded." },
+        );
+        return {
+          items: answer.conversationGrants,
+          nextCursor: answer.nextCursor,
+        };
+      }),
+    ...hinted("approvals"),
+  });
+
 /** One request the person was asked, as the inbox and a conversation's own list both hold it. */
-export type ApprovalRequest = ApprovalInboxData["requests"][number];
+export type ApprovalRequest = ApprovalQueueData["requests"][number];
 
 /**
  * Every request the person was asked in one conversation, by its thread, however long ago: the ones
@@ -296,7 +358,7 @@ export type ApprovalRequest = ApprovalInboxData["requests"][number];
  */
 export const conversationApprovalsQueryOptions = (threadId: string) =>
   queryOptions({
-    queryKey: ["approvals", "conversation", threadId] as const,
+    queryKey: approvalKeys.conversation(threadId),
     queryFn: ({ signal }): Promise<ApprovalRequest[]> =>
       everyPage(async (cursor) => {
         const answer = await listConversationApprovals(
@@ -311,6 +373,7 @@ export const conversationApprovalsQueryOptions = (threadId: string) =>
         );
         return { items: answer.approvals, nextCursor: answer.nextCursor };
       }),
+    ...hinted("approvals"),
   });
 
 /**
@@ -336,16 +399,162 @@ const CARRY_ON_MS = 2 * 5 * 60_000;
 
 /** Whether the server is carrying this conversation on after one of its approvals was decided. */
 export function carryingOnAfterApproval(
-  inbox: ApprovalInboxData | undefined,
+  inbox: Pick<ApprovalQueueData, "requests"> | undefined,
   threadId: string,
   now = Date.now(),
 ): boolean {
-  return (inbox?.requests ?? []).some(
-    (request) =>
-      request.action.threadId === threadId &&
-      CARRYING_ON.has(request.status) &&
-      now - Date.parse(request.decidedAt ?? request.createdAt) < CARRY_ON_MS,
+  return carryOnEndsAt(inbox, threadId, now) !== null;
+}
+
+/**
+ * When the last carry-on of this conversation stops counting ({@link CARRY_ON_MS} after its
+ * decision), or null when none counts now.
+ */
+export function carryOnEndsAt(
+  inbox: Pick<ApprovalQueueData, "requests"> | undefined,
+  threadId: string,
+  now = Date.now(),
+): number | null {
+  let last: number | null = null;
+  for (const request of inbox?.requests ?? []) {
+    if (
+      request.action.threadId !== threadId ||
+      !CARRYING_ON.has(request.status)
+    )
+      continue;
+    const ends =
+      Date.parse(request.decidedAt ?? request.createdAt) + CARRY_ON_MS;
+    if (ends > now && (last === null || ends > last)) last = ends;
+  }
+  return last;
+}
+
+/**
+ * Whether the server is carrying this conversation on after one of its approvals was decided, from
+ * the approval queue as the server's `approvals` hints keep it: a decision and the carry-on's end are
+ * both announced (the request decided, then `completed`), so nothing is polled for it. It was read
+ * every two seconds during a carry-on and every ten otherwise.
+ *
+ * The one thing no hint says is the time running out on a carry-on that never ended
+ * ({@link CARRY_ON_MS}): a timer wakes the conversation when it does.
+ */
+export function useCarryingOnAfterApproval(threadId: string): boolean {
+  const queue = useQuery(approvalQueueOptions());
+  const [now, setNow] = useState(() => Date.now());
+  const ends = carryOnEndsAt(queue.data, threadId, now);
+  useEffect(() => {
+    if (ends === null) return;
+    const timer = setTimeout(
+      () => setNow(Date.now()),
+      Math.max(ends - Date.now(), 0) + 50,
+    );
+    return () => clearTimeout(timer);
+  }, [ends]);
+  // A read that lands later than the last tick is judged against the time it is drawn.
+  return carryingOnAfterApproval(
+    queue.data,
+    threadId,
+    Math.max(now, Date.now()),
   );
+}
+
+/** A call whose decision the server could not carry the conversation on from, with its answer. */
+export type LeftCall = { toolCallId: string; answer: string };
+
+/**
+ * The calls in this conversation whose decision the server could not carry the conversation on
+ * from (`left`): it did what the person decided, or said it could not, and the turn went no further.
+ * With the answer each call got, which the thread never received.
+ */
+export function leftInConversation(
+  inbox: Pick<ApprovalQueueData, "requests"> | undefined,
+  threadId: string,
+): LeftCall[] {
+  return (inbox?.requests ?? []).flatMap((request) =>
+    request.left &&
+    request.action.threadId === threadId &&
+    request.action.toolCallId
+      ? [{ toolCallId: request.action.toolCallId, answer: request.left.answer }]
+      : [],
+  );
+}
+
+/** A transcript message, as far as these read one. */
+type TranscriptLine = {
+  id: string;
+  role: string;
+  toolCalls?: readonly { id: string }[];
+  toolCallId?: string;
+};
+
+/**
+ * The transcript with each `left` call's answer drawn under it, where the thread holds none.
+ *
+ * The thread never received it: the turn that would have stored it is the one the server could not
+ * carry on. Without it the step was drawn as still running, for good ("Send direct message" turning
+ * under "Allowed once", found in the nightly soak). Only what is drawn: the next message sends the
+ * Bot the same answer (`leftAnswers`).
+ */
+export function withLeftAnswers<Line extends TranscriptLine>(
+  messages: readonly Line[],
+  left: readonly LeftCall[],
+): Line[] {
+  if (left.length === 0) return messages as Line[];
+  const answered = new Set(
+    messages.flatMap((message) =>
+      message.role === "tool" && message.toolCallId ? [message.toolCallId] : [],
+    ),
+  );
+  const answers = new Map(
+    left
+      .filter((call) => !answered.has(call.toolCallId))
+      .map((call) => [call.toolCallId, call.answer]),
+  );
+  if (answers.size === 0) return messages as Line[];
+  return messages.flatMap((message) => {
+    const calls = (message.toolCalls ?? []).filter((call) =>
+      answers.has(call.id),
+    );
+    return [
+      message,
+      ...calls.map(
+        (call) =>
+          ({
+            id: `left:${call.id}`,
+            role: "tool",
+            toolCallId: call.id,
+            content: answers.get(call.id) ?? "",
+          }) as unknown as Line,
+      ),
+    ];
+  });
+}
+
+/**
+ * Whether the conversation stopped on a call the server could not carry on from: one of `left` is
+ * in it, and the person has said nothing since. Once they have (Carry on, or anything else), the
+ * conversation has moved on and the turn is no longer the one that stopped.
+ */
+export function stoppedOnLeft(
+  messages: readonly {
+    role: string;
+    toolCalls?: readonly { id: string }[];
+    toolCallId?: string;
+  }[],
+  left: readonly LeftCall[],
+): boolean {
+  if (left.length === 0) return false;
+  const ids = new Set(left.map((call) => call.toolCallId));
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (!message || message.role === "user") return false;
+    if (
+      (message.toolCallId !== undefined && ids.has(message.toolCallId)) ||
+      message.toolCalls?.some((call) => ids.has(call.id))
+    )
+      return true;
+  }
+  return false;
 }
 
 /** Whether a conversation asks before every step, by its thread. Its own root: see below. */
@@ -453,7 +662,7 @@ export const updateTeamApprovalRule = (
   });
 
 /** The inbox's key, which every approval write invalidates: requests, rules and settings alike. */
-export const approvalsKey = ["approvals"] as const;
+export const approvalsKey = approvalKeys.all;
 const settle = (queryClient: QueryClient) => () =>
   queryClient.invalidateQueries({ queryKey: approvalsKey });
 
@@ -546,15 +755,17 @@ export const answerPersonQuestionMutationOptions = (queryClient: QueryClient) =>
      * goes at once, and the badge that counted it is read again rather than on its next poll.
      */
     onSuccess: (_continueHere, { id }) => {
-      queryClient.setQueryData<ApprovalInboxData>(approvalsKey, (inbox) =>
-        inbox
-          ? {
-              ...inbox,
-              questions: inbox.questions.filter(
-                (question) => question.id !== id,
-              ),
-            }
-          : inbox,
+      queryClient.setQueryData<ApprovalQueueData>(
+        approvalKeys.queue,
+        (inbox) =>
+          inbox
+            ? {
+                ...inbox,
+                questions: inbox.questions.filter(
+                  (question) => question.id !== id,
+                ),
+              }
+            : inbox,
       );
       void queryClient.invalidateQueries({
         queryKey: botLifecycleKeys.attention,
@@ -563,13 +774,22 @@ export const answerPersonQuestionMutationOptions = (queryClient: QueryClient) =>
     },
   });
 
-/** Put a question down unanswered. Everything is read again: a task waiting on it moves on too. */
+/**
+ * Put a question down unanswered. What it moves is read again: the inbox that held it, the badge
+ * that counted it, and the tasks, since a task waiting on it moves on too. It used to read every
+ * query on screen again, the Bots, the conversations and the routines among them.
+ */
 export const dismissPersonQuestionMutationOptions = (
   queryClient: QueryClient,
 ) =>
   mutationOptions({
     mutationFn: ({ id }: { id: string }) => dismissPersonQuestion(id),
-    onSuccess: () => queryClient.invalidateQueries(),
+    onSuccess: () =>
+      Promise.all([
+        settle(queryClient)(),
+        queryClient.invalidateQueries({ queryKey: botLifecycleKeys.attention }),
+        queryClient.invalidateQueries({ queryKey: taskKeys.all }),
+      ]),
   });
 
 /**
