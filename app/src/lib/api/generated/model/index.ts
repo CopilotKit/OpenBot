@@ -451,6 +451,7 @@ export * from "./botNotificationSettings";
 export * from "./botNotify";
 export * from "./botNotifyLevel";
 export * from "./botOrAppNotFoundResponse";
+export * from "./botOwner";
 export * from "./botPage";
 export * from "./botPause";
 export * from "./botReset";

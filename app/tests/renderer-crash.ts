@@ -29,11 +29,15 @@ import type { Browser, BrowserContext, Page } from "playwright-core";
 /** How many times a page's renderer has crashed in this process, as Playwright reported it. */
 let renderersCrashed = 0;
 
-/** Count every crash of a page made in `context`. */
+/** Who is waiting for the next crash: each is told the moment Playwright reports one. */
+const waitingForCrash = new Set<() => void>();
+
+/** Count every crash of a page made in `context`, and tell whoever is waiting for one. */
 function watchContext(context: BrowserContext) {
   context.on("page", (page: Page) => {
     page.on("crash", () => {
       renderersCrashed += 1;
+      for (const told of waitingForCrash) told();
     });
   });
   return context;
@@ -85,6 +89,39 @@ export function webKitFailedInside(error: unknown): boolean {
   return String(error).includes(WEBKIT_INTERNAL_ERROR);
 }
 
+/*
+ * WHETHER A FAILURE WAS A CRASH IS READ FROM PLAYWRIGHT'S OWN CRASH EVENT, NOT FROM A CLOCK.
+ *
+ * Playwright reports a crash (`page.on("crash")`) before it fails the calls the crash broke, so a
+ * failure the crash caused nearly always finds it counted already. A failure that says its page went
+ * away (Playwright's words in `PAGE_GONE`) and finds no crash counted waits for one, and stops the
+ * moment it comes, or after `CRASH_REPORT_MS` with none: then it is the test's. Any other failure is
+ * the test's at once. It used to wait a fixed 100ms for every failure, which a slow machine outran.
+ */
+const PAGE_GONE =
+  /Target crashed|Page crashed|page crashed|Target page, context or browser has been closed/;
+
+/** The longest a failure that says its page went away waits for Playwright to report the crash. */
+const CRASH_REPORT_MS = 3_000;
+
+/** Whether a page's renderer crashed since the count stood at `before`, as `error` failed. */
+async function crashedSince(before: number, error: unknown): Promise<boolean> {
+  if (renderersCrashed !== before) return true;
+  if (!PAGE_GONE.test(String(error))) return false;
+  return new Promise((resolve) => {
+    const told = () => {
+      clearTimeout(none);
+      waitingForCrash.delete(told);
+      resolve(true);
+    };
+    const none = setTimeout(() => {
+      waitingForCrash.delete(told);
+      resolve(renderersCrashed !== before);
+    }, CRASH_REPORT_MS);
+    waitingForCrash.add(told);
+  });
+}
+
 /**
  * Run `body`, and run it again if a page's renderer crashed while it ran, up to `CRASH_RETRIES`
  * times. Any other failure, and a crash on the last go, is the test's.
@@ -98,9 +135,7 @@ export async function survivingRendererCrash(
       await body();
       return;
     } catch (error) {
-      // Playwright says the renderer crashed as the calls waiting on its page fail: let it say so.
-      await new Promise((done) => setTimeout(done, 100));
-      const crashed = renderersCrashed !== before;
+      const crashed = await crashedSince(before, error);
       const failedInside = !crashed && webKitFailedInside(error);
       if ((!crashed && !failedInside) || go === CRASH_RETRIES) throw error;
       console.warn(

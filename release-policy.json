@@ -1,6 +1,6 @@
 {
   "$schema": "./shared/release-policy.schema.json",
-  "version": "v1.2.7",
+  "version": "v1.2.8",
   "compatibility": {
     "launcherApi": 1,
     "configSchema": 1,
@@ -26,13 +26,14 @@
         "0082_routine_goal",
         "0077_channel_opening"
       ],
-      "to": "0206_artifacts_collab",
+      "to": "0211_schedule_runs_schedule_created_index",
       "rollbackCompatible": false
     },
     "intelligenceCapabilities": []
   },
   "upgrade": {
     "fromVersions": [
+      "v1.2.7",
       "v1.2.6",
       "v1.2.5",
       "v1.2.4",

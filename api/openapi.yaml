@@ -210,7 +210,7 @@ paths:
         - Bots
       operationId: listBots
       summary: List Bots
-      description: 'Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment. Somebody else''s private Bot is never among them, an admin''s list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people''s private Bots included, for an admin''s screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else''s private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot''s withheld). A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment. Somebody else''s private Bot is never among them, an admin''s list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people''s private Bots included, for an admin''s screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else''s private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot''s withheld). Every Bot a person owns comes with its owner there (see the Bot''s owner). A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -249,6 +249,8 @@ paths:
               examples:
                 lastPage:
                   $ref: '#/components/examples/BotPageLast'
+                organization:
+                  $ref: '#/components/examples/BotPageOrganization'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -8531,7 +8533,7 @@ paths:
           in: query
           deprecated: true
           x-deprecation-date: '2026-12-01'
-          x-sunset: '2027-12-01'
+          x-sunset: '2027-12-02'
           description: 'Deprecated: send the actions in a body with readBotApp (POST /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/read) instead. Fifty actions of 300 characters make an address longer than proxies carry. Actions of the app the Bot needs, written <app id>/<action name>, at most 50. One the app doesn''t offer is left out.'
           style: form
           explode: false
@@ -23177,7 +23179,7 @@ paths:
       summary: Read the titles of a person's recordings (deprecated)
       deprecated: true
       x-deprecation-date: '2026-12-01'
-      x-sunset: '2027-12-01'
+      x-sunset: '2027-12-02'
       description: 'Deprecated: send the ids in a body with readRecordingTitles (POST /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read) instead, so no list of ids rides in the address. Return the title of each recording named, by the id the backend gives it, so a proposal''s evidence can name the recordings it was learned from. A recording that isn''t the person''s is left out. The person themselves or an administrator may read them.'
       x-openbot-singleton: true
       security:
@@ -30363,9 +30365,13 @@ components:
         mine:
           type: boolean
           description: Whether the caller created it. Separate from canManage, which is also true for an administrator on everybody's Bots.
+        owner:
+          $ref: '#/components/schemas/BotOwner'
+          readOnly: true
+          description: The person who owns it, on listBots with scope=organization only, so an admin's screens can tell one person's Bot from another's of the same name (each person's own copy of a Bot OpenBot starts with, for one). Absent on a Bot nobody owns (see ownerless), on every other list and read, and from a server older than this field, where a client names the Bot alone. Never accepted when a Bot is created or changed.
         withheld:
           type: boolean
-          description: 'Whether it is somebody else''s private Bot, listed for an admin''s screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar and the caller''s own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.'
+          description: 'Whether it is somebody else''s private Bot, listed for an admin''s screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller''s own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.'
         assignedToMe:
           type: boolean
           description: Whether an administrator assigned this Bot to the caller.
@@ -33360,6 +33366,31 @@ components:
                 minLength: 1
                 maxLength: 320
                 pattern: \S
+    BotOwner:
+      type: object
+      description: 'The person a Bot belongs to, as an admin''s screens name them: what OpenBot calls them, the address they sign in with, and their picture.'
+      required:
+        - id
+        - name
+        - email
+        - image
+      properties:
+        id:
+          type: string
+          description: The person's id.
+        name:
+          type:
+            - string
+            - 'null'
+          description: What OpenBot calls them. Null when nothing has named them.
+        email:
+          type: string
+          description: The address they sign in with.
+        image:
+          type:
+            - string
+            - 'null'
+          description: The picture their identity provider gave, when it gave one.
     BotName:
       type: string
       minLength: 1
@@ -59460,6 +59491,67 @@ components:
       value:
         model: gpt-6.1-pro
         effort: xhigh
+    BotPageOrganization:
+      summary: 'Every Bot in the organization, for an admin: two people''s own copies of the same Bot, each named with its owner.'
+      value:
+        bots:
+          - id: 7c1e2a90-5d3b-4f6e-9a18-2b4c6d8e0f13
+            name: General Assistant
+            title: Everyday Work
+            roleDescription: Help with everyday work using clear, concise, and accurate answers.
+            avatarSeed: general-assistant
+            visibility: private
+            hidden: false
+            pinned: false
+            systemOwned: false
+            packageBotId: general-assistant
+            endpoint: null
+            hasAuth: false
+            hasCallbackToken: false
+            isolated: false
+            framework: OpenBot
+            canManage: true
+            mine: true
+            owner:
+              id: user_2b8kq4
+              name: Ada Okafor
+              email: ada@example.com
+              image: null
+            assignedToMe: false
+            builtIn: true
+            runsOnOpenBotModel: true
+            keyFromOpenBot: true
+            isolationActive: false
+            isolationOffReason: null
+          - id: 3f9d4b21-8e6a-4c07-b2d5-91a7e3c0f468
+            name: General Assistant
+            title: ''
+            roleDescription: ''
+            avatarSeed: general-assistant
+            visibility: private
+            hidden: false
+            pinned: false
+            systemOwned: false
+            packageBotId: null
+            endpoint: null
+            hasAuth: false
+            hasCallbackToken: false
+            isolated: false
+            canManage: false
+            mine: false
+            withheld: true
+            owner:
+              id: user_7h3mz1
+              name: Sam Rivera
+              email: sam@example.com
+              image: https://images.example.com/sam.png
+            assignedToMe: false
+            builtIn: false
+            runsOnOpenBotModel: false
+            keyFromOpenBot: false
+            isolationActive: false
+            isolationOffReason: null
+        nextCursor: null
     ServiceTermsToAgreeExample:
       summary: OpenBot Cloud, for somebody who hasn't agreed yet.
       value:
