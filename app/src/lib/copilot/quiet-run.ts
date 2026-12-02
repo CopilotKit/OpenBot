@@ -255,6 +255,9 @@ export function startedRunId(event: unknown): string | null {
   return typeof runId === "string" && runId ? runId : null;
 }
 
+/** The run a RUN_FINISHED ends, by the same id. Null for a subagent's end, as for its start. */
+export const finishedRunId = startedRunId;
+
 export async function askRunEnding(
   conversationId: string,
   runId: string,
