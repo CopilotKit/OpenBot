@@ -6,6 +6,8 @@ import { forgetTranscripts } from "@/lib/copilot/kept-transcripts";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import {
   desktopConnectionQueryOptions,
+  desktopLacksCommand,
+  desktopRefusalSaid,
   invokeDesktop,
 } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
@@ -73,6 +75,45 @@ export async function signOutThroughDesktop() {
     await invokeDesktop("sign_out");
   } catch {
     throw new Error(SIGN_OUT_UNFINISHED);
+  }
+}
+
+/**
+ * What OpenBot Desktop made of OpenBot refusing this window's sign-in:
+ *
+ * - `ended`: the sign-in is over. Desktop renewed it, OpenBot truly refused, and Desktop forgot it
+ *   and shows its setup with a notice saying why. Or a desktop app older than the question signed
+ *   out, as every Desktop did before.
+ * - `unreachable`: Desktop could not ask OpenBot (the network, a 5xx, a 429). The sign-in is kept;
+ *   the page waits for OpenBot as the connection line does, then asks who is signed in again.
+ * - `signed-in`: Desktop's renewed sign-in was accepted, so the refusal was stale. Ask again.
+ */
+export type SignInRefusedAnswer = "ended" | "unreachable" | "signed-in";
+
+/**
+ * Tell OpenBot Desktop that OpenBot refused this window's sign-in (a 401 in OpenBot's own words,
+ * `./signed-out.ts`), and let it decide: it renews the sign-in, and ends it only when OpenBot
+ * refuses that too (`sign_in_refused`). A refusal of the question keeps the sign-in, whatever it
+ * says: only Tauri's own refusal of a command this window can't call (`desktopLacksCommand`: not
+ * found, or not allowed), which is a desktop app older than the question, signs out through
+ * `sign_out`, as every Desktop did before it.
+ */
+export async function signInRefusedThroughDesktop(): Promise<SignInRefusedAnswer> {
+  try {
+    await invokeDesktop("sign_in_refused");
+    return "ended";
+  } catch (refusal) {
+    const said = desktopRefusalSaid(refusal);
+    // The command's own answers, which keep the sign-in, are never read as an older Desktop.
+    const kept = /\b(unreachable|signed-in)\b/.test(said);
+    if (!kept && desktopLacksCommand(refusal)) {
+      await invokeDesktop("sign_out").catch(() => undefined);
+      return "ended";
+    }
+    if (!/\bunreachable\b/.test(said) && /\bsigned-in\b/.test(said))
+      return "signed-in";
+    // `unreachable`, and anything else Desktop refused with: the sign-in is kept, and asked again.
+    return "unreachable";
   }
 }
 

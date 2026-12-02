@@ -160,8 +160,11 @@ type Launch =
    * Settings to choose where OpenBot runs, so the first screen shows before anything starts.
    */
   | { at: "local"; address: string; choose: boolean }
-  /** Signed in to an OpenBot that runs elsewhere, which the shell is opening. */
-  | { at: "opening" }
+  /**
+   * Signed in to an OpenBot that runs elsewhere, which the shell is opening. `offline`: that
+   * OpenBot didn't answer, and the window opens it again by itself (`openSaved`).
+   */
+  | { at: "opening"; offline?: { host: string; problem: Problem } }
   /** The first screen with that OpenBot's address, to sign in to it again or choose otherwise. */
   | {
       at: "connect";
@@ -170,11 +173,95 @@ type Launch =
       reopen: boolean;
     };
 
+/** The first wait before a saved sign-in's OpenBot is opened again, doubled each time up to the longest. */
+const REOPEN_FIRST_MS = 2_000;
+const REOPEN_LONGEST_MS = 30_000;
+
+/** "openbot.example.com", with its port when it has one. */
+function hostOf(address: string): string {
+  try {
+    return new URL(address).host || address;
+  } catch {
+    return address;
+  }
+}
+
+/** Said while a saved sign-in's OpenBot doesn't answer, and the window opens it again by itself. */
+function reconnectingLine(host: string): string {
+  return `You're offline, or ${host} isn't answering. OpenBot will reconnect by itself.`;
+}
+
+type Opening = {
+  /** False once the window has gone: nothing more is shown or tried. */
+  alive: { current: boolean };
+  setLaunch: (launch: Launch) => void;
+  /** Set while a go waits: Stop reconnecting ends the wait, and no next go is made. */
+  stopReconnecting: { current: (() => void) | null };
+};
+
+/**
+ * OpenBot opened with the saved sign-in. While it can't be reached it is opened again, waiting
+ * longer each time, until it opens, the shell says something other than that, or the person stops
+ * it. Then the first screen, as before.
+ */
+async function openSaved(address: string, opening: Opening) {
+  const { alive, setLaunch, stopReconnecting } = opening;
+  const host = hostOf(address);
+  let wait = REOPEN_FIRST_MS;
+  for (;;) {
+    let problem: Problem;
+    try {
+      await invoke("show_connected");
+      return;
+    } catch (error) {
+      problem = asProblem(error);
+    }
+    if (!alive.current) return;
+    if (problem.kind !== "unreachable") {
+      setLaunch({ at: "connect", address, problem, reopen: true });
+      return;
+    }
+    setLaunch({ at: "opening", offline: { host, problem } });
+    const stopped = await waitToReopen(wait, stopReconnecting);
+    if (!alive.current) return;
+    if (stopped) {
+      setLaunch({ at: "connect", address, problem, reopen: true });
+      return;
+    }
+    wait = Math.min(wait * 2, REOPEN_LONGEST_MS);
+  }
+}
+
+/** True when the person stopped reconnecting; false once it is time to try again. */
+function waitToReopen(
+  ms: number,
+  stopReconnecting: Opening["stopReconnecting"],
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    const done = (stopped: boolean) => {
+      clearTimeout(timer);
+      window.removeEventListener("online", online);
+      stopReconnecting.current = null;
+      resolve(stopped);
+    };
+    // Back on a network: at once, not at the end of the wait.
+    const online = () => done(false);
+    const timer = setTimeout(() => done(false), ms);
+    window.addEventListener("online", online);
+    stopReconnecting.current = () => done(true);
+  });
+}
+
 /**
  * Asks where OpenBot runs before anything else. On this computer, setup carries on exactly as it
  * did (`LocalSetup`). Connected to an OpenBot that runs elsewhere, none of that is mounted, so
  * nothing about an install on this computer is asked for, downloaded or started: the shell opens
  * that OpenBot, or the first screen shows its address to sign in to again.
+ *
+ * A saved sign-in whose OpenBot can't be reached (offline, or it isn't answering) is still a
+ * sign-in. The window stays on Opening OpenBot, says so, and opens it again by itself, sooner when
+ * the computer comes back online. Stop reconnecting is the way to the first screen, which offers
+ * what it always has. Only the shell saying the sign-in itself ended goes there by itself.
  *
  * A shell from before this choice does not know `connection`: that is OpenBot on this computer.
  */
@@ -183,6 +270,8 @@ function Setup() {
   // Asked once, the development double mount included: the shell answers its notice only once.
   const asked = useRef(false);
   const alive = useRef(true);
+  // Stop reconnecting: ends the wait, and the next go is not made.
+  const stopReconnecting = useRef<(() => void) | null>(null);
   useEffect(() => {
     alive.current = true;
     if (!asked.current) {
@@ -198,17 +287,7 @@ function Setup() {
         }
         if (found.mode === "connected" && found.signedIn) {
           setLaunch({ at: "opening" });
-          try {
-            await invoke("show_connected");
-          } catch (error) {
-            if (alive.current)
-              setLaunch({
-                at: "connect",
-                address,
-                problem: asProblem(error),
-                reopen: true,
-              });
-          }
+          await openSaved(address, { alive, setLaunch, stopReconnecting });
           return;
         }
         const notice = await invoke<ConnectionNotice | null>(
@@ -238,6 +317,7 @@ function Setup() {
       alive.current = false;
     };
   }, []);
+
   const connecting = launch.at === "connect";
   useEffect(() => {
     if (connecting)
@@ -281,7 +361,20 @@ function Setup() {
         </aside>
       }
     >
-      {launch.at === "opening" ? (
+      {launch.at === "opening" && launch.offline ? (
+        <>
+          <StatusLine>{reconnectingLine(launch.offline.host)}</StatusLine>
+          <div className="row">
+            <button
+              type="button"
+              className="quiet"
+              onClick={() => stopReconnecting.current?.()}
+            >
+              Stop reconnecting
+            </button>
+          </div>
+        </>
+      ) : launch.at === "opening" ? (
         <StatusLine>Opening OpenBot…</StatusLine>
       ) : (
         <p className="lede" role="status">

@@ -95,6 +95,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     most: 1,
     why: "lets the browser work out what is under a pointer that has not moved, which it does on a timer",
   },
+  "stay-signed-in-browser.test.tsx": {
+    most: 1,
+    why: "holds a while offline, checking each moment, to prove the person is never signed out",
+  },
   "too-many-follow-ups.test.tsx": {
     most: 3,
     why: "photographs a conversation while its history read is still refused, and polls for a notice that must not appear",
