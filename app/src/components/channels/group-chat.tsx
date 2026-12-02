@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ClientError } from "@/lib/client";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import {
@@ -26,6 +27,7 @@ import {
   groupKeys,
   groupQueryOptions,
   sendGroupMessageMutationOptions,
+  stopTurnMutationOptions,
 } from "@/lib/groups";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
@@ -58,9 +60,17 @@ import { TeamBotConsentCard } from "./team-bot-consent";
  * unless they address another Bot. The server puts the answer in the transcript and runs the Bot
  * that asked on it (`approvals/questions.ts`).
  */
-export function GroupChat({ channelId }: { channelId: string }) {
+export function GroupChat({
+  channelId,
+  shared = false,
+}: {
+  channelId: string;
+  /** A shared conversation: its Bots work for it, and anyone in it can stop a reply. */
+  shared?: boolean;
+}) {
   const queryClient = useQueryClient();
   const group = useQuery(groupQueryOptions(channelId));
+  const stop = useMutation(stopTurnMutationOptions(queryClient, channelId));
   const me = useQuery(currentUserQueryOptions()).data;
   const send = useMutation(
     sendGroupMessageMutationOptions(queryClient, channelId),
@@ -146,7 +156,12 @@ export function GroupChat({ channelId }: { channelId: string }) {
       </div>
     );
   // Only when nothing ever loaded: a refetch that fails keeps the conversation on screen.
-  if (group.data === undefined)
+  /*
+   * A conversation the server no longer finds for this person (they were taken out of a shared one,
+   * or it went away) is not kept on screen from what was read before: it is gone for them.
+   */
+  const gone = group.error instanceof ClientError && group.error.status === 404;
+  if (group.data === undefined || gone)
     return (
       <div
         className={cn("flex flex-col items-start gap-3 py-8", transcriptColumn)}
@@ -191,33 +206,58 @@ export function GroupChat({ channelId }: { channelId: string }) {
         >
           {messages.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              Say something to {bots.map((bot) => bot.name).join(" and ")}.
-              Every Bot answers in turn; start with @Name to ask just one.
+              {shared
+                ? "Say something to everyone here. Name a Bot with @ to ask it."
+                : `Say something to ${bots.map((bot) => bot.name).join(" and ")}. Every Bot answers in turn; start with @Name to ask just one.`}
             </p>
           ) : null}
-          {messages.map((message) => (
-            <GroupLine
-              key={message.id}
-              message={message}
-              name={
-                message.agentId
-                  ? (names.get(message.agentId) ?? "A Bot no longer here")
-                  : message.ownerUserId === me?.id
-                    ? "You"
-                    : // A message whose sender deleted their account stays, with no sender: a deleted user's.
-                      !message.ownerUserId || isDeletedUser(message.ownerUserId)
-                      ? DELETED_USER
-                      : // Only the people still in it are named: someone taken out is no longer the reader's to see.
-                        people.get(message.ownerUserId) || "Someone who left"
-              }
-              answeredBy={
-                message.answeredBy
-                  ? (names.get(message.answeredBy) ?? "another Bot")
-                  : undefined
-              }
-              mine={message.ownerUserId === me?.id}
-            />
-          ))}
+          {messages.map((message) =>
+            shared && message.agentId ? (
+              <SharedBotLine
+                key={message.id}
+                message={message}
+                name={names.get(message.agentId) ?? "A Bot no longer here"}
+                askedBy={
+                  message.ownerUserId === me?.id
+                    ? "you"
+                    : people.get(message.ownerUserId) || "someone who left"
+                }
+                stoppedBy={
+                  message.stoppedBy === undefined
+                    ? undefined
+                    : message.stoppedBy === me?.id
+                      ? "you"
+                      : people.get(message.stoppedBy) || "someone who left"
+                }
+                mine={message.ownerUserId === me?.id}
+                onStop={() => stop.mutate(message.id)}
+                stopping={stop.isPending && stop.variables === message.id}
+              />
+            ) : (
+              <GroupLine
+                key={message.id}
+                message={message}
+                name={
+                  message.agentId
+                    ? (names.get(message.agentId) ?? "A Bot no longer here")
+                    : message.ownerUserId === me?.id
+                      ? "You"
+                      : // A message whose sender deleted their account stays, with no sender: a deleted user's.
+                        !message.ownerUserId ||
+                          isDeletedUser(message.ownerUserId)
+                        ? DELETED_USER
+                        : // Only the people still in it are named: someone taken out is no longer the reader's to see.
+                          people.get(message.ownerUserId) || "Someone who left"
+                }
+                answeredBy={
+                  message.answeredBy
+                    ? (names.get(message.answeredBy) ?? "another Bot")
+                    : undefined
+                }
+                mine={message.ownerUserId === me?.id}
+              />
+            ),
+          )}
           {/*
            * A person's message the server has taken and no Bot has started on yet. Each Bot's line
            * says "Thinking" once its run starts, but the page only learns that on its next read, up
@@ -303,6 +343,109 @@ export function groupQuestion(
 }
 
 /** One attributed line: a person's bubble, and a Bot's named reply on the left. */
+/**
+ * A Bot's line in a shared conversation: whose turn it is, and what anyone in it can do about it.
+ * Waiting for its Bot, its asker can cancel it; running or waiting for an answer, anyone can stop
+ * it; stopped, it keeps its words and says who stopped it.
+ */
+function SharedBotLine({
+  message,
+  name,
+  askedBy,
+  stoppedBy,
+  mine,
+  onStop,
+  stopping,
+}: {
+  message: GroupMessage;
+  name: string;
+  askedBy: string;
+  stoppedBy?: string;
+  mine: boolean;
+  onStop: () => void;
+  stopping: boolean;
+}) {
+  const agentId = message.agentId ?? "";
+  const control =
+    message.status === "queued"
+      ? mine
+        ? "Cancel"
+        : null
+      : message.status === "running" || message.status === "waiting"
+        ? "Stop"
+        : null;
+  return (
+    <MessageRow align="start" data-speaker={agentId}>
+      <div className="shrink-0 pt-0.5">
+        <ChannelAvatar participantIds={[agentId]} size={24} />
+      </div>
+      <MessageContent>
+        <MessageHeader className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+          <span>
+            {name} · asked by {askedBy}
+          </span>
+          {control ? (
+            <Button
+              className="ml-auto"
+              disabled={stopping}
+              onClick={onStop}
+              size="xs"
+              variant="ghost"
+            >
+              {control}
+            </Button>
+          ) : null}
+        </MessageHeader>
+        {message.status === "queued" ? (
+          <p className="text-sm text-muted-foreground" role="status">
+            Waiting for its turn
+          </p>
+        ) : message.status === "running" && !message.text ? (
+          <p
+            className="tool-line-running text-sm text-muted-foreground"
+            role="status"
+          >
+            Thinking
+          </p>
+        ) : message.status === "waiting" ? (
+          <p className="text-sm text-muted-foreground" role="status">
+            {message.reason ?? "Waiting for an answer."}
+          </p>
+        ) : message.status === "failed" ? (
+          <p className="text-sm text-destructive" role="alert">
+            {message.text || "This Bot couldn't answer."}
+          </p>
+        ) : (
+          <>
+            <Bubble
+              align="start"
+              aria-busy={message.status === "running"}
+              variant="ghost"
+              className="w-full"
+            >
+              <BubbleContent className="w-full">
+                <BotMarkdown
+                  components={markdownComponents}
+                  files={message.files}
+                  plugins={markdownPlugins}
+                  remarkPlugins={replyRemarkPlugins}
+                >
+                  {message.text}
+                </BotMarkdown>
+              </BubbleContent>
+            </Bubble>
+            {message.status === "stopped" && stoppedBy ? (
+              <p className="text-xs text-muted-foreground">
+                Stopped by {stoppedBy}.
+              </p>
+            ) : null}
+          </>
+        )}
+      </MessageContent>
+    </MessageRow>
+  );
+}
+
 function GroupLine({
   message,
   name,

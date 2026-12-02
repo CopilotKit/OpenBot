@@ -72,6 +72,7 @@ function RouteComponent() {
         channelId={channelId}
         name={channel.data?.name}
         agentIds={channel.data?.agentIds ?? []}
+        shared={channel.data?.shared === true}
       />
     </DetailPanel>
   );
@@ -81,10 +82,12 @@ function GroupBody({
   channelId,
   name,
   agentIds,
+  shared,
 }: {
   channelId: string;
   name: string | undefined;
   agentIds: string[];
+  shared: boolean;
 }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -103,7 +106,7 @@ function GroupBody({
         <BotPausedBanner agentId={agentId} key={agentId} />
       ))}
       {/* Remounted per channel so one group's transcript never flashes in another. */}
-      <GroupChat channelId={channelId} key={channelId} />
+      <GroupChat channelId={channelId} key={channelId} shared={shared} />
     </div>
   );
 }
