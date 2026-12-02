@@ -35,6 +35,8 @@ function offerFor(kind: string | null | undefined): Offer {
       return "update";
     case "sign-in-cancelled":
     case "sign-in-failed":
+    // The window's own sign-in didn't go through: a new one gets a new code.
+    case "sign-in-expired":
     case "access-refused":
     case "session-ended":
       return "sign-in";

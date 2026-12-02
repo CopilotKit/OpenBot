@@ -1,4 +1,3 @@
-import { IconArchive, IconBuilding, IconTrash } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
@@ -10,6 +9,7 @@ import {
   useState,
 } from "react";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
+import { IconArchive, IconTrash } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { LeaveOrganizationDialog } from "@/components/organizations/organization-settings-page";
 import { Button } from "@/components/ui/button";
@@ -29,7 +29,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -171,9 +170,6 @@ function BlockerRow({ blocker }: { blocker: AccountDeletionBlocker }) {
   };
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        <IconBuilding />
-      </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle>
           <span className="truncate">{blocker.organizationName}</span>
@@ -183,7 +179,7 @@ function BlockerRow({ blocker }: { blocker: AccountDeletionBlocker }) {
         </ItemDescription>
       </ItemContent>
       {/* Under the words on a phone, as on Organization's members: a button beside them squeezes them. */}
-      <ItemActions className="max-sm:basis-full max-sm:pl-11">
+      <ItemActions className="max-sm:basis-full">
         {settledInItsSettings(blocker) ? (
           <OpenOrganizationSettings organizationId={blocker.organizationId} />
         ) : (
@@ -285,6 +281,7 @@ export function DeleteAccountDialog({
   const { reset } = request;
   const signOutNow = useMutation(signOutMutationOptions(queryClient));
   const signOut = useSignOut();
+  const navigate = useNavigate();
   // Signed in again at their provider without signing out, and back here (reauthenticate.ts); where
   // there is no provider to send them to, signed out to sign in again.
   const signInAgain = useMutation({
@@ -329,7 +326,7 @@ export function DeleteAccountDialog({
           const out = await signOutNow
             .mutateAsync()
             .catch(() => ({ leaving: false }));
-          if (!out.leaving) accountDeletionDeps.openSignIn();
+          if (!out.leaving) accountDeletionDeps.openSignIn(navigate);
         },
         onError: (error) => {
           // An organization stops it: the section behind lists it now, with what to do.
@@ -340,7 +337,7 @@ export function DeleteAccountDialog({
             onOpenChange(false);
           // The sign-in ended with the request, as it does once the account is gone: to sign-in.
           if (error instanceof ClientError && error.status === 401)
-            accountDeletionDeps.openSignIn();
+            accountDeletionDeps.openSignIn(navigate);
         },
       },
     );

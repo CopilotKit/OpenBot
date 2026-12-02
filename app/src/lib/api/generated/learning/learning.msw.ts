@@ -23,6 +23,7 @@ import type {
   PublishedSkillPage,
   RecordingSkillPage,
   RecordingTitles,
+  RecordingTitlesRequest,
   SkillDelivery,
   SkillSharingDecision,
   SkillSharingOutcome,
@@ -201,6 +202,15 @@ export const getListPersonLearningProposalsResponseMock =
   (): RecordingSkillPage => ({ skills: [], nextCursor: null });
 
 export const getGetRecordingTitlesResponseMock = (): RecordingTitles => ({
+  recordings: [
+    {
+      id: "4b6f0a3e-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
+      title: "File an expense report",
+    },
+  ],
+});
+
+export const getReadRecordingTitlesResponseMock = (): RecordingTitles => ({
   recordings: [
     {
       id: "4b6f0a3e-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -880,6 +890,45 @@ export const getGetRecordingTitlesMockHandler = (
   );
 };
 
+export const getReadRecordingTitlesMockHandler = (
+  overrideResponse?:
+    | RecordingTitles
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; personId: string },
+            RecordingTitlesRequest
+          >
+        >[0],
+      ) => Promise<RecordingTitles> | RecordingTitles),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; personId: string },
+    RecordingTitlesRequest
+  >(
+    "*/api/v2/organizations/:organizationId/people/:personId/recording-titles/read",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; personId: string },
+          RecordingTitlesRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReadRecordingTitlesResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGetLearnedSkillMockHandler = (
   overrideResponse?:
     | LearnedSkill
@@ -1415,6 +1464,7 @@ export const getLearningMock = () => [
   getGetPersonLearningReviewMockHandler(),
   getListPersonLearningProposalsMockHandler(),
   getGetRecordingTitlesMockHandler(),
+  getReadRecordingTitlesMockHandler(),
   getGetLearnedSkillMockHandler(),
   getUpdateLearnedSkillMockHandler(),
   getRequestSkillSharingMockHandler(),

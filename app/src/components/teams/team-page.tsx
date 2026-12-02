@@ -1,16 +1,4 @@
 import {
-  IconBuildingBank,
-  IconCheck,
-  IconChevronRight,
-  IconPencil,
-  IconPlus,
-  IconSearch,
-  IconShieldCheck,
-  IconSitemap,
-  IconUser,
-  IconUsers,
-} from "@/components/icons";
-import {
   keepPreviousData,
   useInfiniteQuery,
   useMutation,
@@ -19,6 +7,13 @@ import {
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 import { TeamPage } from "@/components/edition/for-a-team";
+import {
+  IconCheck,
+  IconChevronRight,
+  IconPlus,
+  IconSearch,
+  IconUsers,
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -153,9 +148,6 @@ function TeamDetail({
           {fromDirectory ? (
             <>
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconBuildingBank />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>From your company's directory</ItemTitle>
                   <ItemDescription className="line-clamp-none">
@@ -175,9 +167,6 @@ function TeamDetail({
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconPencil />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Name and description</ItemTitle>
                   <ItemDescription>
@@ -199,9 +188,6 @@ function TeamDetail({
             }
             size="sm"
           >
-            <ItemMedia variant="icon">
-              <IconSitemap />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Parent team</ItemTitle>
               <ItemDescription className="line-clamp-none">
@@ -335,13 +321,6 @@ function People({ team, canEdit }: { team: TeamSummary; canEdit: boolean }) {
             return (
               <div key={person.id}>
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    {person.role === "maintainer" ? (
-                      <IconShieldCheck />
-                    ) : (
-                      <IconUser />
-                    )}
-                  </ItemMedia>
                   <ItemContent className="min-w-0">
                     <ItemTitle>{person.name ?? person.email}</ItemTitle>
                     <ItemDescription>
@@ -881,7 +860,7 @@ function DeleteDialog({
  */
 export function TeamDetailPage({
   teamId,
-  shell = "app",
+  shell = "settings",
 }: {
   teamId: string;
   shell?: TeamsShell;

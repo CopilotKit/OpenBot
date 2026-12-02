@@ -1,10 +1,11 @@
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { Routine, RoutineRun } from "@/lib/api/generated/model";
 import {
   listRoutineRuns,
   listRoutines,
 } from "@/lib/api/generated/routines/routines";
 import { organizationId } from "@/lib/api/request";
+import { hinted } from "@/lib/live/hinted";
 
 /**
  * One standing instruction, as the Routines page sees it: the API's `Routine`, generated from the
@@ -29,14 +30,6 @@ export type RoutineRecord = Routine;
 
 /** What the routines screens read: every one of the person's routines. */
 export type RoutinesPage = { routines: RoutineRecord[] };
-
-/**
- * How often routines and goals are read again while a screen shows them. A Routines row and a goal's
- * page are built from both reads, and either changes without this screen: a run completes a goal and
- * the server switches its schedule off, or a Bot gives a goal a schedule. Both reads use this one
- * interval, so neither stays stale longer than the other.
- */
-export const ROUTINES_REFETCH_MS = 10_000;
 
 export const routineKeys = {
   all: ["routines"] as const,
@@ -72,19 +65,39 @@ export async function everyPage<T>(
   return all;
 }
 
+/** How many runs a routine's history shows at first, and how many more each Show more adds. */
+export const RUNS_PAGE = 20;
+
+/** One page of a run history, as the screens keep it: the runs, and where the next page starts. */
+export type RunsPage<T> = { runs: T[]; nextCursor: string | null };
+
+/**
+ * A routine's runs, newest first, a page at a time: the first page, and more on Show more.
+ *
+ * A HISTORY ONLY GROWS, SO IT IS NEVER READ TO ITS END. It was, every five seconds while a routine was
+ * on screen: a routine that runs every five minutes holds about 8,600 runs after a month, 87 pages a
+ * read. Now the newest page is read, kept, and read again when the server says one of the routine's
+ * runs started or ended (its `routines` hint, `lib/live/hinted.ts`).
+ */
 export function routineRunsQueryOptions(id: string) {
-  return queryOptions({
+  return infiniteQueryOptions({
     queryKey: routineKeys.runs(id),
-    queryFn: ({ signal }): Promise<RoutineRunRecord[]> =>
-      everyPage(async (params) => {
-        const page = await listRoutineRuns(organizationId(), id, params, {
-          signal,
-          fallback: "This routine's runs could not be loaded.",
-        });
-        return { items: page.runs, nextCursor: page.nextCursor };
-      }),
-    // A run in flight settles within minutes; poll so Running turns into its outcome.
-    refetchInterval: 5_000,
+    queryFn: async ({
+      pageParam,
+      signal,
+    }): Promise<RunsPage<RoutineRunRecord>> => {
+      const page = await listRoutineRuns(
+        organizationId(),
+        id,
+        { limit: RUNS_PAGE, ...(pageParam ? { cursor: pageParam } : {}) },
+        { signal, fallback: "This routine's runs could not be loaded." },
+      );
+      return { runs: page.runs ?? [], nextCursor: page.nextCursor ?? null };
+    },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    select: (data): RoutineRunRecord[] => data.pages.flatMap((p) => p.runs),
+    ...hinted("routines"),
   });
 }
 
@@ -106,6 +119,7 @@ export function routinesQueryOptions() {
         return { items: page.routines, nextCursor: page.nextCursor };
       }),
     }),
-    refetchInterval: ROUTINES_REFETCH_MS,
+    // Read again when the server says a routine or a goal changed, not every ten seconds.
+    ...hinted(["routines", "activity"]),
   });
 }

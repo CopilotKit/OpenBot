@@ -1,14 +1,14 @@
-import { IconAlertTriangle, IconArrowUpRight } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect } from "react";
+import { IconAlertTriangle, IconArrowUpRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { ArtifactSnapshot } from "@/lib/artifacts/card";
 import { noteArtifactVersion } from "@/lib/artifacts/live";
 import { artifactQueryOptions } from "@/lib/artifacts/queries";
+import { artifactGone, artifactReadRefused } from "@/lib/artifacts/refusal";
 import { kindName } from "@/lib/artifacts/words";
-import { ClientError } from "@/lib/client";
 import { queryClient } from "@/query-client";
 import { ArtifactGlimpse } from "./artifact-glimpse";
 import { KindIcon } from "./kind-icon";
@@ -65,26 +65,27 @@ export function ArtifactCard({
     } as never);
   };
 
-  const gone =
-    record.error instanceof ClientError &&
-    (record.error.status === 404 || record.error.status === 403);
+  // Only not found means gone. A refusal is the sign-in's, said as such (lib/artifacts/refusal.ts).
+  const refused = artifactReadRefused(record.error);
+  const unopenable = artifactGone(record.error)
+    ? `“${artifact.title}” was deleted, or it isn't shared with you any more.`
+    : refused;
   const title = record.data?.title ?? artifact.title;
   const newer =
     record.data && record.data.currentVersion > artifact.version
       ? record.data.currentVersion
       : null;
 
-  if (gone)
+  if (unopenable)
     return (
       <div
         className="my-2 flex w-full max-w-md items-center gap-3 rounded-xl border border-border border-dashed p-3 text-muted-foreground"
         data-slot="artifact-card"
+        data-state={refused ? "refused" : "gone"}
         role="note"
       >
         <IconAlertTriangle aria-hidden className="size-5 shrink-0" />
-        <p className="min-w-0 text-sm">
-          “{artifact.title}” was deleted, or it isn't shared with you any more.
-        </p>
+        <p className="min-w-0 text-sm">{unopenable}</p>
       </div>
     );
 

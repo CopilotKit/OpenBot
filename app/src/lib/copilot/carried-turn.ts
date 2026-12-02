@@ -14,6 +14,7 @@ import {
   SILENT_AFTER_ASKS,
   watchQuietRun,
 } from "./quiet-run";
+import { realtimeTrouble } from "./realtime-trouble";
 import { followLastRun } from "./stopped-turn";
 
 /**
@@ -199,6 +200,8 @@ export async function followCarriedRun({
             ask: () => ask(conversationId),
             quietMs,
             silentAfter: SILENT_AFTER_ASKS,
+            // Its socket gone, which can't come back on its spent token: joined again at once.
+            realtime: realtimeTrouble(agent),
           });
           const hearing = agent.subscribe({
             onEvent: ({ event }) => {

@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { clientRequest } from "@/lib/client";
-import type { PendingWrite } from "./renewal";
+import { type PendingWrite, pendingWriteBody } from "./renewal";
 
 /** What sending again came to, in the words the page says it in. */
 export type ReplayOutcome = { done: true } | { done: false; said: string };
@@ -23,7 +23,9 @@ export async function replayPendingWrite(
       {
         method: write.method,
         headers: write.headers,
-        ...(write.body === undefined ? {} : { body: write.body }),
+        ...(write.body === undefined && write.kept === undefined
+          ? {}
+          : { body: pendingWriteBody(write) }),
       },
       FAILED,
     );
@@ -34,6 +36,15 @@ export async function replayPendingWrite(
       said: error instanceof Error ? error.message : FAILED,
     };
   } finally {
-    await queryClient.invalidateQueries();
+    await readEverythingAgain(queryClient);
   }
+}
+
+/**
+ * After a sign-in was renewed, everything the page holds is read again: what it read before may
+ * have been refused for want of the renewal. The one blanket read in the app, kept here with the
+ * replay (tests/narrow-invalidations.test.tsx).
+ */
+export function readEverythingAgain(queryClient: QueryClient): Promise<void> {
+  return queryClient.invalidateQueries();
 }

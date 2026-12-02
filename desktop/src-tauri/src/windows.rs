@@ -906,9 +906,132 @@ impl Blocker {
     }
 }
 
+/// For tests: `Process.Start` as it answers when the person says No to Windows' prompt, a
+/// `Win32Exception` with `ERROR_CANCELLED` and no inner exception, called from PowerShell as
+/// `PROCESS_START` is. Prefix the script with `SAYS_NO_TYPE` and pass `SAYS_NO` as `starting`.
+#[cfg(all(test, windows))]
+pub(crate) const SAYS_NO_TYPE: &str = "Add-Type -TypeDefinition 'namespace OpenBotTest { public static class Prompt { public static System.Diagnostics.Process Start(System.Diagnostics.ProcessStartInfo info) { throw new System.ComponentModel.Win32Exception(1223); } } }'\n";
+#[cfg(all(test, windows))]
+pub(crate) const SAYS_NO: &str = "[OpenBotTest.Prompt]::Start($start)";
+
+/// For tests: `Start-Process` as it answered a No on Windows Server 2022 (PowerShell 5.1.20348):
+/// an `InvalidOperationException`, HResult 0x80131509, no inner exception, no Win32 code.
+#[cfg(all(test, windows))]
+pub(crate) const START_PROCESS_SAID_NO: &str = "function Start-Process { throw [System.InvalidOperationException]::new('This command cannot be run due to the error: The operation was canceled by the user.') }\n";
+
+/// For tests: run `script` in Windows PowerShell with `envs`, and its exit code. Fails the test
+/// rather than hang when it runs past two minutes, as a prompt nobody answers would.
+#[cfg(all(test, windows))]
+pub(crate) fn powershell_exit_for_test(script: &str, envs: &[(&str, &str)]) -> Option<i32> {
+    let mut command = crate::quiet::command("powershell");
+    command
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-EncodedCommand",
+        ])
+        .arg(encoded(script))
+        .env_remove("PSModulePath");
+    for (name, value) in envs {
+        command.env(name, value);
+    }
+    let mut child = command.spawn().unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return status.code();
+        }
+        if std::time::Instant::now() >= until {
+            let _ = child.kill();
+            panic!("the script ran past two minutes: a prompt nobody answered?");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 /// The exit code that means the person said no to the administrator prompt: `ERROR_CANCELLED`.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-const DECLINED: i32 = 1223;
+pub(crate) const DECLINED: i32 = 1223;
+
+/// What raises Windows' approval prompt in `runas_script`: .NET's `Process.Start` with the `runas`
+/// verb, which throws the `Win32Exception` itself, `ERROR_CANCELLED` on a No. PowerShell hands it
+/// on as the inner exception of a `MethodInvocationException`.
+///
+/// Not `Start-Process -Verb RunAs`, which wraps that same call: on Windows Server 2022 (PowerShell
+/// 5.1.20348) a No made it throw an `InvalidOperationException` (HResult 0x80131509) with no inner
+/// exception and no Win32 code, so only its words, in Windows' own language, said it was a No. The
+/// Docker update then opened Docker's installer and Windows asked a second time; the WSL fix said
+/// it hadn't finished.
+pub(crate) const PROCESS_START: &str = "[System.Diagnostics.Process]::Start($start)";
+
+/// A PowerShell script that raises Windows' approval prompt for `file` with `arguments` (each a
+/// PowerShell expression; `arguments` one command line, as `command_line` quotes it), waits for it
+/// and exits with its exit code: `DECLINED` when the person says no, whatever Windows' language.
+/// Any other failure is thrown, so PowerShell exits 1 and prints it. `starting` is the call that
+/// raises the prompt with the `ProcessStartInfo` in `$start`: `PROCESS_START`, or a test's.
+pub(crate) fn runas_script(file: &str, arguments: &str, hidden: bool, starting: &str) -> String {
+    let window = if hidden {
+        "\n  $start.WindowStyle = 'Hidden'"
+    } else {
+        ""
+    };
+    format!(
+        r#"$ErrorActionPreference = 'Stop'
+try {{
+  $start = New-Object System.Diagnostics.ProcessStartInfo
+  $start.FileName = {file}
+  $start.Arguments = {arguments}
+  $start.Verb = 'runas'
+  $start.UseShellExecute = $true{window}
+  $process = {starting}
+  $process.WaitForExit()
+  exit $process.ExitCode
+}} catch {{
+  $error_ = $_.Exception
+  while ($error_) {{ if ($error_.NativeErrorCode -eq {DECLINED}) {{ exit {DECLINED} }}; $error_ = $error_.InnerException }}
+  throw
+}}"#
+    )
+}
+
+/// `arguments` as one Windows command line, each quoted as Windows reads it back
+/// (`CommandLineToArgvW`): bare when it has no space, tab or quote, quoted otherwise, with the
+/// backslashes before a quote doubled.
+pub fn command_line(arguments: &[String]) -> String {
+    arguments
+        .iter()
+        .map(|argument| quote_argument(argument))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn quote_argument(argument: &str) -> String {
+    if !argument.is_empty() && !argument.contains([' ', '\t', '\n', '\u{b}', '"']) {
+        return argument.to_string();
+    }
+    let mut quoted = String::from("\"");
+    let mut backslashes = 0;
+    for c in argument.chars() {
+        match c {
+            '\\' => backslashes += 1,
+            '"' => {
+                quoted.push_str(&"\\".repeat(backslashes * 2 + 1));
+                quoted.push('"');
+                backslashes = 0;
+            }
+            _ => {
+                quoted.push_str(&"\\".repeat(backslashes));
+                quoted.push(c);
+                backslashes = 0;
+            }
+        }
+    }
+    quoted.push_str(&"\\".repeat(backslashes * 2));
+    quoted.push('"');
+    quoted
+}
 
 /// The script as PowerShell's `-EncodedCommand` takes it: UTF-16LE, base64. Nothing in it is
 /// quoted twice, which is what passing a script through `Start-Process` otherwise comes to.
@@ -923,21 +1046,25 @@ fn encoded(script: &str) -> String {
 /// has one, comes back through `log` because an elevated process cannot write to our pipes.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 fn elevated_launcher(script: &str, log: &Path) -> String {
+    elevated_launcher_starting(script, log, PROCESS_START)
+}
+
+/// `elevated_launcher`, with `starting` raising the prompt (`runas_script`).
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn elevated_launcher_starting(script: &str, log: &Path, starting: &str) -> String {
     let log = log.display().to_string().replace('\'', "''");
     let inner = format!(
         "try {{\n{script}\n}} catch {{ $_ | Out-String | Set-Content -LiteralPath '{log}' -Encoding UTF8; exit 1 }}"
     );
-    format!(
-        r#"$ErrorActionPreference = 'Stop'
-try {{
-  $process = Start-Process -FilePath powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand','{}'
-  exit $process.ExitCode
-}} catch {{
-  $error_ = $_.Exception
-  while ($error_) {{ if ($error_.NativeErrorCode -eq {DECLINED}) {{ exit {DECLINED} }}; $error_ = $error_.InnerException }}
-  throw
-}}"#,
-        encoded(&inner)
+    // Base64 has no quote or space in it, so the command line needs no quoting.
+    runas_script(
+        "'powershell.exe'",
+        &format!(
+            "'-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {}'",
+            encoded(&inner)
+        ),
+        true,
+        starting,
     )
 }
 
@@ -3144,12 +3271,16 @@ mod tests {
     #[test]
     fn the_elevated_launcher_asks_through_runas_and_reports_a_refusal() {
         let launcher = elevated_launcher("exit 0", Path::new(r"C:\Users\o'brien\fix.txt"));
-        assert!(launcher.contains("-Verb RunAs"));
-        assert!(launcher.contains("-Wait -PassThru"));
+        assert!(launcher.contains("$start.Verb = 'runas'"));
+        assert!(launcher.contains("$start.WindowStyle = 'Hidden'"));
+        assert!(launcher.contains("$process.WaitForExit()"));
+        assert!(launcher.contains("NativeErrorCode -eq 1223"));
         assert!(launcher.contains("exit 1223"));
+        // Start-Process loses the code a No carries (`PROCESS_START`).
+        assert!(!launcher.contains("Start-Process"), "{launcher}");
         // The log path is inside the encoded inner script, quoted for PowerShell there.
         let encoded_inner = launcher
-            .split("'-EncodedCommand','")
+            .split("-EncodedCommand ")
             .nth(1)
             .and_then(|rest| rest.split('\'').next())
             .unwrap();
@@ -3163,6 +3294,61 @@ mod tests {
             .collect();
         let inner = String::from_utf16(&inner).unwrap();
         assert!(inner.contains(r"'C:\Users\o''brien\fix.txt'"), "{inner}");
+    }
+
+    /// The WSL fix's launcher, in real Windows PowerShell, answered No as Windows answers it. With
+    /// `Start-Process -Verb RunAs`, a No on Windows Server 2022 came as an `InvalidOperationException`
+    /// with no inner exception and no Win32 code, and the window said "That didn't finish". The
+    /// launcher now asks through `Process.Start`, whose No carries `ERROR_CANCELLED`.
+    #[test]
+    #[cfg(windows)]
+    fn the_elevated_launcher_exits_1223_on_a_no_as_windows_says_it() {
+        let log = std::env::temp_dir().join(format!("openbot-runas-no-{}.txt", std::process::id()));
+        let script = format!(
+            "{SAYS_NO_TYPE}{}",
+            elevated_launcher_starting("exit 0", &log, SAYS_NO)
+        );
+        assert_eq!(powershell_exit_for_test(&script, &[]), Some(DECLINED));
+    }
+
+    /// The real launcher on real Windows, with `Start-Process` answering No as it did on Windows
+    /// Server 2022: the launcher never asks through it. The runner's Windows asks nobody, so the
+    /// fix runs elevated, hidden, and its exit code comes back.
+    #[test]
+    #[cfg(windows)]
+    fn the_elevated_launcher_runs_the_fix_and_hands_back_its_exit_code() {
+        let log =
+            std::env::temp_dir().join(format!("openbot-runas-run-{}.txt", std::process::id()));
+        let script = format!(
+            "{START_PROCESS_SAID_NO}{}",
+            elevated_launcher("exit 5", &log)
+        );
+        assert_eq!(powershell_exit_for_test(&script, &[]), Some(5));
+    }
+
+    #[test]
+    fn a_command_line_reads_back_as_the_arguments_it_was_made_from() {
+        let line = |arguments: &[&str]| {
+            command_line(
+                &arguments
+                    .iter()
+                    .map(|argument| argument.to_string())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(line(&["install", "--quiet"]), "install --quiet");
+        assert_eq!(
+            line(&["install", "--quiet", "--user"]),
+            "install --quiet --user"
+        );
+        assert_eq!(line(&[""]), "\"\"");
+        assert_eq!(
+            line(&[r"C:\Program Files\Docker"]),
+            r#""C:\Program Files\Docker""#
+        );
+        assert_eq!(line(&[r"C:\a b\"]), r#""C:\a b\\""#);
+        assert_eq!(line(&[r#"say "hi""#]), r#""say \"hi\"""#);
+        assert_eq!(line(&[r#"a\"b"#]), r#""a\\\"b""#);
     }
 
     #[test]

@@ -7,6 +7,7 @@ import type {
   AppTeamGrantsInput,
   BotApp,
   BotAppActionsInput,
+  BotAppActionsRead,
   BotAppGiven,
   BotAppPage,
   BotAppTakenBack,
@@ -382,6 +383,57 @@ export const getBotApp = async (
       method: "GET",
     },
   );
+};
+
+export const getReadBotAppUrl = (
+  organizationId: string,
+  botId: string,
+  appId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/apps/${encodeURIComponent(String(appId))}/read`;
+};
+
+/**
+ * Return one app as it stands for the person asking on this Bot, read for the actions named, as getBotApp does with its actions, but with the actions in the body rather than the address: a Bot that was given the app but not every one of them reads as not_granted, or owner_grantable where the person asking may give them, and requestKind is grant. The app's name is read too, as well as its id. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the app again. Anybody who can use the Bot may read it.
+ * @summary Read one app as a Bot has it, for the actions named in the body
+ */
+export const readBotApp = async (
+  organizationId: string,
+  botId: string,
+  appId: string,
+  botAppActionsRead: BotAppActionsRead,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotApp> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<BotApp>(getReadBotAppUrl(organizationId, botId, appId), {
+    ...options,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getHeaders(options?.headers),
+    },
+    body: JSON.stringify(botAppActionsRead),
+  });
 };
 
 export const getGiveBotAppUrl = (

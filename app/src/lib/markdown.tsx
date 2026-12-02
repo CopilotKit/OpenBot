@@ -1,9 +1,4 @@
-import {
-  IconFile,
-  IconFileText,
-  IconPresentation,
-  IconTable,
-} from "@/components/icons";
+import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import { useRouter } from "@tanstack/react-router";
 import {
   type ComponentProps,
@@ -22,8 +17,14 @@ import {
   Streamdown,
   type StreamdownProps,
 } from "streamdown";
-import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
+import {
+  IconFile,
+  IconFileText,
+  IconPresentation,
+  IconTable,
+} from "@/components/icons";
 import { attachmentAddress } from "@/lib/channels/attachments";
+import { apiUrl } from "@/lib/embed/config";
 import { MarkdownTable, TABLE_EXPORT_SKIP } from "@/lib/markdown-table";
 import { hasMaths, withMathDelimiters } from "@/lib/maths";
 import {
@@ -178,7 +179,7 @@ function AppLink({
 export function fileAddress(path: string): string | null {
   if (path.startsWith(storedAttachmentUrl(""))) return attachmentAddress(path);
   return /^\/api\/v2\/organizations\/[^/]+\/attachments\/[^/?#]+/.test(path)
-    ? path
+    ? apiUrl(path)
     : null;
 }
 
@@ -380,27 +381,28 @@ export const markdownComponents = {
         <a
           {...rest}
           /*
-           * `align-middle` and the tighter line height keep a chip from pushing the line it sits in
-           * taller than its neighbours, which is what turns a paragraph with three citations in it
-           * into a ragged block.
+           * A LINK AT THE SIZE OF THE WORDS AROUND IT, WITH THE DOCUMENT'S GLYPH IN FRONT. It used to
+           * be a bordered pill in smaller type, which kept the line even but made the name harder to
+           * read than the sentence it sat in, and a paragraph citing three documents read as three
+           * boxes. Now it is underlined as every link is, and the glyph says it is a document and of
+           * which kind. Nothing in it is taller than the text, so the line keeps its height.
            */
-          className="inline-flex max-w-full items-center gap-1.5 rounded-md border bg-muted/40 px-1.5 py-0.5 align-middle text-xs leading-tight no-underline transition-colors hover:bg-muted"
+          className="underline underline-offset-2 hover:decoration-current"
           href={href}
           rel="noreferrer noopener"
           target="_blank"
         >
-          <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-          {/* Truncated rather than wrapped: a long file name should not reflow the sentence around it. */}
-          <span className="truncate">{children}</span>
+          <Icon
+            aria-hidden
+            className="mr-1 inline-block size-4 align-text-bottom text-muted-foreground"
+          />
+          {children}
           {/*
-           * The type, after the name. It answers "can I open this, and with what" without the reader
-           * hovering to read a URL, and it is the part a file name often leaves out.
+           * The type, for a screen reader and nobody else: the glyph says it to the eye. Left out of
+           * a table's copy, as before.
            */}
-          <span
-            className="shrink-0 text-muted-foreground"
-            {...TABLE_EXPORT_SKIP}
-          >
-            {kind.label}
+          <span className="sr-only" {...TABLE_EXPORT_SKIP}>
+            , {kind.label}
           </span>
         </a>
       );
@@ -419,6 +421,66 @@ export const markdownComponents = {
     );
   },
 };
+
+/** A block or inline element of the markdown, with only what the markdown itself gave it. */
+function bare<
+  Tag extends
+    | "h1"
+    | "h2"
+    | "h3"
+    | "h4"
+    | "h5"
+    | "h6"
+    | "ul"
+    | "ol"
+    | "li"
+    | "blockquote"
+    | "hr"
+    | "strong",
+>(Tag: Tag, slot: string) {
+  return function Bare({
+    node: _node,
+    ...props
+  }: ComponentProps<Tag> & { node?: unknown }) {
+    const Element = Tag as "div";
+    return (
+      <Element {...(props as ComponentProps<"div">)} data-streamdown={slot} />
+    );
+  };
+}
+
+/**
+ * A Bot's reply in a conversation, set by shadcn/typeset (`typeset.css`, tuned by `.typeset-reply`
+ * in styles.css). Pass both to `BotMarkdown`.
+ *
+ * WHY THE BARE ELEMENTS. Streamdown dresses its headings, lists, list items, quotes and rules in
+ * Tailwind utilities (`mt-6 mb-2 text-2xl`, `list-inside`, `py-1 [&>p]:inline`, an italic muted
+ * quote), and utilities outrank typeset, which keeps to the components layer so a component can
+ * always win. Drawn bare, they take typeset's spacing and type instead. Each keeps the
+ * `data-streamdown` name Streamdown gives it, and its own class from the markdown (a task list's
+ * `contains-task-list`), which typeset reads. Links, tables and code are the app's or Streamdown's
+ * components and keep their own styles: typeset leaves anything with `data-slot` alone.
+ *
+ * Streamdown spaces its blocks with `space-y-4`, a utility too; `.typeset-reply` in styles.css
+ * hands that spacing back to typeset.
+ */
+export const replyMarkdownComponents = {
+  ...markdownComponents,
+  h1: bare("h1", "heading-1"),
+  h2: bare("h2", "heading-2"),
+  h3: bare("h3", "heading-3"),
+  h4: bare("h4", "heading-4"),
+  h5: bare("h5", "heading-5"),
+  h6: bare("h6", "heading-6"),
+  ul: bare("ul", "unordered-list"),
+  ol: bare("ol", "ordered-list"),
+  li: bare("li", "list-item"),
+  blockquote: bare("blockquote", "blockquote"),
+  hr: bare("hr", "horizontal-rule"),
+  strong: bare("strong", "strong"),
+};
+
+export const REPLY_TYPESET_CLASS = "typeset typeset-reply";
 
 type Highlighted = Parameters<
   NonNullable<Parameters<CodeHighlighterPlugin["highlight"]>[1]>

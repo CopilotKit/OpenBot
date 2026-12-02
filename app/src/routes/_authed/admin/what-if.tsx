@@ -3,11 +3,11 @@ import {
   missingFrom,
   type WhatIfAction,
 } from "@openbot/shared/what-if";
-import { IconSparkles } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
+import { IconSparkles } from "@/components/icons";
 import {
   PageCard,
   PageSection,
@@ -29,19 +29,29 @@ import {
   failureSaid,
   loadFailure,
 } from "@/lib/load-failure";
+import { searchText } from "@/lib/search-text";
 import {
   askWhatIf,
   checkWhatIf,
   type WhatIfChecked,
 } from "@/lib/what-if/check";
+import { handedOver } from "@/lib/what-if/handover";
 import { whatIfVocabularyQueryOptions } from "@/lib/what-if/queries";
 
 /**
- * `action` is an action to start from, as JSON: what "Try a change" on an Audit row's "Why did this
- * happen?" hands over, so the admin can change one thing and check again.
+ * `from` names an action to start from: what "Try a change" on an Audit row's "Why did this happen?"
+ * hands over (lib/what-if/handover.ts), so the admin can change one thing and check again. `action`
+ * is the same as JSON in the address, as a link from before the hand-over, or from a tab that keeps
+ * nothing, carries it.
+ *
+ * Both are read as the text they were in the address (`searchText`): the router reads every value as
+ * JSON, and an all-digit handle, bare, arrived as a number and failed the page.
  */
 export const Route = createFileRoute("/_authed/admin/what-if")({
-  validateSearch: z.object({ action: z.string().optional() }),
+  validateSearch: z.object({
+    action: z.preprocess(searchText, z.string().optional()),
+    from: z.preprocess(searchText, z.string().max(64).optional()),
+  }),
   component: WhatIfPage,
 });
 
@@ -80,7 +90,9 @@ function WhatIfPage() {
   /** The question the chips were read from, until the admin starts over. */
   const [asked, setAsked] = useState<string | null>(null);
   const [action, setActionState] = useState<WhatIfAction>(
-    () => actionFrom(search.action) ?? EMPTY_WHAT_IF_ACTION,
+    () =>
+      actionFrom(handedOver(search.from) ?? search.action) ??
+      EMPTY_WHAT_IF_ACTION,
   );
   const [checked, setChecked] = useState<WhatIfChecked | null>(null);
   const [checking, setChecking] = useState(false);
