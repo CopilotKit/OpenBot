@@ -671,6 +671,7 @@ jobs:
             app/tests/browse-steps-layout.test.tsx
             app/tests/chunk-recovery.test.tsx
             app/tests/command-card-layout.test.tsx
+            app/tests/component-bots-layout.test.tsx
             app/tests/composer-dictation-language.test.tsx
             app/tests/composer-keeps-draft-browser.test.tsx
             app/tests/composer-touch-return.test.tsx

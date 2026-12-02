@@ -144,6 +144,7 @@ import { Route as AuthedAppConnectionsBrowseComposioRouteImport } from './routes
 import { Route as AuthedAppRoutinesCheckInsCheckInIdRouteImport } from './routes/_authed/_app/routines_.check-ins.$checkInId'
 import { Route as AuthedAppRoutinesGoalsGoalIdRouteImport } from './routes/_authed/_app/routines_.goals.$goalId'
 import { Route as AuthedAppRoutinesSchedulesRoutineIdRouteImport } from './routes/_authed/_app/routines_.schedules.$routineId'
+import { Route as AuthedAdminComponentsNameBotsRouteImport } from './routes/_authed/admin/components/$name_.bots'
 import { Route as AuthedAdminProvidersProviderChangeRouteImport } from './routes/_authed/admin/providers_.$provider_.change'
 import { Route as AuthedSettingsPersonalPluginsSplatRouteImport } from './routes/_authed/settings/_personal/plugins.$'
 import { Route as AuthedSettingsPersonalSkillsSlugRouteImport } from './routes/_authed/settings/_personal/skills_.$slug'
@@ -883,6 +884,12 @@ const AuthedAppRoutinesSchedulesRoutineIdRoute =
     path: '/routines/schedules/$routineId',
     getParentRoute: () => AuthedAppRoute,
   } as any)
+const AuthedAdminComponentsNameBotsRoute =
+  AuthedAdminComponentsNameBotsRouteImport.update({
+    id: '/components/$name_/bots',
+    path: '/components/$name/bots',
+    getParentRoute: () => AuthedAdminRouteRoute,
+  } as any)
 const AuthedAdminProvidersProviderChangeRoute =
   AuthedAdminProvidersProviderChangeRouteImport.update({
     id: '/providers_/$provider_/change',
@@ -1088,6 +1095,7 @@ export interface FileRoutesByFullPath {
   '/routines/check-ins/$checkInId': typeof AuthedAppRoutinesCheckInsCheckInIdRoute
   '/routines/goals/$goalId': typeof AuthedAppRoutinesGoalsGoalIdRoute
   '/routines/schedules/$routineId': typeof AuthedAppRoutinesSchedulesRoutineIdRoute
+  '/admin/components/$name/bots': typeof AuthedAdminComponentsNameBotsRoute
   '/admin/providers/$provider/change': typeof AuthedAdminProvidersProviderChangeRoute
   '/settings/plugins/$': typeof AuthedSettingsPersonalPluginsSplatRoute
   '/settings/skills/$slug': typeof AuthedSettingsPersonalSkillsSlugRoute
@@ -1232,6 +1240,7 @@ export interface FileRoutesByTo {
   '/routines/check-ins/$checkInId': typeof AuthedAppRoutinesCheckInsCheckInIdRoute
   '/routines/goals/$goalId': typeof AuthedAppRoutinesGoalsGoalIdRoute
   '/routines/schedules/$routineId': typeof AuthedAppRoutinesSchedulesRoutineIdRoute
+  '/admin/components/$name/bots': typeof AuthedAdminComponentsNameBotsRoute
   '/admin/providers/$provider/change': typeof AuthedAdminProvidersProviderChangeRoute
   '/settings/plugins/$': typeof AuthedSettingsPersonalPluginsSplatRoute
   '/settings/skills/$slug': typeof AuthedSettingsPersonalSkillsSlugRoute
@@ -1382,6 +1391,7 @@ export interface FileRoutesById {
   '/_authed/_app/routines_/check-ins/$checkInId': typeof AuthedAppRoutinesCheckInsCheckInIdRoute
   '/_authed/_app/routines_/goals/$goalId': typeof AuthedAppRoutinesGoalsGoalIdRoute
   '/_authed/_app/routines_/schedules/$routineId': typeof AuthedAppRoutinesSchedulesRoutineIdRoute
+  '/_authed/admin/components/$name_/bots': typeof AuthedAdminComponentsNameBotsRoute
   '/_authed/admin/providers_/$provider_/change': typeof AuthedAdminProvidersProviderChangeRoute
   '/_authed/settings/_personal/plugins/$': typeof AuthedSettingsPersonalPluginsSplatRoute
   '/_authed/settings/_personal/skills_/$slug': typeof AuthedSettingsPersonalSkillsSlugRoute
@@ -1530,6 +1540,7 @@ export interface FileRouteTypes {
     | '/routines/check-ins/$checkInId'
     | '/routines/goals/$goalId'
     | '/routines/schedules/$routineId'
+    | '/admin/components/$name/bots'
     | '/admin/providers/$provider/change'
     | '/settings/plugins/$'
     | '/settings/skills/$slug'
@@ -1674,6 +1685,7 @@ export interface FileRouteTypes {
     | '/routines/check-ins/$checkInId'
     | '/routines/goals/$goalId'
     | '/routines/schedules/$routineId'
+    | '/admin/components/$name/bots'
     | '/admin/providers/$provider/change'
     | '/settings/plugins/$'
     | '/settings/skills/$slug'
@@ -1823,6 +1835,7 @@ export interface FileRouteTypes {
     | '/_authed/_app/routines_/check-ins/$checkInId'
     | '/_authed/_app/routines_/goals/$goalId'
     | '/_authed/_app/routines_/schedules/$routineId'
+    | '/_authed/admin/components/$name_/bots'
     | '/_authed/admin/providers_/$provider_/change'
     | '/_authed/settings/_personal/plugins/$'
     | '/_authed/settings/_personal/skills_/$slug'
@@ -2795,6 +2808,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAppRoutinesSchedulesRoutineIdRouteImport
       parentRoute: typeof AuthedAppRoute
     }
+    '/_authed/admin/components/$name_/bots': {
+      id: '/_authed/admin/components/$name_/bots'
+      path: '/components/$name/bots'
+      fullPath: '/admin/components/$name/bots'
+      preLoaderRoute: typeof AuthedAdminComponentsNameBotsRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
     '/_authed/admin/providers_/$provider_/change': {
       id: '/_authed/admin/providers_/$provider_/change'
       path: '/providers/$provider/change'
@@ -2921,6 +2941,7 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminTeamsNewRoute: typeof AuthedAdminTeamsNewRoute
   AuthedAdminComponentsIndexRoute: typeof AuthedAdminComponentsIndexRoute
   AuthedAdminPluginsIndexRoute: typeof AuthedAdminPluginsIndexRoute
+  AuthedAdminComponentsNameBotsRoute: typeof AuthedAdminComponentsNameBotsRoute
   AuthedAdminProvidersProviderChangeRoute: typeof AuthedAdminProvidersProviderChangeRoute
   AuthedAdminPluginsKeyBotsAgentIdRoute: typeof AuthedAdminPluginsKeyBotsAgentIdRoute
   AuthedAdminPluginsKeyToolsToolRoute: typeof AuthedAdminPluginsKeyToolsToolRoute
@@ -2965,6 +2986,7 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminTeamsNewRoute: AuthedAdminTeamsNewRoute,
   AuthedAdminComponentsIndexRoute: AuthedAdminComponentsIndexRoute,
   AuthedAdminPluginsIndexRoute: AuthedAdminPluginsIndexRoute,
+  AuthedAdminComponentsNameBotsRoute: AuthedAdminComponentsNameBotsRoute,
   AuthedAdminProvidersProviderChangeRoute:
     AuthedAdminProvidersProviderChangeRoute,
   AuthedAdminPluginsKeyBotsAgentIdRoute: AuthedAdminPluginsKeyBotsAgentIdRoute,
