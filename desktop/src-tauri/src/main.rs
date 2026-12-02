@@ -5500,7 +5500,7 @@ async fn start_stack_inner<R: tauri::Runtime>(
 
         setup_phase("env");
         let api_key = intelligence_key_for_start(&root, saved_secret)?;
-        let existing_secrets = openbot_desktop_lib::vault::already_given_no_ui(
+        let mut existing_secrets = openbot_desktop_lib::vault::already_given_no_ui(
             &root,
             &root.join(".env"),
             &openbot_env::MINTED[..],
@@ -5560,6 +5560,12 @@ async fn start_stack_inner<R: tauri::Runtime>(
             })?;
 
         setup_phase("env");
+        // An install token that may have been put in an address is replaced, once: a new one is
+        // minted below and the old one, in a window's or a browser's history, lets nobody in
+        // (`install_token::kept_for_start`).
+        if openbot_desktop_lib::install_token::kept_for_start(&root, &mut existing_secrets) {
+            log::info!("[install-token] this Start replaces the install token, which may have been put in an address");
+        }
         let mut settings = openbot_env::compose(
             &openbot_env::Intelligence {
                 api_url,
@@ -5630,6 +5636,10 @@ async fn start_stack_inner<R: tauri::Runtime>(
             );
         }
         let (settings, credentials) = persist_start_environment(&root, settings, &credential)?;
+        // The install token just stored has never been put in an address (`install_token::MARK`).
+        if let Err(error) = openbot_desktop_lib::install_token::mark_kept_out_of_addresses(&root) {
+            log::warn!("[install-token] could not note the install token is new; the next Start replaces it again: {error}");
+        }
         // The picked harness as the server reads it per run, from what was just written.
         stack::make_sign_in_folder(&root)?;
         openbot_desktop_lib::ai_connection::write_picked_harness_file(&root, &settings)?;
@@ -8351,6 +8361,9 @@ fn build_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Res
             building.elapsed().as_secs_f64()
         );
     }
+    // Before the window enters OpenBot: an entry address with the install token in it, which a
+    // Desktop from before the codes left in its history, goes (`install_token::forget_window_history`).
+    openbot_desktop_lib::install_token::forget_window_history(&window);
     // At the level kept from the last launch before anything paints (`zoom`).
     let _ = window.set_zoom(saved_zoom(app));
     fit_main_window_to_screen(app);
@@ -10898,10 +10911,15 @@ fn owned_app_entry(
     address: &engine::Address,
     page: &tauri::Url,
 ) -> tauri::Url {
-    openbot_desktop_lib::install_token::entry(
+    let entered = openbot_desktop_lib::install_token::entry(
         page,
         install_token_for(shell, root, address).as_deref(),
-    )
+    );
+    // A server from before the codes is entered with the token itself: the next Start replaces it.
+    if openbot_desktop_lib::install_token::carries_token(&entered) {
+        openbot_desktop_lib::install_token::note_put_in_address(root);
+    }
+    entered
 }
 
 /**
@@ -11073,11 +11091,14 @@ fn recorder_host_environment() -> recorder_host::HostEnvironment {
                     .ok()
                     .filter(|token| !token.is_empty())
             }),
+            // The test's own OpenBot is not one Start mints for.
+            token_put_in_address: Box::new(|| {}),
         };
     }
     let installed = root.is_some();
     let ping_root = root.clone();
     let token_root = root.clone();
+    let mark_root = root.clone();
     // The engine whose `server` container `app_url` proved publishes the app, which the install's
     // token is then read from: the host is a process of its own and holds no engine.
     let publisher: std::sync::Arc<Mutex<Option<engine::Address>>> = Default::default();
@@ -11105,6 +11126,11 @@ fn recorder_host_environment() -> recorder_host::HostEnvironment {
                 eprintln!("[recorder-host] could not read the install's token: {error}");
                 None
             })
+        }),
+        token_put_in_address: Box::new(move || {
+            if let Some(root) = mark_root.as_deref() {
+                openbot_desktop_lib::install_token::note_put_in_address(root);
+            }
         }),
     }
 }
@@ -15875,6 +15901,43 @@ mod check_for_updates_tests {
         ] {
             assert!(main.contains(asked), "{asked}");
         }
+    }
+
+    /// The install token a Desktop from before the codes put in its window's address: the window's
+    /// history is cleared as the window is built, before it enters OpenBot; Start replaces a token
+    /// that may have been in an address before it composes the server's settings, and notes the new
+    /// one only once it is stored; and every entry that puts the token in an address says so. The
+    /// rules themselves are tested in `install_token` and `env`.
+    #[test]
+    fn a_token_from_an_address_is_cleared_from_history_and_replaced_at_start() {
+        let main = include_str!("main.rs");
+        let built = &main[main.find("\nfn build_main_window<").unwrap()..];
+        let built = &built[..built.find("\n}\n").unwrap()];
+        let cleared = built
+            .find("install_token::forget_window_history(&window);")
+            .expect("the window's history is cleared as it is built");
+        assert!(cleared > built.find(".build()?;").unwrap());
+
+        let start = &main[main.find("setup_phase(\"env\");").unwrap()..];
+        let replaced = start
+            .find("install_token::kept_for_start(&root, &mut existing_secrets)")
+            .expect("Start replaces a token that may have been in an address");
+        let composed = start.find("openbot_env::compose(").unwrap();
+        let stored = start
+            .find("persist_start_environment(&root, settings, &credential)?;")
+            .unwrap();
+        let marked = start
+            .find("install_token::mark_kept_out_of_addresses(&root)")
+            .expect("the new token is marked once stored");
+        assert!(replaced < composed && composed < stored && stored < marked);
+
+        let entry = &main[main.find("\nfn owned_app_entry(").unwrap()..];
+        let entry = &entry[..entry.find("\n}\n").unwrap()];
+        assert!(entry.contains("install_token::carries_token(&entered)"));
+        assert!(entry.contains("install_token::note_put_in_address(root)"));
+        let host = &main[main.find("\nfn recorder_host_environment(").unwrap()..];
+        let host = &host[..host.find("\n}\n").unwrap()];
+        assert!(host.contains("install_token::note_put_in_address(root)"));
     }
 }
 

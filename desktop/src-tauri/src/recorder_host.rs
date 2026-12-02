@@ -104,6 +104,9 @@ pub struct HostEnvironment {
     /// (`install_token`), sent with the request for a code or put in the entry address. None for a server from a
     /// release before it.
     pub install_token: Check<Option<String>>,
+    /// Told when an entry put the token itself in the address, as a server from before the codes is entered:
+    /// the next Start replaces it (`install_token::note_put_in_address`).
+    pub token_put_in_address: Check<()>,
 }
 
 /// How long the host gives each message before it answers `timed-out`.
@@ -307,7 +310,13 @@ fn entry(
         })?;
     // Asked only now, once the app is proved to be this OpenBot's: the token goes to nobody else.
     let token = (env.install_token)();
-    Ok(crate::install_token::entry_with(client, &page, token.as_deref()).into())
+    let entered = crate::install_token::entry_with(client, &page, token.as_deref());
+    // A server from before the codes is entered with the token itself, which the person's browser
+    // keeps in its history: the next Start replaces it.
+    if crate::install_token::carries_token(&entered) {
+        (env.token_put_in_address)();
+    }
+    Ok(entered.into())
 }
 
 fn handoff(
@@ -753,6 +762,7 @@ mod tests {
         app_answers: AtomicUsize,
         app_url: AtomicUsize,
         install_token: AtomicUsize,
+        token_put_in_address: AtomicUsize,
     }
 
     /// A computer's OpenBot as a test describes it.
@@ -773,7 +783,7 @@ mod tests {
 
     fn environment(computer: Computer) -> (Arc<HostEnvironment>, Arc<Asked>) {
         let asked = Arc::new(Asked::default());
-        let (a, c, t) = (asked.clone(), asked.clone(), asked.clone());
+        let (a, c, t, p) = (asked.clone(), asked.clone(), asked.clone(), asked.clone());
         let Computer {
             installed,
             app_url,
@@ -793,6 +803,9 @@ mod tests {
             install_token: Box::new(move || {
                 t.install_token.fetch_add(1, Ordering::SeqCst);
                 install_token.clone()
+            }),
+            token_put_in_address: Box::new(move || {
+                p.token_put_in_address.fetch_add(1, Ordering::SeqCst);
             }),
         };
         (Arc::new(environment), asked)
@@ -1213,6 +1226,8 @@ mod tests {
         // The ownership checks ran before the token was read, and the token went to the app in a header alone.
         assert_eq!(asked.app_url.load(Ordering::SeqCst), 2);
         assert_eq!(asked.install_token.load(Ordering::SeqCst), 2);
+        // A code in the address is nothing to replace the token over.
+        assert_eq!(asked.token_put_in_address.load(Ordering::SeqCst), 0);
         let heads = app.join().unwrap();
         assert_eq!(heads.len(), 2);
         for head in heads {
@@ -1230,7 +1245,7 @@ mod tests {
     fn entry_on_a_server_from_before_the_codes_carries_the_token_as_before() {
         use crate::install_token::test_server::{reply, serve};
         let (url, app) = serve(vec![reply("404 Not Found", r#"{"error":"Not found."}"#)]);
-        let (environment, _) = environment(Computer {
+        let (environment, asked) = environment(Computer {
             install_token: Some("install-token-abc".into()),
             ..running(&url)
         });
@@ -1247,6 +1262,8 @@ mod tests {
         );
         // Only after asking for a code, and being told there are none.
         assert_eq!(app.join().unwrap().len(), 1);
+        // The token is in the person's browser's history now: the next Start replaces it.
+        assert_eq!(asked.token_put_in_address.load(Ordering::SeqCst), 1);
     }
 
     #[test]
@@ -1451,6 +1468,7 @@ mod tests {
                 None
             }),
             install_token: Box::new(|| None),
+            token_put_in_address: Box::new(|| {}),
         };
         let deadlines = Deadlines {
             ping: Duration::from_millis(100),
@@ -1490,6 +1508,7 @@ mod tests {
             app_answers: Box::new(|| true),
             app_url: Box::new(|| None),
             install_token: Box::new(|| None),
+            token_put_in_address: Box::new(|| {}),
         };
         let (status, replies) = serve_all(
             &[json!({ "type": "ping" }), json!({ "type": "handoff" })],

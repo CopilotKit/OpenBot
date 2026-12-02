@@ -45,6 +45,7 @@ export function ConversationView({
   busy = false,
   notice,
   attached,
+  composerPrompt,
   agents = [],
   commands,
   channelId,
@@ -85,6 +86,11 @@ export function ConversationView({
    * the composer, and tucked under it, so the two read as one control.
    */
   attached?: ReactNode;
+  /**
+   * What the empty box says, and what a screen reader calls it, when the next message is not a new
+   * request: an answer to the question in `attached`. Absent, the composer's own "Ask anything".
+   */
+  composerPrompt?: { placeholder: string; label: string };
   agents?: readonly AgentOption[];
   /**
    * The `/` menu for this Bot's granted skills, supplied by the route that owns grant loading.
@@ -647,6 +653,7 @@ export function ConversationView({
         <Composer
           key={composerOpening}
           modelPicker={modelPicker}
+          {...(composerPrompt ?? {})}
           {...(draftKey ? { draftKey } : {})}
           agents={agents}
           autoFocus={autoFocus}

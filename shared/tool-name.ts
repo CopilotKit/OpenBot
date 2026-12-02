@@ -28,6 +28,7 @@ import {
   REACT_TOOL,
   STOP_TOOL,
 } from "./orchestration";
+import { UPDATE_PLAN_TOOL } from "./plan";
 import { READ_RESULT_PART } from "./read-result-part";
 import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
@@ -1004,6 +1005,13 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Sent a file",
     attempted: "Send a file",
     subject: "path",
+  },
+  // A Bot's checklist of a long job. The app draws it as one (plan-tool.tsx); where it does not, a
+  // line. Its answer is a note for the model.
+  [UPDATE_PLAN_TOOL]: {
+    running: "Updating the plan",
+    done: "Updated the plan",
+    answersTheModel: true,
   },
   [GENERATE_IMAGE_TOOL]: {
     running: "Making an image",

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { stripItemClassName } from "@/components/layout/strip";
+import { organizationLabel } from "@/components/organizations/organization-menu";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -16,7 +17,7 @@ import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { cn } from "@/lib/utils";
 import { OpenBotVersion } from "../layout/openbot-version";
 
-/** The version's type beside the account, in the menu's row and on the strip: tiny and quiet. */
+/** The version's type under the strip's avatar: tiny and quiet. */
 const versionClassName = "text-[10px] leading-3 text-muted-foreground";
 
 function UserAvatar() {
@@ -48,60 +49,43 @@ function useAccountNames() {
   );
   return {
     person: currentUser?.name || currentUser?.email,
-    organization: organization?.name,
+    // Their name already says who it is; the email says which account, when there is a name.
+    email: currentUser?.name ? currentUser.email : undefined,
+    organization: organization ? organizationLabel(organization) : undefined,
   };
 }
 
 /**
- * The sidebar's account row: the person's avatar, their name, and the release the server runs at
- * the right. The version is as wide as its words, so a build's `main-20261113-9` or
- * `internal-<commit>` reads whole, as a release's `v1.0.2` always did, and the name is what gets
- * cut short when the sidebar is narrow. account-version-layout.test.tsx measures it in a browser.
- *
- * Where OpenBot lists the person's organizations, they read the one they are working in under their
- * name, since the menu this opens is where they change it. Nobody else has that line. It runs the
- * row's whole width, under the version as well as the name: the version sits on the name's line
- * only, so a build's long one never cuts the organization short.
- */
-export function AccountLabel() {
-  const { person, organization } = useAccountNames();
-  return (
-    <>
-      <UserAvatar />
-      <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 text-left *:leading-4">
-        <span className="truncate text-sm trackint-tight">{person}</span>
-        <OpenBotVersion className={cn("text-right", versionClassName)} />
-        {organization ? (
-          <span className="col-span-2 truncate text-muted-foreground text-xs">
-            {organization}
-          </span>
-        ) : null}
-      </span>
-    </>
-  );
-}
-
-/**
- * The account row at the top of the account menu: avatar, name, the release the server runs, and
- * the organization being worked in. Not a menu item: it says whose menu this is.
+ * The account row at the top of the account menu: avatar, the person's name and, under it, their
+ * email. Not a menu item: it says whose menu this is. The organization they work in is the row
+ * right under it, which is where they change it, and the release the server runs is under Help.
  */
 export function AccountRow() {
+  const { person, email } = useAccountNames();
   return (
     <div
       className="flex min-w-0 items-center gap-2 px-2 py-1.5"
       data-slot="account-row"
     >
-      <AccountLabel />
+      <UserAvatar />
+      <span className="grid min-w-0 flex-1 text-left *:leading-4">
+        <span className="truncate text-sm tracking-tight">{person}</span>
+        {email ? (
+          <span className="truncate text-muted-foreground text-xs">
+            {email}
+          </span>
+        ) : null}
+      </span>
     </div>
   );
 }
 
 /**
- * The account menu's popup: at least as wide as the account row, and wider where a row's words need
- * it (an organization's long name), up to 24rem and never past the window's edge.
+ * The account menu's popup: at least 16rem, so it reads as a menu and not a strip beside the
+ * avatar, and wider where a row's words need it, up to 24rem and never past the window's edge.
  */
 export const accountMenuClassName =
-  "w-max min-w-(--anchor-width) max-w-[min(24rem,var(--available-width))] p-1.5";
+  "w-max min-w-[min(16rem,var(--available-width))] max-w-[min(24rem,var(--available-width))] p-1.5";
 /** The spacing of each of the account menu's rows. */
 export const accountMenuItemClassName = "gap-2 px-2 py-1.5";
 
@@ -109,7 +93,7 @@ export const accountMenuItemClassName = "gap-2 px-2 py-1.5";
  * The account, as the strip draws it: the person's avatar at the strip's foot, a button that opens
  * the account menu (`children`, the menu's content). Their name, and their organization where
  * OpenBot lists them, read in a tooltip on hover and keyboard focus, never while the menu is open.
- * The menu itself starts with the whole account row (`AccountLabel`), version included.
+ * The menu itself starts with the account row (`AccountRow`).
  */
 export function AccountMenu({ children }: { children: ReactNode }) {
   const { person, organization } = useAccountNames();

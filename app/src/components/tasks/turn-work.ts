@@ -1,5 +1,6 @@
 import { SEND_FILE_TOOL } from "@openbot/shared/send-file";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
+import { isPlanStep } from "@/components/channels/plan-turns";
 import {
   asksThePerson,
   type TranscriptItem,
@@ -66,6 +67,8 @@ function isWorkStep(item: Extract<TranscriptItem, { kind: "tool" }>): boolean {
   if (name === SEND_FILE_TOOL && sentFileOf(readOutcome(item.result)))
     return false;
   if (name.startsWith("mcp__") || name === SUBAGENT_TOOL) return true;
+  // A Bot's plan is how the work went, folded with it once the answer is in.
+  if (isPlanStep(item)) return true;
   if (name.startsWith("computer_"))
     return !name.startsWith("computer_request_");
   return claudeCodeCall(name, args);
@@ -162,6 +165,8 @@ export function foldTurnWork(
     for (let index = start.from; index < end; index += 1) {
       const item = items[index];
       if (!item || index === answer) continue;
+      // The plan stays in view while its turn runs: it is how the person sees how far along it is.
+      if (inFlight && isPlanStep(item)) continue;
       // Keep existing refusal and issue notices at their original place in conversation replies.
       if (scope === "conversation" && hasVisibleOutcome(item)) continue;
       if (
@@ -193,7 +198,9 @@ export function stepsIn(work: TurnWork): number {
       (item.kind === "tools"
         ? item.steps.length
         : item.kind === "tool"
-          ? 1
+          ? isPlanStep(item)
+            ? 0
+            : 1
           : 0),
     0,
   );

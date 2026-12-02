@@ -76,7 +76,12 @@ describe.skipIf(!asked)(
       for (const look of LOOKS) {
         test(`adding somebody to a team says the server's sentence calmly, in ${engine}, ${look.width}, ${look.theme}`, async () => {
           const server = new FakeServer();
-          const page = await open(engine, look, server, `/teams/${TEAM.id}`);
+          const page = await open(
+            engine,
+            look,
+            server,
+            `/settings/teams/${TEAM.id}`,
+          );
           try {
             await page
               .getByRole("heading", { name: TEAM.name })

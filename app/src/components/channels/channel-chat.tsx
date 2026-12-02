@@ -17,6 +17,7 @@ import {
 import { BotOrb } from "@/components/agents/bot-orb";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
 import {
+  ANSWER_PROMPT,
   answerMessage,
   askedSinceLastMessage,
   conversationQuestion,
@@ -1027,6 +1028,8 @@ export function ChannelChat({
      */
     let joinOver = false;
     let answering = false;
+    // Ended at the deadline with a run the replay had open and none going on the server (`reachable`).
+    let replayOpenButOver = false;
     // This run's stored copy is on screen, so the cleanup has it to take down.
     let earlyUp = false;
     // Shared, so every read of this opening is this one request: see `HISTORY_READ_CEILING_MS`.
@@ -1086,11 +1089,37 @@ export function ChannelChat({
            * with the server, which is asked the way a quiet run is: when it cannot answer, nothing
            * is coming down this join, and keeping it kept the conversation shut for good.
            */
-          reachable: async () =>
-            lastRun.running() ||
-            (await askRunLiveness(channel.id, {
+          /*
+           * BUT A RUN THE REPLAY HAS OPEN MAY BE HISTORY STILL ON ITS WAY. Seen in the nightly soak,
+           * opening a conversation with one long turn (thirty meetings read in 1,650 parts, a run for
+           * each of thirty DMs' approvals, 13,000 events, 40 MB): at the deadline the replay was part
+           * way through one of the turn's old runs, so the join was kept as for a Bot answering. The
+           * stored copy, answer and all, was taken down for the half-replayed thread, and the rest of
+           * the replay was drawn event by event for minutes, each event copying the whole thread
+           * (AG-UI's apply), with the Bot shown working. The answer had not come back when the tab
+           * gave out.
+           *
+           * So a run the replay has open is checked with the server too, as one only the roster knows
+           * of is. In a conversation with no run going, nor one the roster knows of, the join is
+           * ended at the deadline, as a slow one is: the stored copy stays up and the history read
+           * takes its place, the whole thread in one read. A run that will never end (its server
+           * stopped under it) is said so as before: see `replayOpenButOver`.
+           */
+          reachable: async () => {
+            const replayOpen = lastRun.running();
+            const liveness = await askRunLiveness(channel.id, {
               answerMs: JOIN_LIVENESS_MS,
-            })) !== "unreachable",
+            });
+            if (
+              replayOpen &&
+              liveness === "over" &&
+              !rosterSaysWorking(channel.id)
+            ) {
+              replayOpenButOver = true;
+              return false;
+            }
+            return replayOpen || liveness !== "unreachable";
+          },
           onAnswering: () => {
             answering = true;
             if (current) {
@@ -1149,6 +1178,18 @@ export function ChannelChat({
         // The stored copy stays up until the history below is on the agent: see `earlyHistory`.
         if (current) setReplaying(false);
         openJoined.current();
+      }
+      /*
+       * A JOIN ENDED WITH A RUN THE REPLAY HAD OPEN AND NONE GOING ON THE SERVER: HISTORY, OR A RUN
+       * THAT WILL NEVER END. The stored history tells them apart: where its turn has its answer, the
+       * replay was only part way through the thread's past. Where it has none, the run stopped under
+       * its server (found on a person's 1.1.2 Desktop: Docker started the server again mid-turn), and
+       * it is said so exactly as a join kept for it says once its quiet watch finds it over.
+       */
+      if (replayOpenButOver && keptEnded === null) {
+        const stored = await early;
+        if (stored.availability !== "ready" || !turnAnswered(stored.messages))
+          keptEnded = "over" as QuietEnding;
       }
       /*
        * The turn the join was kept for had ended without a word reaching here: say so, unless the
@@ -3263,6 +3304,10 @@ export function ChannelChat({
                 />
               ) : undefined
             }
+            // While it waits, what is sent next answers it (`onSubmit`), and the box says so.
+            {...(question && channel.active
+              ? { composerPrompt: ANSWER_PROMPT }
+              : {})}
             notice={
               /*
                * Two things can be worth saying at once — a deleted coworker and a history with holes in

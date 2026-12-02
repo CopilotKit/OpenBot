@@ -137,6 +137,8 @@ import {
   type LinkedFile,
   markdownComponents,
   markdownPlugins,
+  REPLY_TYPESET_CLASS,
+  replyMarkdownComponents,
   replyRemarkPluginsFor,
   SentFilesContext,
 } from "@/lib/markdown";
@@ -188,6 +190,7 @@ import { FileTypeIcon } from "./file-icon";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { usePacedReveal } from "./paced-reveal";
+import { latestPlanPerTurn } from "./plan-turns";
 import { ResearchResults } from "./research-results";
 import { TeamBotConsentCard } from "./team-bot-consent";
 import { ReplyToolbar } from "./telemetry-assistant-message";
@@ -204,7 +207,7 @@ import {
   useReportsDesktopActivity,
 } from "./tool-activity";
 import { ToolRenderBoundary, toolCallFinal } from "./tool-boundary";
-import { ToolLine } from "./tool-line";
+import { DrawnWhenOpened, ToolLine } from "./tool-line";
 import { shouldDrawEarlier, useTranscriptPages } from "./transcript-pages";
 import { TranscriptRail } from "./transcript-rail";
 import {
@@ -968,7 +971,10 @@ function ArrivalsLive({
  */
 function useArrivedLive(happenedAt?: string): boolean {
   const liveRef = useContext(ArrivalsLiveContext);
+  // Drawn when the fold it is in was opened: history, at rest (`DrawnWhenOpened`).
+  const drawnWhenOpened = useContext(DrawnWhenOpened);
   const [live] = useState(() => {
+    if (drawnWhenOpened) return false;
     if (liveRef === null) return true;
     const since = liveRef.current;
     if (since === null) return false;
@@ -1352,7 +1358,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
                       words={text}
                     >
                       <BotMarkdown
-                        components={markdownComponents}
+                        className={REPLY_TYPESET_CLASS}
+                        components={replyMarkdownComponents}
                         mode={mode}
                         plugins={markdownPlugins}
                         remarkPlugins={replyRemarkPluginsFor(slackNames)}
@@ -1362,7 +1369,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
                     </TaskReport>
                   ) : (
                     <BotMarkdown
-                      components={markdownComponents}
+                      className={REPLY_TYPESET_CLASS}
+                      components={replyMarkdownComponents}
                       mode={mode}
                       plugins={markdownPlugins}
                       remarkPlugins={replyRemarkPluginsFor(slackNames)}
@@ -2627,8 +2635,9 @@ export function ChatTranscript({
    */
   /* Which row each tool step was drawn in, so a row keeps its key; see `groupToolSteps`. */
   const rowIdsRef = useRef(new Map<string, string>());
-  const visible = dropRepeatedAppCards(
-    toVisibleChatItems(messages, isComponent),
+  // One plan per turn, filling in where it first appeared (`latestPlanPerTurn`).
+  const visible = latestPlanPerTurn(
+    dropRepeatedAppCards(toVisibleChatItems(messages, isComponent)),
   );
   const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
   // Task threads fold narration too. Regular conversation only folds completed tool work.

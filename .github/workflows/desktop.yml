@@ -35,7 +35,8 @@ jobs:
   # What this push has to run (scripts/ci-changes.ts), as in CI: on a pull request, a job whose
   # inputs are unchanged since a commit where it passed is skipped. The setup window's own tests run
   # in CI's suite, so a change to them alone builds no app here, and neither does a release PR that
-  # moves only the versions. Any other event builds everything.
+  # moves only the versions, nor that release's commit on main: the release's signing runs build its
+  # installers. Any other event builds everything.
   changes:
     name: changes
     # A standard runner: it reads the API for a few seconds, and every other job waits on it,
@@ -51,11 +52,13 @@ jobs:
       core: ${{ steps.decide.outputs.core }}
       app: ${{ steps.decide.outputs.app }}
     steps:
+      # A pull request's history, without file contents; a push's commit and its parent, to tell a
+      # release commit (only the release files' versions) from any other.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # Strings, since 0 is falsy and `&& 0 || 1` would always give 1.
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || github.event_name == 'push' && '2' || '1' }}
           filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -64,6 +67,9 @@ jobs:
         name: Decide what runs
         env:
           GH_TOKEN: ${{ github.token }}
+          # The caller's name when another workflow calls this one, so Desktop's own run of a push to
+          # main is told from it.
+          WORKFLOW_NAME: ${{ github.workflow }}
         run: bun scripts/ci-changes.ts desktop
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
