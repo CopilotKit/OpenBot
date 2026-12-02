@@ -21885,6 +21885,29 @@ mod tests {
         );
         assert!(!said(&app).contains("sam@example.com"));
 
+        // OpenBot Cloud's staging copy: said to be staging, with its account.
+        choice::write(
+            &config,
+            &choice::Choice {
+                mode: choice::Mode::Connected,
+                address: Some("https://api-staging.open.bot".into()),
+                organization_id: Some("org_mine".into()),
+            },
+        )
+        .unwrap();
+        let app = launched_at(&root, &config, "1.2.0");
+        desktop_connected::remember_account(
+            app.handle(),
+            "https://api-staging.open.bot",
+            "sam@copilotkit.ai",
+        );
+        let credits = said(&app);
+        assert!(
+            credits
+                .starts_with("OpenBot Cloud (staging)\nSigned in as sam@copilotkit.ai\n\nBuilt "),
+            "{credits}"
+        );
+
         // Back on this computer: OpenBot (Self-Contained) again.
         choice::write(
             &config,
