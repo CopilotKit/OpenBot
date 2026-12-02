@@ -231,7 +231,7 @@ things are drawn, not how big they are.
    steps only:
    - none for everything in the page: the panel, cards, rows, fields, the sidebar;
    - `shadow-xs` for a control pressed on a surface: an outlined button, a switch's knob, the
-     chosen tab, a checkbox;
+     chosen tab, a checkbox. The message box at rest has it too (rule 8);
    - `shadow-lg` and a border for what opens beside the thing that opened it: menus, selects,
      popovers, tooltips, toasts;
    - `shadow-2xl` and a border for what sits over the app: dialogs, the command menu, sheets.
@@ -241,8 +241,10 @@ things are drawn, not how big they are.
    writes no size by hand (`h-[43px]`); it uses the nearest Tailwind step, never a smaller one.
 7. **Rows.** One card of rows with hairline dividers (`PageRows`). The leading icon is a 16px
    glyph in `muted-foreground` on a 32px tile with a hairline ring.
-8. **The message box** is a flat card at rest. While someone types in it, it glows in `ring`. It
-   is the only control that glows.
+8. **The message box** at rest is a card with a hairline ring of `border` in place of its border,
+   and `shadow-xs` under it, so it sits a little above the page. While someone types in it, it
+   glows in `ring`. It is the only control that glows. The resting shadow takes no opacity of its
+   own, because the glow's shadow color is multiplied by it.
 9. **Icons.** Hugeicons' free set, at their usual sizes, imported from `components/icons` and never
    from the set itself. The line is the set's own 1.5, which every glyph carries. An icon that
    needs another line says why in a comment.
