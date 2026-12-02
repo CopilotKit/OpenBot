@@ -24,7 +24,8 @@
  *
  * main's own run of a commit the merge queue merged runs none of CI's checks again: the queue's run
  * tested that very commit, so it skips them and names that run (decideMainPush), keeping only the
- * jobs that write a cache the push changed the key of. A push the queue did not test (an admin's
+ * jobs that write a cache the push changed the key of, and macOS startup when the queue ran only
+ * Windows. A push the queue did not test (an admin's
  * merge, a direct push) runs everything. A merge group (decideMergeGroup) runs nothing when all it
  * changes is files no check reads (CHANGELOG.md, docs no test names); otherwise each job is decided
  * from two histories, main's and the queued pull request's, and runs unless nothing it reads changed
@@ -176,6 +177,8 @@ const appInputs = matcher(
   "tests/**",
   "desktop/src/**",
   "scripts/**",
+  // connect-your-ai's browser fixture reads the API's own response examples.
+  "api/openapi.yaml",
   "package.json",
   "bun.lock",
   "bunfig.toml",
@@ -318,13 +321,16 @@ export const CI_RULES: Rule[] = [
   },
 ];
 
-/** The suite: every shard must have passed on the commit it stands in from. */
+/** The suite: every shard and the aggregate count/floor check must have passed. */
 export const SUITE_RULE: Rule = {
   output: "suite",
-  checks: Array.from(
-    { length: SHARDS },
-    (_, index) => `tests (shard ${index + 1} of ${SHARDS})`,
-  ),
+  checks: [
+    ...Array.from(
+      { length: SHARDS },
+      (_, index) => `tests (shard ${index + 1} of ${SHARDS})`,
+    ),
+    "tests",
+  ],
   reads: isCode,
 };
 
@@ -789,9 +795,9 @@ export function queueRunAt(
 
 /**
  * Decides main's run of CI for a push. A commit the merge queue merged is the very commit the queue's
- * run tested, so when that run passed nothing is run again but the jobs that write a cache whose key
- * this push changed. `pushed` is the files the push changed, or undefined when they could not be read,
- * which runs every cache writer. Any other push (an admin's merge past the queue, a direct push) runs
+ * run tested, so when that run passed only startup coverage omitted by the queue and the jobs that
+ * write a cache whose key this push changed run. `pushed` is the files the push changed, or undefined
+ * when they could not be read, which runs every cache writer. Any other push (an admin's merge past the queue, a direct push) runs
  * everything, as before.
  */
 export function decideMainPush(
@@ -799,6 +805,7 @@ export function decideMainPush(
   sha: string,
   repository: string,
   pushed: string[] | undefined,
+  queueJobs?: (run: CiRun) => ApiJob[],
 ): Decision & { queueRun?: CiRun } {
   const queueRun = queueRunAt(runs, sha, repository);
   if (!queueRun) {
@@ -812,6 +819,30 @@ export function decideMainPush(
   const reasons = [
     `Tested in the merge queue: ${queueRun.html_url}. Its checks are not run again on the same commit.`,
   ];
+  // A queue that runs startup omits macOS. Only an explicitly skipped Windows job (or the whole
+  // matrix) proves it reused a baseline for both platforms. Missing/unreadable jobs owe startup too.
+  try {
+    const startup = queueJobs?.(queueRun)
+      .filter(
+        (job) =>
+          job.name === "startup (windows-latest)" ||
+          job.name === `startup (\${{ matrix.os }})`,
+      )
+      .sort((a, b) => (b.run_attempt ?? 0) - (a.run_attempt ?? 0))[0];
+    run.startup = startup?.conclusion !== "skipped";
+    if (run.startup) {
+      reasons.push(
+        startup?.conclusion === "success"
+          ? "startup: runs, the merge queue tested Windows but omitted macOS."
+          : "startup: runs, the merge queue's skipped startup could not be proved.",
+      );
+    }
+  } catch (error) {
+    run.startup = true;
+    reasons.push(
+      `startup: runs, the merge queue's jobs could not be read: ${String(error)}.`,
+    );
+  }
   for (const writer of CACHE_WRITERS) {
     const changed = pushed?.filter(writer.key);
     if (changed && changed.length === 0) continue;
@@ -1026,7 +1057,21 @@ type ApiRun = {
   run_attempt: number;
   head_repository?: { full_name?: string } | null;
 };
-type ApiJob = { name: string; conclusion: string | null };
+type ApiJob = { name: string; conclusion: string | null; run_attempt?: number };
+
+/** Every page and attempt: a partial rerun retains the jobs that did not rerun. */
+function jobsOf(repository: string, run: CiRun): ApiJob[] {
+  const pages = JSON.parse(
+    exec([
+      "gh",
+      "api",
+      "--paginate",
+      "--slurp",
+      `repos/${repository}/actions/runs/${run.id}/jobs?filter=all&per_page=100`,
+    ]),
+  ) as { jobs: ApiJob[] }[];
+  return pages.flatMap((page) => page.jobs);
+}
 
 /** The run API's SHA proves CI's PR head only when checkout explicitly used it (Desktop). */
 export function testedCheckout(
@@ -1089,7 +1134,7 @@ function liveDeps(
               "--repo",
               repository,
               "--name",
-              `ci-tested-tree-${run.id}-${run.run_attempt}`,
+              `ci-tested-tree-${run.id}`,
               "--dir",
               directory,
             ],
@@ -1318,13 +1363,21 @@ function pushedFiles(
 ): string[] | undefined {
   if (!before || /^0+$/.test(before)) return undefined;
   try {
-    const files = (
-      JSON.parse(
-        exec(["gh", "api", `repos/${repository}/compare/${before}...${sha}`]),
-      ).files ?? []
-    ).map((file: { filename: string }) => file.filename) as string[];
+    const files = (JSON.parse(
+      exec(["gh", "api", `repos/${repository}/compare/${before}...${sha}`]),
+    ).files ?? []) as { filename: string; previous_filename?: string }[];
     // The compare API lists at most 300 files.
-    return files.length < 300 ? files : undefined;
+    if (files.length >= 300) return undefined;
+    // A rename removes its old path too. A source file moved into docs must not look docs-only.
+    return [
+      ...new Set(
+        files.flatMap((file) =>
+          file.previous_filename
+            ? [file.filename, file.previous_filename]
+            : [file.filename],
+        ),
+      ),
+    ];
   } catch {
     return undefined;
   }
@@ -1386,6 +1439,7 @@ if (import.meta.main) {
         sha,
         repository,
         pushedFiles(repository, event.before, sha),
+        (run) => jobsOf(repository, run),
       );
     } else if (eventName === "merge_group" && event.merge_group) {
       decision = decideMergeGroup(

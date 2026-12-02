@@ -54,8 +54,9 @@ jobs:
   # files alone run just those tests, docs alone run only the tests that name them, and a release PR
   # of only the release files runs the checks publishing re-runs on it. main's run of a commit the
   # merge queue merged skips the checks the queue's run already passed on that same commit, and runs
-  # only `component dockerfile` and any job whose cache key the push changed, which write the caches
-  # pull requests read. A merge group is decided like a pull request, from main's history and the
+  # only `component dockerfile`, any job whose cache key the push changed, and startup when the queue
+  # ran Windows but omitted macOS. The first two write caches pull requests read. A merge group is
+  # decided like a pull request, from main's history and the
   # queued pull request's: a job runs unless nothing it reads changed since it passed on one of them.
   # A push to main the queue did not pass, the release's own call of these checks and a pull request
   # labelled `full-ci` (in its own runs and in the queue) run everything. CHANGELOG.md is never a
@@ -108,7 +109,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'pull_request'
         with:
-          name: ci-tested-tree-${{ github.run_id }}-${{ github.run_attempt }}
+          # Re-running only a failed check retains changes' original proof artifact.
+          name: ci-tested-tree-${{ github.run_id }}
           path: ${{ runner.temp }}/ci-tested-tree.txt
           retention-days: 14
           overwrite: true
@@ -916,7 +918,7 @@ jobs:
         if: needs.changes.outputs.browser_tests != '[]' || needs.changes.outputs.desktop_browser_tests != '[]'
         run: bunx playwright-core install --with-deps --no-shell chromium
       - name: Install WebKit
-        if: needs.changes.outputs.webkit_tests != '[]'
+        if: needs.changes.outputs.webkit_tests != '[]' || contains(fromJSON(needs.changes.outputs.desktop_browser_tests), 'desktop/src/setupLayout.browser.test.ts')
         run: bunx playwright-core install --with-deps webkit
       - name: Run the changed tests
         env:
