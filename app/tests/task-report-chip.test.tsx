@@ -181,8 +181,41 @@ async function open(engine: string, theme: Theme, width: number) {
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
-  await still(page);
   return page;
+}
+
+/**
+ * Until every task's card and result stay where they are for three frames, for the placement checks.
+ * These boxes are what the checks read, so a button elsewhere that still fades does not hold them up.
+ */
+async function waitForTaskLayout(page: Page) {
+  await page.evaluate(async (tasks) => {
+    const cards = () => document.querySelectorAll("[data-slot=task-card]");
+    const reports = () => document.querySelectorAll("[data-slot=task-report]");
+    // Nothing to measure is not still: each task has a card and a result on the page.
+    if (cards().length < tasks || reports().length < tasks)
+      throw new Error(
+        `Expected ${tasks} task cards and results, found ${cards().length} cards and ${reports().length} results`,
+      );
+    const boxes = () =>
+      JSON.stringify(
+        [...cards(), ...reports()].map((element) =>
+          element.getBoundingClientRect(),
+        ),
+      );
+    let previous = boxes();
+    const deadline = performance.now() + 10_000;
+    for (let stable = 0; stable < 3; ) {
+      await new Promise<void>((done) => requestAnimationFrame(() => done()));
+      const current = boxes();
+      stable = current === previous ? stable + 1 : 0;
+      if (stable < 3 && performance.now() > deadline)
+        throw new Error(
+          "Task cards and reports did not settle within 10 seconds",
+        );
+      previous = current;
+    }
+  }, STATES.length + 1);
 }
 
 /** One task as the conversation draws it: its card, its result, and every way into its thread. */
@@ -240,6 +273,7 @@ describe.skipIf(!asked)("a delegated task in its conversation", () => {
           const page = await open(engine, theme, width);
           try {
             if (shots) {
+              await still(page);
               mkdirSync(shots, { recursive: true });
               await page.screenshot({
                 path: join(
@@ -249,6 +283,7 @@ describe.skipIf(!asked)("a delegated task in its conversation", () => {
                 fullPage: true,
               });
             }
+            await waitForTaskLayout(page);
             for (const state of STATES)
               expect({ state, ...(await look(page, state)) }).toEqual({
                 state,
