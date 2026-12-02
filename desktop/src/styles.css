@@ -32,8 +32,8 @@
   --muted-foreground: oklch(0.506 0.045 257.4);
   --destructive: oklch(0.46 0.173 22.6);
   --success: oklch(0.514 0.1 167.2);
-  --border: oklch(0.108 0.042 264.7 / 20%);
-  --input: oklch(0.108 0.042 264.7 / 20%);
+  --border: oklch(0.108 0.042 264.7 / 10%);
+  --input: oklch(0.108 0.042 264.7 / 10%);
   --ring: oklch(0.638 0.167 276.1);
   --sidebar: oklch(0.948 0.01 251.8);
   --sidebar-accent: oklch(0.832 0.085 281.4 / 30%);
@@ -2527,8 +2527,8 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
     --muted-foreground: oklch(0.69 0.016 252);
     --destructive: oklch(0.792 0.121 16.4);
     --success: oklch(0.832 0.13 170.1);
-    --border: oklch(0.956 0.004 252 / 16%);
-    --input: oklch(0.956 0.004 252 / 16%);
+    --border: oklch(0.956 0.004 252 / 12%);
+    --input: oklch(0.956 0.004 252 / 12%);
     --ring: oklch(0.713 0.151 277.7);
     --sidebar: oklch(0.156 0.017 252);
     --sidebar-accent: oklch(0.832 0.085 281.4 / 12%);
