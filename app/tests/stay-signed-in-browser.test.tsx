@@ -463,33 +463,46 @@ describe.skipIf(!asked)("Staying signed in through a bad network", () => {
      * signed in, the wheel's read stops on OpenBot's 401, and the tab goes to the sign-in screen.
      */
     test(`signed out elsewhere while open: the socket and the wheel's read stop, and the tab signs in, in ${engine}`, async () => {
-      await withBrowser(engine, async (page, openbot) => {
-        await home(page).waitFor();
-        // Signed in: the socket is open, and the wheel has been read.
-        await page.waitForFunction(
-          () => document.querySelector("[data-wheel='bot']") !== null,
-        );
-        expect(openbot.count(EVENTS)).toBeGreaterThanOrEqual(1);
+      await withBrowser(
+        engine,
+        async (page, openbot) => {
+          await home(page).waitFor();
+          // Signed in: the socket is open, and the wheel has been read.
+          await page.waitForFunction(
+            () => document.querySelector("[data-wheel='bot']") !== null,
+          );
+          expect(openbot.count(EVENTS)).toBeGreaterThanOrEqual(1);
 
-        openbot.signOutElsewhere();
-        await signInScreen(page).waitFor({ timeout: 15_000 });
-        expect(
-          await page.evaluate(() =>
-            localStorage.getItem("openbot-was-signed-in"),
-          ),
-        ).toBeNull();
-        await shoot(page, `signed-out-elsewhere-sign-in-${engine}`);
+          openbot.signOutElsewhere();
+          await signInScreen(page).waitFor({ timeout: 15_000 });
+          expect(
+            await page.evaluate(() =>
+              localStorage.getItem("openbot-was-signed-in"),
+            ),
+          ).toBeNull();
+          await shoot(page, `signed-out-elsewhere-sign-in-${engine}`);
 
-        // Nothing goes on asking: not the socket, not the wheel, not who is signed in.
-        const sockets = openbot.count(EVENTS);
-        const wheel = openbot.count(WHEEL);
-        const me = openbot.count(ME);
-        await page.waitForTimeout(5_000);
-        expect(openbot.count(EVENTS)).toBe(sockets);
-        expect(openbot.count(WHEEL)).toBe(wheel);
-        expect(openbot.count(ME)).toBe(me);
-        expect(await signInScreen(page).count()).toBe(1);
-      });
+          /*
+           * Nothing goes on asking: not the socket, not the wheel, not who is signed in. Two minutes
+           * of the page's clock, past every reconnect's longest wait (30 seconds) four times over and
+           * the wheel's every-second read a hundred times, run at once.
+           */
+          const sockets = openbot.count(EVENTS);
+          const wheel = openbot.count(WHEEL);
+          const me = openbot.count(ME);
+          await page.clock.runFor(120_000);
+          // Let whatever those timers sent reach the server before it is counted.
+          await still(page);
+          expect(openbot.count(EVENTS)).toBe(sockets);
+          expect(openbot.count(WHEEL)).toBe(wheel);
+          expect(openbot.count(ME)).toBe(me);
+          expect(await signInScreen(page).count()).toBe(1);
+        },
+        // The page's clock, which still runs on its own until the test moves it on.
+        async (page) => {
+          await page.clock.install();
+        },
+      );
     }, 60_000);
 
     test(`OpenBot's own 401 still goes to the sign-in screen, in ${engine}`, async () => {
