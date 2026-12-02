@@ -49,6 +49,20 @@ export default defineConfig({
           downloadArtifactExport: { mock: { data: new Blob([]) } },
           // A frame of a Bot's screen as a picture is bytes as well.
           getComputerScreenshotImage: { mock: { data: new Blob([]) } },
+          // Two answers (200 ended, 202 stopping) would be picked between at random, with a package the
+          // app doesn't install: the one a test of Stop reads, a run being stopped. It is the 202's body,
+          // answered with status 200: the generated client hands back the body only, never the status.
+          stopConversationRun: {
+            mock: {
+              data: {
+                run: {
+                  id: "0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+                  outcome: null,
+                  endedAt: null,
+                },
+              },
+            },
+          },
         },
       },
     },
