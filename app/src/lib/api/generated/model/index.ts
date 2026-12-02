@@ -102,6 +102,7 @@ export * from "./appDirectoryUnavailableResponse";
 export * from "./appError";
 export * from "./appErrorSource";
 export * from "./appErrorSurface";
+export * from "./appHostToken";
 export * from "./applyArtifactEditsHeaders";
 export * from "./applyArtifactEditsRequest";
 export * from "./applyArtifactPatchHeaders";
