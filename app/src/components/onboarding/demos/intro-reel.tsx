@@ -10,7 +10,15 @@ import {
 } from "@/components/icons";
 import type { OrbName } from "@/lib/orb-look";
 import { cn } from "@/lib/utils";
-import { Reel, type ReelScene, useReelClock, useTrack } from "./reel";
+import {
+  easeIn,
+  easeInOut,
+  easeOut,
+  Reel,
+  type ReelScene,
+  useReelClock,
+  useTrack,
+} from "./reel";
 import {
   Chip,
   Folder,
@@ -78,6 +86,45 @@ const from = (at: number, points: Array<[number, number]>) =>
  * Scene 1, "Ask in plain words": the request typed into the message box, sent, and taken on.
  * ---------------------------------------------------------------------------------------------- */
 
+/*
+ * How far the request's orb has turned past its start, as the video turns it: about 28° a second
+ * while the request is typed; slower as Send is pressed, then it stands and winds back a little as
+ * it swells; about 51° a second while it works; all but still before the scene goes, winding back
+ * as it leaves. Out of sight from 7.5s, it turns on to come back at about 25° a second and be round,
+ * a whole turn on, at the loop's end. Each point is `[second, degrees, how it gets there]`.
+ */
+const ORB_TURN: Array<[number, number, ((progress: number) => number)?]> = [
+  [0, 0],
+  [0.4, 8.7],
+  [3, 82.5],
+  [3.3, 90.1],
+  [3.7, 98.2],
+  [3.8, 98.7, easeOut],
+  [4.12, 81.1, easeInOut],
+  [4.2, 82.8, easeIn],
+  [4.4, 90.7],
+  [4.7, 105.4],
+  [5.8, 163],
+  [6.1, 177],
+  [6.5, 191.5],
+  [6.7, 195.4],
+  [7, 196.8],
+  [7.2, 185, easeInOut],
+  [7.5, 185],
+  [AT.back, 304.9],
+  [20.7, 353.5],
+  [LOOP, 360],
+];
+
+function orbTurn(second: number): number {
+  const next = ORB_TURN.findIndex(([at]) => at > second);
+  if (next === -1) return ORB_TURN[ORB_TURN.length - 1][1];
+  if (next === 0) return ORB_TURN[0][1];
+  const [start, from] = ORB_TURN[next - 1];
+  const [end, to, ease = (progress: number) => progress] = ORB_TURN[next];
+  return from + (to - from) * ease((second - start) / (end - start));
+}
+
 function AskScene({ clock }: { clock: MotionValue<number> }) {
   // Out as the computer scene comes and back in at the end of the loop.
   const shown = useTrack(clock, [
@@ -94,6 +141,25 @@ function AskScene({ clock }: { clock: MotionValue<number> }) {
     [AT.back + 0.15, 0.9],
     [AT.back + 0.5, 1],
   ]);
+  // Once sent, it swells and settles three times, a second apart, while it takes the job on.
+  const swell = useTrack(
+    clock,
+    [
+      [3.77, 1],
+      [4.03, 1.06],
+      [4.35, 1.06],
+      [4.65, 1],
+      [4.77, 1],
+      [5.03, 1.06],
+      [5.35, 1.06],
+      [5.62, 1],
+      [5.78, 1],
+      [6.06, 1.06],
+      [6.32, 1.06],
+      [6.6, 1],
+    ],
+    easeInOut,
+  );
   // Typed from 0.6s to 2.45s, a character at a time, as a person types.
   const typedCount = useTrack(clock, [
     [0.6, 0],
@@ -171,18 +237,21 @@ function AskScene({ clock }: { clock: MotionValue<number> }) {
 
   return (
     <motion.div className="absolute inset-0" style={{ opacity: shown }}>
-      {/* Turning twice a loop, its red at nine o'clock as the loop starts. */}
+      {/* Over the middle of the message box, its red at nine o'clock as the loop starts. */}
       <motion.div
         className="absolute"
-        style={{ left: 370.7, scale: orbScale, top: 248.7 }}
+        style={{ left: 377.25, scale: orbScale, top: 254.25 }}
       >
-        <TurningOrb
-          clock={clock}
-          degrees={720 / LOOP}
-          name="orange"
-          size={100}
-          start={-41}
-        />
+        {/* Its shadow on the frame round it, which doesn't turn with it. */}
+        <motion.div className="rounded-full shadow-lg" style={{ scale: swell }}>
+          <TurningOrb
+            clock={clock}
+            degrees={orbTurn}
+            name="orange"
+            size={102}
+            start={-41}
+          />
+        </motion.div>
       </motion.div>
       <div
         className={cn("absolute flex flex-col justify-between p-4", REEL_CARD)}
@@ -582,6 +651,18 @@ const BOTS: Array<{
   },
 ];
 
+/** How far a Bot's card and the pointer give under a click, as the video presses them. */
+const CARD_PRESS = 0.985;
+const POINTER_PRESS = 0.84;
+
+/** A click that lands as `second` comes: in over two frames, held one, out over two. */
+const pressAt = (second: number, depth: number): Array<[number, number]> => [
+  [second - 0.1, 1],
+  [second - 0.033, depth],
+  [second, depth],
+  [second + 0.067, 1],
+];
+
 function BotRow({
   bot,
   clock,
@@ -620,6 +701,8 @@ function BotRow({
       [bot.on + 0.2, 1],
     ]),
   );
+  // The pointer's click presses the card in, just before it starts.
+  const pressed = useTrack(clock, from(at, pressAt(bot.on, CARD_PRESS)));
   return (
     <motion.div
       className={cn("absolute flex items-center gap-3 p-5", REEL_CARD)}
@@ -627,6 +710,7 @@ function BotRow({
         height: 85,
         left: 128,
         opacity: shown,
+        scale: pressed,
         top: bot.top,
         width: 600,
         y: rise,
@@ -710,6 +794,15 @@ function TeamScene({ clock }: { clock: MotionValue<number> }) {
     ]),
   );
 
+  // It clicks each Bot as it starts.
+  const pointerPress = useTrack(
+    clock,
+    from(
+      at,
+      BOTS.flatMap((bot) => pressAt(bot.on, POINTER_PRESS)),
+    ),
+  );
+
   return (
     <div className="absolute inset-0">
       <motion.span
@@ -734,7 +827,12 @@ function TeamScene({ clock }: { clock: MotionValue<number> }) {
       {BOTS.map((bot) => (
         <BotRow bot={bot} clock={clock} key={bot.name} />
       ))}
-      <Pointer opacity={pointerShown} x={pointerX} y={pointerY} />
+      <Pointer
+        opacity={pointerShown}
+        scale={pointerPress}
+        x={pointerX}
+        y={pointerY}
+      />
     </div>
   );
 }

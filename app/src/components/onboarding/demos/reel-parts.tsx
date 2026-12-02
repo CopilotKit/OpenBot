@@ -45,8 +45,9 @@ export function ReelOrb({
 }
 
 /**
- * OpenBot's orb as the designers' videos play it: turning clockwise, `degrees` a second, from
- * `start` degrees at the clock's second 0, so its colors swirl round.
+ * OpenBot's orb as the designers' videos play it: turning clockwise from `start` degrees at the
+ * clock's second 0, so its colors swirl round. `degrees` is how fast, a second, or, for an orb that
+ * doesn't keep one speed, how far it has turned past `start` at a second.
  */
 export function TurningOrb({
   clock,
@@ -56,14 +57,19 @@ export function TurningOrb({
   ...orb
 }: {
   clock: MotionValue<number>;
-  degrees: number;
+  degrees: number | ((second: number) => number);
   start: number;
   name: OrbName;
   look?: OrbLook;
   size: number;
   className?: string;
 }) {
-  const rotate = useTransform(clock, (second) => start + degrees * second);
+  const rotate = useTransform(
+    clock,
+    (second) =>
+      start +
+      (typeof degrees === "number" ? degrees * second : degrees(second)),
+  );
   return (
     <motion.span
       className={cn("block rounded-full", className)}
@@ -76,12 +82,14 @@ export function TurningOrb({
 
 /*
  * A chip's two tones, as the designers' video has them: "in progress", what a Bot is doing, and
- * "success", what it has done or a Bot at work. The design's in-progress blue is not a color of the
- * scheme; the nearest is the first chart color. Both at the strength the video shows them.
+ * "success", what it has done or a Bot at work. Neither is a color of the scheme: the video's blue
+ * and mint are lighter and brighter than `chart-1` and `success`. Measured against the video over
+ * its own backdrops, the nearest the tokens come is the first chart color at a fifth and the third,
+ * the scheme's mint, at 15%.
  */
-const CHIP_TONE = {
-  progress: "bg-chart-1/25",
-  success: "bg-success/20",
+export const CHIP_TONE = {
+  progress: "bg-chart-1/20",
+  success: "bg-chart-3/15",
 } as const;
 
 /** A word or two about what is happening, as a Bot's progress is shown. */

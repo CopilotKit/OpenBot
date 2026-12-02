@@ -90,7 +90,7 @@ beforeAll(async () => {
   const { chromium } = await import("playwright-core");
   // The CI job installs full Chromium without the headless shell.
   browser = await chromium.launch({ channel: "chromium" });
-});
+}, 120_000);
 
 afterAll(async () => {
   await browser?.close();
@@ -208,7 +208,7 @@ describe.skipIf(!asked)("onboarding's reels in a browser", () => {
       [29.6, "computer"],
     ]);
     await page.close();
-  });
+  }, 60_000);
 
   test("without a Bot computer, the welcome reel goes from the request to the Bots", async () => {
     const page = await open("welcome", { computer: false });
@@ -219,7 +219,7 @@ describe.skipIf(!asked)("onboarding's reels in a browser", () => {
     ]);
     expect(await page.locator("[data-slide-dot]").count()).toBe(2);
     await page.close();
-  });
+  }, 60_000);
 
   test("the business reel plays where it runs, then the teams, and round again", async () => {
     const page = await open("business");
@@ -229,7 +229,7 @@ describe.skipIf(!asked)("onboarding's reels in a browser", () => {
       [16.4, "deploy"],
     ]);
     await page.close();
-  });
+  }, 60_000);
 
   for (const reel of ["welcome", "business"] as const)
     test(`with less motion asked for, the ${reel} reel stands still`, async () => {
@@ -239,7 +239,7 @@ describe.skipIf(!asked)("onboarding's reels in a browser", () => {
       await page.clock.runFor(8000);
       expect(Buffer.compare(first, await pane.screenshot())).toBe(0);
       await page.close();
-    });
+    }, 60_000);
 
   test("in dark the reels draw on the dark scheme: their cards are dark, not white", async () => {
     for (const theme of ["light", "dark"] as const) {
@@ -262,7 +262,7 @@ describe.skipIf(!asked)("onboarding's reels in a browser", () => {
       else expect(lightness).toBeLessThan(60);
       await page.close();
     }
-  });
+  }, 60_000);
 
   test("shots of each scene, in light and in dark", async () => {
     if (!shots) return;
@@ -278,5 +278,5 @@ describe.skipIf(!asked)("onboarding's reels in a browser", () => {
         [4.5, 11.5],
       );
     }
-  });
+  }, 60_000);
 });

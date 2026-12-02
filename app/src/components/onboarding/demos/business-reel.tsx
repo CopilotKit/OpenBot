@@ -25,7 +25,7 @@ import {
   useReelClock,
   useTrack,
 } from "./reel";
-import { PLACEHOLDER, REEL_CARD, ReelOrb, TurningOrb } from "./reel-parts";
+import { CHIP_TONE, PLACEHOLDER, REEL_CARD, TurningOrb } from "./reel-parts";
 
 /*
  * OpenBot for Business's picture, in two scenes on a 13.4-second loop, as the designers' video plays
@@ -141,6 +141,42 @@ const DEPLOYED: OrbLook = {
   tilt: 0,
 };
 
+/*
+ * The cloud's orb, in the colors the video gives it: a sky-blue streak and a white haze over violet
+ * and magenta, read off its 3×3 grid at 4s, when it is turned as `start` puts it. About 47° a
+ * second, big enough to show its folds.
+ */
+const HOSTED: OrbLook = {
+  name: "violet",
+  mesh: [
+    [160, 120, 250],
+    [175, 95, 250],
+    [215, 80, 245],
+    [105, 175, 250],
+    [130, 150, 250],
+    [185, 60, 250],
+    [235, 220, 255],
+    [95, 30, 240],
+    [165, 45, 250],
+  ],
+  deep: [70, 20, 210],
+  tilt: 0,
+};
+
+/*
+ * How far the deployment's orb has turned, as the video turns it: about 22° a second while it
+ * shows. Under the teams' orb it turns on, so it meets itself, a whole turn on, as the loop starts
+ * again.
+ */
+const SKY_SPEED = 21.8;
+function skyTurn(second: number): number {
+  if (second <= 6.25) return SKY_SPEED * second;
+  if (second >= 12.85) return 360 - SKY_SPEED * (LOOP - second);
+  const from = SKY_SPEED * 6.25;
+  const to = 360 - SKY_SPEED * (LOOP - 12.85);
+  return from + ((to - from) * (second - 6.25)) / (12.85 - 6.25);
+}
+
 function Orb({ clock }: { clock: MotionValue<number> }) {
   // Down into the middle at 6s, turning from the deployment's blue to the teams' warm colors, and
   // back up at the end of the loop.
@@ -148,8 +184,8 @@ function Orb({ clock }: { clock: MotionValue<number> }) {
     clock,
     [
       [5.95, 0],
-      [6.25, 1.4],
-      [12.85, 1.4],
+      [6.25, 0.5],
+      [12.85, 0.5],
       [13.1, 0],
     ],
     easeInOut,
@@ -158,9 +194,31 @@ function Orb({ clock }: { clock: MotionValue<number> }) {
     clock,
     [
       [5.95, 0],
-      [6.25, 99],
-      [12.85, 99],
+      [6.25, 99.5],
+      [12.85, 99.5],
       [13.1, 0],
+    ],
+    easeInOut,
+  );
+  // It swells as each run reaches it from a team.
+  const swell = useTrack(
+    clock,
+    [
+      [8.3, 1],
+      [8.4, 1.06],
+      [8.53, 1.06],
+      [8.6, 1],
+      [8.67, 1],
+      [8.73, 1.06],
+      [8.9, 1.06],
+      [8.967, 1],
+      [9.033, 1.06],
+      [9.2, 1.06],
+      [9.267, 1],
+      [9.4, 1],
+      [9.5, 1.06],
+      [9.633, 1.06],
+      [9.7, 1],
     ],
     easeInOut,
   );
@@ -172,27 +230,34 @@ function Orb({ clock }: { clock: MotionValue<number> }) {
   ]);
   return (
     <motion.div
-      className="absolute"
-      style={{ height: 100, left: 369.3, top: 171.7, width: 100, x, y }}
+      className="absolute rounded-full shadow-lg"
+      style={{
+        height: 100,
+        left: 377.75,
+        scale: swell,
+        top: 177.75,
+        width: 100,
+        x,
+        y,
+      }}
     >
-      {/* Once round a loop, so it meets itself as the loop starts again. */}
       <TurningOrb
         className="absolute"
         clock={clock}
-        degrees={360 / LOOP}
+        degrees={skyTurn}
         look={DEPLOYED}
         name="sky"
         size={100}
         start={0}
       />
       <motion.div className="absolute inset-0" style={{ opacity: warm }}>
-        {/* Its red at one o'clock as it settles in the middle. */}
+        {/* About 19° a second, its red at one o'clock as it settles in the middle. */}
         <TurningOrb
           clock={clock}
-          degrees={35.5}
+          degrees={19}
           name="orange"
           size={100}
-          start={82 - 35.5 * 6.3}
+          start={82 - 19 * 6.3}
         />
       </motion.div>
     </motion.div>
@@ -249,17 +314,21 @@ function Place({
   mark,
   name,
   detail,
+  pulse,
 }: {
   mark: ReactNode;
   name: string;
   detail: string;
+  /** Its scale as the clock goes: the video swells each card once before the scene goes. */
+  pulse: MotionValue<number>;
 }) {
   return (
-    <div
+    <motion.div
       className={cn(
         "flex h-25 w-73.5 items-center gap-2 pr-6 pl-3.5",
         REEL_CARD,
       )}
+      style={{ scale: pulse }}
     >
       <span className="grid size-18 shrink-0 place-items-center rounded-xl border border-border">
         {mark}
@@ -270,21 +339,27 @@ function Place({
         </span>
         <span className="text-sm text-muted-foreground">{detail}</span>
       </span>
-    </div>
+    </motion.div>
   );
 }
 
-/** A cloud it runs on: its mark and its name, on a pill centred on its line. */
+/**
+ * A cloud it runs on: its mark and its name, on a pill centred on its line, the same space on either
+ * side. The name sits a pixel lower than its line box puts it, so its capitals are as centred as
+ * the video's.
+ */
 function Cloud({ mark, name }: { mark: ReactNode; name: string }) {
   return (
     <span
       className={cn(
-        "flex -translate-x-1/2 items-center gap-1.5 py-2 pr-3 pl-2",
+        "flex -translate-x-1/2 items-center gap-2.25 px-3 py-2",
         "rounded-full bg-card shadow-lg",
       )}
     >
-      <span className="grid size-7.5 place-items-center">{mark}</span>
-      <span className="text-base font-semibold text-foreground">{name}</span>
+      <span className="grid h-7.5 place-items-center">{mark}</span>
+      <span className="text-base translate-y-px font-semibold text-foreground">
+        {name}
+      </span>
     </span>
   );
 }
@@ -306,6 +381,27 @@ function Way({ tone, children }: { tone: string; children: ReactNode }) {
 function DeployScene({ clock }: { clock: MotionValue<number> }) {
   // Everything goes at 5.4s–5.8s, the clouds first, the lines last.
   const branches = useTrack(clock, visible(1.1, 5.6, 0.13, 0.25));
+  // At 4.3s each place swells and settles in turn, Kubernetes first.
+  const kubernetesPulse = useTrack(
+    clock,
+    [
+      [4.3, 1],
+      [4.4, 1.028],
+      [4.55, 1.028],
+      [4.67, 1],
+    ],
+    easeInOut,
+  );
+  const cloudPulse = useTrack(
+    clock,
+    [
+      [4.43, 1],
+      [4.6, 1.03],
+      [4.67, 1.03],
+      [4.83, 1],
+    ],
+    easeInOut,
+  );
   return (
     <>
       <svg
@@ -343,7 +439,7 @@ function DeployScene({ clock }: { clock: MotionValue<number> }) {
         outAt={5.57}
         style={{ left: 295.8, top: 305 }}
       >
-        <Way tone="bg-chart-1/25">Self-hosted</Way>
+        <Way tone={CHIP_TONE.progress}>Self-hosted</Way>
       </Appear>
       <Appear
         clock={clock}
@@ -352,7 +448,7 @@ function DeployScene({ clock }: { clock: MotionValue<number> }) {
         outAt={5.57}
         style={{ left: 458.3, top: 305 }}
       >
-        <Way tone="bg-success/20">Cloud</Way>
+        <Way tone={CHIP_TONE.success}>Cloud</Way>
       </Appear>
       <Appear
         by={7}
@@ -366,6 +462,7 @@ function DeployScene({ clock }: { clock: MotionValue<number> }) {
           detail="In your own infrastructure"
           mark={<KubernetesMark className="h-12 w-12.5" />}
           name="Kubernetes"
+          pulse={kubernetesPulse}
         />
       </Appear>
       <Appear
@@ -378,8 +475,18 @@ function DeployScene({ clock }: { clock: MotionValue<number> }) {
       >
         <Place
           detail="We host it for you"
-          mark={<ReelOrb name="violet" size={40} />}
+          mark={
+            <TurningOrb
+              clock={clock}
+              degrees={47}
+              look={HOSTED}
+              name="violet"
+              size={46}
+              start={-47 * 4}
+            />
+          }
           name={`${PRODUCT} Cloud`}
+          pulse={cloudPulse}
         />
       </Appear>
       <Appear
@@ -492,18 +599,25 @@ function Team({ team }: { team: (typeof TEAMS)[number] }) {
         REEL_CARD,
       )}
     >
+      {/* Each face over the one before, ringed in the card, as the video stacks them. */}
       <span className="flex">
         {team.faces.map((face, index) => (
           <span
             className={cn(
-              "grid place-items-center rounded-full border-2 border-card p-1.5 text-card",
-              index < 2 && "-me-3",
-              PERSON[face],
+              "rounded-full border-2 border-card bg-card",
+              index < 2 && "-me-2.75",
             )}
             // biome-ignore lint/suspicious/noArrayIndexKey: a drawing's faces, fixed in order.
             key={index}
           >
-            <IconUser className="size-6" />
+            <span
+              className={cn(
+                "grid place-items-center rounded-full p-1.5 text-card",
+                PERSON[face],
+              )}
+            >
+              <IconUser className="size-6" />
+            </span>
           </span>
         ))}
       </span>

@@ -25,7 +25,8 @@ import { Spots } from "./reel-parts";
  * the scheme's tokens, so a reel follows light and dark, a skin and a customer's theme.
  *
  * ONE STAGE. A reel is drawn in the designers' frame, 856×876 px, the right-hand pane at 1440×900,
- * and scaled as a whole to fit whatever pane it is in, so every part keeps its place in the frame.
+ * and scaled as a whole to fit a smaller pane, so every part keeps its place in the frame. It is
+ * never drawn larger than the frame: a wider pane centres it in the spots.
  *
  * ONE CLOCK. Each part reads where it is from the reel's clock, in seconds along the loop: when it
  * fades in, where the pointer is, how much of the request is typed. The clock drives the drawing
@@ -110,7 +111,10 @@ function sceneAt(scenes: ReelScene[], second: number) {
   return scenes[Math.max(at, 0)] as ReelScene;
 }
 
-/** The scale that fits the stage in its box, kept as the box changes size. */
+/**
+ * The scale that fits the stage in its box, kept as the box changes size: smaller in a smaller box,
+ * never larger than the designers' frame, so a wide window keeps the video's proportions.
+ */
 function useFit() {
   const ref = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
@@ -120,7 +124,7 @@ function useFit() {
     const fit = () => {
       const { width, height } = box.getBoundingClientRect();
       if (width > 0 && height > 0)
-        setScale(Math.min(width / STAGE.width, height / STAGE.height));
+        setScale(Math.min(width / STAGE.width, height / STAGE.height, 1));
     };
     fit();
     if (typeof ResizeObserver === "undefined") return;
