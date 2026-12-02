@@ -20,13 +20,17 @@
  * the window (it has the focus again, or Try again), the page asks again and sends the kept write
  * once (`components/auth/renewal-notices.tsx`).
  *
- * Imports nothing of the app but the hosted sign-in's address and the window's own way to the
- * browser, so the transport (`lib/client.ts`) can call it.
+ * Embedded, the window is the host page's and is never sent anywhere: the host's assertion renews
+ * the session (`lib/embed/session.ts`), so nothing here navigates.
+ *
+ * Imports nothing of the app but the hosted sign-in's address, the window's own way to the browser
+ * and the embed settings, so the transport (`lib/client.ts`) can call it.
  */
 import {
   inDesktopCookieMode,
   openInPersonsBrowser,
 } from "@/lib/desktop/window-sign-in";
+import { embedConfig } from "@/lib/embed/config";
 import { HOSTED_SIGN_IN_PATH } from "./hosted";
 import { fittedReturn } from "./return-address";
 
@@ -285,7 +289,8 @@ export function pendingWriteBody(write: PendingWrite): BodyInit | undefined {
 export function renewHostedSignIn(
   signIn: string | null,
   write: PendingWrite | null = null,
-): "sent" | "offered" {
+): "sent" | "offered" | "skipped" {
+  if (embedConfig()) return "skipped";
   renewalsAskedFor += 1;
   const address = renewalAddress(signIn, window.location.href);
   const storage = renewalDeps.storage();

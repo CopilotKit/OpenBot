@@ -184,6 +184,29 @@ export function MemoryList({
 }
 
 /**
+ * The day a fact was read, in the person's locale: "Nov 13", with the year when it is not this
+ * year. Null for a date that doesn't parse, so the line leaves it out.
+ */
+function dayOf(iso: string, now: Date = new Date()): string | null {
+  const when = new Date(iso);
+  if (Number.isNaN(when.getTime())) return null;
+  return when.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    ...(when.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+  });
+}
+
+/** "Needs review", as a label: the fact waits on the person, so it is drawn in `warning`. */
+function NeedsReview() {
+  return (
+    <span className="ml-1.5 inline-flex items-center rounded-md bg-warning/10 px-1.5 py-0.5 font-medium text-warning text-xs">
+      Needs review
+    </span>
+  );
+}
+
+/**
  * One memory: the fact itself, then where it came from. Whether Bots use it is a switch; editing
  * its words opens a dialog, and confirming or forgetting it are the buttons beneath.
  */
@@ -213,10 +236,17 @@ function MemoryRow({
     : !memory.enabled
       ? "Turned off"
       : memory.formedBy === "bot"
-        ? `Formed by ${botName}${memory.reviewState === "unreviewed" ? " · needs review" : ""}`
+        ? `Formed by ${botName}`
         : memory.reviewState === "unreviewed"
-          ? "Imported · needs review"
+          ? "Imported"
           : "Reviewed";
+  // A label of its own, not words at the end of the line: it waits on the person.
+  const needsReview =
+    !heldByIntelligence &&
+    memory.enabled &&
+    memory.reviewState === "unreviewed";
+  const formedByBot = memory.formedBy === "bot";
+  const readDay = memory.observedAt ? dayOf(memory.observedAt) : null;
   const imported = memory.formedBy === "import";
   // The record an imported memory came from. The source it was read in by is said on the line below.
   const sourceName = source?.title ?? memory.sourceApp;
@@ -234,7 +264,28 @@ function MemoryRow({
           {memory.content}
         </ItemTitle>
         <ItemDescription className="line-clamp-none">
-          {provenance} · {status}
+          {/*
+           * A Bot's memory says where it read the fact in words: the app, linked to the record,
+           * and the day. The server's provenance for it is the raw address and timestamp, so it
+           * is not shown.
+           */}
+          {formedByBot ? (
+            <>
+              From{" "}
+              {memory.sourceLink ? (
+                <a href={memory.sourceLink} target="_blank" rel="noreferrer">
+                  {memory.sourceApp ?? "the record"}
+                </a>
+              ) : (
+                (memory.sourceApp ?? "a conversation")
+              )}
+              {readDay ? ` · ${readDay}` : ""}
+            </>
+          ) : (
+            provenance
+          )}{" "}
+          · {status}
+          {needsReview ? <NeedsReview /> : null}
         </ItemDescription>
         {imported && (
           <ItemDescription className="line-clamp-none">
@@ -258,22 +309,6 @@ function MemoryRow({
                 >
                   Turn off or remove this source
                 </Link>
-              </>
-            )}
-          </ItemDescription>
-        )}
-        {memory.formedBy === "bot" && (
-          <ItemDescription className="line-clamp-none">
-            From {memory.sourceApp ?? "a conversation"}
-            {memory.observedAt
-              ? `, read ${new Date(memory.observedAt).toLocaleString()}`
-              : ""}
-            {memory.sourceLink && (
-              <>
-                {" · "}
-                <a href={memory.sourceLink} target="_blank" rel="noreferrer">
-                  Open record
-                </a>
               </>
             )}
           </ItemDescription>

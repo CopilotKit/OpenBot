@@ -23,7 +23,10 @@ import {
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
-import { NewOrganizationDialog } from "@/components/organizations/new-organization-dialog";
+import {
+  NewOrganizationDialog,
+  openNewOrganization,
+} from "@/components/organizations/new-organization-dialog";
 import { OrganizationBoundary } from "@/components/organizations/organization-boundary";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/toast";
@@ -32,12 +35,16 @@ import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { signedInUser } from "@/lib/auth/queries";
 import { channelKeys } from "@/lib/channels/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { configureEmbed, resetEmbedForTests } from "@/lib/embed/config";
 import {
   currentOrganizationId,
   organizationId,
   setCurrentOrganization,
 } from "@/lib/organizations/current";
-import { organizationKeys } from "@/lib/organizations/queries";
+import {
+  organizationKeys,
+  organizationsOnOffer,
+} from "@/lib/organizations/queries";
 import { organizationScopedHash, queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
@@ -266,6 +273,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  resetEmbedForTests();
   queryClient.clear();
   globalThis.fetch = originalFetch;
 });
@@ -712,4 +720,44 @@ test("the personal edition asks for no organizations and shows none", async () =
   expect(app.view.queryByText("Organizations")).toBeNull();
   expect((await app.account()).textContent).not.toContain("Acme");
   expect(requests).not.toContain("GET /api/v2/people/me/organizations");
+});
+
+test("embedded, the account menu offers no other organization, no invitations and no new one", async () => {
+  server.canCreate = true;
+  configureEmbed({
+    apiBaseUrl: "https://openbot.invalid",
+    getAssertion: async () => "assertion",
+  });
+  const app = await open();
+  await app.view.findByText(BOTS[ACME.id] as string);
+  const menu = await app.openAccountMenu();
+  const words = menuWords(menu);
+  expect(words).toContain("Organization settings");
+  expect(words).not.toContain("New organization");
+  expect(words).not.toContain("Invitations");
+  expect(words).not.toContain(RESEARCH.name);
+  expect(within(menu).queryByRole("menuitemradio")).toBeNull();
+  expect(within(menu).queryByText("Organizations")).toBeNull();
+  expect(requests).not.toContain("GET /api/v2/people/me/invitations");
+  // Nor does anything else open the New organization dialog.
+  openNewOrganization();
+  await settleReactWork();
+  expect(
+    app.view.queryByRole("dialog", { name: "New organization" }),
+  ).toBeNull();
+});
+
+test("only embedded is the list of organizations narrowed to the one the person works in", () => {
+  const mine = {
+    organizations: [
+      { ...ACME, role: "admin" as const, personal: false },
+      { ...RESEARCH, role: "admin" as const, personal: false },
+    ],
+    canCreate: true,
+    currentId: RESEARCH.id,
+  } as never as Parameters<typeof organizationsOnOffer>[0];
+  expect(organizationsOnOffer(mine, false)).toBe(mine);
+  expect(
+    organizationsOnOffer(mine, true).organizations.map((one) => one.id),
+  ).toEqual([RESEARCH.id]);
 });

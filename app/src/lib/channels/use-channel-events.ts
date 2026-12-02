@@ -13,6 +13,7 @@ import {
 } from "@/lib/artifacts/activity";
 import { HELD_OUT_NOW, holdOut, SSO_REQUIRED_CLOSE } from "@/lib/auth/held-out";
 import { CAPABILITIES } from "@/lib/client";
+import { embedSocketRenewal } from "@/lib/embed/session";
 import { nudgeMoment } from "@/lib/notices";
 import {
   isBotReply,
@@ -674,6 +675,14 @@ export function useChannelEvents() {
     /** Whether this socket has been open before, so an opening is a reconnect. */
     let wasOpen = false;
     let stopped = false;
+    // Embedded, a socket refused for want of a session renews it once and opens again at once.
+    const renewal = embedSocketRenewal();
+
+    const retryLater = () => {
+      if (stopped) return;
+      retryTimer = window.setTimeout(connect, reconnectDelayMs(attempts));
+      attempts += 1;
+    };
 
     /** Read the lists again, as nothing patched while it was not heard can be trusted. */
     const readAgain = () => {
@@ -695,9 +704,12 @@ export function useChannelEvents() {
 
     const connect = () => {
       if (stopped) return;
+      let opened = false;
       socket = new WebSocket(socketUrl());
 
       socket.onopen = () => {
+        opened = true;
+        renewal.opened();
         attempts = 0;
         /*
          * A turn's end said while the socket was down was never heard, so what it said before is
@@ -820,8 +832,15 @@ export function useChannelEvents() {
           holdOut(HELD_OUT_NOW);
           return;
         }
-        retryTimer = window.setTimeout(connect, reconnectDelayMs(attempts));
-        attempts += 1;
+        if (!opened) {
+          renewal.closedBeforeOpening().then((renewed) => {
+            if (stopped) return;
+            if (renewed) connect();
+            else retryLater();
+          }, retryLater);
+          return;
+        }
+        retryLater();
       };
     };
 

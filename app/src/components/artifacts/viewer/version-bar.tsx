@@ -21,7 +21,8 @@ import { relativeTime } from "@/lib/relative-time";
 /**
  * Which version is on screen, and the way to every other: back and forward a version at a time, or
  * straight to any of them from the list, each with who made it, when, and what changed. Under it,
- * who made the one on screen and their note.
+ * who made the one on screen and their note, except `compact`, in a header row with no room for a
+ * second line: there the list says it.
  */
 export function VersionBar({
   shown,
@@ -29,6 +30,7 @@ export function VersionBar({
   versions,
   me,
   onShow,
+  compact = false,
 }: {
   shown: number;
   latest: number;
@@ -37,6 +39,8 @@ export function VersionBar({
   me: string | undefined;
   /** Show a version; undefined follows the newest. */
   onShow: (version: number | undefined) => void;
+  /** One line, no "who made it" under the stepper. */
+  compact?: boolean;
 }) {
   const current = versions?.find((one) => one.number === shown);
   const go = (version: number) =>
@@ -117,7 +121,7 @@ export function VersionBar({
           <IconChevronRight />
         </Button>
       </div>
-      {current ? (
+      {current && !compact ? (
         <p className="truncate px-1 text-muted-foreground text-xs">
           <span className="text-foreground">
             {authorName(current.author, me)}
