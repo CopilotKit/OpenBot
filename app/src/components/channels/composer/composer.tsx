@@ -3,12 +3,6 @@ import {
   type AttachmentsConfig,
   useAttachments,
 } from "@copilotkit/react-core/v2";
-import {
-  IconArrowUp,
-  IconLoader2,
-  IconPlayerStopFilled,
-  IconPlus,
-} from "@/components/icons";
 import { PromptArea, type PromptAreaHandle } from "prompt-area";
 import {
   isSegmentsEmpty,
@@ -29,7 +23,14 @@ import {
   useState,
 } from "react";
 import { attachmentModality } from "@/components/channels/chat-messages";
+import {
+  IconArrowUp,
+  IconLoader2,
+  IconPlayerStopFilled,
+  IconPlus,
+} from "@/components/icons";
 import { IconWaveform } from "@/components/icons/waveform";
+import { TrialNote } from "@/components/plan/trial-note";
 import { useTouchTyping } from "@/hooks/use-touch-typing";
 import {
   attachmentAddress,
@@ -159,9 +160,11 @@ function stagedMimeType(attachment: Attachment): string {
 
 const MAX_HEIGHT_PX = 220;
 /**
- * Two 24px lines: the compact composer's message box opens two lines tall and grows from there.
+ * Two lines: the compact composer's message box opens two lines tall and grows from there. 22.5px
+ * lines at 15px; 24px lines at the 16px a touch screen gets (see `inputClassName`).
  */
-const COMPACT_MIN_HEIGHT_PX = 48;
+const COMPACT_MIN_HEIGHT_PX = 45;
+const COMPACT_TOUCH_MIN_HEIGHT_PX = 48;
 /**
  * One 24px line: a one-line box opens at this height. Given to PromptArea itself, whose own
  * minimum (80px) is an inline style no class can beat.
@@ -333,6 +336,11 @@ export type ComposerProps = {
   draftKey?: string;
   /** What the empty box says. "Ask anything" unless a screen asks something else of it. */
   placeholder?: string;
+  /**
+   * What a screen reader calls the box. "Message" unless a screen asks something else of it, and
+   * then the same words the empty box shows, so hearing it and seeing it say one thing.
+   */
+  label?: string;
   /** False leaves the microphone out, for a box whose words are not a message (Routines). */
   dictates?: boolean;
   /**
@@ -424,6 +432,7 @@ const LAPSED_REASON =
 
 export function Composer({
   placeholder: emptyPlaceholder = "Ask anything",
+  label = "Message",
   dictates = true,
   spinsWhileSending = false,
   oneLine = false,
@@ -1984,10 +1993,14 @@ export function Composer({
     </p>
   ) : null;
 
-  // Match the transcript. At fractional zoom, WebKit can report a pixel of horizontal overflow
+  // The transcript's 15px at a computer. On a touch screen 16px: iPhone Safari zooms the page into
+  // a field set any smaller. At fractional zoom, WebKit can report a pixel of horizontal overflow
   // even when the text wraps. Keep PromptArea's vertical scrolling for long drafts.
   const inputClassName = cn(
-    "w-full border-0 bg-transparent p-0 text-(length:--text-conversation)/(--text-conversation--line-height) shadow-none [&_.prompt-area-editor]:overflow-x-hidden",
+    "w-full border-0 bg-transparent p-0 shadow-none [&_.prompt-area-editor]:overflow-x-hidden",
+    touchTyping
+      ? "text-(length:--text-composer-touch)/(--text-composer-touch--line-height)"
+      : "text-(length:--text-conversation)/(--text-conversation--line-height)",
     editorClassName,
   );
 
@@ -2042,11 +2055,15 @@ export function Composer({
              */}
             <div className="min-w-0" data-slot="composer-input">
               <PromptArea
-                aria-label="Message"
+                aria-label={label}
                 className={inputClassName}
                 disabled={disabled}
                 maxHeight={COMPACT_MAX_HEIGHT_PX}
-                minHeight={COMPACT_MIN_HEIGHT_PX}
+                minHeight={
+                  touchTyping
+                    ? COMPACT_TOUCH_MIN_HEIGHT_PX
+                    : COMPACT_MIN_HEIGHT_PX
+                }
                 onChange={handleChange}
                 onImagePaste={canAttach ? stagePastedImage : undefined}
                 onKeyDown={handleEditorKeyDown}
@@ -2092,6 +2109,8 @@ export function Composer({
             </div>
           </DictationSurface>
         </form>
+        {/* Under the box once most of the free trial is used: components/plan/trial-note.tsx. */}
+        <TrialNote />
       </div>
     );
   }
@@ -2140,7 +2159,7 @@ export function Composer({
               />
               <div data-slot="composer-input">
                 <PromptArea
-                  aria-label="Message"
+                  aria-label={label}
                   autoGrow
                   className={inputClassName}
                   disabled={disabled}
@@ -2191,6 +2210,7 @@ export function Composer({
           </div>
         </DictationSurface>
       </form>
+      <TrialNote />
       {/* The notice's invisible copy, below the box: see above. Hidden from everyone and inert. */}
       <div
         aria-hidden="true"

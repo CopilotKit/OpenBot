@@ -1,8 +1,9 @@
 /**
- * The deprecations the API spec marks, read from the real spec and held against the real changelog.
+ * The deprecations the API spec marks, read from the real spec.
  *
  * The first test is the check every pull request runs: whatever api/openapi.yaml marks deprecated is
- * complete (both dates, in order) and listed in CHANGELOG.md with its sunset. The rest mark real
+ * complete (both dates, in order). That each is announced with its sunset is checked on the pull
+ * request's release note and again when a release is prepared. The rest mark real
  * operations of a copy of the spec deprecated, the way a builder would, and follow the marks through
  * to the request that uses one and the headers its answer carries.
  */
@@ -73,9 +74,12 @@ function keys(table: DeprecationTable) {
 }
 
 describe("the spec's own deprecations", () => {
-  test("are complete, and the changelog lists every one with its sunset", () => {
-    const table = deprecationsIn(spec());
-    expect(missingFromChangelog(table, CHANGELOG)).toEqual([]);
+  // Each is announced by the release that ships it: the pull request that marks one names it in its
+  // release note (scripts/release-note-check.ts), and preparing a release refuses notes that leave
+  // one out (scripts/release-prepare.ts). CHANGELOG.md itself is the release's to write, so it is
+  // not held to the spec here: a deprecation merged since the last release is in no section yet.
+  test("are complete", () => {
+    expect(() => deprecationsIn(spec())).not.toThrow();
   });
 });
 

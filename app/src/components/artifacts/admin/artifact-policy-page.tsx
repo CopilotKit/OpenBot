@@ -2,13 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { ArtifactCollaborationSection } from "@/components/admin/controls/artifact-collaboration-section";
 import { TeamPage } from "@/components/edition/for-a-team";
-import {
-  IconApps,
-  IconChevronRight,
-  IconHistory,
-  IconMailShare,
-  IconWorld,
-} from "@/components/icons";
+import { IconChevronRight } from "@/components/icons";
 import {
   PageRows,
   PageSection,
@@ -31,7 +25,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -134,9 +127,6 @@ function PolicySections({ policy }: { policy: ArtifactPolicy }) {
         ) : null}
         <PageRows>
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconWorld />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Public links</ItemTitle>
               <ItemDescription className="line-clamp-none">
@@ -158,9 +148,6 @@ function PolicySections({ policy }: { policy: ArtifactPolicy }) {
           </Item>
           <Separator />
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconMailShare />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Outside invitations</ItemTitle>
               <ItemDescription className="line-clamp-none">
@@ -180,9 +167,6 @@ function PolicySections({ policy }: { policy: ArtifactPolicy }) {
           </Item>
           <Separator />
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconApps />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Connected apps in artifacts</ItemTitle>
               <ItemDescription className="line-clamp-none">
@@ -211,9 +195,6 @@ function PolicySections({ policy }: { policy: ArtifactPolicy }) {
             }
             size="sm"
           >
-            <ItemMedia variant="icon">
-              <IconHistory />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Earlier versions</ItemTitle>
               <ItemDescription>

@@ -20,9 +20,7 @@
 //! or on this computer) with its sign-in routes and the logins remembered for it, these windows,
 //! and the account on record. The page is answered how the sign-in went, or a refusal's sentence;
 //! nothing is emitted.
-use openbot_desktop_lib::move_to_cloud::{
-    their_own_organization, Api, CredentialFailure, SignedIn,
-};
+use openbot_desktop_lib::move_to_cloud::{their_own_organization, Api};
 use openbot_desktop_lib::onepassword::fill::{
     fill, Begun, Confirmed, FillUi, Filled, Picked, Picking,
 };
@@ -1231,12 +1229,13 @@ pub(crate) fn available_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Ava
 pub(crate) enum OpenBot {
     /// The one on this computer.
     Here,
-    /// Connected, with the live sign-in of the OpenBot the window shows, its address, and the
-    /// organization on record (None: the person's own). The address is the live sign-in's, never
-    /// the one on record, which can differ while the app moves between OpenBots.
+    /// Connected, with the live sign-in of the OpenBot the window shows (this app's own token, or
+    /// the window's session cookie), its address, and the organization on record (None: the
+    /// person's own). The address is the live sign-in's, never the one on record, which can differ
+    /// while the app moves between OpenBots.
     Connected {
         address: String,
-        session: Arc<openbot_desktop_lib::connected::sign_in::Session>,
+        signed_in: crate::desktop_connected::SignedInNow,
         organization: Option<String>,
     },
     /// Connected on record, but with no live sign-in: nothing can be asked of it.
@@ -1249,8 +1248,8 @@ impl OpenBot {
         if !crate::desktop_connected::is_connected(app) {
             return Self::Here;
         }
-        match crate::desktop_connected::live_session(app) {
-            Some(session) => {
+        match crate::desktop_connected::signed_in_now(app) {
+            Some((address, signed_in)) => {
                 // The organization on record belongs to the address on record. While the app
                 // moves between OpenBots, that can be another OpenBot than the live one: its
                 // organization is then not this one's, and the person's own is used.
@@ -1258,10 +1257,10 @@ impl OpenBot {
                 let organization = chosen
                     .organization_id
                     .clone()
-                    .filter(|_| chosen.connected_to() == Some(session.address()));
+                    .filter(|_| chosen.connected_to() == Some(address.as_str()));
                 Self::Connected {
-                    address: session.address().to_owned(),
-                    session,
+                    address,
+                    signed_in,
                     organization,
                 }
             }
@@ -1312,11 +1311,12 @@ impl OpenBot {
             }
             Self::Connected {
                 address,
-                session,
+                signed_in,
                 organization,
             } => {
-                // Every call's deadline also ends the sign-in's token refresh (`SignedIn`).
-                let credentials = Box::new(SignedIn(session.clone()));
+                // Every call's deadline also ends the sign-in's token refresh (`SignedIn`). The
+                // window's cookie has none: it is read from the window's store at each call.
+                let credentials = signed_in.credentials();
                 // Listing the organizations has the read budget, as every other sign-in call
                 // does (D10): the fill holds the gate and the page's promise until it returns.
                 // The open comes before the fill knows its own deadline, so the budget is all,
@@ -1336,12 +1336,7 @@ impl OpenBot {
                     // A sign-in the OpenBot has ended (before, or while asking which
                     // organizations the person has) has no token left to give: the person signs
                     // in again, which trying again cannot do.
-                    let ended = matches!(
-                        session
-                            .access_by(Some(until))
-                            .map_err(CredentialFailure::of_sign_in),
-                        Err(CredentialFailure::NoCredential(_))
-                    );
+                    let ended = signed_in.ended_by(until);
                     if ended {
                         log::warn!(
                             "[1password] couldn't open {host}: the sign-in there has ended: {detail}"
@@ -1655,6 +1650,7 @@ mod tests {
                 mode: choice::Mode::Connected,
                 address: Some("https://openbot.example.com".into()),
                 organization_id: Some("org_a".into()),
+                window: None,
             },
         )
         .unwrap();
@@ -1676,6 +1672,7 @@ mod tests {
                 mode: choice::Mode::Local,
                 address: Some("https://openbot.example.com".into()),
                 organization_id: Some("org_a".into()),
+                window: None,
             },
         )
         .unwrap();

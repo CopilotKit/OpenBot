@@ -166,6 +166,43 @@ export type DirectoryAppPage = {
 /** How many apps a page of Browse apps holds: enough to fill the screen, few enough to come at once. */
 const DIRECTORY_PAGE = 50;
 
+async function directoryPage(
+  search: string,
+  cursor: string,
+  signal: AbortSignal,
+): Promise<DirectoryAppPage> {
+  const page = await listAppDirectory(
+    organizationId(),
+    {
+      source: "directory",
+      limit: DIRECTORY_PAGE,
+      ...(search ? { search } : {}),
+      ...(cursor ? { cursor } : {}),
+    },
+    {
+      signal,
+      fallback:
+        "Couldn't load the apps you can connect. Try again in a moment.",
+    },
+  );
+  return {
+    apps: page.entries.filter(
+      (entry): entry is DirectoryAppEntry => entry.source === "directory",
+    ),
+    nextCursor: page.nextCursor,
+    total: page.total ?? null,
+  };
+}
+
+/** Popular picks need only the first page of an exact-name lookup. */
+export function popularAppQueryOptions(name: string) {
+  return queryOptions({
+    queryKey: [...appKeys.all, "popular", name],
+    queryFn: ({ signal }) => directoryPage(name, "", signal),
+    staleTime: 5 * 60_000,
+  });
+}
+
 /**
  * The wider directory, searched by name or description, a page at a time: the first page as soon
  * as it comes, and each next one when the screen asks for it.
@@ -179,29 +216,8 @@ export function directoryAppPagesQueryOptions(search: string) {
   return infiniteQueryOptions({
     queryKey: appKeys.directoryPages(search),
     initialPageParam: "",
-    queryFn: async ({ pageParam, signal }): Promise<DirectoryAppPage> => {
-      const page = await listAppDirectory(
-        organizationId(),
-        {
-          source: "directory",
-          limit: DIRECTORY_PAGE,
-          ...(search ? { search } : {}),
-          ...(pageParam ? { cursor: pageParam } : {}),
-        },
-        {
-          signal,
-          fallback:
-            "Couldn't load the apps you can connect. Try again in a moment.",
-        },
-      );
-      return {
-        apps: page.entries.filter(
-          (entry): entry is DirectoryAppEntry => entry.source === "directory",
-        ),
-        nextCursor: page.nextCursor,
-        total: page.total ?? null,
-      };
-    },
+    queryFn: ({ pageParam, signal }) =>
+      directoryPage(search, pageParam, signal),
     getNextPageParam: (page: DirectoryAppPage) => page.nextCursor ?? undefined,
   });
 }

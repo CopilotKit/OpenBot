@@ -9,10 +9,13 @@
  *  1. On Claude, Anthropic clears old tool results on its side. Every request carries the edit and
  *     its beta, and the whole history. A proxy in front of Claude that refuses the field is
  *     remembered for the life of the process and gets rule 2 instead.
- *  2. On every other provider the same rule runs here, before each model call: past 100,000 input
- *     tokens, every tool result but the last 10 becomes a short note naming its call, if that frees
- *     at least 20,000 tokens. `search_tools` results are never cleared, because they say which tools
- *     the Bot may call. Each call keeps a result, so no provider sees an orphan.
+ *  2. On every other provider the rule runs here, before each model call: past 100,000 input
+ *     tokens, the oldest tool results become a short note naming their call until what is sent is
+ *     down to 60,000, never the last 10, and only if that frees at least 20,000 tokens. Then the
+ *     boundary holds until what is sent passes 100,000 again, so the provider's prompt cache is
+ *     broken once per clearing rather than on every step (`heldClearing`). `search_tools` results
+ *     are never cleared, because they say which tools the Bot may call. Each call keeps a result, so
+ *     no provider sees an orphan.
  *  3. If the provider still refuses as too long, the same call is retried, cleared harder, up to
  *     three times, and the stage that worked is where the rest of the run starts. A run is one step
  *     and its recalls, since every other call ends it for the caller to answer, so the stage is
@@ -28,8 +31,8 @@
  */
 import type { Tool } from "@ag-ui/core";
 import { ChatAnthropic } from "@langchain/anthropic";
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { ContextOverflowError } from "@langchain/core/errors";
+import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import {
   AIMessage,
   type BaseMessage,
@@ -42,6 +45,11 @@ import { links, providerWords, statusOf } from "./errors.ts";
 
 /** Past this many input tokens, old tool results are cleared. */
 export const CLEAR_TRIGGER_TOKENS = 100_000;
+/**
+ * Down to this many, and then the boundary is held until the trigger is passed again, so the prefix
+ * a provider caches changes once in a long stretch of steps instead of on every one.
+ */
+export const LOW_WATERMARK_TOKENS = 60_000;
 /**
  * The tool results that stay whole. Ten rather than Anthropic's default of three: a Bot is told to
  * batch about five reads at once, and a step must see the whole of its latest batch.
@@ -198,48 +206,135 @@ function resultText(content: unknown): string {
   return JSON.stringify(content ?? "");
 }
 
+/** A result as its note: the same call, its words replaced. */
+function noteFor(result: ToolMessage): ToolMessage {
+  return new ToolMessage({
+    ...(result.id ? { id: result.id } : {}),
+    content: clearedNote(result.tool_call_id),
+    tool_call_id: result.tool_call_id,
+    ...(result.name ? { name: result.name } : {}),
+    ...(result.status ? { status: result.status } : {}),
+  });
+}
+
 /**
- * The messages with every tool result but the last `keep` replaced by its note, once they pass
- * `trigger` tokens and only if that frees `atLeast`. The same array when nothing is cleared.
+ * The tokens clearing each tool result would free, by its index: none for a result never cleared
+ * (`search_tools`) or one already as short as its note (or already cleared).
+ */
+function savings(messages: readonly BaseMessage[]): Map<number, number> {
+  const names = callsById(messages);
+  const saved = new Map<number, number>();
+  for (const [index, message] of messages.entries()) {
+    if (message.getType() !== "tool") continue;
+    const result = message as ToolMessage;
+    const name = result.name ?? names.get(result.tool_call_id)?.name ?? "";
+    if (NEVER_CLEARED.includes(name)) continue;
+    const size = sizeOf(result);
+    const gain =
+      tokensOf(size.chars, size.images) -
+      tokensOf(clearedNote(result.tool_call_id).length);
+    if (gain > 0) saved.set(index, gain);
+  }
+  return saved;
+}
+
+function withNotes(
+  messages: readonly BaseMessage[],
+  cleared: ReadonlySet<number>,
+): readonly BaseMessage[] {
+  if (cleared.size === 0) return messages;
+  return messages.map((message, index) =>
+    cleared.has(index) ? noteFor(message as ToolMessage) : message,
+  );
+}
+
+/**
+ * The tool results a step clears, with the boundary held still between clearings.
+ *
+ * Clearing changes what the provider has cached from the first cleared result on. FOUND IN THE
+ * WASTE AUDIT AFTER 1.2.7: past the trigger every step cleared all but the last `keep` results, so
+ * each new result pushed one more out, the prefix changed at a new place on every step and the cache
+ * from there on was written again, every step, for the rest of a long task. Now a step past the
+ * trigger clears the oldest results until what is sent is down to `low`, and then nothing more is
+ * cleared, and the prefix stays exactly as it was, until what is sent passes the trigger again.
+ *
+ * A run is one step and holds nothing from the steps before it, so the boundary is worked out from
+ * the thread alone: the thread is replayed message by message as it grew, clearing wherever the rule
+ * above would have, which lands on the same boundary on every step of a turn and moves it only when
+ * the trigger is passed again.
+ */
+function heldClearing(
+  messages: readonly BaseMessage[],
+  stage: Pick<Stage, "keep" | "trigger" | "atLeast"> & { low: number },
+  extraChars: number,
+): Set<number> {
+  const saved = savings(messages);
+  const results: number[] = [];
+  const cleared = new Set<number>();
+  /** The next result that may be cleared, in thread order. */
+  let next = 0;
+  let sent = tokensOf(extraChars);
+  for (const [index, message] of messages.entries()) {
+    const size = sizeOf(message);
+    sent += tokensOf(size.chars, size.images);
+    if (message.getType() === "tool") results.push(index);
+    if (sent < stage.trigger) continue;
+    // The last `keep` results of the thread as it stood then stay whole.
+    const limit = Math.max(0, results.length - stage.keep);
+    let freed = 0;
+    let to = next;
+    const batch: number[] = [];
+    for (; to < limit && sent - freed > stage.low; to += 1) {
+      const at = results[to];
+      const gain = at === undefined ? undefined : saved.get(at);
+      if (at === undefined || !gain) continue;
+      freed += gain;
+      batch.push(at);
+    }
+    // Clearing breaks the cache, so it is done only when it frees enough to be worth it.
+    if (batch.length === 0 || freed < stage.atLeast) continue;
+    for (const at of batch) cleared.add(at);
+    sent -= freed;
+    next = to;
+  }
+  return cleared;
+}
+
+/**
+ * The messages with old tool results replaced by their notes, the same array when nothing is
+ * cleared. With a `trigger`: past it, the oldest results down to `low` tokens, the boundary then
+ * held until the trigger is passed again (`heldClearing`), each clearing only if it frees `atLeast`.
+ * Without one (a harder retry): every result but the last `keep`, if that frees `atLeast`.
  */
 export function clearOldResults(
   messages: readonly BaseMessage[],
-  stage: Pick<Stage, "keep" | "trigger" | "atLeast">,
+  stage: Pick<Stage, "keep" | "trigger" | "atLeast"> & { low?: number },
   extraChars = 0,
 ): readonly BaseMessage[] {
-  if (stage.trigger > 0 && estimateTokens(messages, extraChars) < stage.trigger)
-    return messages;
-  const names = callsById(messages);
+  if (stage.trigger > 0)
+    return withNotes(
+      messages,
+      heldClearing(
+        messages,
+        { ...stage, low: stage.low ?? LOW_WATERMARK_TOKENS },
+        extraChars,
+      ),
+    );
+  const saved = savings(messages);
   const results: number[] = [];
   for (const [index, message] of messages.entries())
     if (message.getType() === "tool") results.push(index);
   const kept = new Set(stage.keep > 0 ? results.slice(-stage.keep) : []);
-  const replaced = new Map<number, ToolMessage>();
+  const cleared = new Set<number>();
   let freed = 0;
   for (const index of results) {
-    if (kept.has(index)) continue;
-    const result = messages[index] as ToolMessage;
-    const name = result.name ?? names.get(result.tool_call_id)?.name ?? "";
-    if (NEVER_CLEARED.includes(name)) continue;
-    const note = clearedNote(result.tool_call_id);
-    const size = sizeOf(result);
-    const saved = tokensOf(size.chars, size.images) - tokensOf(note.length);
-    // A result already as short as its note (or already cleared) gains nothing.
-    if (saved <= 0) continue;
-    freed += saved;
-    replaced.set(
-      index,
-      new ToolMessage({
-        ...(result.id ? { id: result.id } : {}),
-        content: note,
-        tool_call_id: result.tool_call_id,
-        ...(result.name ? { name: result.name } : {}),
-        ...(result.status ? { status: result.status } : {}),
-      }),
-    );
+    const gain = saved.get(index);
+    if (kept.has(index) || !gain) continue;
+    freed += gain;
+    cleared.add(index);
   }
-  if (replaced.size === 0 || freed < stage.atLeast) return messages;
-  return messages.map((message, index) => replaced.get(index) ?? message);
+  if (freed < stage.atLeast) return messages;
+  return withNotes(messages, cleared);
 }
 
 function cutText(text: string): string {

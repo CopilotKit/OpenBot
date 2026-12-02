@@ -60,6 +60,36 @@ test("crashes every time", async () => {
   await crashRenderer();
 });
 
+/*
+ * WebKit failing a reload inside itself, as Playwright reports it from WebKit on Linux: the words
+ * are copied from CI (conversation-switch.test.tsx on #2669). WebKit can't be made to do it on
+ * purpose, so the failure is thrown as Playwright throws it.
+ */
+function webKitFailsReload(): never {
+  throw new Error(
+    'reload: WebKit encountered an internal error\nCall log:\n  - waiting for navigation until "load"\n',
+  );
+}
+
+test("WebKit fails a reload once", async () => {
+  if (go("WebKit fails a reload once") === 1) webKitFailsReload();
+  const page = await browser.newPage();
+  expect(await page.evaluate(() => 1 + 1)).toBe(2);
+  await page.close();
+});
+
+test("WebKit fails a reload every time", async () => {
+  go("WebKit fails a reload every time");
+  webKitFailsReload();
+});
+
+test("a reload fails some other way", async () => {
+  go("a reload fails some other way");
+  throw new Error(
+    'reload: net::ERR_CONNECTION_REFUSED\nCall log:\n  - waiting for navigation until "load"\n',
+  );
+});
+
 test.skipIf(false)("crashes once, through skipIf", async () => {
   if (go("crashes once, through skipIf") === 1) await crashRenderer();
 });

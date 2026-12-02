@@ -7,8 +7,8 @@ import { cn } from "@/lib/utils";
 const WIDTHS = ["w-40", "w-32", "w-48", "w-36", "w-44"] as const;
 
 /**
- * The shape of a list that hasn't loaded yet: the same card of `Item` rows it will be, with bars
- * where the title and description go.
+ * The shape of a list that hasn't loaded yet: the same `Item` rows it will be, with bars where the
+ * title and description go.
  *
  * Built from the real `PageRows` and `Item`, so each placeholder row is as tall as a loaded one and
  * nothing jumps when the rows arrive. Shown only for a first load: a list that has data keeps it
@@ -20,13 +20,16 @@ const WIDTHS = ["w-40", "w-32", "w-48", "w-36", "w-44"] as const;
 export function LoadingRows({
   label,
   rows = 3,
-  media = "icon",
+  media = "none",
   className,
 }: {
   /** What is loading, read once: "Loading your Bots". */
   label: string;
   rows?: number;
-  /** The leading mark the loaded rows have: a 32px icon tile, or a round avatar. */
+  /**
+   * The leading mark the loaded rows have: a 32px icon tile (only where the icon tells rows apart),
+   * a round avatar, or none, as most lists have.
+   */
   media?: "icon" | "avatar" | "none";
   className?: string;
 }) {

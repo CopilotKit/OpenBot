@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { EndpointMark } from "./EndpointMark";
 import { ExternalLink } from "./ExternalLink";
 import { isHttpEndpointUrl } from "./http-endpoint-url";
+import { IconEye, IconEyeOff } from "./icons";
 import { ButtonMark, Mark } from "./Mark";
 import { asProblem, InlineFailure, type Problem } from "./Problem";
 import { Sections, SetupRail } from "./Sections";
@@ -988,14 +989,7 @@ export function ProviderPicker({
                     )}
                   <div className="field">
                     <label htmlFor="key">{row.name} API key</label>
-                    <input
-                      id="key"
-                      type="password"
-                      value={apiKey}
-                      onChange={(e) => setApiKey(e.target.value)}
-                      autoComplete="off"
-                      spellCheck={false}
-                    />
+                    <KeyInput id="key" value={apiKey} onChange={setApiKey} />
                   </div>
                 </>
               )}
@@ -1075,14 +1069,7 @@ export function ProviderPicker({
                         ? `${row.name} API key`
                         : "API key, if the endpoint needs one"}
                     </label>
-                    <input
-                      id="ekey"
-                      type="password"
-                      value={apiKey}
-                      onChange={(e) => setApiKey(e.target.value)}
-                      autoComplete="off"
-                      spellCheck={false}
-                    />
+                    <KeyInput id="ekey" value={apiKey} onChange={setApiKey} />
                   </div>
                   {preset && (
                     <p className="footnote">
@@ -1144,6 +1131,55 @@ export function ProviderPicker({
         </div>
       </div>
     </>
+  );
+}
+
+/**
+ * An API key field: the app's `InputGroup`, an input with an inline-end addon holding a ghost
+ * `icon-xs` `InputGroupButton` that shows and hides the key. Mirrored in styles.css (`.input-group`).
+ *
+ * The key's text stops short of the button. On Windows, WebView2 drew Edge's own eye inside the
+ * bare password field, and the key's dots ran under it; that eye is hidden, so there is one eye on
+ * every platform, and it is this one.
+ */
+function KeyInput({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [shown, setShown] = useState(false);
+  const Eye = shown ? IconEyeOff : IconEye;
+  return (
+    <div className="input-group" data-slot="input-group">
+      <input
+        id={id}
+        data-slot="input-group-control"
+        type={shown ? "text" : "password"}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        autoComplete="off"
+        spellCheck={false}
+      />
+      <div
+        className="input-group-addon"
+        data-slot="input-group-addon"
+        data-align="inline-end"
+      >
+        <button
+          type="button"
+          className="input-group-button"
+          data-size="icon-xs"
+          aria-label={shown ? "Hide API key" : "Show API key"}
+          onClick={() => setShown((now) => !now)}
+        >
+          <Eye aria-hidden="true" />
+        </button>
+      </div>
+    </div>
   );
 }
 

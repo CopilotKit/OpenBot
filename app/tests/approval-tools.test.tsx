@@ -3,6 +3,7 @@ import * as ReactCoreV2 from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
+import { approvalsWaiting } from "@/lib/approvals";
 import { failedComputerCall } from "@/lib/computers/call";
 import { observeApprovalAgent } from "@/lib/copilot/approval-context";
 import { useFrontendTool } from "@/lib/copilot/approval-tools";
@@ -166,8 +167,8 @@ test("a change goes to the server's gate even when nothing about approvals has l
     ]);
     expect(result).toEqual({ waiting: true });
     expect(stopped).toHaveLength(1);
-    // The card is drawn now, not on the inbox's next poll.
-    expect(invalidated).toEqual([{ queryKey: ["approvals"] }]);
+    // The card is drawn now, not on the server's hint: what waits on the person, not their settings.
+    expect(invalidated).toEqual([approvalsWaiting]);
   } finally {
     global.fetch = originalFetch;
   }

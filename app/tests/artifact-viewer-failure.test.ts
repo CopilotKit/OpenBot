@@ -26,6 +26,26 @@ describe("the viewer's refusal", () => {
     );
   });
 
+  test("a sign-in that may not see artifacts is told so, not that the artifact is gone", () => {
+    // The problem the server sends an app sign-in from before artifacts had permissions of their own.
+    const refused = new ClientError(
+      "Couldn't load this artifact.",
+      403,
+      "PERMISSION_DENIED",
+      {
+        type: "https://open.bot/errors/permission-denied",
+        title: "Permission denied.",
+        status: 403,
+        detail:
+          "This sign-in can't see your artifacts. Sign in again and allow it.",
+        code: "PERMISSION_DENIED",
+      },
+    );
+    expect(viewerFailure(refused)).toBe(
+      "This sign-in can't see your artifacts. Sign in again.",
+    );
+  });
+
   test("a server that can't be reached is said as that", () => {
     expect(viewerFailure(new TypeError("Failed to fetch"))).not.toBe(NOT_THERE);
   });
