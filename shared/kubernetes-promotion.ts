@@ -25,6 +25,46 @@ export type KubeRunner = (
   options: { cwd: string; timeoutMs?: number },
 ) => Promise<string>;
 
+/**
+ * What a promotion reads and changes in the cluster. The operator's tool does it with kubectl
+ * (`kubectlCluster`); the management agent with its own in-process Kubernetes client, so it starts
+ * no process. Both keep the same steps and the same meaning: the waits finish or fail as kubectl's
+ * `wait` and `rollout status` do.
+ */
+export interface PromotionCluster {
+  /** The release's one server Deployment; throws unless there is exactly one. */
+  serverDeployment(target: PromotionTarget): Promise<Deployment>;
+  listCronJobs(target: PromotionTarget): Promise<CronJobList>;
+  setCronJobSuspended(
+    target: PromotionTarget,
+    name: string,
+    suspend: boolean,
+  ): Promise<unknown>;
+  /** Scales every server Deployment of the release. */
+  scaleServer(target: PromotionTarget, replicas: number): Promise<unknown>;
+  /** Waits for a Job to complete (`kubectl wait --for=condition=complete`). */
+  waitForJob(
+    target: PromotionTarget,
+    job: string,
+    timeoutSeconds: number,
+  ): Promise<void>;
+  /** Waits until no server pod of the release is left (`kubectl wait --for=delete`). */
+  waitForServerStopped(
+    target: PromotionTarget,
+    timeoutSeconds: number,
+  ): Promise<void>;
+  /** Waits for the server Deployment's rollout to finish (`kubectl rollout status`). */
+  waitForServerRollout(
+    target: PromotionTarget,
+    timeoutSeconds: number,
+  ): Promise<void>;
+  /** What the running server says on /release. */
+  runningIdentity(
+    target: PromotionTarget,
+    deploymentName: string,
+  ): Promise<ReleaseIdentity>;
+}
+
 /** The running server's own account of its release, read from inside its container. */
 export const RELEASE_FROM_INSIDE = [
   "bun",
@@ -66,6 +106,7 @@ export interface Deployment {
   metadata?: { name?: string };
   spec: {
     replicas?: number;
+    selector?: { matchLabels?: Record<string, string> };
     template: {
       metadata?: { annotations?: Record<string, string> };
       spec: {
@@ -78,7 +119,7 @@ export interface Deployment {
 interface DeploymentList {
   items: Deployment[];
 }
-interface CronJobList {
+export interface CronJobList {
   items: {
     metadata: { name: string };
     spec: { suspend?: boolean };
@@ -297,7 +338,7 @@ export function scaleServer(
  * declares, which Helm has already set to the customer's value. One the target removed is skipped. */
 export async function resumeCronJobs(
   target: PromotionTarget,
-  run: KubeRunner,
+  cluster: PromotionCluster,
   journal: PromotionJournal,
   declared: Set<string>,
 ) {
@@ -306,10 +347,11 @@ export async function resumeCronJobs(
   );
   if (!paused.length) return;
   const present = new Set(
-    (await listCronJobs(target, run)).items.map((job) => job.metadata.name),
+    (await cluster.listCronJobs(target)).items.map((job) => job.metadata.name),
   );
   for (const job of paused)
-    if (present.has(job.name)) await setSuspended(target, run, job.name, false);
+    if (present.has(job.name))
+      await cluster.setCronJobSuspended(target, job.name, false);
 }
 export interface ReleaseIdentity {
   version?: string;
@@ -366,6 +408,62 @@ export async function runningIdentity(
     ),
   );
 }
+
+/** The promotion's cluster steps as kubectl commands, for the operator's tool. */
+export function kubectlCluster(run: KubeRunner): PromotionCluster {
+  return {
+    serverDeployment: (target) => serverDeployment(target, run),
+    listCronJobs: (target) => listCronJobs(target, run),
+    setCronJobSuspended: (target, name, suspend) =>
+      setSuspended(target, run, name, suspend),
+    scaleServer: (target, replicas) => scaleServer(target, run, replicas),
+    waitForJob: (target, job, timeoutSeconds) =>
+      run(
+        [
+          "kubectl",
+          "--namespace",
+          target.namespace,
+          "wait",
+          "--for=condition=complete",
+          `job/${job}`,
+          `--timeout=${timeoutSeconds}s`,
+        ],
+        { cwd: target.cwd },
+      ).then(() => undefined),
+    waitForServerStopped: (target, timeoutSeconds) =>
+      run(
+        [
+          "kubectl",
+          "--namespace",
+          target.namespace,
+          "wait",
+          "--for=delete",
+          "pod",
+          "--selector",
+          serverSelector(target.release),
+          `--timeout=${timeoutSeconds}s`,
+        ],
+        { cwd: target.cwd },
+      ).then(() => undefined),
+    waitForServerRollout: (target, timeoutSeconds) =>
+      run(
+        [
+          "kubectl",
+          "--namespace",
+          target.namespace,
+          "rollout",
+          "status",
+          "deployment",
+          "--selector",
+          serverSelector(target.release),
+          `--timeout=${timeoutSeconds}s`,
+        ],
+        { cwd: target.cwd },
+      ).then(() => undefined),
+    runningIdentity: (target, deploymentName) =>
+      runningIdentity(target, run, deploymentName),
+  };
+}
 /**
  * Whether the running server is the candidate release, by what it says on /release. The commit is
  * not compared: a server reports the commit its image was built from, and a release's manifest
@@ -384,10 +482,16 @@ export function identityMatches(
   );
 }
 
-/** What differs between the operator's tool and the agent; everything else is `runPromotion`'s. */
-export interface PromotionSteps {
+/** What differs between the operator's tool and the agent; everything else is `runPromotion`'s.
+ * The cluster is reached either through kubectl (`run`, the operator's tool) or through a
+ * `PromotionCluster` of the caller's own (`cluster`, the agent's in-process client). */
+export type PromotionSteps = PromotionStepsBase &
+  (
+    | { run: KubeRunner; cluster?: undefined }
+    | { cluster: PromotionCluster; run?: undefined }
+  );
+interface PromotionStepsBase {
   target: PromotionTarget;
-  run: KubeRunner;
   candidate: ReleaseManifest;
   journal: PromotionJournal;
   /** Persists the journal after every phase change: a file for the tool, a ConfigMap for the agent. */
@@ -414,8 +518,8 @@ export interface PromotionSteps {
 export async function runPromotion(
   steps: PromotionSteps,
 ): Promise<PromotionJournal> {
-  const { target, run, candidate, journal } = steps;
-  const timeout = `${target.timeoutSeconds}s`;
+  const { target, candidate, journal } = steps;
+  const cluster = steps.cluster ?? kubectlCluster(steps.run);
   const downtime = steps.maintenance ?? needsMaintenance(candidate);
   let scaledDown = false;
   let verified = false;
@@ -428,7 +532,7 @@ export async function runPromotion(
     await phase("prepared");
     if (downtime) {
       journal.previousReplicas = steps.before.spec.replicas ?? 1;
-      const cronJobs = await listCronJobs(target, run);
+      const cronJobs = await cluster.listCronJobs(target);
       journal.pausedCronJobs = cronJobs.items.map((job) => ({
         name: job.metadata.name,
         wasSuspended: job.spec.suspend ?? false,
@@ -436,42 +540,18 @@ export async function runPromotion(
       await phase("quiescing");
       for (const job of cronJobs.items) {
         if (!(job.spec.suspend ?? false))
-          await setSuspended(target, run, job.metadata.name, true);
+          await cluster.setCronJobSuspended(target, job.metadata.name, true);
         for (const active of job.status?.active ?? [])
-          await run(
-            [
-              "kubectl",
-              "--namespace",
-              target.namespace,
-              "wait",
-              "--for=condition=complete",
-              `job/${active.name}`,
-              `--timeout=${timeout}`,
-            ],
-            { cwd: target.cwd },
-          );
+          await cluster.waitForJob(target, active.name, target.timeoutSeconds);
       }
       // The grace period the server's pods are stopped with, read as the server stands now.
       const stopSeconds = serverStopSeconds(
-        await serverDeployment(target, run),
+        await cluster.serverDeployment(target),
         target.timeoutSeconds,
       );
       scaledDown = true;
-      await scaleServer(target, run, 0);
-      await run(
-        [
-          "kubectl",
-          "--namespace",
-          target.namespace,
-          "wait",
-          "--for=delete",
-          "pod",
-          "--selector",
-          serverSelector(target.release),
-          `--timeout=${stopSeconds}s`,
-        ],
-        { cwd: target.cwd },
-      );
+      await cluster.scaleServer(target, 0);
+      await cluster.waitForServerStopped(target, stopSeconds);
       await phase("backing-up");
       await steps.backup();
     }
@@ -479,7 +559,7 @@ export async function runPromotion(
     await phase("promoting");
     await steps.apply();
     await phase("verifying");
-    const activated = await serverDeployment(target, run);
+    const activated = await cluster.serverDeployment(target);
     if ((activated.spec.replicas ?? 1) === 0) {
       if (!journal.previousReplicas)
         throw new Error(
@@ -487,32 +567,18 @@ export async function runPromotion(
         );
       // HPA-owned Deployments omit replicas in the chart; explicitly leave the maintenance
       // scale-to-zero state before waiting for the existing autoscaler to resume.
-      await scaleServer(target, run, journal.previousReplicas);
+      await cluster.scaleServer(target, journal.previousReplicas);
     }
-    await run(
-      [
-        "kubectl",
-        "--namespace",
-        target.namespace,
-        "rollout",
-        "status",
-        "deployment",
-        "--selector",
-        serverSelector(target.release),
-        `--timeout=${timeout}`,
-      ],
-      { cwd: target.cwd },
-    );
+    await cluster.waitForServerRollout(target, target.timeoutSeconds);
     verifyDeployment(
-      await serverDeployment(target, run),
+      await cluster.serverDeployment(target),
       candidate,
       true,
       steps.mirror,
     );
-    const deployment = await serverDeployment(target, run);
-    const identity = await runningIdentity(
+    const deployment = await cluster.serverDeployment(target);
+    const identity = await cluster.runningIdentity(
       target,
-      run,
       deployment.metadata?.name ?? `${target.release}-server`,
     );
     if (!identityMatches(identity, candidate))
@@ -523,7 +589,7 @@ export async function runPromotion(
     // The candidate is serving. Scheduled work goes back to exactly how it was before quiescing.
     await resumeCronJobs(
       target,
-      run,
+      cluster,
       journal,
       await steps.declaredSuspension(),
     );
@@ -537,8 +603,8 @@ export async function runPromotion(
       // release is then as it was found, and another attempt may follow.
       try {
         if (scaledDown && journal.previousReplicas !== undefined)
-          await scaleServer(target, run, journal.previousReplicas);
-        await resumeCronJobs(target, run, journal, new Set());
+          await cluster.scaleServer(target, journal.previousReplicas);
+        await resumeCronJobs(target, cluster, journal, new Set());
         await phase("failed");
       } catch (restoreError) {
         journal.error += `; putting the release back after quiescing failed: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}`;
@@ -549,9 +615,9 @@ export async function runPromotion(
       // compatible transition is left serving: the previous code accepts the resulting schema.
       if (downtime && !verified) {
         try {
-          await scaleServer(target, run, 0);
-          for (const job of (await listCronJobs(target, run)).items)
-            await setSuspended(target, run, job.metadata.name, true);
+          await cluster.scaleServer(target, 0);
+          for (const job of (await cluster.listCronJobs(target)).items)
+            await cluster.setCronJobSuspended(target, job.metadata.name, true);
         } catch (stopError) {
           journal.error += `; maintenance shutdown failed: ${stopError instanceof Error ? stopError.message : String(stopError)}`;
         }

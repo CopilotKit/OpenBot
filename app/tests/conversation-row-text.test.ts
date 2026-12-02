@@ -4,8 +4,8 @@ import { classes } from "./ui-look-rules";
 
 /*
  * A conversation row's second voice (its time, the "Working" label and the preview line) stays at
- * the 12px it has always had. text-xs (11.25px) would make it smaller, which the look rules out,
- * and text-sm (13.1px) made it the title's size, so the row lost its hierarchy.
+ * the 12px it has always had. text-sm (14px) made it the title's size, so the row lost its
+ * hierarchy.
  */
 
 const source = readFileSync(

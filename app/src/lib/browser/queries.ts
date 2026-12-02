@@ -19,17 +19,34 @@ export const BROWSER_POLL_MS = 1000;
 export const BROWSER_CLOSED_POLL_MS = 30_000;
 
 /**
- * How often the sidebar asks, from what it last heard. Every second while a Record pressed in a Recorder's own toolbar
- * button could put the red dot on the Browser button: while the OpenBot browser is open, while a Recorder is recording
- * (`activity`, so Stop takes the dot away as quickly), and with a host-side computer while a Recorder in the person's own
- * everyday browser is connected (`real`). Each within about two seconds. Rarely otherwise; never where OpenBot cannot
- * run a browser, where there is no button to update. Asking never starts a computer: the server answers a browser
- * whose computer is not running as closed.
+ * How often the sidebar asks while a Record pressed in a Recorder's own toolbar button could put the red dot on the
+ * Browser button, and nothing records yet: while the OpenBot browser is open, and with a host-side computer while a
+ * Recorder in the person's own everyday browser is connected (`real`). A recording started that way shows within this.
  */
-function sidebarInterval(state: BrowserApiState | undefined): number | false {
+export const BROWSER_READY_POLL_MS = 10_000;
+
+/** Whether a Recorder is recording, starting or stopping: the red dot is on, and moves. */
+function recording(state: BrowserApiState): boolean {
+  return state.activity !== undefined && state.activity.phase !== "idle";
+}
+
+/**
+ * How often the sidebar asks, from what it last heard. Every second only while a Recorder records (`activity`), so the
+ * menu's elapsed time follows it and Stop takes the dot away at once. Every ten seconds while a recording could start
+ * from a Recorder's own toolbar button: the OpenBot browser open, or a Recorder in the person's everyday browser
+ * connected (`real`). Rarely otherwise; never where OpenBot cannot run a browser, where there is no button to update.
+ * Asking never starts a computer: the server answers a browser whose computer is not running as closed.
+ *
+ * It used to ask every second for as long as the OpenBot browser was open or a Recorder connected, which on OpenBot
+ * Desktop, whose window is never hidden, was every second all day, for a dot that was off.
+ */
+export function sidebarInterval(
+  state: BrowserApiState | undefined,
+): number | false {
   if (!state?.available) return false;
-  return state.open || state.activity || state.real?.connected
-    ? BROWSER_POLL_MS
+  if (recording(state)) return BROWSER_POLL_MS;
+  return state.open || state.real?.connected
+    ? BROWSER_READY_POLL_MS
     : BROWSER_CLOSED_POLL_MS;
 }
 

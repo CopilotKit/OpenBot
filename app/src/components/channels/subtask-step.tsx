@@ -65,8 +65,8 @@ export function SubtaskStep({
     threadId: result?.threadId,
     agentId: chat?.agentId ?? "default",
     live: running,
-    // Opened, its steps are followed closely; closed, often enough for its line to keep up.
-    every: open ? undefined : SUBTASK_LINE_EVERY_MS,
+    // Opened or closed, as often as its line in the folded turn: one read serves both.
+    every: SUBTASK_LINE_EVERY_MS,
   });
   /*
    * READ WHILE IT WORKS, OPEN OR NOT. FOUND ON OPENBOT CLOUD: a Bot gave each row of a table to a

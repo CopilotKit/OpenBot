@@ -1,3 +1,5 @@
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import {
   IconChevronRight,
   IconLayoutCollage,
@@ -6,8 +8,6 @@ import {
   IconPinFilled,
   IconSearch,
 } from "@/components/icons";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
 import { PageEmpty, PageRows, PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -38,6 +38,7 @@ import {
   type ArtifactSummary,
   artifactListQueryOptions,
 } from "@/lib/artifacts/queries";
+import { artifactReadRefused } from "@/lib/artifacts/refusal";
 import { KIND_NAMES, KINDS, kindName } from "@/lib/artifacts/words";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { loadFailure } from "@/lib/load-failure";
@@ -94,11 +95,12 @@ function useDebounced<T>(value: T, ms: number): T {
 /**
  * Every artifact the person can open: All, their own, those shared with them, and those they pinned,
  * with a search by title, a filter by kind, and a grid of glimpses or a list of rows. Opening one
- * shows it in the panel beside the list.
+ * shows it full page, over the list (`routes/_authed/_app/artifacts.tsx`).
  *
  * DEVIATES FROM THE ROWS-ONLY LAYOUT, on purpose. The grid is a set of separate cards, as the
  * Connections tiles are, because an artifact is picked out by how it looks, not read down as a list.
- * The list is the usual `PageRows`.
+ * So the page is `wide`: three cards a row on a desktop window, two when the column is narrower,
+ * one on a phone. The list is the usual `PageRows`.
  */
 export function ArtifactsPage({
   filter,
@@ -109,7 +111,7 @@ export function ArtifactsPage({
   filter: ArtifactsFilter;
   onFilterChange: (next: Partial<ArtifactsFilter>) => void;
   onOpen: (artifactId: string) => void;
-  /** The artifact open in the panel, marked in the list. */
+  /** The artifact open over the list, marked in it. */
   openId: string | undefined;
 }) {
   const [typed, setTyped] = useState(filter.search);
@@ -133,6 +135,7 @@ export function ArtifactsPage({
     <PageShell
       description="Documents, decks, dashboards and pages your Bots made, and the ones shared with you."
       title="Artifacts"
+      width="wide"
     >
       <nav aria-label="Which artifacts" className="flex flex-wrap gap-1">
         {VIEWS.map(({ view, label }) => (
@@ -214,7 +217,8 @@ export function ArtifactsPage({
       </div>
       {list.isPending ? null : list.error && !artifacts ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {loadFailure(list.error, "Couldn't load your artifacts.")}
+          {artifactReadRefused(list.error) ??
+            loadFailure(list.error, "Couldn't load your artifacts.")}
         </p>
       ) : !artifacts || artifacts.length === 0 ? (
         narrowed ? (
@@ -229,21 +233,25 @@ export function ArtifactsPage({
           </PageEmpty>
         )
       ) : filter.layout === "grid" ? (
-        <ul
-          aria-label="Artifacts"
-          className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2"
-        >
-          {artifacts.map((artifact) => (
-            <li key={artifact.id}>
-              <ArtifactTile
-                artifact={artifact}
-                me={me}
-                onOpen={onOpen}
-                open={artifact.id === openId}
-              />
-            </li>
-          ))}
-        </ul>
+        // The columns follow the column's own width, not the window's: the sidebar takes a share of
+        // the window that a breakpoint can't see.
+        <div className="@container mt-4">
+          <ul
+            aria-label="Artifacts"
+            className="grid grid-cols-1 gap-3 @md:grid-cols-2 @3xl:grid-cols-3"
+          >
+            {artifacts.map((artifact) => (
+              <li key={artifact.id}>
+                <ArtifactTile
+                  artifact={artifact}
+                  me={me}
+                  onOpen={onOpen}
+                  open={artifact.id === openId}
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : (
         <PageRows>
           {artifacts.map((artifact, index) => (
@@ -303,6 +311,7 @@ function ArtifactTile({
         "relative overflow-hidden transition-colors hover:border-ring",
         open && "border-ring",
       )}
+      data-artifact-id={artifact.id}
       data-slot="artifact-tile"
     >
       <ArtifactGlimpse
@@ -354,6 +363,7 @@ function ArtifactRow({
   return (
     <Item
       aria-current={open || undefined}
+      data-artifact-id={artifact.id}
       className={cn(
         "cursor-pointer text-left hover:bg-muted",
         open && "bg-muted",

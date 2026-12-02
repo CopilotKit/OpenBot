@@ -3,8 +3,15 @@
  */
 import type { CursorParameter } from "./cursorParameter";
 import type { LimitParameter } from "./limitParameter";
+import type { TaskStatusFilter } from "./taskStatusFilter";
 
 export type ListTasksParams = {
+  /**
+   * Only the tasks that stand at one of these. Repeat it for several: status=needs_input&status=ready_for_review&status=failed is what waits on the person. Every task when absent.
+   * @minItems 1
+   * @maxItems 20
+   */
+  status?: TaskStatusFilter[];
   /**
    * Most items in one page.
    * @minimum 1

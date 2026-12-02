@@ -140,7 +140,7 @@ describe.skipIf(!asked)("a hold longer than one Retry-After", () => {
                 queryKey: ["service-terms"],
               }),
             );
-            await go(page, "/teams");
+            await go(page, "/settings/teams");
 
             // Whichever the gate shows: the hold, or (as it did) the terms.
             const shown = page
@@ -190,7 +190,7 @@ describe.skipIf(!asked)("a hold longer than one Retry-After", () => {
               .getByText("Operations", { exact: true })
               .first()
               .waitFor({ timeout: 10_000 });
-            expect(pathOf(page)).toBe("/teams");
+            expect(pathOf(page)).toBe("/settings/teams");
             expect(
               await page
                 .getByRole("heading", { name: "Back in a moment" })

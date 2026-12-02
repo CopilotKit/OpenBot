@@ -1,10 +1,5 @@
-import {
-  IconChevronRight,
-  IconKey,
-  IconPlug,
-  IconWorld,
-} from "@/components/icons";
 import { useState } from "react";
+import { IconChevronRight } from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,7 +17,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -103,9 +97,6 @@ export function McpAllowlistSection() {
           <>
             <PageRows>
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconPlug />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Only approved connectors</ItemTitle>
                   <ItemDescription>
@@ -149,9 +140,6 @@ export function McpAllowlistSection() {
                   <div key={server.id}>
                     <Separator />
                     <Item size="sm">
-                      <ItemMedia variant="icon">
-                        <IconKey />
-                      </ItemMedia>
                       <ItemContent>
                         <ItemTitle>{server.title}</ItemTitle>
                         <ItemDescription>
@@ -193,9 +181,6 @@ export function McpAllowlistSection() {
                 <div key={entry}>
                   <Separator />
                   <Item size="sm">
-                    <ItemMedia variant="icon">
-                      <IconWorld />
-                    </ItemMedia>
                     <ItemContent>
                       <ItemTitle>{new URL(entry).host}</ItemTitle>
                       <ItemDescription>
@@ -230,9 +215,6 @@ export function McpAllowlistSection() {
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconWorld />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Approve a connector by its address</ItemTitle>
                   <ItemDescription>

@@ -4,7 +4,6 @@ import {
   IconPlug,
   IconSettings,
   IconShieldLock,
-  IconUsersGroup,
 } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
@@ -41,7 +40,6 @@ export type NavigationItem =
         | "memory"
         | "skills"
         | "connections"
-        | "teams"
         | "admin"
         | "settings";
       label: string;
@@ -51,15 +49,12 @@ export type NavigationItem =
         | "/memory"
         | "/skills"
         | "/connections"
-        | "/teams"
         | "/admin"
         | "/settings";
       icon: Icon;
       section: "primary" | "account";
       /** Admin routes are guarded on the server; the entry is hidden from people who cannot open them. */
       adminOnly?: boolean;
-      /** Shown only in the team edition: the personal edition has one person and no teams. */
-      teamOnly?: boolean;
       /** Shown only where OpenBot offers memory (see `offersMemory`). */
       memoryOnly?: boolean;
     }
@@ -129,21 +124,6 @@ export const NAVIGATION: readonly NavigationItem[] = [
     section: "primary",
   },
   {
-    /*
-     * The organization's teams, for everybody in it: which there are, which the person is in, and
-     * a team's own page, where its maintainers keep its people. Under the person's name with their
-     * organizations, because a team is the organization's and not something a Bot has. Not inside
-     * Admin: a team's members and maintainers are mostly not admins. Admin draws the same pages in
-     * its own frame at /admin/teams, for an admin who opens them from there.
-     */
-    id: "teams",
-    label: "Teams",
-    to: "/teams",
-    icon: IconUsersGroup,
-    section: "account",
-    teamOnly: true,
-  },
-  {
     id: "admin",
     label: "Admin",
     to: "/admin",
@@ -164,7 +144,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
  * The destinations this person may open, in order. Admin is in every edition, for an admin: in the
  * personal edition that is the one person, whom single-user mode makes the admin. The personal
  * edition also lists what the team edition adds, right after Admin, and has no Memory (see
- * `offersMemory`) and no Teams.
+ * `offersMemory`).
  *
  * `cloud` is OpenBot Cloud (`hostedSignIn`): the team edition, run by OpenBot by CopilotKit, which
  * offers OpenBot for Business in the same place. An OpenBot a company runs itself already is
@@ -178,14 +158,10 @@ export function navigationFor(
   const offered = NAVIGATION.filter(
     (item) =>
       item.kind === "dialog" || !item.memoryOnly || offersMemory({ edition }),
-  )
-    .filter(
-      (item) =>
-        item.kind === "dialog" || !item.adminOnly || isOrganizationAdmin(role),
-    )
-    .filter(
-      (item) => item.kind === "dialog" || !item.teamOnly || edition === "team",
-    );
+  ).filter(
+    (item) =>
+      item.kind === "dialog" || !item.adminOnly || isOrganizationAdmin(role),
+  );
   if (edition !== "personal" && !cloud) return offered;
   const settings = offered.findIndex((item) => item.id === "settings");
   return [
@@ -196,8 +172,8 @@ export function navigationFor(
 }
 
 /**
- * `navigationFor` the signed-in person, on this deployment's edition. Memory and Teams wait for the
- * edition, so the personal edition never shows either for a moment.
+ * `navigationFor` the signed-in person, on this deployment's edition. Memory waits for the
+ * edition, so the personal edition never shows it for a moment.
  */
 export function useNavigationItems(): readonly NavigationItem[] {
   const { data: user } = useQuery(currentUserQueryOptions());
@@ -212,13 +188,11 @@ export function useNavigationItems(): readonly NavigationItem[] {
 
 /**
  * What the main menu lists before the edition is known: without the destinations that wait for it
- * (Memory, Teams). The frame drawn during the sign-in checks lists the same, so its strip has the
+ * (Memory). The frame drawn during the sign-in checks lists the same, so its strip has the
  * rows the real one starts with.
  */
 export function beforeCapabilities(
   items: readonly NavigationItem[],
 ): readonly NavigationItem[] {
-  return items.filter(
-    (item) => item.kind === "dialog" || !(item.memoryOnly || item.teamOnly),
-  );
+  return items.filter((item) => item.kind === "dialog" || !item.memoryOnly);
 }

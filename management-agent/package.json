@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@kubernetes/client-node": "2.0.2",
     "@peculiar/x509": "3.1.0",
     "canonicalize": "5.1.0",
     "reflect-metadata": "0.2.2",
