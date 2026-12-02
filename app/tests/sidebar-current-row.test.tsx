@@ -1,27 +1,33 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Browser, BrowserType, Page } from "playwright-core";
+import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { still } from "./page-still";
 
 /**
- * On the invitations page no row of the sidebar looks like the page that is open.
+ * The sidebar's strip says which section is open, and on a page no section owns it says no page is.
  *
- * Seen on Windows, in OpenBot Desktop and on the web: open the account menu on Bots, choose
- * Invitations, and on /invitations the sidebar's Bots row was still drawn as if it were the open
- * page. Nothing in the route tree marks it (this test checks that too, on the real tree); the menu
- * opens upwards over the rows above the account row, Invitations sits right over Bots, and when the
- * menu goes the pointer is left resting on Bots, whose hover fill is the same fill the open page
- * gets. So a row under a pointer that has not moved since a menu closed over it is not filled.
+ * Seen on Windows, in OpenBot Desktop and on the web, when the sidebar was a list of rows: open the
+ * account menu on Bots, choose Invitations, and on /invitations the Bots row was still drawn as if it
+ * were the open page. The menu had opened over the rows, the pointer was left resting on Bots when
+ * it went, and a hover fill is the open page's fill.
+ *
+ * The sidebar is a strip of sections now (section-strip.tsx). The section that is open is pressed
+ * (a panel's, `aria-pressed`) and its square is filled (`data-active`); the section whose page is
+ * open says so (`aria-current="page"`); and a section kept open on a page none of them owns is
+ * "shown open, not said current". So: on Bots, Bots is the open section and no page is said current.
+ * Chosen from the account menu, /invitations is no section's page: no section says it is, and no
+ * square is filled but the open one's, whatever the pointer was left resting on. With the pointer
+ * moved onto a section afterwards, its square fills as hover always did.
  *
  * The whole app, as main.tsx mounts it on app/src/routeTree.gen.ts, against a stand-in server
  * (sidebar-current-row.fixture.tsx), in a real Chromium and WebKit, where hover is the browser's
- * own. With the pointer moved afterwards, the row it is on fills as hover always did.
+ * own: light and dark, on a desktop and in a phone's sheet.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/sidebar-current-row.test.tsx
  *
- * With OPENBOT_APP_SHOTS=<dir> it also saves the sidebar on /invitations in each browser.
+ * With OPENBOT_APP_SHOTS=<dir> it also saves the strip on /invitations in each case.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
@@ -130,15 +136,35 @@ async function style(page: Page) {
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
 }
 
-async function open(engine: BrowserType, path: string): Promise<Page> {
-  const browser =
-    engine.name() === "chromium"
-      ? // The CI job installs full Chromium without the headless shell.
-        await engine.launch({ channel: "chromium" })
-      : await engine.launch();
-  browsers.push(browser);
-  const page = await browser.newPage({
-    viewport: { width: 1440, height: 900 },
+/** One browser per engine, kept for every case it draws. */
+const launched = new Map<string, Promise<Browser>>();
+
+type Theme = "light" | "dark";
+type Width = 1440 | 390;
+
+async function open(
+  engine: "chromium" | "webkit",
+  path: string,
+  theme: Theme,
+  width: Width,
+): Promise<Page> {
+  const playwright = await import("playwright-core");
+  let browser = launched.get(engine);
+  if (!browser) {
+    browser = (
+      engine === "chromium"
+        ? // The CI job installs full Chromium without the headless shell.
+          playwright.chromium.launch({ channel: "chromium" })
+        : playwright.webkit.launch()
+    ).then((launchedBrowser) => {
+      browsers.push(launchedBrowser);
+      return launchedBrowser;
+    });
+    launched.set(engine, browser);
+  }
+  const page = await (await browser).newPage({
+    viewport: { width, height: width < 768 ? 844 : 900 },
+    colorScheme: theme,
   });
   page.on("pageerror", (error) => console.error(error));
   await page.route(`${ORIGIN}/**`, (route) => {
@@ -149,107 +175,134 @@ async function open(engine: BrowserType, path: string): Promise<Page> {
       return route.fulfill({ status: 404, body: "" });
     return route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><html lang="en" class="light"><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`,
+      body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`,
     });
   });
   await page.goto(`${ORIGIN}${path}`, { waitUntil: "domcontentloaded" });
   return page;
 }
 
-/** What the sidebar's rows say about themselves, and the fill each is drawn with. */
-async function rows(page: Page) {
-  return page.evaluate(() => {
-    const footer = document.querySelector("[data-sidebar=footer]");
-    const links = [
-      ...(footer?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? []),
-    ];
-    return {
-      marked: links
-        .filter(
-          (link) =>
-            link.dataset.status === "active" ||
-            link.getAttribute("aria-current") === "page",
-        )
-        .map((link) => link.textContent?.trim()),
-      filled: links
-        .filter((link) => {
-          const fill = getComputedStyle(link).backgroundColor;
-          return fill !== "rgba(0, 0, 0, 0)" && fill !== "transparent";
-        })
-        .map((link) => link.textContent?.trim()),
-    };
-  });
+/**
+ * What each of the strip's sections says about itself, and whether its square is filled: the open
+ * section's fill, or a hover's.
+ */
+async function strip(page: Page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("[data-slot=strip-item]")]
+      .filter((item) => item.getBoundingClientRect().width > 0)
+      .map((item) => {
+        const square = item.querySelector("[data-slot=strip-icon]");
+        const fill = square ? getComputedStyle(square).backgroundColor : "";
+        return {
+          label: (
+            item.querySelector("[data-slot=strip-label]")?.textContent ?? ""
+          ).trim(),
+          current: item.getAttribute("aria-current") === "page",
+          pressed: item.getAttribute("aria-pressed") === "true",
+          open: item.hasAttribute("data-active"),
+          // Transparent, in whichever colour syntax the engine writes it.
+          filled: !/^(transparent|rgba\(0, 0, 0, 0\)|oklab\([^)]*\/ 0\))$/.test(
+            fill.trim(),
+          ),
+        };
+      }),
+  );
 }
 
-describe.skipIf(!asked)("the sidebar on the invitations page", () => {
-  for (const name of ["chromium", "webkit"] as const) {
-    test(`in ${name}, after choosing Invitations from the account menu on Bots, no row looks open`, async () => {
-      const playwright = await import("playwright-core");
-      const page = await open(playwright[name], "/bots");
-      const account = page.getByRole("button", { name: /Dana Fresh/ });
-      await account.waitFor();
-      await style(page);
-      await page.waitForFunction(() =>
-        [...document.querySelectorAll("[data-sidebar=footer] a")].some(
-          (link) => (link as HTMLElement).dataset.status === "active",
-        ),
-      );
-      expect((await rows(page)).marked).toEqual(["Bots"]);
+const named = (
+  items: Awaited<ReturnType<typeof strip>>,
+  key: "current" | "pressed" | "open" | "filled",
+) => items.filter((item) => item[key]).map((item) => item.label);
 
-      await account.click();
-      const entry = page.getByRole("menuitem", { name: /Invitations/ });
-      await entry.waitFor();
-      await style(page);
-      const box = await entry.boundingBox();
-      const bots = await page
-        .locator("[data-sidebar=footer] a", { hasText: "Bots" })
-        .boundingBox();
-      // The premise: the menu opens over the rows above it, and Invitations sits over Bots.
-      expect(box && bots).toBeTruthy();
-      await entry.click();
-      await page.waitForURL(`${ORIGIN}/invitations`);
-      await page.getByRole("menu").waitFor({ state: "detached" });
-      // A few frames for the browser to work out what is under the pointer now.
-      await page.evaluate(
-        () =>
-          new Promise((done) =>
-            requestAnimationFrame(() => requestAnimationFrame(done)),
-          ),
-      );
-      await page.waitForTimeout(300);
-      const pointerOn = await page.evaluate(
-        ([x, y]) => document.elementFromPoint(x, y)?.closest("a")?.textContent,
-        [
-          (box?.x ?? 0) + (box?.width ?? 0) / 2,
-          (box?.y ?? 0) + (box?.height ?? 0) / 2,
-        ],
-      );
-      if (shots) {
-        mkdirSync(shots, { recursive: true });
-        await page.screenshot({
-          path: join(shots, `sidebar-on-invitations-${name}.png`),
-          clip: { x: 0, y: 0, width: 360, height: 900 },
-        });
-      }
-      const unanswered = await page.evaluate(
-        () => (window as unknown as { unanswered: string[] }).unanswered,
-      );
-      expect({ ...(await rows(page)), pointerOn, unanswered }).toMatchObject({
-        marked: [],
-        filled: [],
-      });
-
-      // The pointer moves: the row it is on fills, as hover always did.
-      const botsNow = await page
-        .locator("[data-sidebar=footer] a", { hasText: "Bots" })
-        .boundingBox();
-      await page.mouse.move(
-        (botsNow?.x ?? 0) + 40,
-        (botsNow?.y ?? 0) + (botsNow?.height ?? 0) / 2,
-        { steps: 4 },
-      );
-      await still(page);
-      expect((await rows(page)).filled).toEqual(["Bots"]);
-    }, 120_000);
+/** On a phone the strip is in the sidebar's sheet, opened from the page's own button. */
+async function showStrip(page: Page, width: Width) {
+  const account = page.getByRole("button", { name: /Dana Fresh/ });
+  if (width < 768) {
+    await page.getByRole("button", { name: "Show sidebar" }).first().click();
   }
+  await account.waitFor();
+  await style(page);
+  await still(page);
+  return account;
+}
+
+describe.skipIf(!asked)("the strip on a page no section owns", () => {
+  for (const engine of ["chromium", "webkit"] as const)
+    for (const theme of ["light", "dark"] as const)
+      for (const width of [1440, 390] as const)
+        test(`after choosing Invitations from the account menu on Bots, no section says it is the open page, in ${engine}, ${theme}, ${width}px`, async () => {
+          const page = await open(engine, "/bots", theme, width);
+          try {
+            const account = await showStrip(page, width);
+            // On Bots: Bots is the open section, and no page is said current (Bots is a panel's).
+            const onBots = await strip(page);
+            expect(named(onBots, "pressed")).toEqual(["Bots"]);
+            expect(named(onBots, "open")).toEqual(["Bots"]);
+            expect(named(onBots, "current")).toEqual([]);
+
+            await account.click();
+            const entry = page.getByRole("menuitem", { name: /Invitations/ });
+            await entry.waitFor();
+            await style(page);
+            await still(page);
+            const box = await entry.boundingBox();
+            await entry.click();
+            await page.waitForURL(`${ORIGIN}/invitations`);
+            await page.getByRole("menu").waitFor({ state: "detached" });
+            // A few frames for the browser to work out what is under the pointer now.
+            await page.evaluate(
+              () =>
+                new Promise((done) =>
+                  requestAnimationFrame(() => requestAnimationFrame(done)),
+                ),
+            );
+            await page.waitForTimeout(300);
+            if (width < 768) await showStrip(page, width);
+            await style(page);
+            await still(page);
+            if (shots) {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(
+                  shots,
+                  `strip-on-invitations-${engine}-${theme}-${width}.png`,
+                ),
+              });
+            }
+            const onInvitations = await strip(page);
+            const unanswered = await page.evaluate(
+              () => (window as unknown as { unanswered: string[] }).unanswered,
+            );
+            // No section's page: none says it is, and the only filled square is the open section's,
+            // whatever the pointer was left resting on when the menu went.
+            expect({
+              current: named(onInvitations, "current"),
+              filledButNotOpen: onInvitations
+                .filter((item) => item.filled && !item.open)
+                .map((item) => item.label),
+              unanswered,
+            }).toMatchObject({ current: [], filledButNotOpen: [] });
+            expect(box).toBeTruthy();
+
+            // The pointer moves onto a section: its square fills, as hover always did.
+            if (width >= 768) {
+              const routines = page.locator("[data-slot=strip-item]", {
+                hasText: "Routines",
+              });
+              const at = await routines.boundingBox();
+              await page.mouse.move(
+                (at?.x ?? 0) + (at?.width ?? 0) / 2,
+                (at?.y ?? 0) + (at?.height ?? 0) / 2,
+                { steps: 4 },
+              );
+              await still(page);
+              const hovered = await strip(page);
+              expect(
+                hovered.find((item) => item.label === "Routines")?.filled,
+              ).toBe(true);
+            }
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
 });

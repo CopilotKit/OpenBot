@@ -615,6 +615,25 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ path: join(shots, `${name}.png`) });
 }
 
+/**
+ * Opens every closed line that holds `said`, outermost first, as a person opens them. A Bot's steps
+ * are folded once the turn is over: into "Worked through N steps" (`foldTurnWork`,
+ * chat-transcript.tsx), or, with a command among them, into the line that names its commands, "Ran 2
+ * commands" (#2432). Which one depends on the turn, and the steps are inside either way.
+ */
+async function openTo(page: Page, said: string) {
+  // The lines around the step, never the step's own line, which the test opens itself.
+  const closed = page.locator("details:not([open])", {
+    has: page.locator("details", { has: page.getByText(said) }),
+  });
+  await page
+    .getByText(said)
+    .first()
+    .waitFor({ state: "attached", timeout: 15_000 });
+  for (let tries = 0; tries < 4 && (await closed.count()) > 0; tries += 1)
+    await closed.first().locator(":scope > summary").click();
+}
+
 describe.skipIf(!asked)("a run whose end never reached this browser", () => {
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)
@@ -662,6 +681,7 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
             // The command ran here once, and its step says what ran and what it printed.
             expect(scene.steps).toBe(1);
             expect(scene.runs).toBe(3);
+            await openTo(page, "Ran a command");
             const step = page
               .locator("details")
               .filter({
@@ -707,6 +727,7 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
               .getByRole("button", { name: "Stop the Bot" })
               .waitFor({ state: "detached", timeout: 15_000 });
             // The file it saved, drawn from the server's result as a step this page took is.
+            await openTo(page, "Saved a file");
             await page.getByText("Saved a file").first().waitFor();
             // The build the server ran, with what it printed, in the same terminal block.
             const step = page

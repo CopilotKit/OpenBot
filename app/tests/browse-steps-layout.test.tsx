@@ -170,10 +170,12 @@ describe.skipIf(!asked)("a Bot's browse steps, opened", () => {
         test(`name each field and button, never what was typed, in ${engine}, ${theme}, ${window.width}px`, async () => {
           const page = await open(engine, theme, window);
           try {
+            // The turn is over (the Bot said "You're signed in."), so its work is one line,
+            // "Worked through 6 steps", as a finished turn's completed tool work is in any
+            // conversation (`foldTurnWork`, chat-transcript.tsx), and a Bot's browser steps are rows
+            // of that line, not a line of their own. Opened, it lists them.
             await page
-              .locator("summary", {
-                hasText: "Browsed the-internet.herokuapp.com",
-              })
+              .locator("summary", { hasText: "Worked through 6 steps" })
               .click();
             const rows = page.locator("details[open] ol > li");
             await rows.first().waitFor({ timeout: 5_000 });
