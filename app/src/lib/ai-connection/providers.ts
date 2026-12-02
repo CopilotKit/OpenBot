@@ -145,16 +145,31 @@ export const SIGN_IN_MODELS: Partial<Record<AiConnectionProvider, string>> = {
 };
 
 /**
+ * The providers whose Desktop sign-in is offered only where the server says it serves it
+ * (the deployment answer's `desktopSignIns`). xAI's is not held to it: every server that takes a
+ * Desktop sign-in serves xAI's, and one from before `desktopSignIns` names nothing.
+ */
+const SERVED_SIGN_INS: readonly AiConnectionProvider[] = ["cloudflare"];
+
+/**
  * The ways in a page can offer. A plan or a sign-in runs in OpenBot Desktop, which holds what renews
- * it, so a plain browser offers keys and addresses only.
+ * it, so a plain browser offers keys and addresses only. `served` is the server's `desktopSignIns`:
+ * a sign-in Desktop can run and this OpenBot would not serve is not offered.
  */
 export function loginsHere(
   provider: AiProvider,
   inDesktop: boolean,
+  served: readonly string[] = [],
 ): AiConnectionLogin[] {
-  return provider.logins.filter(
-    (login) => inDesktop || login === "api-key" || login === "endpoint",
-  );
+  return provider.logins.filter((login) => {
+    if (login === "api-key" || login === "endpoint") return true;
+    if (!inDesktop) return false;
+    return (
+      login !== "oauth" ||
+      !SERVED_SIGN_INS.includes(provider.id) ||
+      served.includes(provider.id)
+    );
+  });
 }
 
 /**

@@ -96,6 +96,8 @@ let refuse: boolean;
  * dialog can show the technical details the setup sentence points at.
  */
 let prepareRefusal: { said: string; detail?: string } | null;
+/** The sign-ins Desktop runs that this server says it serves (the deployment answer's `desktopSignIns`). */
+let served: string[] | undefined;
 /** What this Desktop answers `begin_plan_sign_in` for Claude with. */
 let claudeUrl: string;
 /** Everything Desktop and the server were asked, in order. */
@@ -151,6 +153,7 @@ beforeEach(() => {
   calls = [];
   refuse = false;
   prepareRefusal = null;
+  served = ["xai", "cloudflare"];
   connection = OPENAI_KEY;
   claudeUrl = LOOPBACK;
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
@@ -162,6 +165,9 @@ beforeEach(() => {
   global.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), "http://127.0.0.1:3010/");
+      // What this OpenBot offers: here, only which Desktop sign-ins it serves.
+      if (url.pathname.endsWith("/deployment"))
+        return Response.json(served ? { desktopSignIns: served } : {});
       if (url.pathname !== AI_CONNECTION)
         return new Response(null, { status: 404 });
       if ((init?.method ?? "GET") === "GET")
@@ -349,6 +355,38 @@ test("a Cloudflare sign-in: signed in through Desktop, and the server switched t
     login: "oauth",
   });
 });
+
+/*
+ * Desktop can be newer than the OpenBot it started. Signed in to Cloudflare on a server that does
+ * not serve it, every model call would be refused, so the row is offered only where the server names
+ * the sign-in: not on one that names xAI's alone, nor on one from before it named any.
+ */
+test.each([
+  ["names xAI's alone", ["xai"]],
+  ["is from before it named any", undefined],
+])(
+  "a server that %s is not offered Cloudflare's sign-in, and xAI's stays",
+  async (_, names) => {
+    served = names;
+    const view = renderProviders();
+    await userEvent.click(
+      await view.findByRole("button", { name: /Uses your OpenAI API key/ }),
+    );
+    const dialog = await view.findByRole("dialog");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Change" }),
+    );
+    await within(dialog).findByRole("button", { name: /^xAI/ });
+    await settleReactWork();
+    expect(
+      within(dialog).queryByRole("button", { name: /^Cloudflare/ }),
+    ).toBeNull();
+    await userEvent.click(within(dialog).getByRole("button", { name: /^xAI/ }));
+    expect(
+      await within(dialog).findByRole("tab", { name: "Sign in" }),
+    ).toBeDefined();
+  },
+);
 
 test("a refused switch says why in one sentence, and Desktop settles back to the connection still in use", async () => {
   refuse = true;

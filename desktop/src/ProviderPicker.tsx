@@ -508,11 +508,13 @@ export function ProviderPicker({
     }
   }
 
+  // With the installation's folder, so Desktop can ask the OpenBot running there which sign-ins it
+  // serves: a sign-in it doesn't serve is not among the rows.
   useEffect(() => {
-    invoke<Provider[]>("providers")
+    invoke<Provider[]>("providers", { root: root.trim() })
       .then(setRows)
       .catch(() => undefined);
-  }, []);
+  }, [root]);
 
   // The same event the setup screen's step list is built from. Only the newest line is kept: this
   // is one sentence under a button, not a second copy of that list.

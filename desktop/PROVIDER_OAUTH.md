@@ -65,6 +65,22 @@ account, or more than one, is refused with what to do, because the gateway bills
 exactly one. The session is sent to the gateway in `cf-aig-authorization`; the
 account-level REST API does not accept it.
 
+### Where the row is offered
+
+OpenBot Desktop can be newer than the OpenBot it started, and a sign-in that
+OpenBot does not serve would end in every model call refused. So the Cloudflare
+row is offered only where the OpenBot says it serves the sign-in, in
+`desktopSignIns` of its `deployment` answer:
+
+- **Settings inside Desktop** reads the answer of the OpenBot it shows.
+- **The setup window** asks the OpenBot this installation is running. On a first
+  setup nothing runs yet, so the row is not there: choose another provider,
+  and connect Cloudflare in Settings once OpenBot runs. An installation
+  already signed in to Cloudflare keeps the row, running or stopped.
+
+xAI's sign-in is not held to the list: every OpenBot that takes a sign-in from
+Desktop serves xAI's.
+
 ### Setting up the Cloudflare OAuth client
 
 OpenBot Desktop carries the ID of OpenBot's own OAuth client

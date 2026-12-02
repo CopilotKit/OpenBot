@@ -32229,6 +32229,14 @@ components:
           type: integer
           minimum: 1
           description: The version of what the OpenBot Recorder and this OpenBot exchange.
+        desktopSignIns:
+          type: array
+          description: 'The model providers whose sign-in OpenBot Desktop runs on the person''s computer and this OpenBot then serves model calls on (replaceAiConnection with the login oauth). OpenBot Desktop offers a provider''s sign-in only where it is named here, so a Desktop newer than the OpenBot it started never signs a person in to a provider whose calls would then be refused. Empty where this OpenBot is not run by OpenBot Desktop. Absent from a release before it was published, which serves xai alone: a client then offers xai''s sign-in as it did, and no other.'
+          items:
+            type: string
+            x-extensible-enum:
+              - xai
+              - cloudflare
         dataChanged:
           type: array
           description: 'The kinds of change this OpenBot sends as a hint on the conversation events socket (dataChanged in api/asyncapi.yaml), to a socket opened with the capability data-changed. A client may stop polling a list whose kind is named here and read it again on the hint instead; a list whose kind is missing is polled as before, slowly. Absent from a release before it was published: a client then takes none as sent.'
@@ -60428,6 +60436,7 @@ components:
           desktop: 1.2.0
         launcherApi: 1
         extensionApi: 1
+        desktopSignIns: []
     OrganizationSettingsExample:
       summary: The settings, with what an administrator needs beside them.
       value:

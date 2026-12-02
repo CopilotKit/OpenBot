@@ -1,11 +1,3 @@
-import {
-  IconAlertTriangleFilled,
-  IconChevronRight,
-  IconCircleCheckFilled,
-  IconCloud,
-  IconExternalLink,
-  IconSparkles,
-} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   createContext,
@@ -18,6 +10,14 @@ import {
 } from "react";
 import { HarnessMark } from "@/components/agents/harness-mark";
 import { CopyButton } from "@/components/copy-button";
+import {
+  IconAlertTriangleFilled,
+  IconChevronRight,
+  IconCircleCheckFilled,
+  IconCloud,
+  IconExternalLink,
+  IconSparkles,
+} from "@/components/icons";
 import {
   CHATGPT_DEAD_PAGE,
   ChatGptCodeSteps,
@@ -87,9 +87,9 @@ import {
   isEndpointAddress,
   isSignIn,
   loginsHere,
-  SIGN_IN_MODELS,
   personalLogins,
   providerById,
+  SIGN_IN_MODELS,
   sharedLogins,
   signInRetired,
   signInWords,
@@ -117,6 +117,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { ClientError } from "@/lib/client";
+import { desktopSignInsQueryOptions } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { markFor } from "@/lib/marks";
@@ -307,19 +308,29 @@ function loginLabel(login: AiConnectionLogin): string {
   }
 }
 
+const NO_SIGN_INS: readonly string[] = [];
+
 /** The ways in this chooser offers for a provider. */
-function loginsFor(provider: AiProvider, mode: ChooserMode) {
+function loginsFor(
+  provider: AiProvider,
+  mode: ChooserMode,
+  served: readonly string[],
+) {
   if (mode.kind === "personal" || mode.kind === "adding")
     return personalLogins(provider, mode.signIns);
   if (mode.share && !mode.inDesktop)
     return sharedLogins(provider, mode.share.signIns);
-  return loginsHere(provider, mode.inDesktop);
+  return loginsHere(provider, mode.inDesktop, served);
 }
 
 /** The provider row's second line: the setup window's, where its sign-in is offered here. */
-function providerSummary(provider: AiProvider, mode: ChooserMode) {
+function providerSummary(
+  provider: AiProvider,
+  mode: ChooserMode,
+  served: readonly string[],
+) {
   if (mode.kind === "organization" && mode.inDesktop) return provider.summary;
-  return isSignIn(loginsFor(provider, mode)[0] ?? null)
+  return isSignIn(loginsFor(provider, mode, served)[0] ?? null)
     ? provider.summary
     : provider.keySummary;
 }
@@ -429,7 +440,9 @@ export function ChooseConnection({
     serverRun && inDesktopWindow ? "browser" : "code";
   const [providerId, setProviderId] = useState<AiProvider["id"] | null>(null);
   const provider = providerById(providerId);
-  const logins = provider ? loginsFor(provider, mode) : [];
+  // The sign-ins Desktop runs that this OpenBot serves: one it doesn't name is not offered.
+  const served = useQuery(desktopSignInsQueryOptions()).data ?? NO_SIGN_INS;
+  const logins = provider ? loginsFor(provider, mode, served) : [];
   const [login, setLogin] = useState<AiConnectionLogin | null>(null);
   const kept = keptSignIn(mode, provider, login);
   // The admin's own sign-in, offered first in the list when it can be shared as it is.
@@ -505,7 +518,7 @@ export function ChooseConnection({
     stopSignIn();
     connect.reset();
     setProviderId(next?.id ?? null);
-    const nextLogins = next ? loginsFor(next, mode) : [];
+    const nextLogins = next ? loginsFor(next, mode, served) : [];
     /*
      * Fixing one connection opens on its own way in, and so does choosing a connected one in the
      * list, which replaces it; anything else on the provider's first.
@@ -965,7 +978,7 @@ export function ChooseConnection({
               // would open onto nothing, so it is listed only once it is connected.
               AI_PROVIDERS.filter(
                 (row) =>
-                  loginsFor(row, mode).length > 0 ||
+                  loginsFor(row, mode, served).length > 0 ||
                   adding?.connected.some((one) => one.provider === row.id),
               )
           ).map((row) => {
@@ -1015,7 +1028,7 @@ export function ChooseConnection({
                   </ItemTitle>
                   <ItemDescription>
                     {!entry ? (
-                      providerSummary(row, mode)
+                      providerSummary(row, mode, served)
                     ) : entry.ready ? (
                       describeConnection(entry, adding?.owner)?.summary
                     ) : (

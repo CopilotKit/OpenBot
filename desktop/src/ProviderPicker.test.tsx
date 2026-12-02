@@ -1538,7 +1538,8 @@ for (const provider of [...cloudProviders, trustedRouter, privatemode]) {
     expect(invokeCalls.map((call) => call.command)).toEqual(["providers"]);
     await user.click(view.getByRole("link", { name: provider.keyLink }));
     expect(invokeCalls).toEqual([
-      { command: "providers", args: undefined },
+      // The installation's folder alone: Desktop asks the OpenBot there which sign-ins it serves.
+      { command: "providers", args: { root: "/tmp/openbot-provider-root" } },
       { command: "plugin:opener|open_url", args: { url: provider.keyUrl } },
     ]);
   });
