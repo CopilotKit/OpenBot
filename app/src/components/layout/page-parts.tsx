@@ -20,8 +20,13 @@ import {
  * at the pane's left edge, lined up with the table's first column rather than centred above a table
  * that is not, and the children fill what is left, so the table can be the one thing that scrolls.
  * It is not a licence for anything else to be wide. It is no column, so `PageShell` draws it itself.
+ *
+ * `wide` is `max-w-4xl`, 896px, for a gallery of cards that a person picks out by how they look
+ * (Artifacts). In the prose column such a gallery holds two cards a row with empty space beside
+ * them; this column holds three on a desktop window. It is for a grid of cards, not for rows or
+ * forms, which keep `prose`.
  */
-export type ShellWidth = "prose" | "full";
+export type ShellWidth = "prose" | "wide" | "full";
 
 /**
  * The scroller and the centred `prose` column every configuration screen sits in, without the bar. The
@@ -32,10 +37,13 @@ export function PageColumn({
   bar,
   children,
   className,
+  width = "prose",
 }: {
   bar: boolean;
   children: React.ReactNode;
   className?: string;
+  /** The column's measure. `full` is no column: `PageShell` draws it without this. */
+  width?: Exclude<ShellWidth, "full">;
 }) {
   return (
     <>
@@ -67,7 +75,7 @@ export function PageColumn({
             "[&>header+*]:mt-8 [&>header+nav]:mt-6 [&>header+nav+*]:mt-8",
             // Without a bar above it the heading keeps the full original space.
             bar ? "pt-8" : "pt-12",
-            "max-w-3xl",
+            width === "wide" ? "max-w-4xl" : "max-w-3xl",
             className,
           )}
         >

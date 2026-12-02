@@ -632,7 +632,7 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
 });
 
 describe.skipIf(!asked)("the Artifacts page and full screen", () => {
-  test("lists, narrows, opens into the panel, pins", async () => {
+  test("lists, narrows, opens full page, pins", async () => {
     const { page } = await open({
       entry: "app",
       path: "/artifacts",
@@ -683,14 +683,21 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
       await page.getByRole("button", { name: "List" }).click();
       await page.getByRole("button", { name: /Pipeline dashboard/ }).click();
       await page.getByRole("tab", { name: "Preview" }).waitFor();
+      // The viewer's classes came after the page's stylesheet was made: make it again.
+      await restyle(page);
       await inViewer(page).getByText("Deals by stage").first().waitFor();
       expect(new URL(page.url()).searchParams.get("artifact")).toBe(
         DASHBOARD_ID,
       );
 
-      // Pinned from the viewer's menu: it joins the Pinned list.
+      // Pinned from the viewer's menu: it joins the Pinned list, back on the page.
       await page.getByRole("button", { name: "More actions" }).click();
       await page.getByRole("menuitem", { name: "Pin" }).click();
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Back to Artifacts" }).click();
+      await page.waitForFunction(
+        () => new URL(location.href).searchParams.get("artifact") === null,
+      );
       await page.getByRole("combobox", { name: "Kind" }).click();
       await page.getByRole("option", { name: "Every kind" }).click();
       await page.getByRole("button", { name: "Pinned", exact: true }).click();
@@ -806,8 +813,9 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
     });
     try {
       const tiles = page.locator("[data-slot=artifact-tile]");
-      // However many the list holds (the fixtures grow), Delete takes exactly one away.
-      await tiles.first().waitFor();
+      // However many the list holds (the fixtures grow), Delete takes exactly one away. The list is
+      // there under the open artifact, hidden.
+      await tiles.first().waitFor({ state: "attached" });
       const before = await tiles.count();
       await page.getByRole("button", { name: "More actions" }).click();
       await page.getByRole("menuitem", { name: "Delete" }).click();
@@ -819,7 +827,7 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
       expect(await measured(page)).toEqual(HOLDS);
       await shoot(page, "artifact-delete-confirm-light-1440");
       await dialog.getByRole("button", { name: "Delete", exact: true }).click();
-      // The panel closes, the list stays, without it.
+      // The artifact closes, and the list shows, without it.
       await page.waitForFunction(
         () => new URL(location.href).searchParams.get("artifact") === null,
       );
@@ -851,26 +859,164 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
     }
   }, 60_000);
 
-  test("full screen, from the panel's menu", async () => {
+  /*
+   * FROM THE SCREEN-BY-SCREEN AUDIT. The gallery held two cards a row in the prose column, with
+   * empty space on both sides, and an artifact opened in a 560px panel, as a sheet over a dimmed page
+   * on a narrower window, under three rows of controls.
+   */
+  test("three cards a row; an artifact opens full page under one header row, and Back finds the list as it was", async () => {
     const { page } = await open({
       entry: "app",
-      path: `/artifacts?artifact=${PLAN_ID}`,
+      path: "/artifacts",
       theme: "light",
       window: WIDE,
       ready: (one) =>
-        one.getByRole("button", { name: "More actions" }).waitFor(),
+        one.getByRole("button", { name: "Pricing calculator" }).waitFor(),
     });
     try {
-      await page.getByRole("button", { name: "More actions" }).click();
-      await page.getByRole("menuitem", { name: "Open full screen" }).click();
-      // The viewer's own title, above the document's first heading.
+      const columns = () =>
+        page.evaluate(() => {
+          const tops = [
+            ...document.querySelectorAll("[data-slot=artifact-tile]"),
+          ].map((tile) => Math.round(tile.getBoundingClientRect().top));
+          return tops.filter((top) => top === tops[0]).length;
+        });
+      expect(await columns()).toBe(3);
+      await page.setViewportSize(NARROW);
+      await page.waitForFunction(
+        () =>
+          document
+            .querySelectorAll("[data-slot=artifact-tile]")[1]
+            ?.getBoundingClientRect().top ===
+          document
+            .querySelectorAll("[data-slot=artifact-tile]")[0]
+            ?.getBoundingClientRect().top,
+      );
+      expect(await columns()).toBe(2);
+      await page.setViewportSize(PHONE);
+      await page.waitForFunction(
+        () =>
+          (document
+            .querySelectorAll("[data-slot=artifact-tile]")[1]
+            ?.getBoundingClientRect().top ?? 0) >
+          (document
+            .querySelectorAll("[data-slot=artifact-tile]")[0]
+            ?.getBoundingClientRect().top ?? 0),
+      );
+      expect(await columns()).toBe(1);
+      // Short enough that the list scrolls.
+      await page.setViewportSize({ width: WIDE.width, height: 600 });
+
+      // Scrolled down the list, a tile in the last row opens: one of the person's own, so Share is there.
+      const last = page
+        .locator("[data-slot=artifact-tile]")
+        .filter({ hasText: "Launch countdown" });
+      await last.scrollIntoViewIfNeeded();
+      const scroller = () =>
+        page.evaluate(() => {
+          let element = document.querySelector(
+            "[data-slot=artifact-tile]",
+          )?.parentElement;
+          while (element && getComputedStyle(element).overflowY !== "auto")
+            element = element.parentElement;
+          return element?.scrollTop ?? -1;
+        });
+      const scrolled = await scroller();
+      expect(scrolled).toBeGreaterThan(0);
+      const title = "Launch countdown";
+      await last.getByRole("button").click();
+      await page.getByRole("tab", { name: "Preview" }).waitFor();
+      await restyle(page);
+
+      // Full page: the main pane, edge to edge, with the sidebar beside it as it was.
+      const placed = await page.evaluate(() => {
+        const full = document
+          .querySelector("[data-slot=artifact-full-page]")
+          ?.getBoundingClientRect();
+        const pane = document
+          .querySelector("[data-slot=artifact-full-page]")
+          ?.parentElement?.getBoundingClientRect();
+        const header = document
+          .querySelector("[data-slot=artifact-viewer-header]")
+          ?.getBoundingClientRect();
+        return {
+          full: full && pane ? full.width === pane.width : false,
+          header: header?.height ?? 0,
+          sidebar: [...document.querySelectorAll("[data-sidebar=sidebar]")]
+            .length,
+        };
+      });
+      expect(placed.full).toBe(true);
+      expect(placed.header).toBeGreaterThan(0);
+      expect(placed.header).toBeLessThanOrEqual(48);
+      expect(placed.sidebar).toBeGreaterThan(0);
+      // One row: the title, the tabs, the version and Share, each named for a screen reader.
+      const header = page.locator("[data-slot=artifact-viewer-header]");
+      await header.getByRole("heading", { name: title, level: 1 }).waitFor();
+      await header.getByRole("tablist").waitFor();
+      await header.getByRole("button", { name: /Choose a version/ }).waitFor();
+      await header.getByRole("button", { name: "Share" }).waitFor();
+      await header.getByRole("button", { name: "More actions" }).waitFor();
+      // The tabs work from the keyboard.
+      await header.getByRole("tab", { name: "Preview" }).focus();
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("Enter");
       await page
-        .getByRole("heading", { name: "Q3 launch plan", level: 1 })
-        .first()
+        .getByRole("tab", { name: /Source|Code/, selected: true })
         .waitFor();
-      expect(new URL(page.url()).pathname).toBe(`/artifacts/${PLAN_ID}`);
+      expect(await measured(page)).toEqual(HOLDS);
+
+      // Back: the list, scrolled where it was, with focus on the tile that opened it.
+      await page.getByRole("button", { name: "Back to Artifacts" }).click();
+      await page.waitForFunction(
+        () => new URL(location.href).searchParams.get("artifact") === null,
+      );
+      expect(await scroller()).toBe(scrolled);
+      expect(
+        await page.evaluate(
+          () =>
+            document.activeElement
+              ?.closest("[data-slot=artifact-tile]")
+              ?.textContent?.includes("Launch countdown") ?? false,
+        ),
+      ).toBe(true);
+      expect(await unanswered(page)).toEqual([]);
     } finally {
       await page.close();
+    }
+  }, 90_000);
+
+  test("a link to an artifact still opens it, full page; Back leads to the list", async () => {
+    for (const path of [
+      `/artifacts?artifact=${PLAN_ID}`,
+      `/artifacts/${PLAN_ID}`,
+    ]) {
+      const { page } = await open({
+        entry: "app",
+        path,
+        theme: "light",
+        window: WIDE,
+        ready: (one) =>
+          one
+            .getByRole("heading", { name: "Q3 launch plan", level: 1 })
+            .first()
+            .waitFor(),
+      });
+      try {
+        await page.getByRole("button", { name: "More actions" }).waitFor();
+        await page
+          .getByRole("link", { name: "Back to Artifacts" })
+          .or(page.getByRole("button", { name: "Back to Artifacts" }))
+          .click();
+        await page
+          .getByRole("button", { name: "Pricing calculator" })
+          .waitFor();
+        const url = new URL(page.url());
+        expect(url.pathname).toBe("/artifacts");
+        expect(url.searchParams.get("artifact")).toBeNull();
+      } finally {
+        await page.close();
+      }
     }
   }, 60_000);
 });
@@ -1512,7 +1658,7 @@ const SCREENS: Screen[] = [
     ready: (page) => page.getByText("No artifacts yet").waitFor(),
   },
   {
-    name: "artifacts-with-panel",
+    name: "artifacts-open",
     entry: "app",
     path: `/artifacts?artifact=${DASHBOARD_ID}`,
     ready: (page) =>
@@ -1533,7 +1679,7 @@ const SCREENS: Screen[] = [
   },
   // A person's cream theme on the deck and the dashboard: the content takes it, the viewer doesn't.
   {
-    name: "panel-themed-slides",
+    name: "open-themed-slides",
     entry: "app",
     path: `/artifacts?themed=1&artifact=Zx3Ty8Wq1Pk6Lm2Nb7Vc4D`,
     ready: (page) => inViewer(page).getByText("Board update").first().waitFor(),
@@ -1545,7 +1691,7 @@ const SCREENS: Screen[] = [
     ready: (page) => inViewer(page).getByText("Board update").first().waitFor(),
   },
   {
-    name: "panel-themed-dashboard",
+    name: "open-themed-dashboard",
     entry: "app",
     path: `/artifacts?themed=1&artifact=${DASHBOARD_ID}`,
     ready: (page) =>

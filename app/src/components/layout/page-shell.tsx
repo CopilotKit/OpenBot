@@ -108,7 +108,7 @@ export function PageShell({
   return (
     <>
       {barRow}
-      <PageColumn bar={bar} className={className}>
+      <PageColumn bar={bar} className={className} width={width}>
         {header}
         {children}
       </PageColumn>
