@@ -40,7 +40,7 @@ import {
   hideCardNeeded,
   rememberTrialUsedUpAnnounced,
 } from "@/lib/plan/card-needed";
-import { planKeys } from "@/lib/plan/queries";
+import { planKeys, stopIfNeedsCard } from "@/lib/plan/queries";
 import type { ResponsibilityRecord } from "@/lib/responsibilities";
 import type { RoutineRecord } from "@/lib/routines/queries";
 import { queryClient } from "@/query-client";
@@ -74,8 +74,46 @@ let members: {
   id: string;
   name: string | null;
   email: string;
+  image: string | null;
   role: string;
 }[] = [];
+/** The person's Bots, as the Bots list answers them. */
+let bots: { id: string; name: string; avatarSeed: string; hidden: boolean }[] =
+  [];
+
+/** Six Bots, for the dialog's row of paused Bots. */
+const sixBots = () =>
+  ["Scout", "Ledger", "Pixel", "Atlas", "Juno", "Otto"].map((name) => ({
+    id: name.toLowerCase(),
+    name,
+    avatarSeed: name,
+    hidden: false,
+  }));
+
+/** Who is in the organization: Ana, a member, and its owner and an admin. */
+const ACME = [
+  {
+    id: "ana",
+    name: "Ana Lopez",
+    email: "ana@example.com",
+    image: null,
+    role: "member",
+  },
+  {
+    id: "priya",
+    name: "Priya Raman",
+    email: "priya@example.com",
+    image: null,
+    role: "admin",
+  },
+  {
+    id: "ines",
+    name: "Ines Duarte",
+    email: "ines@example.com",
+    image: null,
+    role: "owner",
+  },
+];
 
 /** Ana, signed in, as the app has read her before any screen draws. */
 function signedIn() {
@@ -110,6 +148,7 @@ beforeEach(() => {
   refuseRuns = false;
   planHeld = null;
   members = [];
+  bots = [];
   setCurrentOrganization(ORG);
   signedIn();
   global.fetch = Object.assign(
@@ -140,9 +179,10 @@ beforeEach(() => {
         if (planHeld) await planHeld;
         return Response.json(plan);
       }
-      // Every list a screen here reads, empty but the members.
+      // Every list a screen here reads, empty but the members and the Bots.
       return Response.json({
         members,
+        bots,
         invitations: [],
         runs: [],
         triggers: [],
@@ -332,6 +372,8 @@ test("on the free trial the Plan row shows how much is used, and once paid the p
 
 test("once the trial is used up, the dialog says so once, and then opens in place of every AI action", async () => {
   plan = usedUp(true);
+  bots = sixBots();
+  members = ACME;
   const sent: string[] = [];
   const view = open(
     <>
@@ -349,17 +391,38 @@ test("once the trial is used up, the dialog says so once, and then opens in plac
 
   // The first read that says it's used up opens it, saying it plainly.
   await opened();
+  await waitFor(() =>
+    expect(dialog()?.textContent).toContain(
+      "All 500 Bot runs in your free trial are used, so your 6 Bots are paused. Your Bots, conversations and memory are all kept.",
+    ),
+  );
+  // Four of the Bots drawn, the rest counted, and marked paused.
+  const paused = dialog()?.querySelector('[data-slot="paused-bots"]');
+  const drawn = [
+    ...(paused?.querySelectorAll('[role="img"][aria-label]') ?? []),
+  ].map((orb) => orb.getAttribute("aria-label"));
+  expect([...new Set(drawn)]).toEqual(["Scout", "Ledger", "Pixel", "Atlas"]);
+  expect(paused?.textContent).toBe("+2Paused");
+  // The bar, full.
+  const bar = dialog()?.querySelector('[role="progressbar"]');
+  expect(bar?.getAttribute("aria-valuenow")).toBe("100");
+  expect(bar?.textContent).toContain("100% used");
+  // The plan card: the price, what the card does, and this organization's month.
+  await waitFor(() =>
+    expect(
+      dialog()?.querySelector('[data-slot="plan-card"]')?.textContent,
+    ).toContain("3 members$15 a month"),
+  );
+  const card =
+    dialog()?.querySelector('[data-slot="plan-card"]')?.textContent ?? "";
+  expect(card).toContain("Keep your Bots running");
+  expect(card).toContain("$5 per member a month");
+  expect(card).toContain("Your Bots run again as soon as the card is added");
+  expect(card).toContain("Covers everyone in this organization");
   const said = dialog()?.textContent ?? "";
-  expect(said).toContain("You've used your free trial");
-  expect(said).toContain("Your free trial was 500 Bot runs");
-  expect(said).toContain("Your Bots, conversations and memory are all kept.");
-  expect(said).toContain("$5 per member per month");
   expect(said).not.toContain(EMPLOYEE_LINE);
+  expect(said).not.toContain("Ask an admin");
   expect(view.queryByAltText(SENTRY_ALT)).toBeNull();
-  // Said once: no full bar, and no sentence repeating the button.
-  expect(dialog()?.querySelector('[role="progressbar"]')).toBeNull();
-  expect(said).not.toContain("100% used");
-  expect(said).not.toContain("keep your Bots running");
   const pay = view.getByRole("link", { name: "Add a card" });
   expect(pay.getAttribute("href")).toBe(ADD_CARD);
   // Not now closes it, as the × does.
@@ -415,43 +478,80 @@ test("once the trial is used up, the dialog says so once, and then opens in plac
   expect(view.container.textContent).toContain("Summarize this week's signups");
 });
 
-test("a member is told to ask an admin, by name, with no button", async () => {
+test("a member is told which admins to ask, as rows, and Got it closes it", async () => {
   plan = usedUp(false);
-  members = [
-    { id: "ana", name: "Ana Lopez", email: "ana@example.com", role: "member" },
-    {
-      id: "priya",
-      name: "Priya Raman",
-      email: "priya@example.com",
-      role: "admin",
-    },
-    {
-      id: "ines",
-      name: "Ines Duarte",
-      email: "ines@example.com",
-      role: "owner",
-    },
-  ];
+  members = ACME;
+  bots = sixBots().slice(0, 1);
   const view = open(null);
   await opened();
   await waitFor(() =>
-    expect(dialog()?.textContent).toContain(
-      "Ask an admin to add a card: Ines Duarte (ines@example.com) or Priya Raman (priya@example.com).",
-    ),
+    expect(
+      dialog()?.querySelector('[data-slot="admins-to-ask"]'),
+    ).not.toBeNull(),
   );
-  expect(dialog()?.textContent).toContain("$5 per member per month");
+  const ask =
+    dialog()?.querySelector('[data-slot="admins-to-ask"]')?.textContent ?? "";
+  expect(ask).toContain("Ask an admin to add a card");
+  // Owners first, each with their address and role.
+  expect(ask).toContain("Ines Duarteines@example.comOwner");
+  expect(ask).toContain("Priya Ramanpriya@example.comAdmin");
+  expect(ask.indexOf("Ines")).toBeLessThan(ask.indexOf("Priya"));
+  expect(ask).not.toContain("Ana Lopez");
+  expect(ask).toContain("It's $5 a month for each member.");
+  await waitFor(() =>
+    expect(dialog()?.textContent).toContain("so your Bot is paused."),
+  );
+  expect(dialog()?.querySelector('[data-slot="plan-card"]')).toBeNull();
   expect(dialog()?.textContent).not.toContain(EMPLOYEE_LINE);
   expect(view.queryByAltText(SENTRY_ALT)).toBeNull();
   expect(view.queryAllByRole("link")).toHaveLength(0);
   expect(view.queryByRole("button", { name: "Not now" })).toBeNull();
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: "Got it" }));
+  });
+  await settled();
+  expect(dialog()).toBeNull();
 });
 
 test("with no admin to name, a member is still told to ask one", async () => {
   plan = usedUp(false);
   const view = open(null);
   await opened();
-  expect(dialog()?.textContent).toContain("Ask an admin to add a card.");
+  expect(dialog()?.textContent).toContain(
+    "Ask an admin of this organization to add a card.",
+  );
+  // No Bots read: no row of them, and the line doesn't count them.
+  expect(dialog()?.querySelector('[data-slot="paused-bots"]')).toBeNull();
+  expect(dialog()?.textContent).toContain(
+    "All 500 Bot runs in your free trial are used. Your Bots",
+  );
   expect(view.queryAllByRole("link")).toHaveLength(0);
+});
+
+test("a failed payment says so, with no bar and no plan card, and Update card for an admin", async () => {
+  plan = {
+    required: true,
+    status: "past_due",
+    freeRunsUsedPercent: 100,
+    trialEndsAt: null,
+    renewsAt: null,
+    addCardUrl: ADD_CARD,
+  };
+  const view = open(null);
+  await planRead();
+  await act(async () => {
+    stopIfNeedsCard();
+  });
+  await opened();
+  const said = dialog()?.textContent ?? "";
+  expect(said).toContain("Your last payment didn't go through");
+  expect(said).toContain("Your Bots, conversations and memory are all kept.");
+  expect(dialog()?.querySelector('[role="progressbar"]')).toBeNull();
+  expect(dialog()?.querySelector('[data-slot="plan-card"]')).toBeNull();
+  expect(
+    view.getByRole("link", { name: "Update card" }).getAttribute("href"),
+  ).toBe(ADD_CARD);
+  expect(view.getByRole("button", { name: "Not now" })).not.toBeNull();
 });
 
 test("a run the server refuses for want of a plan opens the dialog, from a REST call or a Bot's run", async () => {
@@ -484,7 +584,9 @@ test("a run the server refuses for want of a plan opens the dialog, from a REST 
   ]);
   // Read again as it opened, so it names the trial the server now says was used.
   await waitFor(() =>
-    expect(dialog()?.textContent).toContain("Your free trial was 500 Bot runs"),
+    expect(dialog()?.textContent).toContain(
+      "All 500 Bot runs in your free trial are used",
+    ),
   );
   await dismiss();
 
@@ -577,7 +679,9 @@ test("opened by a refusal before the plan is read again, an admin is told to add
     answer();
   });
   await waitFor(() =>
-    expect(dialog()?.textContent).toContain("Your free trial was 500 Bot runs"),
+    expect(dialog()?.textContent).toContain(
+      "All 500 Bot runs in your free trial are used",
+    ),
   );
   expect(dialog()?.textContent).not.toContain("Ask an admin");
 });
