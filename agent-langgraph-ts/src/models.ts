@@ -34,6 +34,7 @@ import { withContextEditing } from "./context-room.ts";
 import { HarnessRunError, MODEL_UNREACHABLE } from "./errors.ts";
 import { PlanHarnessChatModel } from "./plan-model.ts";
 import { withProgressUpdates } from "./progress-updates.ts";
+import { withPromptCache } from "./prompt-cache.ts";
 import { ChatCompletionsWithSignatures } from "./thought-signatures.ts";
 
 export type Env = Record<string, string | undefined>;
@@ -282,25 +283,28 @@ function thinksByDefault(model: string): boolean {
 function anthropicModel(model: string, run: RunModel, env: Env): BaseChatModel {
   const baseUrl = env.ANTHROPIC_BASE_URL?.trim() || undefined;
   // Anthropic clears old tool results on its side, so a long run stays inside the window
-  // (context-room.ts), and a model that writes progress updates between tool calls is asked for
-  // their text, so a long job shows its lines (progress-updates.ts); each unless a proxy at this
-  // address has already refused it.
-  return withContextEditing(
-    withProgressUpdates(
-      new ChatAnthropic({
-        model,
-        apiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
-        maxRetries: retries(run),
-        ...(baseUrl ? { anthropicApiUrl: baseUrl } : {}),
-        ...(ANTHROPIC_EFFORTS.has(run.effort)
-          ? { outputConfig: { effort: run.effort as never } }
-          : {}),
-        // Said outright for a model that thinks adaptively anyway, so the request is the same. Left
-        // out, @langchain/anthropic checks its own default (`disabled`, which it never sends) against
-        // Opus 5's rule that disabled thinking can't run at xhigh or max, and throws before asking:
-        // a person who picked Opus 5.5 at Extra high got "The Bot stopped" and no answer.
-        ...(thinksByDefault(model) ? { thinking: { type: "adaptive" } } : {}),
-      }),
+  // (context-room.ts), a model that writes progress updates between tool calls is asked for
+  // their text, so a long job shows its lines (progress-updates.ts), and each step reads the
+  // prefix the step before it wrote from Anthropic's prompt cache (prompt-cache.ts); each unless a
+  // proxy at this address has already refused it.
+  return withPromptCache(
+    withContextEditing(
+      withProgressUpdates(
+        new ChatAnthropic({
+          model,
+          apiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
+          maxRetries: retries(run),
+          ...(baseUrl ? { anthropicApiUrl: baseUrl } : {}),
+          ...(ANTHROPIC_EFFORTS.has(run.effort)
+            ? { outputConfig: { effort: run.effort as never } }
+            : {}),
+          // Said outright for a model that thinks adaptively anyway, so the request is the same. Left
+          // out, @langchain/anthropic checks its own default (`disabled`, which it never sends) against
+          // Opus 5's rule that disabled thinking can't run at xhigh or max, and throws before asking:
+          // a person who picked Opus 5.5 at Extra high got "The Bot stopped" and no answer.
+          ...(thinksByDefault(model) ? { thinking: { type: "adaptive" } } : {}),
+        }),
+      ),
     ),
   );
 }

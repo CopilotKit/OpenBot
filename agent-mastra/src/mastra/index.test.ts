@@ -1139,7 +1139,11 @@ describe("OpenBot Mastra progress reminder", () => {
     "The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue.";
   const REMINDER_IN_TURN = `(A note from the app running this conversation, not a message from the person.) ${REMINDER}`;
 
-  type Sent = { messages: Record<string, unknown>[]; beta: string | null };
+  type Sent = {
+    messages: Record<string, unknown>[];
+    beta: string | null;
+    body: Record<string, unknown>;
+  };
 
   function sse(events: [string, unknown][]) {
     return events
@@ -1254,7 +1258,7 @@ describe("OpenBot Mastra progress reminder", () => {
     // The shape @ag-ui/mastra gives a run's tools (`buildClientTools`).
     "const clientTools = { read_record: { id: 'read_record', description: 'Read one record of the ledger by its id.',",
     "  inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } } };",
-    "let messages = [{ id: 'u1', role: 'user', content: 'Read the ledger from R1 to the end.' }];",
+    "let messages = [{ id: 'u1', role: 'user', content: (process.env.JOB_PREAMBLE ?? '') + 'Read the ledger from R1 to the end.' }];",
     "const chunks = [];",
     "const said = [];",
     "for (let run = 0; run <= steps; run += 1) {",
@@ -1291,23 +1295,76 @@ describe("OpenBot Mastra progress reminder", () => {
     steps,
     lines = [],
     refuseSystem = false,
+    refuseCache = false,
+    live,
+    preamble = "",
   }: {
     model: string;
     steps: number;
     lines?: number[];
     refuseSystem?: boolean;
+    refuseCache?: boolean;
+    /** Anthropic's own API with this key, each answer's usage recorded, instead of the script. */
+    live?: { key: string; usage: Record<string, number>[] };
+    preamble?: string;
   }) {
     const sent: Sent[] = [];
     let step = 0;
     const provider = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
+      idleTimeout: 120,
       async fetch(request) {
         const body = await request.json();
         sent.push({
           messages: body.messages,
           beta: request.headers.get("anthropic-beta"),
+          body,
         });
+        if (live) {
+          const upstream = await fetch(
+            `https://api.anthropic.com${new URL(request.url).pathname}`,
+            {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                "anthropic-version":
+                  request.headers.get("anthropic-version") ?? "2023-06-01",
+                ...(request.headers.get("anthropic-beta")
+                  ? { "anthropic-beta": request.headers.get("anthropic-beta")! }
+                  : {}),
+                "x-api-key": live.key,
+              },
+              body: JSON.stringify(body),
+            },
+          );
+          const text = await upstream.text();
+          for (const line of text.split("\n")) {
+            if (!line.startsWith("data:")) continue;
+            const event = JSON.parse(line.slice(5));
+            if (event.type === "message_start")
+              live.usage.push(event.message.usage);
+          }
+          return new Response(text, {
+            status: upstream.status,
+            headers: {
+              "content-type":
+                upstream.headers.get("content-type") ?? "application/json",
+            },
+          });
+        }
+        // A proxy in front of Claude that does not take a prompt cache mark.
+        if (refuseCache && JSON.stringify(body).includes("cache_control"))
+          return Response.json(
+            {
+              type: "error",
+              error: {
+                type: "invalid_request_error",
+                message: "cache_control: Extra inputs are not permitted",
+              },
+            },
+            { status: 400 },
+          );
         // A proxy in front of Claude that does not take a system message mid-thread.
         if (
           refuseSystem &&
@@ -1350,8 +1407,9 @@ describe("OpenBot Mastra progress reminder", () => {
           OPENAI_API_KEY: "",
           OPENAI_BASE_URL: "",
           JOB_STEPS: String(steps),
+          JOB_PREAMBLE: preamble,
         },
-        60_000,
+        live ? 120_000 : 60_000,
       );
       if (exitCode !== 0)
         throw new Error(`job probe exited ${exitCode}\n${stdout}\n${stderr}`);
@@ -1490,4 +1548,65 @@ describe("OpenBot Mastra progress reminder", () => {
       REMINDER_IN_TURN,
     );
   }, 60_000);
+
+  /*
+   * ANTHROPIC'S PROMPT CACHE. Every step of a job sends the same tools, the same instructions and a
+   * conversation that only grows, and Anthropic reads a prefix back from its cache only where the
+   * request marks it. Found in the waste audit after 1.2.7: this Bot marked none, so every step was
+   * billed in full. Every step now marks the last tool, the instructions, and the conversation by
+   * the request's own top-level mark (index.ts, `withPromptCache`).
+   */
+  test("every Claude step marks the tools, the instructions and the conversation for Anthropic's prompt cache", async () => {
+    const { sent } = await runJob({ model: "claude-sonnet-5-5", steps: 3 });
+    expect(sent).toHaveLength(4);
+    for (const { body } of sent) {
+      expect(body.cache_control).toEqual({ type: "ephemeral" });
+      const tools = body.tools as { name: string; cache_control?: unknown }[];
+      expect(tools.at(-1)?.cache_control).toEqual({ type: "ephemeral" });
+      const system = body.system as { text: string; cache_control?: unknown }[];
+      expect(system.at(-1)?.cache_control).toEqual({ type: "ephemeral" });
+      expect(system.map((block) => block.text).join("")).toContain(
+        "Answer the question you are asked",
+      );
+    }
+  }, 60_000);
+
+  test("a Claude proxy that refuses cache_control: the job carries on unmarked, and is never sent a mark again", async () => {
+    const { sent, said } = await runJob({
+      model: "claude-sonnet-5-5",
+      steps: 3,
+      refuseCache: true,
+    });
+    const markedRequests = sent.map((request) =>
+      JSON.stringify(request.body).includes("cache_control"),
+    );
+    expect(markedRequests).toEqual([true, false, false, false, false]);
+    expect(said.at(-1)).toBe("All read.");
+  }, 60_000);
+
+  // On Anthropic's own API, with OPENBOT_LIVE_ANTHROPIC_KEY set (a few cents): the second step reads back
+  // the prefix the first wrote.
+  const LIVE_KEY = process.env.OPENBOT_LIVE_ANTHROPIC_KEY?.trim();
+  test.skipIf(!LIVE_KEY)(
+    "live: the second step of a job reads the first step's prefix back from Anthropic's cache",
+    async () => {
+      const usage: Record<string, number>[] = [];
+      const rules = Array.from(
+        { length: 300 },
+        (_, n) =>
+          `Rule ${n + 1}: when asked about ledger section ${n + 1}, read it with read_record, cite the record, and never invent a figure.`,
+      ).join("\n");
+      await runJob({
+        model: "claude-sonnet-5-5",
+        steps: 1,
+        live: { key: LIVE_KEY!, usage },
+        preamble: `${rules}\nRun ${crypto.randomUUID()}.\nUse read_record for each record, one at a time.\n`,
+      });
+      console.log("usage", JSON.stringify(usage));
+      expect(usage.length).toBeGreaterThanOrEqual(2);
+      expect(usage[0]!.cache_creation_input_tokens).toBeGreaterThan(5_000);
+      expect(usage[1]!.cache_read_input_tokens).toBeGreaterThan(5_000);
+    },
+    180_000,
+  );
 });

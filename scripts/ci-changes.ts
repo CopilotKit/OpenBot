@@ -159,6 +159,24 @@ const desktopInputs = matcher(
   "scripts/ci-changes.ts",
 );
 
+/**
+ * What the app's browser tests load: the app and its tests, the packages it imports (shared, tokens),
+ * the root test support and the desktop parts its tests import, the scripts that generate its
+ * configuration, and what every install reads.
+ */
+const appInputs = matcher(
+  "app/**",
+  "shared/**",
+  "tokens/**",
+  "tests/**",
+  "desktop/src/**",
+  "scripts/**",
+  "package.json",
+  "bun.lock",
+  "bunfig.toml",
+  "tsconfig*.json",
+);
+
 /** One job: the outputs it is named by, the checks that must have passed, and what it reads. */
 export type Rule = {
   output: string;
@@ -220,12 +238,16 @@ export const CI_RULES: Rule[] = [
   },
   {
     output: "app_browser",
-    checks: [
-      "app (real browser)",
-      "app (real browser, WebKit)",
-      "app (real browser, desktop setup window)",
-    ],
+    checks: ["app (real browser)", "app (real browser, desktop setup window)"],
     reads: isCode,
+  },
+  {
+    // The app's list in WebKit, the longest job of a run on the 16-core runners. It loads the app,
+    // the packages the app imports and its own tests, and no server: a pull request runs it when one
+    // of those changes. A merge group and main run it every time.
+    output: "app_browser_webkit",
+    checks: ["app (real browser, WebKit)"],
+    reads: (path) => (isCode(path) && appInputs(path)) || ciInputs(path),
   },
   {
     output: "startup",
@@ -499,6 +521,27 @@ export function decide(
   }
 
   if (workflow === "ci") {
+    // A changed WebKit test runs on its own (`tests (changed files)`) only when the browser jobs do
+    // not run. When they run for a change to code the WebKit list does not read, the WebKit list
+    // runs too, so the changed test still runs in WebKit.
+    if (run.app_browser && run.app_browser_webkit === false) {
+      const webkitRule = rules.find(
+        (rule) => rule.output === "app_browser_webkit",
+      );
+      const changed = webkitRule ? changesFor(webkitRule) : undefined;
+      const webkitTest = changed?.find(
+        (change) =>
+          !change.deleted &&
+          isBunTest(change.path) &&
+          (deps.read(change.path)?.includes("OPENBOT_APP_ENGINES") ?? false),
+      );
+      if (webkitTest) {
+        run.app_browser_webkit = true;
+        reasons.push(
+          `app_browser_webkit: runs, ${webkitTest.path} asks for WebKit and the browser jobs run.`,
+        );
+      }
+    }
     decideSuite(decision, changesFor(SUITE_RULE), changesFor, deps);
   }
   return decision;

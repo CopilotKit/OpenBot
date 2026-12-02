@@ -324,6 +324,30 @@ function run(input: RunAgentInput): Response {
       { type: "RUN_ERROR", message: plan.message, code: "agent_error" },
     ];
     record(input.threadId, events);
+    // What it said and read stays in the thread: the work the turn saved.
+    remember(input.threadId, [
+      {
+        id: said,
+        role: "assistant",
+        content: plan.text,
+        toolCalls: [
+          {
+            id: read,
+            type: "function",
+            function: {
+              name: "mcp__composio-hubspot__HUBSPOT_SEARCH_DEALS",
+              arguments: "{}",
+            },
+          },
+        ],
+      },
+      {
+        id: `result-${input.runId}`,
+        role: "tool",
+        toolCallId: read,
+        content: '{"deals":2}',
+      },
+    ]);
     return sse(events);
   }
   const messageId = `reply-${input.runId}`;
@@ -847,6 +871,58 @@ test("Carry on after an interrupted turn sends the Bot what the turn already did
   expect(sent).toContain('{\\"deals\\":2}');
   expect(resumed?.messages.at(-1)).toMatchObject({ role: "user" });
 });
+
+/*
+ * FOUND IN A USER STUDY ON OPENBOT CLOUD, 2026-12-01: a turn was interrupted, the person tried to
+ * dismiss the notice, and it would not go. The notice had nothing to dismiss it with, and Escape did
+ * nothing. Dismissed, it stays dismissed for that turn: on a reload too, where the replay says again
+ * how the run ended. The next turn's notice is shown, and the person can still type to carry on.
+ */
+test.each(["Dismiss", "Escape"])(
+  "an interrupted turn's notice dismissed with %s stays dismissed after a reload, until the next turn",
+  async (how) => {
+    plans = [
+      {
+        kind: "worksThenFails",
+        text: "Reading the first meeting.",
+        message: "Runner connection dropped",
+      },
+      { kind: "fails", message: "Runner connection dropped" },
+    ];
+    const live = open();
+    const user = await send(live, "Summarise last week's customer meetings");
+    const shown = await live.findByTestId("transcript-stopped");
+    expect(within(shown).getByRole("alert").textContent).toBe(TURN_INTERRUPTED);
+    if (how === "Dismiss")
+      await user.click(within(shown).getByRole("button", { name: "Dismiss" }));
+    else {
+      within(shown).getByRole("button", { name: "Carry on" }).focus();
+      await user.keyboard("{Escape}");
+    }
+    await waitFor(() =>
+      expect(live.queryByTestId("transcript-stopped")).toBeNull(),
+    );
+    // What it saved stays on screen.
+    await live.findByText("Reading the first meeting.");
+
+    live.unmount();
+    const back = open();
+    await settled(back, "Summarise last week's customer meetings");
+    await back.findByText("Reading the first meeting.");
+    // The replay says how the run ended again; the notice stays down.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(back.queryByTestId("transcript-stopped")).toBeNull();
+
+    // Typing carries on, and the next turn's notice is shown.
+    await send(back, "Please carry on");
+    const next = await back.findByTestId("transcript-stopped");
+    expect(within(next).getByRole("alert").textContent).toBe(TURN_INTERRUPTED);
+    within(next).getByRole("button", { name: "Carry on" });
+    expect(JSON.stringify(runInputs.at(-1)?.messages ?? [])).toContain(
+      "Reading the first meeting.",
+    );
+  },
+);
 
 /*
  * A Bot on a Claude plan whose engine went away part way through a reply: the server ends the turn

@@ -67,6 +67,48 @@ const NUDGES: readonly string[] = [STAR_ON_GITHUB];
 let pendingRead: ReturnType<typeof setTimeout> | undefined;
 
 /**
+ * The least time between two reads for moments heard on the conversation socket, in every tab of
+ * this browser together. A Bot's reply or a turn's end is heard in each open tab, and in a busy day
+ * that is hundreds of them; a nudge they could make due shows within this of the win.
+ */
+export const HEARD_MOMENT_EVERY_MS = 5 * 60_000;
+
+/** Where the tabs of one browser keep when one of them last read for a heard moment. */
+const HEARD_READ_KEY = "openbot-nudge-heard-read-at";
+
+/** This tab's own note of it, for a browser that keeps nothing (a private window, storage turned off). */
+let heardReadHere = 0;
+
+/** When this browser last read the preferences for a heard moment. */
+function lastHeardRead(): number {
+  try {
+    const kept = Number(window.localStorage.getItem(HEARD_READ_KEY));
+    return Math.max(heardReadHere, Number.isFinite(kept) ? kept : 0);
+  } catch {
+    return heardReadHere;
+  }
+}
+
+function noteHeardRead(at: number) {
+  heardReadHere = at;
+  try {
+    window.localStorage.setItem(HEARD_READ_KEY, String(at));
+  } catch {
+    // Kept in this tab only: the others may read once more.
+  }
+}
+
+/**
+ * Whether a moment heard on the socket may read now: from a tab the person can see, and not within
+ * {@link HEARD_MOMENT_EVERY_MS} of the last such read in any tab of this browser.
+ */
+function mayReadForHeard(): boolean {
+  if (typeof document !== "undefined" && document.visibilityState === "hidden")
+    return false;
+  return Date.now() - lastHeardRead() >= HEARD_MOMENT_EVERY_MS;
+}
+
+/**
  * A moment that could have made a nudge due: read the person's preferences again, so the server's
  * answer reaches the card right after the win. Only where a nudge could come of it at all (see
  * {@link mightBecomeDue}): a team's OpenBot, or somebody who answered every nudge, asks for nothing.
@@ -74,17 +116,28 @@ let pendingRead: ReturnType<typeof setTimeout> | undefined;
  * `afterMs` waits a little for a moment the server records after telling the app (a routine's run
  * and a task's report are each said in the conversation a moment before their outcome is written),
  * and folds a burst of events into one read.
+ *
+ * `heard`: a moment heard on the conversation socket (a Bot's reply, a turn's end) rather than one
+ * the person made here (a copied answer). Each is heard in every open tab, so it reads only from a
+ * tab the person can see, and at most once every {@link HEARD_MOMENT_EVERY_MS} across them. It used
+ * to read after every reply, in every tab.
  */
 export function nudgeMoment(
   queryClient: QueryClient,
-  { afterMs = 0 }: { afterMs?: number } = {},
+  { afterMs = 0, heard = false }: { afterMs?: number; heard?: boolean } = {},
 ): void {
   if (!mightBecomeDue(queryClient)) return;
+  if (heard && !mayReadForHeard()) return;
   if (pendingRead) clearTimeout(pendingRead);
   pendingRead = setTimeout(() => {
     pendingRead = undefined;
     const due = mightBecomeDue(queryClient);
     if (!due) return;
+    // Asked again as it goes: another tab may have read for the same moment meanwhile.
+    if (heard) {
+      if (!mayReadForHeard()) return;
+      noteHeardRead(Date.now());
+    }
     void queryClient
       .fetchQuery({
         ...userPreferencesQueryOptions(due.userId),

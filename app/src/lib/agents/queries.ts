@@ -96,8 +96,19 @@ async function everyBot(
 }
 
 /**
+ * How long a list of Bots is taken as current. Every change made here reads it again (each Bot
+ * write invalidates `agentKeys.all`), as does the conversation socket's `bots` hint, which says a
+ * Bot changed somewhere else. Within this, a screen or an avatar that mounts uses the list already
+ * read; past it, the next one to mount reads it again.
+ */
+export const BOT_LIST_FRESH_MS = 5 * 60_000;
+
+/**
  * The Bots a screen lists. `scope` is `caller` everywhere a person sees, picks or talks to a Bot,
  * and `organization` on Admin's screens only (`useBotListScope`, lib/agents/list-scope.tsx).
+ *
+ * NOT READ AGAIN ON EVERY MOUNT. Each avatar, reply and picker that shows a Bot holds this list, and
+ * with no `staleTime` each one that mounted read the whole list again, page by page.
  */
 export function agentListQueryOptions(
   hidden = false,
@@ -106,6 +117,7 @@ export function agentListQueryOptions(
   return queryOptions({
     queryKey: agentKeys.list(hidden, scope),
     queryFn: (): Promise<AgentProfile[]> => everyBot(hidden, scope),
+    staleTime: BOT_LIST_FRESH_MS,
   });
 }
 
