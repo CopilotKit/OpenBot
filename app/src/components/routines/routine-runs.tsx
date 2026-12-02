@@ -35,7 +35,7 @@ function lastRunLabel(lastRun: RoutineRecord["lastRun"]): {
   }
   if (lastRun.status === null) {
     return {
-      text: "Running…",
+      text: "Running now",
       className: "text-muted-foreground",
       dot: "animate-pulse bg-muted-foreground",
     };
@@ -115,7 +115,7 @@ const RUN_STATUS: Record<
   { text: string; dot: string; className: string }
 > = {
   running: {
-    text: "Running",
+    text: "Running now",
     dot: "animate-pulse bg-muted-foreground",
     className: "",
   },
