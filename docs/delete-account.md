@@ -14,8 +14,8 @@ When you delete your account, OpenBot deletes it right away. You cannot undo it.
 
 ## Delete your account on the web
 
-1. Go to [my.open.bot](https://my.open.bot) and sign in.
-2. Open Settings, then General.
+1. Go to [my.open.bot/settings](https://my.open.bot/settings) and sign in.
+2. Open General.
 3. Select Delete account, then follow the same steps as in the app.
 
 ## If OpenBot asks you to deal with an organization first
