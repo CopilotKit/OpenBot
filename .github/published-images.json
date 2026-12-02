@@ -13,5 +13,6 @@
   "agent-ag2",
   "agent-langroid",
   "agent-mastra",
-  "agent-antigravity"
+  "agent-antigravity",
+  THROWAWAY: invalid JSON on purpose, so `component list` fails at once and stops the run
 ]
