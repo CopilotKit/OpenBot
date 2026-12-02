@@ -675,6 +675,7 @@ jobs:
             app/tests/browse-apps-pages.test.tsx
             app/tests/browse-steps-layout.test.tsx
             app/tests/bug-reports-layout.test.tsx
+            app/tests/carry-on-carried-turn-browser.test.tsx
             app/tests/chunk-recovery.test.tsx
             app/tests/command-card-layout.test.tsx
             app/tests/component-bots-layout.test.tsx
