@@ -204,7 +204,7 @@ import {
   useReportsDesktopActivity,
 } from "./tool-activity";
 import { ToolRenderBoundary, toolCallFinal } from "./tool-boundary";
-import { ToolLine } from "./tool-line";
+import { DrawnWhenOpened, ToolLine } from "./tool-line";
 import { shouldDrawEarlier, useTranscriptPages } from "./transcript-pages";
 import { TranscriptRail } from "./transcript-rail";
 import {
@@ -968,7 +968,10 @@ function ArrivalsLive({
  */
 function useArrivedLive(happenedAt?: string): boolean {
   const liveRef = useContext(ArrivalsLiveContext);
+  // Drawn when the fold it is in was opened: history, at rest (`DrawnWhenOpened`).
+  const drawnWhenOpened = useContext(DrawnWhenOpened);
   const [live] = useState(() => {
+    if (drawnWhenOpened) return false;
     if (liveRef === null) return true;
     const since = liveRef.current;
     if (since === null) return false;

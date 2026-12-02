@@ -572,6 +572,10 @@ jobs:
   # And that what is already drawn does not move: Home's heading and box when the page finishes
   # loading, and the app's frame drawn while the sign-in checks run when the page behind it
   # arrives.
+  # And a conversation with one very long turn (thirty meetings of a megabyte read in parts, then
+  # thirty DMs: 13,000 events, 40 MB) opened in a new tab and reloaded, its answer on screen soon,
+  # its renderer's memory bounded and the page holding its folded lines rather than the whole
+  # turn; and an ordinary conversation's folded line, steps and results opening as before.
   # And an interrupted turn's notice, dismissed with its button or Escape, staying dismissed
   # through a reload until the next turn, wide and on a phone.
   # And a Bot waiting on one question: the message box says "Type your answer…" and a screen reader
@@ -653,6 +657,7 @@ jobs:
             app/tests/hand-back-row-layout.test.tsx
             app/tests/home-holds-still.test.tsx
             app/tests/home-no-answer.test.tsx
+            app/tests/long-turn-reopen.test.tsx
             app/tests/member-rows-long-names.test.tsx
             app/tests/move-to-cloud-settings.test.tsx
             app/tests/moved-apps-reconnect.test.tsx
