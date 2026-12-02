@@ -315,6 +315,11 @@ it at a phone's size.
 - **Folding keeps the person where they were.** Closing the phone on a conversation picked beside
   the list keeps it open on the outer display. Opening the phone on it again puts it back beside
   the list.
+- **Android foldables and tablets get the same layout** at the same width (700 dp): Chats in two
+  panes, every other page a column, and folding that keeps the open conversation. A page's title
+  is Material's center-aligned top app bar, over the column. The tab bar stays Material's
+  navigation bar at the bottom, since the native tabs offer Android no navigation rail; New
+  chat's bottom sheet runs the display's width, with its rows in the column.
 - **Check it on iPhone Duo.** The iPhone Duo simulator folds from Device Hub's controls (Closed,
   Partially Open, Open). Look at a change open, closed and half open, in light and in dark, and say
   in the pull request which you looked at.
