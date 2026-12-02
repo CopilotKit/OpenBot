@@ -43,7 +43,8 @@
  * Env: GITHUB_EVENT_PATH, GITHUB_EVENT_NAME, GITHUB_REF, GITHUB_SHA, GITHUB_REPOSITORY,
  * GITHUB_RUN_ID and GH_TOKEN, as Actions sets them, and WORKFLOW_NAME (`github.workflow`).
  * CI_HISTORY_BUDGET_MS can shorten the 45000 ms historical-proof deadline (0..45000); each remote
- * history call is limited to the remaining time or 5000 ms, whichever is less. Writes one
+ * history call is limited to the remaining time or 5000 ms, whichever is less. The optional queued
+ * PR lookup shares a separate 5000 ms deadline, shortened by the same override (0 skips it). Writes one
  * output per job (`true` to run it), the changed tests as JSON arrays, and `queue_run` (the merge
  * queue's run that stands in for this one, or empty) to $GITHUB_OUTPUT, and what it decided and why
  * to $GITHUB_STEP_SUMMARY.
@@ -1339,6 +1340,25 @@ export function testedCheckout(
   return undefined;
 }
 
+/** One monotonic deadline for optional remote proof commands, with a shorter test override. */
+function historyCommands(maximumMs: number) {
+  const requested = process.env.CI_HISTORY_BUDGET_MS;
+  const budgetMs =
+    requested !== undefined && /^\d+$/.test(requested)
+      ? Math.min(maximumMs, Number(requested))
+      : maximumMs;
+  const deadline = performance.now() + budgetMs;
+  const remaining = () => Math.max(0, Math.floor(deadline - performance.now()));
+  return {
+    remaining,
+    run: (cmd: string[]) => {
+      const timeout = Math.min(5_000, remaining());
+      if (timeout <= 0) throw new Error("Historical CI proof budget exhausted");
+      return exec(cmd, undefined, timeout);
+    },
+  };
+}
+
 function liveDeps(
   workflow: Workflow,
   repository: string,
@@ -1346,19 +1366,7 @@ function liveDeps(
   trustedRepositories: string[],
 ): Deps {
   const trusted = trustedRepositories.map((name) => name.toLowerCase());
-  // Test overrides can shorten this deadline, never extend it beyond the production bound.
-  const requestedBudget = process.env.CI_HISTORY_BUDGET_MS;
-  const budgetMs =
-    requestedBudget !== undefined && /^\d+$/.test(requestedBudget)
-      ? Math.min(45_000, Number(requestedBudget))
-      : 45_000;
-  const deadline = performance.now() + budgetMs;
-  const remaining = () => Math.max(0, Math.floor(deadline - performance.now()));
-  const historyCommand = (cmd: string[]) => {
-    const timeout = Math.min(5_000, remaining());
-    if (timeout <= 0) throw new Error("Historical CI proof budget exhausted");
-    return exec(cmd, undefined, timeout);
-  };
+  const { remaining, run: historyCommand } = historyCommands(45_000);
   const browserChecks = new Set(
     CI_RULES.filter((rule) =>
       ["app_browser", "app_browser_webkit"].includes(rule.output),
@@ -1596,9 +1604,10 @@ function queuedPull(
 ): MergeGroup["pr"] | undefined {
   const number = queuedPullRequest(headRef);
   if (number === undefined) return undefined;
+  const { run } = historyCommands(5_000);
   try {
     const pull = JSON.parse(
-      exec(["gh", "api", `repos/${repository}/pulls/${number}`]),
+      run(["gh", "api", `repos/${repository}/pulls/${number}`]),
     ) as {
       labels?: { name: string }[];
       head: { sha: string; repo?: { full_name?: string } | null };
@@ -1607,20 +1616,21 @@ function queuedPull(
     const ours =
       pull.head.repo?.full_name?.toLowerCase() === repository.toLowerCase();
     if (!ours || !/^[0-9a-f]{40}$/.test(pull.head.sha)) return { labels };
-    // Its commits and trees, as the pull request's own `changes` job fetches them.
-    const fetched = Bun.spawnSync([
-      "git",
-      "fetch",
-      "--no-tags",
-      "--filter=blob:none",
-      "origin",
-      `+refs/pull/${number}/head:refs/remotes/origin/queued-pr`,
-    ]);
-    const has =
-      fetched.exitCode === 0 &&
-      Bun.spawnSync(["git", "cat-file", "-e", `${pull.head.sha}^{commit}`])
-        .exitCode === 0;
-    return has ? { labels, head: pull.head.sha } : { labels };
+    // Its commits and trees share the API call's deadline; failed lookups retain readable labels.
+    try {
+      run([
+        "git",
+        "fetch",
+        "--no-tags",
+        "--filter=blob:none",
+        "origin",
+        `+refs/pull/${number}/head:refs/remotes/origin/queued-pr`,
+      ]);
+      run(["git", "cat-file", "-e", `${pull.head.sha}^{commit}`]);
+      return { labels, head: pull.head.sha };
+    } catch {
+      return { labels };
+    }
   } catch {
     return undefined;
   }

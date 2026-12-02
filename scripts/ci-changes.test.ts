@@ -152,6 +152,12 @@ function actionsDecision(options: {
   grepExit?: number;
   historyBudgetMs?: number;
   probeDelayMs?: number;
+  queue?: {
+    delays?: Partial<Record<"api" | "fetch" | "presence", number>>;
+    fetchFails?: boolean;
+    calls: string[];
+    reason: string;
+  };
 }) {
   const directory = mkdtempSync(join(tmpdir(), "openbot-ci-changes-test-"));
   try {
@@ -208,6 +214,8 @@ function actionsDecision(options: {
         proof: options.proof,
         proofs: options.proofs?.(commits),
         sha,
+        queue: options.queue,
+        queueCalls: join(directory, "queue-calls.jsonl"),
         historyCalls:
           options.historyBudgetMs === undefined
             ? undefined
@@ -218,7 +226,7 @@ function actionsDecision(options: {
     writeFileSync(
       gh,
       `#!${process.execPath}
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const fixture = JSON.parse(readFileSync(process.env.CI_FIXTURE, "utf8"));
 const args = process.argv.slice(2);
@@ -229,6 +237,10 @@ if (args[0] === "run" && args[1] === "download") {
   writeFileSync(join(args[args.indexOf("--dir") + 1], "ci-tested-tree.txt"), proof);
 } else {
   const endpoint = args.find((arg) => arg.startsWith("repos/"));
+  if (fixture.queue && endpoint?.includes("/pulls/")) {
+    appendFileSync(fixture.queueCalls, JSON.stringify("api") + "\\n");
+    Bun.sleepSync(fixture.queue.delays?.api ?? 0);
+  }
   if (fixture.historyCalls && endpoint?.includes("/actions/runs")) writeFileSync(fixture.historyCalls, "called");
   if (!(endpoint in fixture.responses)) process.exit(1);
   const response = fixture.responses[endpoint];
@@ -237,7 +249,11 @@ if (args[0] === "run" && args[1] === "download") {
 `,
     );
     chmodSync(gh, 0o755);
-    if (options.grepExit !== undefined || options.probeDelayMs !== undefined) {
+    if (
+      options.grepExit !== undefined ||
+      options.probeDelayMs !== undefined ||
+      options.queue
+    ) {
       const realGit = Bun.which("git");
       if (!realGit) throw new Error("git is not installed");
       const wrappedGit = join(directory, "git");
@@ -245,6 +261,13 @@ if (args[0] === "run" && args[1] === "download") {
         wrappedGit,
         `#!${process.execPath}
 const args = process.argv.slice(2);
+const fixture = JSON.parse(require("node:fs").readFileSync(process.env.CI_FIXTURE, "utf8"));
+if (fixture.queue && ["fetch", "cat-file"].includes(args[0])) {
+  const command = args[0] === "fetch" ? "fetch" : "presence";
+  require("node:fs").appendFileSync(fixture.queueCalls, JSON.stringify(command) + "\\n");
+  Bun.sleepSync(fixture.queue.delays?.[command] ?? 0);
+  if (command === "fetch") process.exit(fixture.queue.fetchFails ? 1 : 0);
+}
 if (args[0] === "cat-file" && ${options.probeDelayMs !== undefined}) {
   require("node:fs").writeFileSync(${JSON.stringify(join(directory, "probe-called"))}, "called");
   Bun.sleepSync(${options.probeDelayMs ?? 0});
@@ -309,6 +332,16 @@ process.exit(result.exitCode);
       return {};
     }
     expect(result.exitCode).toBe(0);
+    if (options.queue) {
+      const calls = existsSync(join(directory, "queue-calls.jsonl"))
+        ? readFileSync(join(directory, "queue-calls.jsonl"), "utf8")
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line))
+        : [];
+      expect(calls).toEqual(options.queue.calls);
+      expect(result.stdout.toString()).toContain(options.queue.reason);
+    }
     if (options.historyBudgetMs === 0)
       expect(existsSync(join(directory, "history-called"))).toBe(false);
     if (options.probeDelayMs !== undefined)
@@ -1866,6 +1899,133 @@ describe("a merge group", () => {
       GROUP,
     );
     expect(running(decision)).toEqual(everyJob);
+  });
+
+  for (const stall of ["api", "fetch", "presence"] as const) {
+    test(`the real merge-group CLI drops stalled queued-PR ${stall} within its shared budget`, () => {
+      const started = performance.now();
+      const result = actionsDecision({
+        event: "merge_group",
+        historyBudgetMs: 600,
+        commits: [{ "server/src/main.ts": "changed" }],
+        queue: {
+          delays: { [stall]: 1_800 },
+          calls:
+            stall === "api"
+              ? ["api"]
+              : stall === "fetch"
+                ? ["api", "fetch"]
+                : ["api", "fetch", "presence"],
+          reason:
+            stall === "api"
+              ? "pull request could not be read"
+              : stall === "fetch"
+                ? "passed on main."
+                : "labelled full-ci",
+        },
+        responses: (sha, commits) => ({
+          [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
+            files: [{ filename: "server/src/main.ts" }],
+          },
+          "repos/CopilotKit/OpenBot/pulls/7": {
+            labels: stall === "presence" ? [{ name: "full-ci" }] : [],
+            head: { sha, repo: { full_name: "CopilotKit/OpenBot" } },
+          },
+        }),
+      });
+      expect(performance.now() - started).toBeLessThan(1_500);
+      expect(result.suite).toBe("true");
+    });
+  }
+
+  test("queued API and fetch share one deadline rather than starting a timer per command", () => {
+    const result = actionsDecision({
+      event: "merge_group",
+      historyBudgetMs: 600,
+      commits: [{ "server/src/main.ts": "changed" }],
+      queue: {
+        delays: { api: 350, fetch: 350 },
+        calls: ["api", "fetch"],
+        reason: "passed on main.",
+      },
+      responses: (sha, commits) => ({
+        [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
+          files: [{ filename: "server/src/main.ts" }],
+        },
+        "repos/CopilotKit/OpenBot/pulls/7": {
+          labels: [],
+          head: { sha, repo: { full_name: "CopilotKit/OpenBot" } },
+        },
+      }),
+    });
+    expect(result.suite).toBe("true");
+  });
+
+  test("a readable same-repository queued head still supplies PR history", () => {
+    const result = actionsDecision({
+      event: "merge_group",
+      commits: [{ "server/src/main.ts": "changed" }],
+      queue: {
+        calls: ["api", "fetch", "presence"],
+        reason: "passed on main or on the pull request",
+      },
+      responses: (sha, commits) => ({
+        [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
+          files: [{ filename: "server/src/main.ts" }],
+        },
+        "repos/CopilotKit/OpenBot/pulls/7": {
+          labels: [],
+          head: { sha, repo: { full_name: "CopilotKit/OpenBot" } },
+        },
+      }),
+    });
+    expect(result.suite).toBe("true");
+  });
+
+  test("zero queued-PR budget avoids even its API call and falls back safely", () => {
+    const result = actionsDecision({
+      event: "merge_group",
+      historyBudgetMs: 0,
+      commits: [{ "server/src/main.ts": "changed" }],
+      queue: { calls: [], reason: "pull request could not be read" },
+      responses: (sha, commits) => ({
+        [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
+          files: [{ filename: "server/src/main.ts" }],
+        },
+        "repos/CopilotKit/OpenBot/pulls/7": {
+          labels: [],
+          head: { sha, repo: { full_name: "CopilotKit/OpenBot" } },
+        },
+      }),
+    });
+    expect(result.suite).toBe("true");
+  });
+
+  test("queued-PR lookup retains labels after fetch failure and never fetches a fork", () => {
+    for (const fork of [false, true]) {
+      const result = actionsDecision({
+        event: "merge_group",
+        commits: [{ "README.md": "docs" }],
+        queue: {
+          fetchFails: true,
+          calls: fork ? ["api"] : ["api", "fetch"],
+          reason: "labelled full-ci",
+        },
+        responses: (sha, commits) => ({
+          [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
+            files: [{ filename: "README.md" }],
+          },
+          "repos/CopilotKit/OpenBot/pulls/7": {
+            labels: [{ name: "full-ci" }],
+            head: {
+              sha,
+              repo: { full_name: fork ? "Other/Fork" : "CopilotKit/OpenBot" },
+            },
+          },
+        }),
+      });
+      expect(result.suite).toBe("true");
+    }
   });
 
   test("reads the queued pull request from the group's ref", () => {
