@@ -1,4 +1,9 @@
-import { IconBrandGithub, IconPlus } from "@/components/icons";
+import {
+  IconBrandGithub,
+  IconCheck,
+  IconChevronDown,
+  IconPlus,
+} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useId, useState } from "react";
 import {
@@ -6,7 +11,13 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { copyText } from "@/components/settings/linked-accounts";
 import { Button } from "@/components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import {
   Dialog,
   DialogBody,
@@ -22,7 +33,6 @@ import {
   Item,
   ItemActions,
   ItemContent,
-  ItemDescription,
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
@@ -55,9 +65,10 @@ export function GithubSources() {
           Add a repository
         </Button>
       }
-      description="Add a repository here, then add a webhook in GitHub with the address below and the same secret. Its events, like issues.opened, can then start work on a goal."
+      description="Events from these repositories, like issues.opened, can start work on a goal."
       title="Repositories"
     >
+      <HowToSetUp />
       {error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {failureSaid(error)}
@@ -88,19 +99,21 @@ export function GithubSources() {
                 </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{binding.repository}</ItemTitle>
-                  <ItemDescription className="line-clamp-none break-all font-mono text-xs">
-                    {window.location.origin}
-                    {binding.webhookPath}
-                  </ItemDescription>
                 </ItemContent>
                 <ItemActions>
+                  <CopyWebhookAddress
+                    address={`${window.location.origin}${binding.webhookPath}`}
+                    repository={binding.repository}
+                  />
+                  {/* Remove, not Disconnect: Disconnect is the account's, above. */}
                   <Button
+                    aria-label={`Remove ${binding.repository}`}
                     disabled={remove.isPending}
                     onClick={() => remove.mutate(binding.id)}
                     size="sm"
                     variant="outline"
                   >
-                    Disconnect
+                    Remove
                   </Button>
                 </ItemActions>
               </Item>
@@ -110,6 +123,71 @@ export function GithubSources() {
       )}
       {adding ? <AddRepositoryDialog onClose={() => setAdding(false)} /> : null}
     </PageSection>
+  );
+}
+
+/**
+ * The steps to connect a repository's events, folded away: they are read once, when a repository
+ * is added, and then they only pushed the rows down.
+ */
+function HowToSetUp() {
+  return (
+    <Collapsible className="mt-2">
+      <CollapsibleTrigger
+        render={<Button className="-ml-2" size="sm" variant="ghost" />}
+      >
+        How to set up
+        <IconChevronDown
+          className="transition-transform in-data-[panel-open]:rotate-180"
+          data-icon="inline-end"
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <ol className="mt-2 mb-4 list-decimal space-y-1 pl-5 text-muted-foreground text-sm">
+          <li>Add a repository here, with a webhook secret.</li>
+          <li>Copy its webhook address.</li>
+          <li>
+            In GitHub, add a webhook to the repository with that address and the
+            same secret.
+          </li>
+        </ol>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+/**
+ * The address GitHub sends a repository's events to, copied with one press. It used to be drawn in
+ * full on the row, a long raw address nobody reads. If the copy fails, the address is shown so it
+ * can be copied by hand.
+ */
+function CopyWebhookAddress({
+  address,
+  repository,
+}: {
+  address: string;
+  repository: string;
+}) {
+  const [copied, setCopied] = useState<boolean | null>(null);
+  return (
+    <>
+      {copied === false ? (
+        <span className="break-all font-mono text-muted-foreground text-xs">
+          {address}
+        </span>
+      ) : null}
+      <Button
+        aria-label={`Copy webhook address for ${repository}`}
+        onClick={async () =>
+          setCopied(await copyText(address, navigator.clipboard))
+        }
+        size="sm"
+        variant="outline"
+      >
+        {copied ? <IconCheck data-icon="inline-start" /> : null}
+        {copied ? "Copied" : "Copy webhook address"}
+      </Button>
+    </>
   );
 }
 

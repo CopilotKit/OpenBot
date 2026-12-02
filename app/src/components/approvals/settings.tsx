@@ -21,7 +21,6 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   approvalInboxOptions,
@@ -49,6 +48,18 @@ import { HOST_LABELS, LabelSelect, RuleForm, RuleRow } from "./rules";
  * that apply to every one of their Bots. Team rules are listed so the person can see them, locked;
  * administrators change them in Admin → Approvals. Rules for a single Bot are on that Bot's page.
  */
+/*
+ * ONE CONTROL ON EVERY ROW. These were switches beside the commands row's select and the rules'
+ * selects, three kinds of control for one question: when does a Bot ask. Each is now a select that
+ * names its choice, like the rest of the page.
+ */
+const ASK_FIRST_LABELS = {
+  risky: "Risky changes only",
+  every: "Every change",
+} as const;
+
+const AUTO_REVIEW_LABELS = { on: "On", off: "Off" } as const;
+
 export function ApprovalSettings() {
   const inbox = useQuery(approvalInboxOptions());
   const me = useQuery(currentUserQueryOptions()).data;
@@ -135,11 +146,14 @@ export function ApprovalSettings() {
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
-                <Switch
-                  aria-label={ASK_FIRST_TITLE}
-                  checked={inbox.data?.enabled ?? false}
+                <LabelSelect
                   disabled={inbox.isLoading || preferences.isPending}
-                  onCheckedChange={(enabled) => preferences.mutate({ enabled })}
+                  label={ASK_FIRST_TITLE}
+                  labels={ASK_FIRST_LABELS}
+                  onChange={(value) =>
+                    preferences.mutate({ enabled: value === "every" })
+                  }
+                  value={inbox.data?.enabled ? "every" : "risky"}
                 />
               </ItemActions>
             </Item>
@@ -164,15 +178,17 @@ export function ApprovalSettings() {
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
-                    <Switch
-                      // Named by its title alone and described by the sentence beside it, so the name
-                      // stays short however long the description grows.
-                      aria-describedby="auto-review-description"
-                      aria-labelledby="auto-review-title"
-                      checked={enforced || inbox.data.preferences.autoReview}
+                    <LabelSelect
                       disabled={enforced || preferences.isPending}
-                      onCheckedChange={(autoReview) =>
-                        preferences.mutate({ autoReview })
+                      label="Auto-review"
+                      labels={AUTO_REVIEW_LABELS}
+                      onChange={(value) =>
+                        preferences.mutate({ autoReview: value === "on" })
+                      }
+                      value={
+                        enforced || inbox.data.preferences.autoReview
+                          ? "on"
+                          : "off"
                       }
                     />
                   </ItemActions>

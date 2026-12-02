@@ -628,7 +628,12 @@ function RouteComponent() {
       title="Apps"
     >
       {browse && <AppsNavigation provider={provider} />}
-      <AppsToolbar search={search} onSearch={setSearch} mayAdd={mayAddServer} />
+      <AppsToolbar
+        browse={browse ? provider : null}
+        search={search}
+        onSearch={setSearch}
+        mayAdd={mayAddServer}
+      />
       {/*
        * For `?connected=` only the failure is worth saying. A success needs no sentence: the row it
        * came back to now reads "Connected", which is the same news told by the thing it is news
@@ -1061,6 +1066,17 @@ function ConnectionMark({
   name: string;
 }) {
   if (mark.kind === "logo") return <PluginLogo logo={mark.logo} name={name} />;
+  // GitHub and Slack in color where the API has their logo; their own icon where it has none.
+  if (mark.kind === "provider" && mark.logo) {
+    const Icon = providerIcon(mark.provider);
+    return (
+      <PluginLogo
+        fallback={<Icon className="size-4" />}
+        logo={mark.logo}
+        name={name}
+      />
+    );
+  }
   const Mark =
     mark.kind === "provider" ? providerIcon(mark.provider) : markFor(mark.key);
   if (!Mark) return <AppInitial name={name} />;

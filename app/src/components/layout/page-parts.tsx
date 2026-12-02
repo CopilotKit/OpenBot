@@ -82,21 +82,34 @@ export function PageColumn({
 export function PageHeader({
   action,
   description,
+  media,
   title,
 }: {
   action?: React.ReactNode;
   description?: React.ReactNode;
+  /** A mark before the title, such as an app's logo tile. */
+  media?: React.ReactNode;
   title: string;
 }) {
+  const heading = (
+    <h1
+      className="font-semibold text-2xl tracking-tight"
+      data-slot="page-title"
+    >
+      {title}
+    </h1>
+  );
   return (
     <header className="flex flex-col gap-2" data-slot="page-header">
       <div className="flex flex-row items-center justify-between gap-4">
-        <h1
-          className="font-semibold text-2xl tracking-tight"
-          data-slot="page-title"
-        >
-          {title}
-        </h1>
+        {media ? (
+          <div className="flex min-w-0 items-center gap-3">
+            {media}
+            {heading}
+          </div>
+        ) : (
+          heading
+        )}
         {action}
       </div>
       {description ? (

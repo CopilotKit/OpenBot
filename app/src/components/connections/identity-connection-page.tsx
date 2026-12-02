@@ -12,7 +12,9 @@ import {
   type LinkableProvider,
   LinkedAccountSection,
   linkableProviderTitle,
+  providerIcon,
 } from "@/components/settings/linked-accounts";
+import { PluginLogo } from "@/components/plugins/plugin-logo";
 import {
   linkedNotice,
   visibleLinkedNotice,
@@ -25,7 +27,11 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
-import { IDENTITY_SUMMARIES, isBrokeredGithub } from "@/lib/connections/rows";
+import {
+  IDENTITY_SUMMARIES,
+  identityLogo,
+  isBrokeredGithub,
+} from "@/lib/connections/rows";
 import { linkedAccountsQueryOptions } from "@/lib/identity/queries";
 import { appSetupQueryOptions, appsQueryOptions } from "@/lib/apps/queries";
 import {
@@ -73,6 +79,7 @@ export function IdentityConnectionPage({
     <PageShell
       backButton={{ label: "Apps", linkProps: { to: "/connections" } }}
       description={IDENTITY_SUMMARIES[provider]}
+      media={<IdentityMark provider={provider} />}
       title={title}
     >
       {notice ? (
@@ -95,6 +102,24 @@ export function IdentityConnectionPage({
         </>
       ) : null}
     </PageShell>
+  );
+}
+
+/**
+ * The vendor's mark beside the page's title, as on its tile in Apps: its logo where the API has one,
+ * its own icon where it hasn't.
+ */
+function IdentityMark({ provider }: { provider: LinkableProvider }) {
+  const apps = useQuery(appsQueryOptions());
+  const Icon = providerIcon(provider);
+  return (
+    <ItemMedia className="size-10" variant="icon">
+      <PluginLogo
+        fallback={<Icon className="size-5" />}
+        logo={identityLogo(provider, apps.data ?? [])}
+        name={linkableProviderTitle(provider)}
+      />
+    </ItemMedia>
   );
 }
 

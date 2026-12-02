@@ -71,13 +71,71 @@ function draw() {
   );
 }
 
-test("a connected repository shows the webhook address the server answers, to paste into GitHub", async () => {
+test("a connected repository copies the webhook address the server answers, to paste into GitHub", async () => {
   serving();
-  const view = draw();
-  expect(await view.findByText("acme/app")).toBeTruthy();
-  expect(
-    view.getByText(`${window.location.origin}/api/events/github/hook-g1`),
-  ).toBeTruthy();
+  const copied: string[] = [];
+  const clipboard = navigator.clipboard;
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async (text: string) => {
+        copied.push(text);
+      },
+    },
+  });
+  try {
+    const view = draw();
+    expect(await view.findByText("acme/app")).toBeTruthy();
+    // The raw address isn't drawn on the row: one press copies it.
+    expect(
+      view.queryByText(`${window.location.origin}/api/events/github/hook-g1`),
+    ).toBeNull();
+    fireEvent.click(
+      view.getByRole("button", { name: "Copy webhook address for acme/app" }),
+    );
+    await waitFor(() =>
+      expect(copied).toEqual([
+        `${window.location.origin}/api/events/github/hook-g1`,
+      ]),
+    );
+    expect(await view.findByText("Copied")).toBeTruthy();
+    // The row is removed with Remove; Disconnect is the account's.
+    expect(view.getByRole("button", { name: "Remove acme/app" })).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Disconnect" })).toBeNull();
+    // The steps are behind How to set up.
+    expect(view.getByRole("button", { name: "How to set up" })).toBeTruthy();
+  } finally {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: clipboard,
+    });
+  }
+});
+
+test("a webhook address that can't be copied is shown, to copy by hand", async () => {
+  serving();
+  const clipboard = navigator.clipboard;
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: undefined,
+  });
+  try {
+    const view = draw();
+    await view.findByText("acme/app");
+    fireEvent.click(
+      view.getByRole("button", { name: "Copy webhook address for acme/app" }),
+    );
+    expect(
+      await view.findByText(
+        `${window.location.origin}/api/events/github/hook-g1`,
+      ),
+    ).toBeTruthy();
+  } finally {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: clipboard,
+    });
+  }
 });
 
 test("connecting a repository sends it with its secret", async () => {

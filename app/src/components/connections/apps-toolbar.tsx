@@ -1,7 +1,13 @@
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { IconPlus, IconSearch } from "@/components/icons";
+import { IconChevronDown, IconPlus, IconSearch } from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   InputGroup,
   InputGroupAddon,
@@ -32,11 +38,7 @@ export function AppsNavigation({
         Your apps
       </Link>
       <Link
-        to={
-          provider === "arcade"
-            ? "/connections/browse/arcade"
-            : "/connections/browse/composio"
-        }
+        to={browsePath(provider)}
         data-testid="account-browse"
         aria-current={browsing ? "page" : undefined}
         className={style(!!browsing)}
@@ -47,16 +49,52 @@ export function AppsNavigation({
   );
 }
 
+function browsePath(provider: PluginsProvider) {
+  return provider === "arcade"
+    ? "/connections/browse/arcade"
+    : "/connections/browse/composio";
+}
+
+/**
+ * The toolbar's one filled button. "Add", with what can be added in a menu: an app from the
+ * directory, or a custom app by its MCP address. The button used to say "Add custom MCP", which
+ * named the rarer of the two and in words most people don't use.
+ */
+function AddMenu({ browse }: { browse: PluginsProvider | null }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button size="sm" />}>
+        <IconPlus data-icon="inline-start" />
+        Add
+        <IconChevronDown data-icon="inline-end" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-44">
+        {browse ? (
+          <DropdownMenuItem render={<Link to={browsePath(browse)} />}>
+            Browse apps
+          </DropdownMenuItem>
+        ) : null}
+        <DropdownMenuItem render={<Link to="/connections/new" />}>
+          Custom app (MCP)
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 export function AppsToolbar({
   search,
   onSearch,
   mayAdd,
+  browse = null,
   placeholder = "Search apps",
   children,
 }: {
   search: string;
   onSearch: (value: string) => void;
   mayAdd: boolean;
+  /** The directory "Add" offers to browse, where it isn't the page already open. */
+  browse?: PluginsProvider | null;
   placeholder?: string;
   children?: ReactNode;
 }) {
@@ -75,12 +113,7 @@ export function AppsToolbar({
             onChange={(event) => onSearch(event.target.value)}
           />
         </InputGroup>
-        {mayAdd && (
-          <Button size="sm" render={<Link to="/connections/new" />}>
-            <IconPlus />
-            Add custom MCP
-          </Button>
-        )}
+        {mayAdd && <AddMenu browse={browse} />}
       </div>
       {children}
     </div>

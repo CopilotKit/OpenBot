@@ -1,4 +1,5 @@
 import { appKey } from "@openbot/shared/audit-filters";
+import type * as React from "react";
 import { useState } from "react";
 import notionLogo from "@/assets/brands/notion.svg";
 import { IconBrandGoogleDrive, IconPlug } from "@/components/icons";
@@ -32,12 +33,16 @@ export function appVendorLogo(id: string): string | undefined {
 export function PluginLogo({
   logo,
   name,
+  fallback,
 }: {
   logo?: string | null;
   name?: string;
+  /** Drawn instead of the initial when there is no logo or it fails: a vendor's own icon. */
+  fallback?: React.ReactNode;
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   if (!logo || failedUrl === logo) {
+    if (fallback) return fallback;
     return name ? <AppInitial name={name} /> : <IconPlug className="size-4" />;
   }
 

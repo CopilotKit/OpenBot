@@ -186,13 +186,21 @@ function draw(
 test("organization rules are locked for members, enforced auto-review is shown as required, and the host cap is named", async () => {
   const view = draw(<ApprovalSettings />);
   await view.findByText("Ask before taking action (organization rule)");
+  // The organization's rule is a select like the member's own, so every row has one kind of
+  // control. Only the member's can be changed.
+  const team = view
+    .getAllByRole("combobox")
+    .find((select) => select.textContent?.includes("(organization rule)"));
+  expect(team?.hasAttribute("disabled")).toBe(true);
   const mine = view.getByRole("combobox", {
     name: "Behaviour for Any action on Gmail",
   });
   expect(mine.textContent).toContain("Take action without asking");
+  expect(mine.hasAttribute("disabled")).toBe(false);
   expect(view.getByText("Locked")).toBeTruthy();
-  const review = view.getByRole("switch", { name: "Auto-review" });
-  expect(review.getAttribute("aria-checked")).toBe("true");
+  const review = view.getByRole("combobox", { name: "Auto-review" });
+  expect(review.textContent).toContain("On");
+  expect(review.hasAttribute("disabled")).toBe(true);
   expect(view.getByText(/An admin requires this/)).toBeTruthy();
   expect(
     view.getByText(/An admin limits this to "Ask every time"/),
@@ -218,9 +226,12 @@ test("a member changes a saved rule in place", async () => {
       body: { behaviour: "hand_off" },
     }),
   );
+  // The organization's rule is shown, and can't be changed.
   expect(
-    view.queryByRole("combobox", { name: "Behaviour for Share on Drive" }),
-  ).toBeNull();
+    view
+      .getByRole("combobox", { name: "Behaviour for Share on Drive" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
 });
 
 test("a member adds a rule with one of the four behaviours", async () => {
@@ -508,8 +519,10 @@ test("personal approvals keep the person's controls without team-only explanatio
   await view.findByText("Rules for every Bot");
   expect(view.queryByText(/Organization rules are locked/)).toBeNull();
   expect(view.queryByText("Shared Bots")).toBeNull();
-  expect(view.getByRole("switch", { name: "Extra vigilant" })).toBeTruthy();
-  expect(view.getByRole("switch", { name: "Auto-review" })).toBeTruthy();
+  // One kind of control on every row: a select, never a switch.
+  expect(view.getByRole("combobox", { name: "Extra vigilant" })).toBeTruthy();
+  expect(view.getByRole("combobox", { name: "Auto-review" })).toBeTruthy();
+  expect(view.queryByRole("switch")).toBeNull();
 });
 test("team approvals still show the shared Bot account controls", async () => {
   const view = draw(<TeamBotConsents />);

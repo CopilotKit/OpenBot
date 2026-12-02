@@ -23,6 +23,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 - Browse apps opens with popular apps and category shortcuts. Search and Add custom MCP stay
   within reach as you scroll through the directory or your connections.
+- Apps has one Add button, with Browse apps and Custom app (MCP) in its menu. GitHub and Slack
+  show their own logo where the API has one. GitHub's page says that your account is connected,
+  copies a repository's webhook address with one button, and removes a repository with Remove.
+- Approvals uses a select on every row. Extra vigilant and Auto-review were switches, and an
+  organization's locked rule now shows its setting in a select you can't change.
 
 **OpenBot Desktop.**
 
