@@ -4135,10 +4135,21 @@ describe.skipIf(!asked)(
           await open(page, "?started#status");
           await page.getByRole("region", { name: "App" }).waitFor();
           await page.waitForTimeout(400);
-          // The main window's Start brings everything up; the window's own reading sees the parts.
+          // The main window's Start brings everything up, and the shell tells this window so
+          // (`status_changed`). The window reads every 30 s now, so it is the shell's word that
+          // brings the parts in, not a timer: waiting on the timer took the locator's whole 30 s
+          // and failed on a slow run.
           await page.evaluate(() => {
-            (globalThis as unknown as { __fake: { up: boolean } }).__fake.up =
-              true;
+            const fake = (
+              globalThis as unknown as {
+                __fake: {
+                  up: boolean;
+                  emit: (name: string, payload: unknown) => void;
+                };
+              }
+            ).__fake;
+            fake.up = true;
+            fake.emit("status:refresh", null);
           });
           await page
             .locator('section[aria-label="App"] .status-state', {
