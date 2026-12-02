@@ -178,7 +178,7 @@ mock.module("expo-constants", () => ({ default: { expoConfig: appConfig } }));
 
 const { setSignedInPerson, ORGANIZATION_ID } = await import("../../src/api");
 const { KINDS, queries } = await import("../../src/queries");
-const { pagesOptions, PAGE_SIZE } = await import("../../src/use-load-pages");
+const { pagesOptions, PAGE_SIZE } = await import("../../src/load-pages");
 const { listRoutineRuns } = await import(
   "../../src/api/generated/routines/routines"
 );

@@ -51,25 +51,25 @@
       --field-background: oklch(1 0 0);
       --field-foreground: oklch(0.108 0.042 264.7);
       --field-placeholder: oklch(0.506 0.045 257.4);
-      --field-border: oklch(0.108 0.042 264.7 / 20%);
+      --field-border: oklch(0.108 0.042 264.7 / 10%);
       --success: oklch(0.514 0.1 167.2);
       --success-foreground: oklch(1 0 0);
-      --warning: oklch(0.555 0.163 49);
+      --warning: oklch(0.521 0.143 47.7);
       --warning-foreground: oklch(1 0 0);
-      --danger: oklch(0.504 0.178 22.9);
+      --danger: oklch(0.46 0.173 22.6);
       --danger-foreground: oklch(1 0 0);
       --segment: oklch(1 0 0);
       --segment-foreground: oklch(0.108 0.042 264.7);
-      --border: oklch(0.108 0.042 264.7 / 20%);
-      --separator: oklch(0.108 0.042 264.7 / 20%);
-      --focus: oklch(0.644 0.167 276.1);
+      --border: oklch(0.108 0.042 264.7 / 10%);
+      --separator: oklch(0.108 0.042 264.7 / 10%);
+      --focus: oklch(0.638 0.167 276.1);
       --link: oklch(0.108 0.042 264.7);
       --fill: oklch(0.956 0.009 250.2);
       --sidebar: oklch(0.948 0.01 251.8);
       --sidebar-foreground: oklch(0.108 0.042 264.7);
       --sidebar-accent: oklch(0.832 0.085 281.4 / 30%);
       --sidebar-accent-foreground: oklch(0.108 0.042 264.7);
-      --sidebar-border: oklch(0.108 0.042 264.7 / 20%);
+      --sidebar-border: oklch(0.108 0.042 264.7 / 10%);
       /* end of tokens/src/scheme.ts */
     }
     @variant dark {
@@ -92,7 +92,7 @@
       --field-background: oklch(0.212 0.017 252);
       --field-foreground: oklch(0.956 0.004 252);
       --field-placeholder: oklch(0.69 0.016 252);
-      --field-border: oklch(0.956 0.004 252 / 16%);
+      --field-border: oklch(0.956 0.004 252 / 12%);
       --success: oklch(0.832 0.13 170.1);
       --success-foreground: oklch(0.108 0.017 252);
       --warning: oklch(0.828 0.189 84.4);
@@ -101,8 +101,8 @@
       --danger-foreground: oklch(0.108 0.017 252);
       --segment: oklch(0.212 0.017 252);
       --segment-foreground: oklch(0.956 0.004 252);
-      --border: oklch(0.956 0.004 252 / 16%);
-      --separator: oklch(0.956 0.004 252 / 16%);
+      --border: oklch(0.956 0.004 252 / 12%);
+      --separator: oklch(0.956 0.004 252 / 12%);
       --focus: oklch(0.713 0.151 277.7);
       --link: oklch(0.956 0.004 252);
       --fill: oklch(0.253 0.017 252);
@@ -110,7 +110,7 @@
       --sidebar-foreground: oklch(0.956 0.004 252);
       --sidebar-accent: oklch(0.832 0.085 281.4 / 12%);
       --sidebar-accent-foreground: oklch(0.956 0.004 252);
-      --sidebar-border: oklch(0.956 0.004 252 / 16%);
+      --sidebar-border: oklch(0.956 0.004 252 / 12%);
       /* end of tokens/src/scheme.ts */
     }
   }

@@ -370,6 +370,12 @@ jobs:
       # existing desktop/server installation contract. CI installs its own reviewed lockfile.
       - run: npm ci --prefix mobile --ignore-scripts
       - run: npm run --prefix mobile typecheck
+      # The phone's tests that load what only its own install has (React, TanStack Query, Expo's
+      # modules); the root's `bun test` runs the rest without them (mobile/tests/with-packages/run.ts).
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+      - run: npm run --prefix mobile test:packages
       # Expo's own checks of the project: its config, its lockfile, and one version of each native
       # module. The comparison against Expo's live list of versions is left out: a patch Expo
       # publishes would fail a pull request that changed nothing. `npm run doctor` on a laptop

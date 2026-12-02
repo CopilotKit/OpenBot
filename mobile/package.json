@@ -11,6 +11,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
+    "test:packages": "bun tests/with-packages/run.ts",
     "doctor": "expo-doctor",
     "bundle": "expo export --platform ios --platform android"
   },

@@ -8,8 +8,8 @@
 
 import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
-import appConfig from "../app.config";
-import { workingIn } from "../src/organization";
+import appConfig from "../../app.config";
+import { workingIn } from "../../src/organization";
 
 const server = Bun.serve({
   port: 0,
@@ -74,7 +74,7 @@ mock.module("expo-constants", () => ({
 
 process.env.EXPO_PUBLIC_SERVER_URL = origin;
 (globalThis as { __DEV__?: boolean }).__DEV__ = true;
-const { organizationStore, signIn } = await import("../src/auth");
+const { organizationStore, signIn } = await import("../../src/auth");
 
 /** The organizations ada is in, as the server lists them for her new token: signed in to `second`. */
 const LISTED = [{ id: "first" }, { id: "second", active: true }];
