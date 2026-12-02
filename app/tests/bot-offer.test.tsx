@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Tool } from "@ag-ui/core";
 import { HttpAgent } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { cleanup, renderHook } from "@testing-library/react";
 import { of } from "rxjs";
 import { agentQueryOptions } from "@/lib/agents/queries";
@@ -77,6 +77,51 @@ function ordinaryAnswer(path: string): Response {
   if (path === botGrantsPath(BOT)) return botGrantsResponse();
   return Response.json({ error: "Not found" }, { status: 404 });
 }
+
+test("component polling backs off while the Bot cannot be found", async () => {
+  const path = botComponentsPath(BOT);
+  let response = ordinaryAnswer(path);
+  answering(() => response);
+  const queries = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const observer = new QueryObserver(queries, agentComponentsQueryOptions(BOT));
+  const interval = () => {
+    const configured = observer.options.refetchInterval;
+    return typeof configured === "function"
+      ? configured(observer.getCurrentQuery())
+      : configured;
+  };
+
+  try {
+    expect((await observer.refetch()).status).toBe("success");
+    expect(interval()).toBe(5_000);
+
+    response = Response.json(
+      { code: "BOT_NOT_FOUND", detail: "Couldn't find that Bot." },
+      { status: 404 },
+    );
+    expect((await observer.refetch()).error).toMatchObject({
+      code: "BOT_NOT_FOUND",
+      status: 404,
+    });
+    expect(interval()).toBe(60_000);
+
+    response = ordinaryAnswer(path);
+    expect((await observer.refetch()).status).toBe("success");
+    expect(interval()).toBe(5_000);
+
+    response = Response.json(
+      { code: "ORGANIZATION_NOT_FOUND", detail: "Organization unavailable." },
+      { status: 404 },
+    );
+    expect((await observer.refetch()).status).toBe("error");
+    expect(interval()).toBe(5_000);
+  } finally {
+    observer.destroy();
+    queries.clear();
+  }
+});
 
 const tool = (name: string): Tool => ({
   name,
