@@ -61,7 +61,7 @@ export const Channel = memo(function Channel({
   canRename: boolean;
   unread: boolean;
   busy: boolean;
-  /** What its Bot is doing while it works, said under the row's text. See `ChannelItemContent`. */
+  /** What its Bot is doing while it works, said in place of its age. See `ChannelItemContent`. */
   status?: string;
   emphasis: MessageListEmphasis;
   /** One line or two: see `ChannelItemContent`. */
@@ -111,7 +111,7 @@ export const Channel = memo(function Channel({
             data-slot={slot}
             type="button"
             className={cn(
-              // `group/row`: the row's age shows while the pointer or the keyboard is on it.
+              // `group/row`: with a mouse, the row's age shows while the pointer or the keyboard is on it.
               "group/row flex flex-row px-2.5 gap-2 items-center w-full hover:bg-foreground/5 rounded-lg [content-visibility:auto]",
               view === "compact"
                 ? "py-1.5 [contain-intrinsic-size:auto_2rem]"

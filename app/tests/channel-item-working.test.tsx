@@ -7,9 +7,10 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * While its Bot works, a conversation in the sidebar says what the Bot is doing on a muted line of
- * its own under the row's text, as the Grok Bot app lists a Bot's live status under its name. The
- * row's age waits for the pointer or the keyboard, and a screen reader reads it all the time.
+ * While its Bot works, a conversation in the sidebar says what the Bot is doing at the right, in
+ * place of its age, with no line added: the row keeps its height when work starts or stops. With a
+ * mouse the age waits for the pointer or the keyboard; on touch and in the narrow sheet it shows at
+ * rest; a screen reader reads it all the time.
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -39,11 +40,15 @@ function row(busy: boolean, status?: string) {
   );
 }
 
-test("a conversation whose Bot is working says Working on a line under its text", () => {
+test("a conversation whose Bot is working says Working where its age goes", () => {
   const view = row(true);
   const status = view.container.querySelector("[data-slot=status]");
   expect(status?.textContent).toBe("Working");
   expect(status?.className).toContain("text-muted-foreground");
+  // On the name's line, at its right: no line of its own.
+  expect(status?.parentElement?.textContent).toContain("Personal Assistant");
+  // The age is still said, not drawn.
+  expect(view.getByText("2m").className).toBe("sr-only");
 });
 
 test("a row says the status it is given, such as the Bot it waits on", () => {
@@ -52,19 +57,31 @@ test("a row says the status it is given, such as the Bot it waits on", () => {
   expect(view.queryByText("Working")).toBeNull();
 });
 
-test("once the Bot is done, the status line goes", () => {
-  const view = row(false);
-  expect(view.container.querySelector("[data-slot=status]")).toBeNull();
+test("a row has as many lines working as idle", () => {
+  // The lines of the row's text column: the name's line and the title's.
+  const lines = (busy: boolean) => {
+    const view = row(busy);
+    const count =
+      view.getByText("Plan the trip").parentElement?.childElementCount;
+    cleanup();
+    return count;
+  };
+  expect(lines(false)).toBe(2);
+  expect(lines(true)).toBe(2);
 });
 
-test("the age shows on hover or keyboard focus, and a screen reader always reads it", () => {
-  for (const busy of [false, true]) {
-    const view = row(busy);
-    const age = view.getByText("2m");
-    const names = age.className.split(" ");
-    expect(names).toContain("sr-only");
-    expect(names).toContain("group-hover/row:not-sr-only");
-    expect(names).toContain("group-focus-visible/row:not-sr-only");
-    cleanup();
-  }
+test("once the Bot is done, the age comes back and the status goes", () => {
+  const view = row(false);
+  expect(view.container.querySelector("[data-slot=status]")).toBeNull();
+  expect(view.getByText("2m")).toBeTruthy();
+});
+
+test("the age shows on hover or focus with a mouse, and at rest on touch and in the narrow sheet", () => {
+  const view = row(false);
+  const names = view.getByText("2m").className.split(" ");
+  expect(names).toContain("sr-only");
+  expect(names).toContain("group-hover/row:not-sr-only");
+  expect(names).toContain("group-focus-visible/row:not-sr-only");
+  expect(names).toContain("pointer-coarse:not-sr-only");
+  expect(names).toContain("max-md:not-sr-only");
 });

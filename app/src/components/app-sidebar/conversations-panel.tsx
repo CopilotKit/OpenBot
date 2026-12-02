@@ -126,7 +126,7 @@ export function isWorking(
 }
 
 /**
- * What a working conversation's row says under its text, from what the roster already knows: a turn
+ * What a working conversation's row says in place of its age, from what the roster already knows: a turn
  * running says Working, a Bot it asked and waits on is named, a routine firing into it says so, and
  * work handed out to a task still under way says Working. Null while nothing is under way.
  */

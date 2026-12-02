@@ -407,7 +407,7 @@ test("with nothing pinned there is no Pinned label, only Recents", async () => {
   expect(labels.map((label) => label.textContent)).toEqual(["Recents"]);
 });
 
-test("a working conversation says what its Bot is doing on a line under its title", async () => {
+test("a working conversation says what its Bot is doing where its age goes", async () => {
   const view = renderSidebar(
     [
       { ...channel("Busy conversation"), busy: true },

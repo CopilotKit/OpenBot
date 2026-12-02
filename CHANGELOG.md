@@ -62,8 +62,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   the Conversations panel has New conversation (⇧N), Search (⌘K) and Artifacts. Search opens the
   command palette, which searches every conversation, so the search box in the panel is gone.
   Pinned conversations sit under Pinned, the rest under Recents. While a Bot works, its
-  conversation says so on a muted line under the title, such as "Working" or "Waiting on Research
-  Bot". How long ago a conversation was used shows when you point at it.
+  conversation says so at the right, where the age goes, such as "Working" or "Waiting on Research
+  Bot", and the row keeps its height. With a mouse, how long ago a conversation was used shows when
+  you point at it. On a touch screen and in a narrow window it always shows.
 
 ## 1.2.7
 
