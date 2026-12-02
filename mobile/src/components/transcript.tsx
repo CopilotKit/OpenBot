@@ -1,7 +1,9 @@
 import { Button } from "heroui-native/button";
 import { memo, useState } from "react";
 import { Pressable, View } from "react-native";
+import { useAppLogos } from "../app-logos";
 import {
+  IconAlertTriangle,
   IconChevronDown,
   IconChevronRight,
   IconFilePlus,
@@ -15,7 +17,13 @@ import {
   IconWorld,
   type TablerIcon,
 } from "../icons";
-import { type StepKind, type StepLine, summarise } from "../run-steps";
+import {
+  type StepKind,
+  type StepLine,
+  stepIssues,
+  summarise,
+} from "../run-steps";
+import { AppLogo } from "./app-logo";
 import { cn } from "./cn";
 import { Icon } from "./icon";
 import { Text } from "./text";
@@ -34,8 +42,25 @@ const KIND_ICONS: Record<StepKind, TablerIcon> = {
   subtask: IconSubtask,
 };
 
-/** A step as text: what was done, and what it was done to after it, muted. */
+/**
+ * A step as text: what was done, and what it was done to after it, muted. A step that didn't happen says so in the web
+ * app's colours, refused in red and broken in amber, with the reason in full beside it.
+ */
 function StepText({ step, quiet }: { step: StepLine; quiet?: boolean }) {
+  if (step.outcome)
+    return (
+      <Text
+        tone={step.outcome === "refused" ? "danger" : "warning"}
+        className="flex-1 text-sm leading-5"
+      >
+        {step.label}
+        {(step.reason ?? step.detail) ? (
+          <Text tone="muted" className="text-sm leading-5">{`  ${
+            step.reason ?? step.detail
+          }`}</Text>
+        ) : null}
+      </Text>
+    );
   return (
     <Text
       tone={quiet ? "muted" : undefined}
@@ -71,6 +96,25 @@ export const StepsLine = memo(
     before.steps.every((step, at) => sameStep(step, after.steps[at])),
 );
 
+/**
+ * What leads a step: the app's own logo for a step that used an app, where OpenBot has it (../app-logos.ts), as the web
+ * app's line stacks its apps' logos; otherwise its kind's icon.
+ */
+function StepMark({
+  step,
+  logos,
+}: {
+  step: StepLine;
+  logos: ReadonlyMap<string, string>;
+}) {
+  const icon = (
+    <Icon icon={KIND_ICONS[step.kind]} size={14} color="accent-muted" />
+  );
+  const logo = step.server ? logos.get(step.server) : undefined;
+  if (!logo) return icon;
+  return <AppLogo logo={logo} size={14} fallback={icon} />;
+}
+
 /** Whether two steps read the same. */
 function sameStep(a: StepLine, b: StepLine | undefined): boolean {
   return (
@@ -79,11 +123,15 @@ function sameStep(a: StepLine, b: StepLine | undefined): boolean {
     a.detail === b.detail &&
     a.kind === b.kind &&
     a.pages === b.pages &&
-    a.app === b.app
+    a.app === b.app &&
+    a.outcome === b.outcome &&
+    a.reason === b.reason &&
+    a.server === b.server
   );
 }
 
 function Steps({ steps }: { steps: StepLine[] }) {
+  const logos = useAppLogos();
   const [open, setOpen] = useState(false);
   const [only] = steps;
   if (!only) return null;
@@ -93,12 +141,14 @@ function Steps({ steps }: { steps: StepLine[] }) {
     return (
       <View className="min-h-6 flex-row items-start gap-2 py-0.5">
         <View className="w-5 items-center pt-[3px]">
-          <Icon icon={KIND_ICONS[only.kind]} size={14} color="accent-muted" />
+          <StepMark step={only} logos={logos} />
         </View>
         <StepText step={only} quiet />
       </View>
     );
   const summary = summarise(steps);
+  // Beside the phrase, the steps that didn't happen: "1 issue", as the web app's folded line says it.
+  const issues = stepIssues(steps);
   return (
     <View>
       <Pressable
@@ -111,7 +161,7 @@ function Steps({ steps }: { steps: StepLine[] }) {
         className="min-h-6 max-w-full flex-row items-center gap-2 self-start active:opacity-60"
       >
         <View className="w-5 items-center">
-          <Icon icon={KIND_ICONS[only.kind]} size={14} color="accent-muted" />
+          <StepMark step={only} logos={logos} />
         </View>
         <Text
           tone="muted"
@@ -119,6 +169,12 @@ function Steps({ steps }: { steps: StepLine[] }) {
           className="shrink text-sm leading-5"
         >
           {summary}
+          {issues ? (
+            <Text
+              tone="muted"
+              className="text-sm leading-5"
+            >{`  ${issues}`}</Text>
+          ) : null}
         </Text>
         <Icon
           icon={open ? IconChevronDown : IconChevronRight}
@@ -147,11 +203,7 @@ function Steps({ steps }: { steps: StepLine[] }) {
                   <View className="absolute top-1/2 left-0 h-px w-3 bg-border" />
                 </View>
                 <View className="flex-1 flex-row items-center gap-2 py-1">
-                  <Icon
-                    icon={KIND_ICONS[step.kind]}
-                    size={14}
-                    color="accent-muted"
-                  />
+                  <StepMark step={step} logos={logos} />
                   <StepText step={step} />
                 </View>
               </View>
@@ -164,74 +216,136 @@ function Steps({ steps }: { steps: StepLine[] }) {
 }
 
 /**
- * Something a Bot needs the person to decide, in the chat where it asked, as the web app's decision
- * card: what it wants to do, why it asks, what it would do it with, and the answers. A card, since it
- * is the one thing in the transcript that waits on a tap.
+ * Why the server refused a turn, under the message it is about: the web app's notice, one outlined row with the
+ * sentence in the foreground and a warning beside it.
+ */
+export function RefusalNotice({ said }: { said: string }) {
+  return (
+    <View className="flex-row items-start gap-3 rounded-lg border border-border bg-surface p-3">
+      <View className="pt-0.5">
+        <Icon icon={IconAlertTriangle} size={16} color="accent-danger" />
+      </View>
+      <Text accessibilityRole="alert" className="flex-1 text-sm leading-5">
+        {said}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * Something a Bot needs the person to decide, in the chat where it asked: the web app's decision card
+ * (app/src/components/decisions/decision-card.tsx). What it wants to do and why, "Waiting on you", what it would do
+ * it with, then each answer with what it does under it. One is picked, and the button says it. A card, since it is
+ * the one thing in the transcript that waits on a tap.
  */
 export function DecisionCard({
   title,
   caption,
-  details,
-  choices,
-  standing,
+  children,
+  options,
+  onSubmit,
   busy,
+  error,
 }: {
   title: string;
   caption?: string;
-  details: { label: string; value: string }[];
-  choices: { label: string; primary: boolean; onPress: () => void }[];
-  standing?: { label: string; onPress: () => void };
+  children?: React.ReactNode;
+  options: { value: string; label: string; description?: string }[];
+  onSubmit: (value: string) => void;
   busy?: boolean;
+  error?: string;
 }) {
+  const [picked, setPicked] = useState(options[0]?.value ?? "");
+  const pickedOption = options.find((option) => option.value === picked);
   return (
     <View
       accessibilityLabel={`Waiting for your approval: ${title}`}
-      className="gap-3 rounded-xl border border-border bg-surface p-4"
+      className="overflow-hidden rounded-xl border border-border bg-surface"
     >
-      <View className="gap-0.5">
-        <Text className="font-semibold text-[15px] leading-5">{title}</Text>
-        {caption ? (
-          <Text tone="muted" className="text-sm leading-5">
-            {caption}
-          </Text>
-        ) : null}
-      </View>
-      {details.length ? (
-        <View className="gap-1">
-          {details.map((line) => (
-            <View key={line.label} className="flex-row gap-3">
-              <Text tone="muted" className="w-20 text-sm leading-5">
-                {line.label}
-              </Text>
-              <Text className="flex-1 text-sm leading-5">{line.value}</Text>
-            </View>
-          ))}
+      <View className="flex-row items-start gap-4 px-4 pt-3 pb-2">
+        <View className="min-w-0 flex-1">
+          <Text className="font-medium text-sm leading-5">{title}</Text>
+          {caption ? (
+            <Text tone="muted" className="mt-0.5 text-xs leading-4">
+              {caption}
+            </Text>
+          ) : null}
         </View>
-      ) : null}
-      <View className="flex-row gap-2">
-        {choices.map((choice) => (
-          <Button
-            key={choice.label}
-            size="sm"
-            className="flex-1"
-            variant={choice.primary ? "primary" : "secondary"}
-            isDisabled={busy}
-            onPress={choice.onPress}
-          >
-            {choice.label}
-          </Button>
-        ))}
+        <View className="h-5 justify-center">
+          <View className="rounded-md bg-warning/10 px-1.5 py-0.5">
+            <Text variant="caption" tone="warning" className="font-medium">
+              Waiting on you
+            </Text>
+          </View>
+        </View>
       </View>
-      {standing ? (
+      {children ? <View className="px-4 pb-3">{children}</View> : null}
+      <View
+        accessibilityRole="radiogroup"
+        accessibilityLabel={title}
+        className="border-border border-t"
+      >
+        {options.map((option) => {
+          const on = picked === option.value;
+          return (
+            <Pressable
+              key={option.value}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: on, disabled: busy }}
+              accessibilityLabel={option.label}
+              accessibilityHint={option.description}
+              disabled={busy}
+              onPress={() => setPicked(option.value)}
+              className={cn(
+                "flex-row items-start gap-3 border-border border-b px-4 py-2.5",
+                on ? "bg-accent/5" : "active:bg-foreground/5",
+              )}
+            >
+              <View
+                className={cn(
+                  "mt-0.5 size-3.5 rounded-full",
+                  on
+                    ? "border-[4.5px] border-accent"
+                    : "border border-foreground/25",
+                )}
+              />
+              <View className="min-w-0 flex-1">
+                <Text className="font-medium text-sm leading-5">
+                  {option.label}
+                </Text>
+                {option.description ? (
+                  <Text tone="muted" className="mt-0.5 text-xs leading-4">
+                    {option.description}
+                  </Text>
+                ) : null}
+              </View>
+            </Pressable>
+          );
+        })}
+      </View>
+      {error ? (
+        <Text
+          tone="danger"
+          accessibilityRole="alert"
+          className="px-4 pt-2 text-sm leading-5"
+        >
+          {error}
+        </Text>
+      ) : null}
+      <View className="flex-row justify-end px-4 py-2.5">
+        {/* A compact capsule, as the conversation's other cards press: the one answer picked, said on it. */}
         <Button
           size="sm"
-          variant="ghost"
-          isDisabled={busy}
-          onPress={standing.onPress}
+          className="h-8 min-w-[76px] rounded-full px-3.5"
+          hitSlop={8}
+          isDisabled={busy || !pickedOption}
+          onPress={() => onSubmit(picked)}
         >
-          {standing.label}
+          <Button.Label className="font-semibold text-[13px]">
+            {busy ? "Sending…" : (pickedOption?.label ?? "Send")}
+          </Button.Label>
         </Button>
-      ) : null}
+      </View>
     </View>
   );
 }

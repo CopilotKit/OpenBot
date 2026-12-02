@@ -41,7 +41,107 @@ export type StepLine = {
   kind: StepKind;
   pages?: number;
   app?: string;
+  /** The step didn't do what it says: refused (`Blocked`), or it broke (`Didn't work`), as the web app marks it. */
+  outcome?: StepOutcome;
+  /** Why it was refused, in the server's words, said in full beside it: a reason cut off says nothing. */
+  reason?: string;
+  /** The app a connector step used, by its id (`mcp__<app id>__<action>`): what its logo is found by. */
+  server?: string;
 };
+
+/** The app a step's call used, from its name as a run names it: `mcp__<app id>__<action>`. */
+export function appOfTool(name: string): string | undefined {
+  const match = /^mcp__(.+?)__/.exec(name);
+  return match?.[1] || undefined;
+}
+
+/** How a step that didn't happen ended, as the web app's step says it (`StepStatus` in tool-activity.tsx). */
+export type StepOutcome = "refused" | "failed";
+
+/** What a refused call's answer starts with (`REFUSAL_MARKER`). */
+const REFUSED = "Refused.";
+/** What a step the person declined when asked answers (`DECLINED_BY_PERSON`, shared/approval-outcomes.ts). */
+const DECLINED_BY_PERSON =
+  "The person declined this action when you asked for their approval, so it was not done. This was their decision, not a policy or a boundary. Do not try this action, or anything equivalent, again in this conversation unless the person asks you to in words; tell them you did not do it because they declined.";
+
+/** A tool's answer as it gave it: the run can carry it JSON-encoded (`asText` in tool-result.ts). */
+function answerOf(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('"')) return trimmed;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return typeof parsed === "string" ? parsed.trim() : trimmed;
+  } catch {
+    return trimmed;
+  }
+}
+
+/**
+ * Whether a step's answer says it didn't happen, read as the web app reads it: a refusal or a step the person declined
+ * (`refusalOf`), or a call that broke (`toolResultFailed`, app/src/lib/plugins/tool-result.ts).
+ */
+export function stepOutcome(text: string | undefined): StepOutcome | undefined {
+  if (!text) return undefined;
+  const said = answerOf(text);
+  if (said.startsWith(REFUSED) || said === DECLINED_BY_PERSON) return "refused";
+  const answer = said.replace(/^Error: /, "");
+  if (
+    answer.startsWith("The vendor reported an error:") ||
+    answer.startsWith("That tool could not be called") ||
+    answer.startsWith("That host operation could not be completed") ||
+    drewNothing(answer)
+  )
+    return "failed";
+  return undefined;
+}
+
+/** The runtime's answer to a drawing that drew nothing (`drewNothing` in tool-result.ts). */
+function drewNothing(answer: string): boolean {
+  if (!answer.startsWith("{")) return false;
+  try {
+    const parsed: unknown = JSON.parse(answer);
+    return (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      (parsed as { status?: unknown }).status === "error" &&
+      (parsed as { applied?: unknown }).applied === 0
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** A step's line with how it ended: "Blocked: Send email", "Searched the web, didn't work" (`ToolLine`). */
+function withOutcome(
+  line: StepLine,
+  outcome: StepOutcome | undefined,
+  attempted: string,
+  answer: string,
+): StepLine {
+  if (!outcome) return line;
+  const said = answerOf(answer);
+  const reason =
+    outcome === "refused" && said.startsWith(REFUSED)
+      ? said.slice(REFUSED.length).trim()
+      : undefined;
+  const { detail: _detail, ...rest } = line;
+  return {
+    ...(reason ? rest : line),
+    outcome,
+    label:
+      outcome === "refused"
+        ? `Blocked: ${attempted}`
+        : `${line.label}, didn't work`,
+    ...(reason ? { reason } : {}),
+  };
+}
+
+/** What the folded line says beside its phrase about steps that didn't happen: "1 issue" (the web app's asides). */
+export function stepIssues(lines: readonly StepLine[]): string | undefined {
+  const issues = lines.filter((line) => line.outcome).length;
+  if (!issues) return undefined;
+  return issues === 1 ? "1 issue" : `${issues} issues`;
+}
 
 /** A tool call a Bot made: its name, and its arguments as the run sent them (JSON). */
 export type KnownCall = { name: string; args: string };
@@ -153,30 +253,49 @@ export function stepLines(
   steps: readonly ConversationMessage[],
   known: KnownCalls,
 ): StepLine[] {
-  const said: (KnownCall | string)[] = [];
+  const said: {
+    step: KnownCall | string;
+    outcome?: StepOutcome;
+    answer?: string;
+  }[] = [];
   steps.forEach((message, index) => {
     if (message.role === "tool") {
       const call = callOf(message, known);
       if (call && isDrawn(call.name)) return;
-      // A live step already says what it did in these words. A step read back holds only the tool's answer.
-      said.push(
-        call ??
-          (liveStep(message) && message.text ? message.text : USED_A_TOOL),
-      );
+      // A live step already says what it did in these words. A step read back holds only the tool's answer, which
+      // says whether it happened.
+      const live = liveStep(message);
+      said.push({
+        step: call ?? (live && message.text ? message.text : USED_A_TOOL),
+        ...(live
+          ? {}
+          : { outcome: stepOutcome(message.text), answer: message.text }),
+      });
       return;
     }
     if (steps[index + 1]?.role === "tool") return;
-    said.push(
-      message.toolCalls && message.toolCalls > 1
-        ? `Used ${message.toolCalls} tools`
-        : USED_A_TOOL,
-    );
+    said.push({
+      step:
+        message.toolCalls && message.toolCalls > 1
+          ? `Used ${message.toolCalls} tools`
+          : USED_A_TOOL,
+    });
   });
   const alone = said.length === 1;
-  return said.map((step) =>
+  return said.map(({ step, outcome, answer = "" }) =>
     typeof step === "string"
-      ? { label: step, kind: "tool" }
-      : stepLine(step, alone),
+      ? withOutcome(
+          { label: step, kind: "tool" },
+          outcome,
+          "Use a tool",
+          answer,
+        )
+      : withOutcome(
+          stepLine(step, alone),
+          outcome,
+          readToolName(step.name).label,
+          answer,
+        ),
   );
 }
 
@@ -194,9 +313,11 @@ export function stepLine(call: KnownCall, alone = false): StepLine {
     : readToolName(call.name).label;
   const detail = alone && role ? undefined : detailOf(call.name, args, role);
   const app = kind === "connector" ? readToolName(call.name).detail : undefined;
+  const server = kind === "connector" ? appOfTool(call.name) : undefined;
   return {
     label,
     kind,
+    ...(server ? { server } : {}),
     ...(detail ? { detail } : {}),
     ...(kind === "fetch" ? { pages: Math.max(urlsOf(args).length, 1) } : {}),
     ...(app ? { app } : {}),

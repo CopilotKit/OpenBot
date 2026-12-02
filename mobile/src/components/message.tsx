@@ -18,13 +18,30 @@ export const Message = memo(function Message({
   text,
   pending,
   streaming,
+  sender,
 }: {
   from: "person" | "bot";
   text: string;
   pending?: boolean;
   /** A Bot's reply it is still writing: drawn as far as it has come, each new part as it arrives. */
   streaming?: boolean;
+  /**
+   * In a group, somebody else's message: on the left under their name, as the web app's group conversation draws it.
+   * The person's own stay on the right with no name.
+   */
+  sender?: string;
 }) {
+  if (from === "person" && sender !== undefined)
+    return (
+      <View className="max-w-[85%] gap-1 self-start">
+        <Text variant="caption" tone="muted" className="font-medium">
+          {sender}
+        </Text>
+        <View className="self-start rounded-xl bg-fill px-3.5 py-2.5">
+          <Text selectable>{text}</Text>
+        </View>
+      </View>
+    );
   if (from === "person") {
     return (
       <View

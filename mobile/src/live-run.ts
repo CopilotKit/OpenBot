@@ -12,6 +12,7 @@ import type {
   ConversationMessage,
   DrawnComponent,
 } from "./api/generated/model";
+import { appPromptOf } from "./app-access";
 import { type Answer, answerOf, drawable, isDrawn } from "./gallery/drawn";
 import { partialArguments } from "./gallery/partial-json";
 import type { LiveEvent } from "./live-thread";
@@ -630,10 +631,16 @@ export function asMessages(
           stepsRead -= 1;
           continue;
         }
+        // An app the step couldn't use is a card, not a line: it carries the answer that names the app, as a step read
+        // back does (../app-access.ts).
+        const card =
+          tool.answered && appPromptOf(tool.result, tool.name)
+            ? tool.result
+            : undefined;
         shown.push(
           reply(
             `${STEP}${tool.id}`,
-            stepWords(tool.name, !over),
+            card ?? stepWords(tool.name, !over),
             over ? "completed" : "running",
             [],
             "tool",
