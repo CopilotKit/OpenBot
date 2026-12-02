@@ -105,8 +105,8 @@ pub struct Telemetry {
     config: Config,
     state: Mutex<Option<PersistedState>>,
     session_last_step_viewed: Mutex<Option<Step>>,
-    /// The last setup screen shown since setup last ended, whether or not it started a setup
-    /// session: where a setup failure happened (`last_step_shown`).
+    /// The last setup screen shown, whether or not it started a setup session: where a setup
+    /// failure happened (`last_step_shown` says when it is cleared).
     last_step_shown: Mutex<Option<Step>>,
     flush_lock: Mutex<()>,
     client: Client,
@@ -797,7 +797,8 @@ impl Telemetry {
     /**
     Setup ended with a connection to an OpenBot that runs elsewhere, kept by the app, whether or not
     that connection was counted (`openbot_connect` `completed`): the setup session open now closes
-    without a `setup_abandoned`, and nothing is sent for it.
+    without a `setup_abandoned`, and nothing is sent for it. With none open it changes nothing, and
+    the last screen shown stays (`last_step_shown`).
     */
     pub fn end_setup_session(&self) -> Result<()> {
         let mut guard = self.state.lock().map_err(|_| TelemetryError::Poisoned)?;
@@ -818,8 +819,9 @@ impl Telemetry {
         write_state(&self.state_path, state)
     }
 
-    /// The last setup screen shown since setup last ended, whether or not it started a setup
-    /// session: where a setup failure is said to have happened.
+    /// The last setup screen shown, whether or not it started a setup session: where a setup
+    /// failure is said to have happened. Setup ending clears it, and a kept connection only when
+    /// it closes an open setup session (`end_setup_session`).
     pub fn last_step_shown(&self) -> Result<Option<Step>> {
         Ok(*self
             .last_step_shown
@@ -3736,9 +3738,9 @@ mod tests {
     }
 
     /// A screen shown after setup ended, then the same screen starting a setup on this computer:
-    /// counted once, as any view said twice in a row, and the setup it starts is still abandoned
-    /// by a quit, or by the next launch after a crash. Where a setup failure happened is the last screen shown either way, until setup
-    /// ends. With usage data off, nothing is recorded or kept.
+    /// counted once, as any view said twice in a row, and the setup it starts is still abandoned by
+    /// a quit, or by the next launch after a crash. Where a setup failure happened is the last
+    /// screen shown either way, until setup ends. With usage data off, nothing is recorded or kept.
     #[test]
     fn a_step_shown_after_setup_then_starting_one_is_counted_once_and_abandoned() {
         let dir = temp_dir("shown-after-then-starting");
