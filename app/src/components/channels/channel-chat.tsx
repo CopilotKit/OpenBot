@@ -138,6 +138,10 @@ import {
 import { releaseServerOwnedInterrupts } from "@/lib/copilot/server-owned-interrupts";
 import { watchSnapshotRemovals } from "@/lib/copilot/snapshot-removed";
 import {
+  lastAsk,
+  useStoppedTurnDismissal,
+} from "@/lib/copilot/stopped-dismissed";
+import {
   asksToCarryOn,
   CONNECTION_CUT_OFF,
   failedRunReason,
@@ -2931,6 +2935,15 @@ export function ChannelChat({
   );
   for (const [messageId, sentence] of refusals)
     refused.refusals.set(messageId, sentence);
+  /*
+   * The notice under the last turn, put down by the person, stays down for that turn: through a
+   * refresh, and through a reload whose replay says again how the run ended. See
+   * `useStoppedTurnDismissal`.
+   */
+  const stoppedDismissal = useStoppedTurnDismissal(
+    channel.id,
+    lastAsk(shown.messages),
+  );
 
   return (
     // Activity renderers resolve their agent through this SDK context. It must match useAgent's
@@ -3246,6 +3259,8 @@ export function ChannelChat({
                 ? () => askFromComponent(CARRY_ON)
                 : undefined
             }
+            stoppedDismissed={stoppedDismissal.dismissed}
+            onDismissStopped={stoppedDismissal.dismiss}
             /*
              * What the server says this conversation waits on: a Bot its Bot asked, a routine.
              * Hidden while this tab's own turn is going, which already shows itself and would
