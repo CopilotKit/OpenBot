@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { SharedWaits } from "@/components/channels/shared-waits";
 import { ClientError } from "@/lib/client";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef } from "react";
@@ -286,8 +287,19 @@ export function GroupChat({
             {failureSaid(answer.error)}
           </p>
         ) : null}
+        {/* In a shared conversation anyone answers what a Bot waits for, on its card. */}
+        {shared ? (
+          <div className="mx-5 mb-2">
+            <SharedWaits
+              bots={bots}
+              channelId={channelId}
+              live={working}
+              people={group.data?.people ?? []}
+            />
+          </div>
+        ) : null}
         {/* The same drawer a conversation with one Bot draws its question in. */}
-        {question ? (
+        {question && !shared ? (
           <div
             className="mx-5 -mb-4 rounded-t-2xl border border-border border-b-0 bg-muted pb-4"
             data-slot="composer-drawer"
@@ -312,7 +324,7 @@ export function GroupChat({
           autoFocus
           draftKey={`conversation:${channelId}`}
           // While it waits, what is sent next answers it (below), and the box says so.
-          {...(question ? ANSWER_PROMPT : {})}
+          {...(question && !shared ? ANSWER_PROMPT : {})}
           severalAgents={shared}
           onSubmit={async (draft) => {
             if (!draft.text) return;
