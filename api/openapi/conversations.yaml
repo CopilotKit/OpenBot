@@ -2751,8 +2751,9 @@ components:
             - booked
           description: >-
             opened when one of the app's entries opened OpenBot for Business,
-            booked when its calendar said a call was booked in it: Calendly's
-            own message, from Calendly's origin and the calendar's frame.
+            or Book a demo put the calendar on onboarding's step; booked when
+            its calendar said a call was booked in it: Calendly's own message,
+            from Calendly's origin and the calendar's frame.
         place:
           type: string
           enum:

@@ -320,7 +320,7 @@ export const RecordBusinessEventBody = zod
     action: zod
       .enum(["opened", "booked"])
       .describe(
-        "opened when one of the app's entries opened OpenBot for Business, booked when its calendar said a call was booked in it: Calendly's own message, from Calendly's origin and the calendar's frame.",
+        "opened when one of the app's entries opened OpenBot for Business, or Book a demo put the calendar on onboarding's step; booked when its calendar said a call was booked in it: Calendly's own message, from Calendly's origin and the calendar's frame.",
       ),
     place: zod
       .enum([

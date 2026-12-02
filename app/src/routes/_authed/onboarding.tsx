@@ -214,7 +214,15 @@ function useBookDemoStep(): OnboardingStep {
     ),
     demo: () => <SelfHostDemo />,
     primaryLabel: "Book a demo",
-    onPrimary: () => setCalendar(true),
+    /*
+     * The step's opening, counted from onboarding (`recordBusiness`): Book a demo puts the calendar
+     * on screen, as an entry to the dialog does. The step itself is shown to every local evaluator
+     * unasked, so it is not one.
+     */
+    onPrimary: () => {
+      setCalendar(true);
+      void recordBusiness("opened", "onboarding");
+    },
     secondary: { label: "Not now" },
   };
   if (!calendar) return value;
