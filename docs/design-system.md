@@ -118,7 +118,9 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
 - **A variant or a size keeps its meaning.** `default`, `secondary`, `outline`, `ghost`,
   `destructive` and `link`, and `xs`, `sm`, `default` and `lg`, look and measure as they do today
   and as a shadcn user expects. Moving `sm` by 4px, or making every button a pill, redraws every
-  screen at once. A new look is a new variant, agreed first.
+  screen at once. A new look is a new variant, agreed first. A size of our own goes beside
+  shadcn's, never in place of one: `SidebarMenuButton`'s `page` (36px) is for a page's own menu,
+  Settings and Admin, and the app's main sidebar keeps `default` (32px).
 - **One system.** No second kit beside the first, no "legacy" mode, no variant that switches
   between two looks. A skin keeps its own layout and wears the scheme's colors: it sets none of
   them under `:root[data-skin]`, and each color role of its own reads the scheme's token that means
