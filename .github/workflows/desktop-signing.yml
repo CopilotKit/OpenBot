@@ -33,7 +33,8 @@ on:
       - .github/workflows/desktop-signing.yml
       - .github/workflows/publish-release.yml
       - scripts/release-*
-      - docs/windows-signing.md
+      # Prose nothing here reads (scripts/ci-changes.ts, isDocs).
+      - "!**/*.md"
 
 permissions:
   contents: read

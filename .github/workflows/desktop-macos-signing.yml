@@ -34,7 +34,7 @@ on:
         required: false
   # Pull requests and pushes to main run only the credential-free checks; the signing job's `if`
   # admits a `v*` tag or an explicit dispatch and nothing else, so no pull request reaches the
-  # environment.
+  # environment. Markdown is prose nothing here reads (scripts/ci-changes.ts, isDocs).
   pull_request:
     paths:
       - desktop/**
@@ -46,7 +46,7 @@ on:
       - scripts/release-*
       - scripts/downloads-*
       - .github/workflows/downloads-sync.yml
-      - docs/releasing.md
+      - "!**/*.md"
   push:
     branches: [main]
     tags: ["v*"]
@@ -60,7 +60,7 @@ on:
       - scripts/release-*
       - scripts/downloads-*
       - .github/workflows/downloads-sync.yml
-      - docs/releasing.md
+      - "!**/*.md"
 
 permissions:
   contents: read
