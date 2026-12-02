@@ -273,7 +273,9 @@ Native's, and builds its own only when neither fits. The development build shows
 - **A Bot's work shows as it happens, as in the web app.** From the moment a message is sent there
   is one row under it that says what the Bot is doing and only changes its words: "Thinking…",
   then each step in the web app's own words while it runs ("Search the web…"), then what the steps
-  were once they are over ("Took 2 steps"). The reply is written under it as it comes, as markdown,
+  did once they are over, in one phrase counted by kind as the web app's folded line says it
+  ("Searched the web and read 2 pages"). Opened, each step is a line after its kind's icon, on a thin
+  branch from that row, and never what the tool answered (`mobile/src/run-steps.ts`). The reply is written under it as it comes, as markdown,
   with what is half written closed or held back so no symbols show. Nothing is added to the page and
   taken away again, and a reply never steps back to a shorter reading of itself: a run that ended
   stays drawn from what the socket carried until the messages read back hold it in full
