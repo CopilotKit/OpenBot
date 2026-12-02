@@ -28,8 +28,8 @@ import {
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useEffect, useState } from "react";
 import { NativeSignedOut } from "@/components/auth/native-signed-out";
+import { SEARCH_HINT } from "@/components/app-sidebar/conversations-panel";
 import { ShellAccountMenu } from "@/components/layout/native-shell-account";
-import { CommandMenu } from "@/components/navigation/command-menu";
 import { ShellBackButton } from "@/components/layout/native-shell-back";
 import { ShellBots } from "@/components/layout/native-shell-panels";
 import { PageShell } from "@/components/layout/page-shell";
@@ -160,7 +160,8 @@ function channel(
 /** The API, answering the conversation list with `list` (a status for a failure, or never). */
 function serve(list: ReturnType<typeof channel>[] | number | "never") {
   global.fetch = (async (input: RequestInfo | URL) => {
-    const path = new URL(String(input), "http://127.0.0.1:3010").pathname;
+    const url = new URL(String(input), "http://127.0.0.1:3010");
+    const path = url.pathname;
     if (path === CONVERSATIONS_PATH) {
       if (list === "never") return new Promise<Response>(() => {});
       if (typeof list === "number")
@@ -168,7 +169,13 @@ function serve(list: ReturnType<typeof channel>[] | number | "never") {
           { detail: "Couldn't load your conversations." },
           { status: list },
         );
-      return Response.json(conversationPage(list));
+      // A search (`q`) answers the conversations whose words have it, as the server does.
+      const q = url.searchParams.get("q")?.toLowerCase();
+      return Response.json(
+        conversationPage(
+          q ? list.filter((c) => c.summary.toLowerCase().includes(q)) : list,
+        ),
+      );
     }
     if (path === ME_PATH)
       return Response.json(
@@ -194,15 +201,13 @@ function Reports({ children }: { children: ReactNode }) {
 }
 
 /** The app's `_authed/_app` frame around a few pages, as the real route tree nests them. */
-function renderApp(path: string, { commandMenu = false } = {}) {
+function renderApp(path: string) {
   const AppFrame = AppRoute.options.component as () => ReactNode;
   const Conversations = ConversationsRoute.options.component as () => ReactNode;
   const rootRoute = createRootRoute({
     component: () => (
       <Reports>
         <Outlet />
-        {/* Mounted beside every page, as `routes/_authed.tsx` mounts it. */}
-        {commandMenu ? <CommandMenu /> : null}
       </Reports>
     ),
   });
@@ -378,18 +383,10 @@ function newConversationLinks(container: HTMLElement): (string | null)[] {
   return [...container.querySelectorAll("a")]
     .filter(
       (link) =>
-        (link.getAttribute("aria-label") ?? spokenText(link)) ===
+        (link.getAttribute("aria-label") ?? link.textContent?.trim()) ===
         "New conversation",
     )
     .map((link) => link.getAttribute("href"));
-}
-
-/** An element's words as a screen reader reads them: without what is hidden from it (keycaps). */
-function spokenText(element: Element): string {
-  const copy = element.cloneNode(true) as Element;
-  for (const hidden of copy.querySelectorAll('[aria-hidden="true"]'))
-    hidden.remove();
-  return copy.textContent?.trim() ?? "";
 }
 
 describe("the Conversations page", () => {
@@ -416,8 +413,9 @@ describe("the Conversations page", () => {
     expect(
       view.container.querySelectorAll('[data-slot="unread-dot"]'),
     ).toHaveLength(1);
-    // The panel's rows at its top: New conversation, and Search, which opens the command menu.
-    expect(view.getByRole("button", { name: "Search" })).toBeTruthy();
+    expect(
+      view.getByRole("textbox", { name: "Search conversations" }),
+    ).toBeTruthy();
     expect(newConversationLinks(view.container)).toEqual(["/channel/new"]);
   });
 
@@ -429,7 +427,7 @@ describe("the Conversations page", () => {
     expect(view.queryByRole("alert")).toBeNull();
   });
 
-  test("with none, says how one arrives; New conversation is the panel's row", async () => {
+  test("with none, says how one arrives; New conversation is in the title's row", async () => {
     serve([]);
     const { view } = renderApp("/conversations");
     await view.findByText("No conversations yet");
@@ -453,49 +451,14 @@ describe("the Conversations page", () => {
     expect(panel).not.toBeNull();
     const header = panel?.querySelector('[data-slot="section-panel-header"]');
     expect(header?.textContent).toContain("Conversations");
+    // New conversation, then the account, at the end of the title's row.
+    const buttons = [
+      ...(header as HTMLElement).querySelectorAll("a, button"),
+    ].map((button) => button.getAttribute("aria-label"));
+    expect(buttons).toEqual(["New conversation", "Account"]);
     expect(
       within(header as HTMLElement).getByRole("button", { name: "Account" }),
     ).toBeTruthy();
-  });
-});
-
-describe("Search on the Chats tab", () => {
-  test("opens the command menu; a conversation picked there opens in the Chats tab's stack, the menu gone first", async () => {
-    inShell(true);
-    const heard = listen();
-    serve([
-      channel("c-1", "Quarterly forecast"),
-      channel("c-2", "Trip to Lisbon"),
-    ]);
-    const { view, router } = renderApp("/conversations", { commandMenu: true });
-    await view.findByText("Quarterly forecast");
-    await userEvent
-      .setup({ document: view.container.ownerDocument })
-      .click(view.getByRole("button", { name: "Search" }));
-    const dialog = await within(document.body).findByRole("dialog");
-    const option = await within(dialog).findByRole("option", {
-      name: /Quarterly forecast/,
-    });
-    fireEvent.click(option);
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe("/channel/c-1"),
-    );
-    await waitFor(() =>
-      expect(within(document.body).queryByRole("dialog")).toBeNull(),
-    );
-    await waitFor(() =>
-      expect(heard).toContainEqual(
-        expect.objectContaining({
-          type: "route",
-          path: "/channel/c-1",
-          tab: "conversations",
-          canGoBack: true,
-          depth: 2,
-        }),
-      ),
-    );
-    // Back goes to the list it was opened from, as for a row of the list.
-    await view.findByRole("button", { name: "Back" });
   });
 });
 
@@ -1065,7 +1028,70 @@ describe("the Bots tab in the shell", () => {
   });
 });
 
+/**
+ * The search box of the Chats tab, or of the page in a browser: 1 character says how many it takes,
+ * a match lists it, no match says so, and clearing the box puts the whole list back.
+ */
+async function searchesInPlace(
+  view: ReturnType<typeof render>,
+  field: HTMLElement,
+  empty: string,
+) {
+  // Only where the box is: in a browser the sidebar's own list stays beside the page.
+  const scope = field.closest(
+    '[data-slot="section-panel"], main',
+  ) as HTMLElement;
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  // Emptied a key at a time, as a person does.
+  const clear = () =>
+    user.type(
+      field,
+      "{Backspace}".repeat((field as HTMLInputElement).value.length),
+    );
+  await user.type(field, "q");
+  await within(scope).findByText(SEARCH_HINT);
+  await clear();
+  await user.type(field, "forecast");
+  // The match, and only it: the list under the box is the search's results.
+  await within(scope).findByText("Quarterly forecast");
+  expect(within(scope).queryByText("Trip to Lisbon")).toBeNull();
+  await clear();
+  await user.type(field, "zebra");
+  await within(scope).findByText(empty);
+  await clear();
+  await within(scope).findByText("Trip to Lisbon");
+}
+
+describe("searching the Chats tab", () => {
+  test("its own field, not focused as the tab opens, searches in place", async () => {
+    inShell(true);
+    serve([
+      channel("c-1", "Quarterly forecast"),
+      channel("c-2", "Trip to Lisbon"),
+    ]);
+    const { view } = renderApp("/conversations");
+    await view.findByText("Trip to Lisbon");
+    const field = view.getByRole("textbox", { name: "Search conversations" });
+    // The keyboard does not come up by itself as the tab opens.
+    expect(document.activeElement).not.toBe(field);
+    await searchesInPlace(view, field, "No conversations match your search");
+  });
+});
+
 describe("the Conversations page outside the shell", () => {
+  test("has its own search, which searches in place as the panel's does", async () => {
+    inShell(false);
+    serve([
+      channel("c-1", "Quarterly forecast"),
+      channel("c-2", "Trip to Lisbon"),
+    ]);
+    const { view } = renderApp("/conversations");
+    const field = await view.findByPlaceholderText("Search conversations");
+    // The page's, not the panel's beside it ("Search…").
+    expect(field.closest('[data-slot="section-panel"]')).toBeNull();
+    await searchesInPlace(view, field, "No conversations match your search");
+  });
+
   test("is the page it was: its own title, beside the sidebar's panel", async () => {
     inShell(false);
     serve([channel("c-1", "Quarterly forecast")]);

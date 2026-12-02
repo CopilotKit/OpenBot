@@ -447,7 +447,9 @@ jobs:
       # changes, disconnects and connects the organization's AI, told apart from their own, and
       # People's Remove dialog and the SCIM row fitting wide and on a phone, and an unsent reply and
       # its files staying with their conversation across a switch and a reload, and a picture a Bot
-      # made drawn as the sent file's card is, in every state, opening full size. And the Recorder,
+      # made drawn as the sent file's card is, in every state, opening full size. And a component
+      # published in the Playground drawn in a conversation for a Bot holding it, and refused for
+      # one held back from it, with its grants arriving after the page opened. And the Recorder,
       # built as it ships and loaded in Chromium: a tab it followed lets its service worker stay
       # stopped once nothing records, and its recording mark asks what lies under it only when the
       # page changes. The
@@ -483,6 +485,7 @@ jobs:
             app/tests/onboarding-window-buttons.test.tsx
             app/tests/opendots-rail-badge.test.tsx
             app/tests/organization-menu-names.test.tsx
+            app/tests/playground-component-in-chat.test.tsx
             app/tests/skins-window-buttons.test.tsx
             app/tests/task-report-chip.test.tsx
             app/tests/team-grants-screens-layout.test.tsx
@@ -600,9 +603,19 @@ jobs:
   # app. So on that runner the list runs two files at a time, each test gets 15 seconds by default
   # instead of 5, and the job has an hour. A test's own timeout and every bound a test asserts stay
   # as they are. On the larger runners nothing changes: eight workers, 5 seconds, 30 minutes.
+  #
+  # In shards, one runner each, as the suite is: one job took 16 to 17 minutes before the browser tests
+  # no job had ever named were added, and every file is still named here once. `bun test --shard`
+  # deals the sorted list out in turn. A run is as long as its slowest shard, and a shard as long as
+  # its slowest file: artifacts-screens, about 11 minutes.
   app-browser-webkit:
-    name: app (real browser, WebKit)
+    name: app (real browser, WebKit) (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
     needs: changes
+    strategy:
+      # Every shard runs to the end, so one red run names every failing test, as the suite's do.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     # On a pull request, only when the app, what it imports or its tests change (scripts/ci-changes.ts,
     # app_browser_webkit). A merge group and main run it every time.
     if: needs.changes.outputs.app_browser_webkit == 'true'
@@ -617,6 +630,7 @@ jobs:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
       TEST_WORKERS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '2' || '8' }}
       TEST_TIMEOUT_MS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '15000' || '5000' }}
+      TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -629,22 +643,41 @@ jobs:
       - run: |
           # One file per line, sorted: pull requests that each add a file then merge cleanly.
           files=(
+            app/tests/access-requests-layout.test.tsx
             app/tests/add-custom-mcp-card-layout.test.tsx
             app/tests/admin-notion-one-press-layout.test.tsx
+            app/tests/admin-path-layout.test.tsx
+            app/tests/admin-request-notify-layout.test.tsx
+            app/tests/another-account-layout.test.tsx
             app/tests/app-frame-skeleton-still.test.tsx
             app/tests/approval-answered-layout.test.tsx
             app/tests/approval-left-carry-on-browser.test.tsx
+            app/tests/artifact-bridge-browser.test.ts
+            app/tests/artifact-collab-browser.test.tsx
+            app/tests/artifact-error-notice-layout.test.tsx
+            app/tests/artifact-events-socket.test.ts
+            app/tests/artifact-kinds-browser.test.tsx
+            app/tests/artifact-sharing-screens-layout.test.tsx
             app/tests/artifact-sign-in-refusal-browser.test.tsx
+            app/tests/artifact-tool-cards-browser.test.tsx
+            app/tests/artifacts-kit.test.ts
+            app/tests/artifacts-screens.test.tsx
+            app/tests/board-row-layout.test.tsx
+            app/tests/bot-file-links-browser.test.tsx
             app/tests/bot-long-instructions-layout.test.tsx
             app/tests/bot-screen-sharp.test.tsx
             app/tests/bots-panel-start-conversation.test.tsx
             app/tests/browse-apps-pages.test.tsx
+            app/tests/browse-steps-layout.test.tsx
             app/tests/chunk-recovery.test.tsx
+            app/tests/command-card-layout.test.tsx
             app/tests/composer-dictation-language.test.tsx
             app/tests/composer-keeps-draft-browser.test.tsx
             app/tests/composer-touch-return.test.tsx
             app/tests/computer-panel-phone-layout.test.tsx
             app/tests/computer-starting-browser.test.tsx
+            app/tests/connected-bot-mistakes-layout.test.tsx
+            app/tests/conversation-access-ended.test.tsx
             app/tests/conversation-kept-browser.test.tsx
             app/tests/conversation-reopen-end.test.tsx
             app/tests/conversation-reply-toolbar-layout.test.tsx
@@ -662,7 +695,9 @@ jobs:
             app/tests/move-to-cloud-settings.test.tsx
             app/tests/moved-apps-reconnect.test.tsx
             app/tests/moved-elsewhere.test.tsx
+            app/tests/name-the-admins-layout.test.tsx
             app/tests/new-conversation-picked-model.test.tsx
+            app/tests/offline-conversation-layout.test.tsx
             app/tests/one-press-connect-layout.test.tsx
             app/tests/organization-held-actions.test.tsx
             app/tests/organization-held-recovery.test.tsx
@@ -674,16 +709,23 @@ jobs:
             app/tests/organization-unavailable-chat.test.tsx
             app/tests/organization-unavailable-pages.test.tsx
             app/tests/people-lists.test.tsx
+            app/tests/plan-notices-layout.test.tsx
             app/tests/question-answer-prompt-browser.test.tsx
+            app/tests/queue-send-now-layout.test.tsx
             app/tests/rejoin-fresh-token-browser.test.tsx
             app/tests/renderer-crash.test.ts
             app/tests/renewal-keeps-typing-browser.test.tsx
             app/tests/roster-working.test.tsx
+            app/tests/routine-run-now-layout.test.tsx
+            app/tests/run-ended-unheard-layout.test.tsx
             app/tests/section-strip-routines.test.tsx
+            app/tests/select-scrolls-layout.test.tsx
             app/tests/service-terms.test.tsx
             app/tests/settings-tool-cards-admin-layout.test.tsx
             app/tests/settings-tool-cards-core.test.tsx
             app/tests/settings-tool-cards-personal.test.tsx
+            app/tests/sidebar-current-row.test.tsx
+            app/tests/sidebar-window-buttons.test.tsx
             app/tests/sidebar-zoom-drag.test.tsx
             app/tests/sign-in-reconnect-layout.test.tsx
             app/tests/sign-in-returns-there.test.tsx
@@ -692,21 +734,27 @@ jobs:
             app/tests/step-rows-layout.test.tsx
             app/tests/stopped-command-layout.test.tsx
             app/tests/stopped-turn-dismiss-browser.test.tsx
+            app/tests/strip-version-layout.test.tsx
             app/tests/table-export-browser.test.tsx
             app/tests/team-connections-directory-layout.test.tsx
             app/tests/too-many-follow-ups.test.tsx
+            app/tests/trusted-types-build.test.ts
+            app/tests/trusted-types.test.ts
             app/tests/web-push-browser.test.tsx
             app/tests/what-if-handle-browser.test.tsx
+            app/tests/work-folded-layout.test.tsx
+            app/tests/workspace-snapshots-layout.test.tsx
           )
           docker run --rm --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=chromium,webkit \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --parallel="$TEST_WORKERS" --timeout="$TEST_TIMEOUT_MS" "${files[@]}"
+            bun test --parallel="$TEST_WORKERS" --timeout="$TEST_TIMEOUT_MS" --shard="$TEST_SHARD" "${files[@]}"
       # Connect your AI's sign-in code, copied with one press and read back from WebKit's clipboard.
-      # Only that test: the rest of the file runs in Chromium in the job above.
-      - run: |
+      # Only that test: the rest of the file runs in Chromium in the job above. Once, on the first shard.
+      - if: matrix.shard == 1
+        run: |
           docker run --rm --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
@@ -1219,8 +1267,9 @@ jobs:
   # the API without naming it in its note. It runs last, after every other job, and reads the
   # description then, so a description edited while the tests run is the one checked; one edited
   # after the run re-runs it (release-note-edited.yml). Running last, its stop step
-  # (.github/actions/stop-on-failure) has nothing left to cancel. A pull request only: a merge group's pull requests each passed it,
-  # and nothing else has a description.
+  # (.github/actions/stop-on-failure) has no other job to cancel, but it cancels this one, so a
+  # failed check most often reports cancelled. A pull request only: a merge group's pull requests
+  # each passed it, and nothing else has a description.
   release-note:
     name: release note
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}

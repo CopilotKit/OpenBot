@@ -62,6 +62,9 @@ export const MAX_ANCESTORS = 50;
 /** The number of shards ci.yml's `test` job runs the suite in. */
 export const SHARDS = 5;
 
+/** The number of shards ci.yml's `app-browser-webkit` job runs its list in. */
+export const WEBKIT_SHARDS = 3;
+
 const matcher = (...patterns: string[]) => {
   const globs = patterns.map((pattern) => new Bun.Glob(pattern));
   return (path: string) => globs.some((glob) => glob.match(path));
@@ -258,7 +261,12 @@ export const CI_RULES: Rule[] = [
     // the packages the app imports and its own tests, and no server: a pull request runs it when one
     // of those changes. A merge group and main run it every time.
     output: "app_browser_webkit",
-    checks: ["app (real browser, WebKit)"],
+    // Every shard, as the suite's: the list passed only once all of them did.
+    checks: Array.from(
+      { length: WEBKIT_SHARDS },
+      (_, index) =>
+        `app (real browser, WebKit) (shard ${index + 1} of ${WEBKIT_SHARDS})`,
+    ),
     reads: (path) => (isCode(path) && appInputs(path)) || ciInputs(path),
   },
   {

@@ -220,6 +220,8 @@ const events = (page: Page) =>
   page.evaluate(() => (window as unknown as { __events: string[] }).__events);
 
 async function search(page: Page, term: string) {
+  if (new URL(page.url()).pathname === "/connections")
+    await page.getByTestId("account-browse").click();
   await page.getByRole("textbox", { name: "Search apps" }).fill(term);
 }
 
@@ -248,7 +250,7 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           expect(await slack.innerText()).toContain("Connect");
           expect(await fits(page)).toEqual({ sideways: false, inside: true });
 
-          await slack.click();
+          await slack.getByRole("button", { name: "Connect Slack" }).click();
           await page
             .getByText("Finish signing in to Slack in the tab that opened.")
             .waitFor({ timeout: 15_000 });
@@ -309,7 +311,7 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           const browse = page.getByTestId("account-browse");
           await browse.waitFor({ timeout: 15_000 });
           await page
-            .getByRole("button", { name: "Add", exact: true })
+            .getByRole("button", { name: "Add custom MCP", exact: true })
             .waitFor({ timeout: 15_000 });
           expect(await browse.innerText()).not.toContain("admin");
           await style(page);
@@ -322,7 +324,7 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           await style(page);
           await shoot(page, "member-open-search", name);
           expect(await fits(page)).toEqual({ sideways: false, inside: true });
-          await slack.click();
+          await slack.getByRole("button", { name: "Connect Slack" }).click();
           await page
             .getByText("Finish signing in to Slack in the tab that opened.")
             .waitFor({ timeout: 15_000 });
@@ -425,7 +427,7 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           const linear = page.getByTestId("directory-linear");
           await linear.waitFor({ timeout: 15_000 });
           expect(await linear.innerText()).toContain("Request");
-          await linear.click();
+          await linear.getByRole("button", { name: "Request Linear" }).click();
           await page
             .getByTestId("directory-linear")
             .getByText("Requested")
