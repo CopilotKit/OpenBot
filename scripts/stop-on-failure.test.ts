@@ -184,10 +184,12 @@ describe("the failing job cancels its own run", () => {
     const verify = yaml<Workflow>(CI).jobs.verify;
     expect(verify.if).toBe("always()");
     expect(verify.permissions).toEqual({ contents: "read", actions: "read" });
-    const script = verify.steps?.find((step) => step.run)?.run ?? "";
+    const step = verify.steps?.find((candidate) => candidate.run);
+    const script = step?.run ?? "";
     expect(script).toContain("success|skipped) ;;");
     expect(script).toContain('echo "::error::A required check reported');
-    expect(script).toContain('.conclusion == "failure"');
+    // How it names them: scripts/verify-failures.test.ts.
+    expect(step?.env?.NAME_FAILURES).toContain('.conclusion == "failure"');
     // Named before every red exit, `changes` reporting cancelled included: a run stopped at its
     // first failure cancels `changes` too (seen live on the first proof run).
     for (const red of [
