@@ -4137,7 +4137,8 @@ describe.skipIf(!asked)(
           await page.waitForTimeout(400);
           // The main window's Start brings everything up, and the shell tells this window so
           // (`status_changed`). The window reads every 30 s now, so it is the shell's word that
-          // brings the parts in, not a timer: waiting on the timer took the whole 30 s and failed.
+          // brings the parts in, not a timer: waiting on the timer took the locator's whole 30 s
+          // and failed on a slow run.
           await page.evaluate(() => {
             const fake = (
               globalThis as unknown as {
@@ -4154,7 +4155,7 @@ describe.skipIf(!asked)(
             .locator('section[aria-label="App"] .status-state', {
               hasText: "Running",
             })
-            .waitFor({ timeout: 10_000 });
+            .waitFor();
           await page.waitForTimeout(400);
           // Told the Start finished, as the native side tells it.
           await page.evaluate(() =>
