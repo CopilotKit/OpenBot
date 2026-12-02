@@ -1,12 +1,17 @@
-# The Bot is a conversational CrewAI Agent (`Agent(conversational=True)`'s Flow session), which
-# CrewAI shipped in 1.15.45, and ag-ui-crewai serves it with `conversational=True`, which 1.0.0 has.
-# Floors, not pins: CI installs these the way the image does, so a new release upstream is tested
-# before it ships.
+# The Bot is a conversational CrewAI Agent (`Agent(conversational=True)`'s Flow session), served by
+# ag-ui-crewai's `conversational=True`. Pinned, not floors: `src/main.py` relies on parts of both
+# that neither publishes (the Flow session's `_conversation_streaming_enabled`,
+# `_emit_conversation_message_added`, `_assistant_reply_appended`, `_standalone_agent` and
+# `_skip_auto_memory`; how CrewAI builds and sends tool schemas, and when it moves a model to the
+# Responses API; ag-ui-crewai's `crewai_prepare_inputs` and `is_backend_tool_event`). A rename
+# upstream would post a reply twice or start CrewAI's memory, which embeds with OpenAI by default.
+# An upgrade is a change to this file, so CI runs it (`tests/test_main.py` checks each of those
+# parts is still there) before it ships.
 #
 # The extras are CrewAI's own clients for the providers OpenBot offers. CrewAI calls a model it
 # knows through the provider's SDK and refuses to start without it, even with LiteLLM installed.
-crewai[anthropic,google-genai]>=1.15.45
-ag-ui-crewai>=1.0.0
+crewai[anthropic,google-genai]==1.15.47
+ag-ui-crewai==1.0.0
 uvicorn[standard]
 # litellm 1.106.0 imports `CacheableResult` from `mcp.types`, which exists only in mcp 2.x, while
 # ag-ui-crewai 1.0.0 requires mcp<2. The two cannot both be satisfied, so every CrewAI run failed

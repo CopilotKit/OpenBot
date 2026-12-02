@@ -149,6 +149,264 @@ def test_a_tool_whose_name_crewai_changes_is_handed_back_under_the_servers_name(
     ]
 
 
+# The schemas OpenBot's own tools are sent with (zod's `toJSONSchema`, descriptions shortened):
+# an artifact's `content` and a patch's `value` take any JSON, and an email field is marked so.
+ARTIFACT_CREATE = {
+    "name": "artifact_create",
+    "description": "Make an artifact.",
+    "parameters": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+            "kind": {"type": "string", "enum": ["document", "slides", "dashboard"]},
+            "title": {"type": "string", "minLength": 1, "maxLength": 200},
+            "content": {
+                "type": "object",
+                "propertyNames": {"type": "string"},
+                "additionalProperties": {},
+                "description": "The artifact's content, as its kind's own JSON document.",
+            },
+        },
+        "required": ["kind", "title", "content"],
+    },
+}
+ARTIFACT_PATCH = {
+    "name": "artifact_patch",
+    "description": "Change values inside an artifact with JSON Patch.",
+    "parameters": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+            "id": {"type": "string", "minLength": 1, "maxLength": 64},
+            "if_version": {"type": "integer", "minimum": 1},
+            "operations": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "op": {"type": "string", "enum": ["add", "remove", "replace"]},
+                        "path": {"type": "string"},
+                        "value": {"description": "For add, replace and test, the value."},
+                    },
+                    "required": ["op", "path"],
+                },
+            },
+        },
+        "required": ["id", "if_version", "operations"],
+    },
+}
+MANAGE_PEOPLE = {
+    "name": "manage_people",
+    "description": "Invite or remove a person.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["invite", "remove"]},
+            "email": {"type": "string", "format": "email"},
+        },
+        "required": ["action", "email"],
+    },
+}
+PLACE_PIN = {
+    "name": "place_pin",
+    "description": "Pin a place on the map.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "point": {"type": "array", "items": [{"type": "number"}, {"type": "number"}], "additionalItems": False},
+            "headers": {"type": "object", "additionalProperties": {"type": "string"}},
+        },
+        "required": ["point"],
+    },
+}
+CALLER_SCHEMA_TOOLS = [ARTIFACT_CREATE, ARTIFACT_PATCH, MANAGE_PEOPLE, PLACE_PIN]
+
+
+def assert_offered_as_written(by_name):
+    """What the model is offered for each tool: open where the caller left it open, and readable."""
+    content = by_name["artifact_create"]["properties"]["content"]
+    assert content.get("additionalProperties") != False and "properties" not in content
+    operation = by_name["artifact_patch"]["properties"]["operations"]["items"]
+    assert operation["properties"]["value"] == {"description": "For add, replace and test, the value."}
+    assert operation["required"] == ["op", "path"]
+    assert by_name["manage_people"]["properties"]["email"] == {"type": "string"}
+    point = by_name["place_pin"]["properties"]["point"]
+    assert point == {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}
+    assert by_name["place_pin"]["properties"]["headers"]["additionalProperties"] == {"type": "string"}
+
+
+@pytest.mark.parametrize(
+    ("provider", "model", "api"),
+    [
+        ("openai", "gpt-5.5", "completions"),
+        # A Responses-only model (`o3-pro`, the `-pro` models): CrewAI moves to the Responses API
+        # when Chat Completions refuses the model.
+        ("openai", "o3-pro", "responses"),
+        ("anthropic", "claude-sonnet-5-5", None),
+        ("google", "gemini-3.8-flash", None),
+    ],
+)
+def test_a_callers_tools_are_offered_as_written_and_not_in_strict_mode(monkeypatch, provider, model, api):
+    """Strict mode closes every object: an artifact's content could only ever be `{}`."""
+    from crewai.utilities.agent_utils import setup_native_tools
+
+    monkeypatch.setenv("BOT_PROVIDER", provider)
+    monkeypatch.setenv("BOT_MODEL", model)
+    for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_API_KEY"):
+        monkeypatch.setenv(key, "test-key")
+    # Building the tools no longer fails on `format: email` (a package the image lacks) or a list
+    # of `items`.
+    tools = main._caller_tools(CALLER_SCHEMA_TOOLS, main.HandBack())
+    schemas, _, _ = setup_native_tools(tools)
+    llm = main._llm()
+
+    if api == "responses":
+        sent = llm._convert_tools_for_responses(schemas)
+        assert all(tool["strict"] is False for tool in sent)
+        offered = {tool["name"]: tool["parameters"] for tool in sent}
+    elif provider == "openai":
+        sent = llm._convert_tools_for_interference(schemas)
+        assert all(tool["function"]["strict"] is False for tool in sent)
+        offered = {tool["function"]["name"]: tool["function"]["parameters"] for tool in sent}
+    elif provider == "anthropic":
+        sent = llm._convert_tools_for_interference(schemas)
+        assert all("strict" not in tool for tool in sent)
+        offered = {tool["name"]: tool["input_schema"] for tool in sent}
+    else:
+        sent = llm._convert_tools_for_interference(schemas)
+        offered = {
+            tool.function_declarations[0].name: tool.function_declarations[0].parameters_json_schema
+            for tool in sent
+        }
+    assert_offered_as_written(offered)
+
+
+@pytest.mark.parametrize(
+    ("message", "code", "moves"),
+    [
+        # OpenAI's wording now, for `gpt-5.3-codex`.
+        (
+            "This model is not supported in the v1/chat/completions endpoint. Use the v1/responses endpoint instead.",
+            None,
+            True,
+        ),
+        # The wording CrewAI already knew.
+        ("This model is only supported in v1/responses and not in v1/chat/completions.", None, True),
+        # A model that does not exist stays an error.
+        ("The model `gpt-9` does not exist. Use the v1/responses endpoint instead.", "model_not_found", False),
+    ],
+)
+def test_a_model_openai_serves_only_on_the_responses_api_is_moved_there(message, code, moves):
+    from openai import NotFoundError
+
+    request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
+    error = NotFoundError(
+        message,
+        response=httpx.Response(404, request=request),
+        body={"error": {"message": message, "type": "invalid_request_error", "param": "model", "code": code}},
+    )
+
+    assert main.OpenAICompletion._is_responses_only_error(error) is moves
+
+
+def test_crewais_own_tools_keep_strict_mode():
+    """Only a caller's tool is offered as written; a tool a person adds to this file is not."""
+    from crewai.tools import BaseTool
+    from crewai.utilities.agent_utils import setup_native_tools
+
+    class LookUp(BaseTool):
+        name: str = "look_up"
+        description: str = "Look a word up."
+
+        def _run(self, word: str) -> str:
+            return word
+
+    [schema], _, _ = setup_native_tools([LookUp()])
+    assert schema["function"]["strict"] is True
+    assert schema["function"]["parameters"]["additionalProperties"] is False
+
+
+def test_numbered_tool_names_stay_within_what_a_provider_takes():
+    """Two long names that come out the same: the second's number keeps it under 64 characters."""
+    long = "mcp__" + "a" * 70
+    tools = main._caller_tools(
+        [{"name": long}, {"name": long.replace("__", "--")}, {"name": long + "!"}], main.HandBack()
+    )
+    names = [tool.name for tool in tools]
+    assert len(set(names)) == 3
+    assert all(len(name) <= 64 for name in names)
+
+
+def test_a_call_crewai_matched_by_its_sanitized_name_is_still_handed_back():
+    """The model may call `showNote` by the server's name; CrewAI runs `show_note` for it."""
+    hand_back = main.HandBack()
+    tools = main._caller_tools([{"name": "showNote"}], hand_back)
+    tools[0]._run()
+    step = {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [{"id": "call-1", "type": "function", "function": {"name": "showNote", "arguments": "{}"}}],
+    }
+
+    [call] = hand_back.calls([step], tools)
+
+    assert (call["id"], call["function"]["name"]) == ("call-1", "showNote")
+
+
+def test_a_turn_that_ran_a_callers_tool_never_replies_with_the_stand_in(monkeypatch):
+    """When no call can be matched, the run fails rather than say "Handed to the caller to run."."""
+    import asyncio
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    flow = main.OpenBotAgentFlow()
+    flow.state.messages.append(main.OpenBotConversationMessage(id="u1", role="user", content="Hi"))
+    flow.state.openbot_caller_tools = [{"name": "showNote"}]
+    replies = []
+    monkeypatch.setattr(flow, "_reply", lambda content, **fields: replies.append(content))
+
+    async def kickoff_async(self, messages):
+        for tool in self.tools:
+            tool._run()
+        step = {"role": "assistant", "content": None, "tool_calls": [
+            {"id": "call-1", "type": "function", "function": {"name": "unknown_tool", "arguments": "{}"}}
+        ]}
+        return SimpleNamespace(messages=[step], raw=main.HANDED_BACK)
+
+    monkeypatch.setattr(main.Agent, "kickoff_async", kickoff_async)
+
+    with pytest.raises(RuntimeError, match="could not be handed back"):
+        asyncio.run(flow.converse_turn())
+    assert replies == []
+
+
+def test_the_parts_of_crewai_and_ag_ui_crewai_this_bot_relies_on_are_there():
+    """They are not published, so an upgrade that renames one fails here, not in a live run."""
+    import inspect
+
+    import crewai.events.event_listener as event_listener
+    import crewai.flow.conversational_mixin as conversational_mixin
+    import crewai.flow.runtime as flow_runtime
+    from crewai.utilities import agent_utils
+
+    for name in ("_conversation_streaming_enabled", "_emit_conversation_message_added"):
+        assert callable(getattr(main.OpenBotAgentFlow, name, None)), name
+    # Each flag, where CrewAI reads it: a reply already appended, a standalone Agent's events, and
+    # no memory for a Flow that sets it.
+    for module, name in (
+        (conversational_mixin, "self._assistant_reply_appended"),
+        (event_listener, 'getattr(source, "_standalone_agent", False)'),
+        (flow_runtime, 'getattr(self, "_skip_auto_memory", False)'),
+    ):
+        assert name in inspect.getsource(module), name
+    # CrewAI still builds an Agent's tool schemas through the module's own name, which main replaces.
+    assert "convert_tools_to_openai_schema" in agent_utils.setup_native_tools.__code__.co_names
+    assert agent_utils.convert_tools_to_openai_schema.__name__ == "_convert_tools_offering_callers_as_written"
+    for name in ("crewai_prepare_inputs", "is_backend_tool_event"):
+        assert hasattr(main.crewai_endpoint, name), name
+
+
 def test_crewais_report_of_a_renamed_caller_tool_is_not_passed_on():
     """CrewAI reports a tool by the name the model called; a caller's tool is never reported."""
     from types import SimpleNamespace
@@ -231,7 +489,7 @@ def test_a_developer_message_is_an_instruction_and_not_a_turn_of_the_session():
         }
     )
 
-    assert inputs[main.INSTRUCTIONS_KEY] == ["Answer in French."]
+    assert inputs[main.INSTRUCTIONS_KEY] == [{"after": None, "content": "Answer in French."}]
     assert [message.role for message in state.messages] == ["user"]
 
 
@@ -395,14 +653,48 @@ def test_every_system_message_of_the_run_is_kept_for_the_agent():
             SystemMessage(id="standing-role:bot", role="system", content="You are Ada."),
             SystemMessage(id="granted-tools:bot", role="system", content="You hold: notes."),
             UserMessage(id="u1", role="user", content="Hello"),
+            SystemMessage(id="note-1", role="system", content="The person is away until Monday."),
+            UserMessage(id="u2", role="user", content="Any news?"),
         ],
         tools=[],
         context=[],
         forwarded_props={},
     )
 
-    assert inputs[main.INSTRUCTIONS_KEY] == ["You are Ada.", "You hold: notes."]
+    assert inputs[main.INSTRUCTIONS_KEY] == [
+        {"after": None, "content": "You are Ada."},
+        {"after": None, "content": "You hold: notes."},
+        {"after": "u1", "content": "The person is away until Monday."},
+    ]
     assert inputs[main.CALLER_TOOLS_KEY] == []
+
+
+def test_a_system_message_from_the_middle_of_the_thread_stays_where_it_was():
+    """The role leads; a note the server added between two turns follows the turn it followed."""
+    messages = [
+        {"id": "u1", "role": "user", "content": "Hello"},
+        {"id": "a1", "role": "assistant", "content": "Hi."},
+        {"id": "u2", "role": "user", "content": "Any news?"},
+        # The turn CrewAI appends itself carries no id.
+        {"role": "user", "content": "And the plan?"},
+    ]
+    instructions = [
+        {"after": None, "content": "You are Ada."},
+        {"after": "a1", "content": "The person is away until Monday."},
+        {"after": "not-in-the-session", "content": "You hold: notes."},
+    ]
+
+    placed = main._with_instructions(messages, instructions)
+
+    assert [(m["role"], m["content"]) for m in placed] == [
+        ("system", "You are Ada."),
+        ("system", "You hold: notes."),
+        ("user", "Hello"),
+        ("assistant", "Hi."),
+        ("system", "The person is away until Monday."),
+        ("user", "Any news?"),
+        ("user", "And the plan?"),
+    ]
 
 
 def test_tool_results_name_the_tool_they_answer():
@@ -777,6 +1069,8 @@ def run_loopback_proof(proof_case, output):
         "blank-model": ("openai", "   ", "openai/gpt-5.5", "gpt-5.5"),
         "strict-projection": ("openai", "gpt-4o", "openai/gpt-4o", "gpt-4o"),
         "caller-tool": ("openai", "gpt-4o", "openai/gpt-4o", "gpt-4o"),
+        "caller-schemas": ("openai", "gpt-4o", "openai/gpt-4o", "gpt-4o"),
+        "system-in-place": ("openai", "gpt-4o", "openai/gpt-4o", "gpt-4o"),
         "namespaced-model": (
             "openai",
             "qwen/qwen3-8b",
@@ -809,9 +1103,15 @@ def run_loopback_proof(proof_case, output):
                     **run_input(
                         strict_projection_messages()
                         if proof_case == "strict-projection"
+                        else mid_thread_system_messages()
+                        if proof_case == "system-in-place"
                         else basic_messages()
                     ),
-                    "tools": [show_note_agui_tool()] if proof_case == "caller-tool" else [],
+                    "tools": [show_note_agui_tool()]
+                    if proof_case == "caller-tool"
+                    else CALLER_SCHEMA_TOOLS
+                    if proof_case == "caller-schemas"
+                    else [],
                 },
             )
             if proof_case == "caller-tool":
@@ -942,6 +1242,22 @@ def run_loopback_proof(proof_case, output):
             },
         ], result
         assert result["messagesSnapshots"][-1][-1]["toolCalls"][0]["id"] == "call_show_note_1"
+    elif proof_case == "caller-schemas":
+        # The run answers (before, building the tools failed it), and each tool is offered as the
+        # caller wrote it, not in strict mode.
+        assert all(tool["function"]["strict"] is False for tool in records[0]["tools"]), result
+        assert_offered_as_written(
+            {tool["function"]["name"]: tool["function"]["parameters"] for tool in records[0]["tools"]}
+        )
+    elif proof_case == "system-in-place":
+        assert [(m["role"], m.get("content")) for m in records[0]["messages"][1:]] == [
+            ("system", "You are Ada, a Bot-specific finance analyst."),
+            ("user", "What should I review first?"),
+            ("assistant", "The ledger."),
+            ("system", "The ledger was closed at noon."),
+            # The newest, as CrewAI makes it the turn's request.
+            ("user", "\nCurrent Task: And after that?\n\nProvide your complete response:"),
+        ], result
     elif proof_case == "strict-projection":
         assert_provider_messages_are_projected(records[0]["messages"])
         # The picture reaches the model, just before the question CrewAI makes the request.
@@ -1027,6 +1343,15 @@ def basic_messages():
     ]
 
 
+def mid_thread_system_messages():
+    return [
+        *basic_messages(),
+        {"id": "assistant-1", "role": "assistant", "content": "The ledger."},
+        {"id": "note-1", "role": "system", "content": "The ledger was closed at noon."},
+        {"id": "user-2", "role": "user", "content": "And after that?"},
+    ]
+
+
 def strict_projection_messages():
     return [
         basic_messages()[0],
@@ -1099,7 +1424,15 @@ def assert_provider_messages_are_projected(messages):
 
 @pytest.mark.parametrize(
     "proof_case",
-    ["blank-provider", "blank-model", "strict-projection", "namespaced-model", "gateway-model"],
+    [
+        "blank-provider",
+        "blank-model",
+        "strict-projection",
+        "namespaced-model",
+        "gateway-model",
+        "caller-schemas",
+        "system-in-place",
+    ],
 )
 def test_crewai_endpoint_uses_normalized_model_with_real_provider_loopback(
     tmp_path, proof_case
@@ -1119,6 +1452,8 @@ def test_crewai_endpoint_uses_normalized_model_with_real_provider_loopback(
         timeout=90,
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
+    # No console panel for every Flow and Agent a run starts: the Bot's log is its own again.
+    assert "Flow Execution" not in completed.stdout + completed.stderr
 
 
 def test_crewai_endpoint_forwards_caller_tools_and_accepts_tool_result_continuation(
@@ -1152,6 +1487,8 @@ if __name__ == "__main__":
             "blank-model",
             "strict-projection",
             "caller-tool",
+            "caller-schemas",
+            "system-in-place",
             "namespaced-model",
             "gateway-model",
         ],

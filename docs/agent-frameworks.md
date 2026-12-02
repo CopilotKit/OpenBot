@@ -289,16 +289,24 @@ new id in its snapshots, so the app shows the conversation twice.
 
 OpenBot's own CrewAI Bot is built this way, and
 [`agent-crewai/src/main.py`](../agent-crewai/src/main.py) handles all three. It keeps the run's system
-messages for the Agent and turns OpenBot's tools into tools that hand the call back. It also keeps
-each message's id. Start from that file and give the Agent your own role, goal and tools. Tools you
-add run in your process as usual.
+messages for the Agent, each where it was in the thread, and turns OpenBot's tools into tools that
+hand the call back. It also keeps each message's id. Read it as a reference rather than copying it
+whole: it imports modules from OpenBot's `shared/` folder (the model settings, the run's model key,
+Gemini's signatures and the progress reminder) that your server does not have. It also relies on
+parts of CrewAI and ag-ui-crewai that neither publishes, so pin both to exact versions, as
+`agent-crewai/requirements.txt` does. Tools you add to your Agent run in your process as usual.
 
 Handing a call back needs a few more things that the file also does:
 
 - **The tool's name.** CrewAI shows the model `sanitize_tool_name(name)`, so `showBarChart` reaches
   it as `show_bar_chart`, and the model calls it by that. The call goes back under the server's name.
-- **Its arguments.** CrewAI offers tools in strict mode, where every optional property is required
-  and nullable. The `null`s the tool's own schema did not allow are taken out of the handed-back call.
+- **Its schema.** CrewAI offers tools in strict mode, which closes every object, so an open-ended one
+  (an artifact's `content`, a patch's `value`) could only ever be sent `{}`. Offer OpenBot's tools
+  with their own schema and `strict` off, as the Bot did before. Don't build a Pydantic model from
+  the schema either: CrewAI's `create_model_from_schema` fails the run on a `format: email` field
+  unless `email-validator` is installed, and on tuple-style `items`.
+- **Its arguments.** A model may still send `null` for an optional property it means to leave out.
+  The `null`s the tool's own schema did not allow are taken out of the handed-back call.
 - **The words with it.** CrewAI keeps a step that called tools with no content. The words the model
   streamed in that step are the reply's content, so a line on a long job reaches the person.
 - **The client.** Name the provider (`LLM(model=..., provider="openai")`). Given `openai/<model>`,

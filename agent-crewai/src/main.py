@@ -12,7 +12,8 @@ Three things OpenBot needs that CrewAI's own bridge does not do, and that this f
 
 - THE BOT'S ROLE. The server sends its instructions as system messages, and the conversational
   path drops system messages before the Flow sees them. They are kept aside here and given to the
-  Agent as system messages, right after CrewAI's own system prompt.
+  Agent as system messages where they were in the thread: the role right after CrewAI's own system
+  prompt, a note from the middle of the thread after the turn it followed.
 - THE WHOLE THREAD, EVERY RUN. A CrewAI session keeps its history in memory; OpenBot's server
   sends the whole thread on every run, and a fresh process must answer from it. ag-ui-crewai seeds
   the session from the run's messages, and the Agent is built anew for each turn, so nothing
@@ -102,6 +103,9 @@ def _taken_signature(call_id: Any) -> str | None:
 def _asks_gemini(request: httpx.Request) -> bool:
     if request.method.upper() != "POST" or not request.url.path.endswith("/chat/completions"):
         return False
+    # The model OpenBot chose first, so a Bot on any other model never has a request body read.
+    if not gemini_signatures.checks_signatures(_model()):
+        return False
     try:
         body = json.loads(request.content)
     except Exception:  # A streamed or unreadable body, which no model call sends.
@@ -174,22 +178,32 @@ from ag_ui_crewai import add_crewai_flow_fastapi_endpoint
 from crewai import LLM, Agent
 from crewai.agent.conversation import AgentConversationState
 from crewai.events.event_bus import crewai_event_bus
+from crewai.events.event_listener import event_listener
 from crewai.events.types.llm_events import LLMStreamChunkEvent
 from crewai.flow import ConversationConfig, Flow, listen
 from crewai.flow.conversational import ConversationMessage
+from crewai.llms.providers.openai.completion import OpenAICompletion
 from crewai.tools import BaseTool
-from crewai.utilities.pydantic_schema_utils import create_model_from_schema
+from crewai.utilities import agent_utils
+from crewai.utilities.pydantic_schema_utils import strip_unsupported_formats
 from crewai.utilities.string_utils import sanitize_tool_name
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import (
     BaseModel,
+    ConfigDict,
     Field,
     PrivateAttr,
     SerializerFunctionWrapHandler,
+    create_model,
     field_serializer,
     field_validator,
 )
+
+# CrewAI draws a console panel for every Flow and Agent it starts and finishes, which here is every
+# run: the Bot's log was those panels and little else. Their console is quiet. Errors are logged,
+# not drawn, and the trace link (with tracing on) is written on its own, so both still reach it.
+event_listener.formatter.console.quiet = True
 
 # The one header OpenBot's server sends when it calls a managed Bot. Same name the TypeScript Bots
 # check, because a Bot is a Bot whatever it is written in.
@@ -308,7 +322,8 @@ def _openbot_prepare_crewai_inputs(
 
     The conversational path seeds the session with the run's messages less every system message,
     and the server's are the Bot's role and the guidance for the tools it holds. They are kept
-    under a key of their own here, in order, and the turn hands them to the Agent.
+    under a key of their own here, in order, each with the id of the turn it came after (`None`
+    for those ahead of the first), and the turn puts each back where it was (`_with_instructions`).
     """
     inputs = _prepare_crewai_inputs(
         state=state,
@@ -317,12 +332,14 @@ def _openbot_prepare_crewai_inputs(
         context=context,
         forwarded_props=forwarded_props,
     )
-    inputs[INSTRUCTIONS_KEY] = [
-        text
-        for message in messages
-        if getattr(message, "role", None) in ("system", "developer")
-        and (text := _text(getattr(message, "content", None)).strip())
-    ]
+    instructions: list[dict[str, Any]] = []
+    after: str | None = None
+    for message in messages:
+        if getattr(message, "role", None) not in ("system", "developer"):
+            after = getattr(message, "id", None)
+        elif text := _text(getattr(message, "content", None)).strip():
+            instructions.append({"after": after, "content": text})
+    inputs[INSTRUCTIONS_KEY] = instructions
     inputs[CALLER_TOOLS_KEY] = [tool.model_dump() for tool in tools]
     return inputs
 
@@ -364,7 +381,9 @@ class HandBack:
         handed_back = []
         for index, call in enumerate(step.get("tool_calls") or []):
             function = call.get("function") or {}
-            tool = by_name.get(function.get("name"))
+            name = function.get("name")
+            # CrewAI finds the tool a model calls `showNote` by its sanitized name, and runs it.
+            tool = by_name.get(name) or (by_name.get(sanitize_tool_name(name)) if isinstance(name, str) else None)
             if tool is None:
                 continue
             handed = {
@@ -483,8 +502,8 @@ def _allows_null(schema: Any) -> bool:
 def _without_unasked_nulls(value: Any, schema: Any) -> Any:
     """`value` without the `null`s the tool's own schema did not ask for, at any depth.
 
-    CrewAI offers the model every tool in strict mode, which makes each optional property required
-    and nullable: the model has to send `"limit": null` for a limit it means to leave out. The tool
+    A model that learned strict mode's habit, or a provider that still applies it, sends
+    `"limit": null` for a limit it means to leave out. The tool
     is the caller's, and its schema said the property is optional, not that it may be `null`, so a
     caller that checks arguments against it refuses the call. Only a property the schema does not
     require is dropped; a required one the model left `null` is passed on as it said it.
@@ -504,6 +523,35 @@ def _without_unasked_nulls(value: Any, schema: Any) -> Any:
     if isinstance(value, list) and isinstance(schema.get("items"), dict):
         return [_without_unasked_nulls(item, schema["items"]) for item in value]
     return value
+
+
+def _offered_schema(schema: Any) -> Any:
+    """`schema` with every tuple-style `items` (a list) as one schema, at any depth.
+
+    JSON Schema's 2020 form of a tuple is `prefixItems`; the older list form is refused by the
+    providers that read the newer one. The array keeps its length, and each item is any of the
+    schemas given for a place, which the caller still checks the call against.
+    """
+    if isinstance(schema, list):
+        return [_offered_schema(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    offered = {key: _offered_schema(value) for key, value in schema.items()}
+    items = offered.get("items")
+    if isinstance(items, list):
+        places = [item for item in items if isinstance(item, dict)]
+        distinct = [place for index, place in enumerate(places) if place not in places[:index]]
+        offered["items"] = distinct[0] if len(distinct) == 1 else {"anyOf": distinct} if distinct else {}
+        offered.setdefault("minItems", len(items))
+        if offered.get("additionalItems") is False:
+            offered.setdefault("maxItems", len(items))
+        offered.pop("additionalItems", None)
+    return offered
+
+
+# What the stand-in "runs" a caller's tool to. Never the person's reply: a turn whose tools were
+# handed back replies with the calls (`OpenBotAgentFlow.converse_turn`).
+HANDED_BACK = "Handed to the caller to run."
 
 
 class CallerTool(BaseTool):
@@ -527,7 +575,19 @@ class CallerTool(BaseTool):
 
     def _run(self, **arguments: Any) -> str:
         self._hand_back.record(self.caller_name)
-        return "Handed to the caller to run."
+        return HANDED_BACK
+
+    def offered_parameters(self) -> dict[str, Any]:
+        """The schema the model is offered: the caller's own, in what every provider reads.
+
+        Not CrewAI's strict form of it. Strict mode closes every object, so an open-ended one (an
+        artifact's `content`, a patch's `value`, a map of headers) could only ever be sent `{}`.
+        Like the Bot before it, this one offers the schema as the caller wrote it, with two changes
+        a provider would otherwise refuse: a `format` other than a date or time (`email`, `uri`)
+        is left out, and an array's `items` given as a list, one schema per place, is one schema
+        any of them matches.
+        """
+        return _offered_schema(strip_unsupported_formats(deepcopy(self.caller_parameters)))
 
     def arguments_for_caller(self, arguments: Any) -> str:
         """The model's arguments as the caller's schema asks for them, as JSON text.
@@ -544,6 +604,95 @@ class CallerTool(BaseTool):
         if said is not None and kept == arguments:
             return said
         return json.dumps(kept)
+
+
+# What CrewAI checks a caller's tool's arguments against before the stand-in runs: nothing. The
+# caller checks them, against its own schema, when it runs the tool. Building a model from that
+# schema instead (`create_model_from_schema`) failed the whole run on a `format: email` field, which
+# needs a package the image does not install, and on tuple-style `items`.
+_ANY_ARGUMENTS = ConfigDict(extra="allow")
+
+
+def _offered_as_written(
+    tools: list[dict[str, Any]], tool_name_mapping: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """CrewAI's tool schemas, with each caller's tool offered as written and not in strict mode."""
+    for offered in tools:
+        function = offered.get("function") or {}
+        tool = tool_name_mapping.get(function.get("name"))
+        if isinstance(tool, CallerTool):
+            function["parameters"] = tool.offered_parameters()
+            function["strict"] = False
+    return tools
+
+
+# CrewAI turns an Agent's tools into the schemas it sends (`convert_tools_to_openai_schema`), each
+# in strict mode, and every provider client reads them from there. Anthropic's and LiteLLM's keep a
+# tool's `strict: False`, and Gemini's sends the schema as it is given. OpenAI's own client sets
+# strict mode again on Chat Completions and leaves it to the API's default, which is strict, on the
+# Responses API; for a tool offered with `strict: False` both send it as it was offered.
+_convert_tools = agent_utils.convert_tools_to_openai_schema
+
+
+def _convert_tools_offering_callers_as_written(tools: Any) -> Any:
+    schemas, functions, tool_name_mapping = _convert_tools(tools)
+    return _offered_as_written(schemas, tool_name_mapping), functions, tool_name_mapping
+
+
+agent_utils.convert_tools_to_openai_schema = _convert_tools_offering_callers_as_written
+
+_openai_chat_tools = OpenAICompletion._convert_tools_for_interference
+_openai_responses_tools = OpenAICompletion._convert_tools_for_responses
+
+
+def _not_strict(given: dict[str, Any]) -> dict[str, Any] | None:
+    """The function of a tool CrewAI was given with `strict: False`, or None."""
+    function = given.get("function") if isinstance(given, dict) else None
+    return function if isinstance(function, dict) and function.get("strict") is False else None
+
+
+def _chat_tools(self: OpenAICompletion, tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    sent = _openai_chat_tools(self, tools)
+    for given, tool in zip(tools, sent):
+        if (function := _not_strict(given)) is not None:
+            tool["function"]["strict"] = False
+            tool["function"]["parameters"] = deepcopy(function.get("parameters") or {})
+    return sent
+
+
+def _responses_tools(self: OpenAICompletion, tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    sent = _openai_responses_tools(self, tools)
+    for given, tool in zip(tools, sent):
+        if _not_strict(given) is not None:
+            tool["strict"] = False
+    return sent
+
+
+OpenAICompletion._convert_tools_for_interference = _chat_tools  # type: ignore[method-assign]
+OpenAICompletion._convert_tools_for_responses = _responses_tools  # type: ignore[method-assign]
+
+
+# A model OpenAI serves only on the Responses API (`gpt-5.3-codex`) is refused on Chat Completions
+# with a 404, and CrewAI then sends it to the Responses API, but only when the refusal reads "only
+# supported in v1/responses". OpenAI now words it "not supported in the v1/chat/completions
+# endpoint. Use the v1/responses endpoint instead.", so every run on such a model failed. A 404
+# that names the Responses API counts too; one that says the model does not exist still does not.
+_responses_only_error = OpenAICompletion._is_responses_only_error
+
+
+def _names_the_responses_api(error: BaseException) -> bool:
+    if _responses_only_error(error):
+        return True
+    from openai import NotFoundError
+
+    body = getattr(error, "body", None)
+    inner = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(error, NotFoundError) or (isinstance(inner, dict) and inner.get("code") == "model_not_found"):
+        return False
+    return "use the v1/responses endpoint" in str(getattr(error, "message", "") or error).lower()
+
+
+OpenAICompletion._is_responses_only_error = staticmethod(_names_the_responses_api)  # type: ignore[method-assign]
 
 
 # CrewAI reports every tool it runs, and ag-ui-crewai turns that report into a tool call with its
@@ -591,7 +740,8 @@ def _caller_tools(tools: list[dict[str, Any]], hand_back: HandBack) -> list[Call
     `show_bar_chart`, `mcp__acme-wiki__search` as `mcp_acme_wiki_search`), and the model calls it by
     that. Named so here already, the name the model calls, the name CrewAI reports and the name the
     turn hands back by are one name; the server's own stays in `caller_name`. Two tools whose names
-    come out the same get a number, as CrewAI would number them.
+    come out the same get a number, as CrewAI would number them, within the 64 characters a
+    provider takes.
     """
     built: list[CallerTool] = []
     shown: set[str] = set()
@@ -603,7 +753,7 @@ def _caller_tools(tools: list[dict[str, Any]], hand_back: HandBack) -> list[Call
         number = 1
         while model_name in shown:
             number += 1
-            model_name = f"{base}_{number}"
+            model_name = sanitize_tool_name(f"{base}_{number}")
         shown.add(model_name)
         parameters = tool.get("parameters") or {"type": "object", "properties": {}}
         built.append(
@@ -613,9 +763,7 @@ def _caller_tools(tools: list[dict[str, Any]], hand_back: HandBack) -> list[Call
                 caller_name=name,
                 caller_parameters=parameters,
                 description=tool.get("description") or name,
-                args_schema=create_model_from_schema(
-                    {"title": f"{model_name}_arguments", **parameters}
-                ),
+                args_schema=create_model(f"{model_name}_arguments", __config__=_ANY_ARGUMENTS),
             )
         )
     return built
@@ -690,7 +838,9 @@ class OpenBotConversationMessage(ConversationMessage):
 
 class OpenBotConversationState(AgentConversationState):
     messages: list[OpenBotConversationMessage] = Field(default_factory=list)
-    openbot_instructions: list[str] = Field(default_factory=list)
+    # Each system or developer message of the run: {"after": the id of the turn before it, or None,
+    # "content": its text}.
+    openbot_instructions: list[dict[str, Any]] = Field(default_factory=list)
     openbot_caller_tools: list[dict[str, Any]] = Field(default_factory=list)
 
     @field_validator("messages", mode="before")
@@ -939,6 +1089,38 @@ def _signed_calls(conversation: list[dict[str, Any]], model: str) -> list[dict[s
     return signed
 
 
+def _with_instructions(
+    messages: list[Any], instructions: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The session's turns as CrewAI's `kickoff` takes them, each instruction back in its place.
+
+    The run's system and developer messages wait beside the session (`INSTRUCTIONS_KEY`), each
+    with the id of the turn it came after. One that led the thread leads it again; one from its
+    middle, a note the server added between two turns, follows the turn it followed, not the role.
+    One whose turn the session does not have (the turn CrewAI added without an id) follows the
+    last of the instructions that lead, as before.
+    """
+    system = lambda instruction: {"role": "system", "content": instruction["content"]}  # noqa: E731
+    by_turn: dict[str, list[dict[str, Any]]] = {}
+    for instruction in instructions:
+        if instruction.get("after"):
+            by_turn.setdefault(instruction["after"], []).append(instruction)
+    placed: list[dict[str, Any]] = []
+    for message in messages:
+        turn = _message_dict(message)
+        if turn is not None:
+            placed.append(turn)
+        turn_id = message.get("id") if isinstance(message, dict) else getattr(message, "id", None)
+        placed.extend(system(instruction) for instruction in by_turn.pop(turn_id, []) if turn_id)
+    unplaced = {id(instruction) for waiting in by_turn.values() for instruction in waiting}
+    leading = [
+        system(instruction)
+        for instruction in instructions
+        if not instruction.get("after") or id(instruction) in unplaced
+    ]
+    return [*leading, *placed]
+
+
 def _agent(tools: list[CallerTool]) -> Agent:
     """The Bot, as a CrewAI Agent, for one turn.
 
@@ -977,15 +1159,8 @@ class OpenBotAgentFlow(Flow[OpenBotConversationState]):
 
     @listen("converse")
     async def converse_turn(self):
-        instructions = [
-            {"role": "system", "content": text} for text in self.state.openbot_instructions
-        ]
-        conversation = [
-            message
-            for message in map(_message_dict, self.state.messages)
-            if message is not None
-        ]
-        if not conversation:
+        conversation = _with_instructions(self.state.messages, self.state.openbot_instructions)
+        if not any(message.get("role") != "system" for message in conversation):
             raise ValueError("A turn needs at least one message")
         model = _model()
         # Each step with only the words the model said (shared/empty_turns.py), and after five
@@ -1005,9 +1180,9 @@ class OpenBotAgentFlow(Flow[OpenBotConversationState]):
             _handing_back(agent, tools),
             _listening(agent) as words,
         ):
-            # CrewAI keeps every message before the newest user message as history, with its
-            # role, after its own system prompt: the server's instructions lead it.
-            result = await agent.kickoff_async(messages=[*instructions, *conversation])
+            # CrewAI keeps every message but the newest user message as history, with its role and
+            # in its place, after its own system prompt: the server's instructions lead it.
+            result = await agent.kickoff_async(messages=conversation)
         calls = hand_back.calls(result.messages, tools)
         if calls:
             # The turn's reply asks the caller to run its tools, and the run ends there. With the
@@ -1016,6 +1191,12 @@ class OpenBotAgentFlow(Flow[OpenBotConversationState]):
             said = _text(_calling_step(result.messages).get("content")).strip() or words.last_said()
             self._reply(said, tool_calls=calls)
             return None
+        if hand_back.names:
+            # A caller's tool ran, so the turn's answer is the stand-in's, and no call it made could
+            # be matched to a tool to hand back. The run fails rather than tell the person that.
+            raise RuntimeError(
+                f"The model called {', '.join(hand_back.names)}, and the call could not be handed back"
+            )
         self._reply(result.raw)
         return result
 
