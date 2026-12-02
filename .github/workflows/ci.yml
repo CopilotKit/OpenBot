@@ -37,10 +37,13 @@ concurrency:
   group: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && format('ci-{0}-forks', github.workflow) || format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref) }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
 
-# Runners. Every job runs on the 16-core larger runners (org runner group openbot-larger, billed per
+# Runners. The checks run on the 16-core larger runners (org runner group openbot-larger, billed per
 # minute) for main, releases and pull requests from this repository: the standard runners are shared
 # across the organization, and a job used to wait longer for one than it took to run. Pull requests
-# from forks stay on the free standard runners.
+# from forks stay on the free standard runners. The few-second jobs every run waits on, `changes`
+# before the checks and `tests` and `verify` after them, run on a standard runner for everyone, so
+# a run never queues behind the larger runners' backlog just to start or to report
+# (scripts/ci-runners.test.ts).
 jobs:
   # What this push has to run (scripts/ci-changes.ts). On a pull request, a job whose inputs are
   # unchanged since a commit where it passed is skipped, and `verify` reads the skip as a pass: test
@@ -52,7 +55,9 @@ jobs:
   # of these checks and a pull request labelled `full-ci` run everything.
   changes:
     name: changes
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    # A standard runner: it reads the API for a few seconds, and every other job waits on it,
+    # so it must not queue behind the 16-core pool's backlog.
+    runs-on: ubuntu-latest
     timeout-minutes: 5 # usually under half a minute
     permissions:
       contents: read
@@ -653,7 +658,8 @@ jobs:
   # add up to less than the floor (scripts/test-floor.ts).
   test-total:
     name: tests
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    # A standard runner: it adds up the shards' counts in seconds.
+    runs-on: ubuntu-latest
     timeout-minutes: 5 # usually seconds
     # Also when a shard failed, so this reports the failure rather than being skipped, which a
     # required check would read as a pass. Not when the suite was not needed: then no shard ran.
@@ -988,7 +994,10 @@ jobs:
   # a decision that failed skips nothing.
   verify:
     name: verify
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    # A standard runner: it reads the other jobs' results in seconds. On the 16-core pool a
+    # cancelled run's verify, which runs always(), queued for a runner and held the run's
+    # concurrency group, so the pull request's newer run sat pending behind a run nobody wanted.
+    runs-on: ubuntu-latest
     timeout-minutes: 5 # usually seconds
     if: always()
     needs: [changes, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles]

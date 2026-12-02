@@ -36,7 +36,9 @@ jobs:
   # moves only the versions. Any other event builds everything.
   changes:
     name: changes
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    # A standard runner: it reads the API for a few seconds, and every other job waits on it,
+    # so it must not queue behind the 16-core pool's backlog.
+    runs-on: ubuntu-latest
     timeout-minutes: 5 # usually under half a minute
     permissions:
       contents: read
