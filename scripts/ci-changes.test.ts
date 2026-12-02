@@ -61,6 +61,65 @@ const PR_2654_FILES = [
   "mobile/src/api/generated/model/index.ts",
 ];
 
+/**
+ * Files of this tree that no job, build, lint or test reads: prose, the agents' skills, the
+ * diagrams, the licence and GitHub's own files. Checked by hand against every test, script,
+ * workflow and config, and by `realMentions` below against every test that names a path.
+ */
+const UNREAD_DOCS = [
+  "README.md",
+  "AGENTS.md",
+  "CONTRIBUTING.md",
+  "docs/releasing.md",
+  "docs/windows-signing.md",
+  "docs/api-and-migrations.md",
+  "docs/plugins/composio.md",
+  "docs/assets/architecture-overview-dark.svg",
+  "app/PRODUCT.md",
+  "mobile/AGENTS.md",
+  "desktop/TELEMETRY.md",
+  ".claude/skills/openbot-copy/SKILL.md",
+  ".claude/skills/openbot-screen-layout/SKILL.md",
+  ".github/pull_request_template.md",
+  ".github/CODEOWNERS",
+  "LICENSE",
+];
+
+/** The suite's tests that name any of these paths, found the way ci-changes.ts finds them. */
+function realMentions(paths: string[]): string[] {
+  const out = Bun.spawnSync(
+    [
+      "git",
+      "grep",
+      "-l",
+      "-z",
+      "-F",
+      ...paths.flatMap((path) => ["-e", path]),
+      "--",
+      "*.test.ts",
+      "*.test.tsx",
+    ],
+    { cwd: ROOT },
+  ).stdout.toString();
+  return out.split("\0").filter((file) => file && isBunTest(file));
+}
+
+const readTracked = (path: string) => {
+  try {
+    return readFileSync(join(ROOT, path), "utf8");
+  } catch {
+    return undefined;
+  }
+};
+
+/** A test that drives a real browser, as ci-changes.ts tells one. */
+const isBrowserFile = (file: string) =>
+  file.endsWith(".browser.test.ts") ||
+  (readTracked(file)?.includes("OPENBOT_APP_BROWSER") ?? false);
+
+/** This checkout, as the merge group's `changes` job reads it. */
+const REAL = { mentions: realMentions, read: readTracked };
+
 const PR: PullRequest = {
   labels: [],
   headRef: "fix/a-thing",
@@ -146,6 +205,44 @@ describe("what a changed file is", () => {
     ]) {
       expect(isCode(path)).toBe(true);
     }
+  });
+
+  test("this tree's docs are docs; its key, queries, fixtures and editor config under docs-like names are code", () => {
+    for (const path of [...UNREAD_DOCS, "docs/agent-frameworks.md"]) {
+      expect({ path, docs: isDocs(path) }).toEqual({ path, docs: true });
+    }
+    for (const path of [
+      "docs/cosign.pub",
+      "docs/telemetry-queries.sql",
+      "scripts/release-note-check.fixtures/pr-2654.md",
+      "scripts/release-notes.fixture-1.2.6.json",
+      "app/tests/fixtures/notes.md",
+      ".editorconfig",
+      ".gitattributes",
+    ]) {
+      expect({ path, docs: isDocs(path) }).toEqual({ path, docs: false });
+    }
+  });
+
+  test("every tracked file the rule calls docs is one of the kinds it lists", () => {
+    const tracked = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: ROOT })
+      .stdout.toString()
+      .split("\0")
+      .filter(Boolean);
+    const unexpected = tracked
+      .filter(isDocs)
+      .filter(
+        (path) =>
+          !path.endsWith(".md") &&
+          !path.startsWith(".claude/") &&
+          !/^docs\/.*\.(svg|png|jpe?g|gif|webp)$/.test(path) &&
+          !["LICENSE", ".github/CODEOWNERS"].includes(path),
+      );
+    expect(unexpected).toEqual([]);
+    // And none of them is a fixture a test reads.
+    expect(
+      tracked.filter(isDocs).filter((path) => /fixture/.test(path)),
+    ).toEqual([]);
   });
 });
 
@@ -581,11 +678,53 @@ describe("CHANGELOG.md", () => {
 describe("a merge group", () => {
   const everyJob = [...CI_RULES.map((rule) => rule.output), "suite"].sort();
 
-  test("that changes only CHANGELOG.md runs nothing, and says so", () => {
-    const decision = decideMergeGroup("ci", ["CHANGELOG.md"]);
+  test("that changes only CHANGELOG.md runs nothing, not even the tests that name it", () => {
+    const decision = decideMergeGroup("ci", ["CHANGELOG.md"], REAL);
     expect(running(decision)).toEqual([]);
     expect(decision.ignoredOnly).toBe(true);
     expect(decision.reasons[0]).toContain("CHANGELOG.md");
+  });
+
+  test("of this tree's docs runs no job, only the tests that name one", () => {
+    const decision = decideMergeGroup(
+      "ci",
+      [...UNREAD_DOCS, "CHANGELOG.md"],
+      REAL,
+    );
+    expect(running(decision)).toEqual(
+      decision.tests.length > 0 ? ["partial"] : [],
+    );
+    expect(decision.tests).toEqual(
+      realMentions(UNREAD_DOCS)
+        .filter((file) => !isBrowserFile(file))
+        .sort(),
+    );
+    expect(decision.ignoredOnly).toBe(true);
+  });
+
+  test("a doc a test reads runs that test, and no job", () => {
+    const decision = decideMergeGroup("ci", ["docs/agent-frameworks.md"], REAL);
+    expect(running(decision)).toEqual(["partial"]);
+    expect(decision.tests).toContain(
+      "tests/agent-frameworks-receivers.test.ts",
+    );
+  });
+
+  test("runs everything for a key under docs/, the API's Markdown and a fixture", () => {
+    for (const path of [
+      // scripts/release-files.sh verifies releases with it; tests/release-charts.test.ts reads it.
+      "docs/cosign.pub",
+      // The API job reads api/'s Markdown: the accepted breaking changes.
+      "api/accepted-breaking-changes.md",
+      // scripts/release-note-check.test.ts reads it as #2654's description.
+      "scripts/release-note-check.fixtures/pr-2654.md",
+    ]) {
+      const decision = decideMergeGroup("ci", [path], REAL);
+      expect({ path, run: running(decision) }).toEqual({
+        path,
+        run: everyJob,
+      });
+    }
   });
 
   test("with code in it runs everything, CHANGELOG.md or not", () => {
@@ -593,8 +732,9 @@ describe("a merge group", () => {
       PR_2654_FILES,
       RELEASE_1_2_7_FILES,
       ["app/src/lib/marks.ts"],
+      ["README.md", "app/src/lib/marks.ts"],
     ]) {
-      const decision = decideMergeGroup("ci", files);
+      const decision = decideMergeGroup("ci", files, REAL);
       expect(running(decision)).toEqual(everyJob);
       expect(decision.ignoredOnly).toBe(false);
     }
@@ -602,7 +742,7 @@ describe("a merge group", () => {
 
   test("whose files could not be read, or are none, runs everything", () => {
     for (const files of [undefined, []]) {
-      expect(running(decideMergeGroup("ci", files))).toEqual(everyJob);
+      expect(running(decideMergeGroup("ci", files, REAL))).toEqual(everyJob);
     }
   });
 

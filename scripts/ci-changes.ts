@@ -26,8 +26,8 @@
  * tested that very commit, so it skips them and names that run (decideMainPush), keeping only the
  * jobs that write a cache the push changed the key of. A push the queue did not test (an admin's
  * merge, a direct push) runs everything. So does a merge group (decideMergeGroup), unless all it
- * changes is CHANGELOG.md, every other event (the release's own call of CI, a schedule), and a pull
- * request labelled `full-ci`.
+ * changes is files no check reads (CHANGELOG.md, docs no test names), every other event (the
+ * release's own call of CI, a schedule), and a pull request labelled `full-ci`.
  *
  * CHANGELOG.md is never a reason to run anything (isIgnored): the release writes it, and a change
  * to it is left out of every decision above.
@@ -72,13 +72,42 @@ const matcher = (...patterns: string[]) => {
  */
 export const isIgnored = (path: string) => path === "CHANGELOG.md";
 
-/** Writing for people: no job compiles, bundles or runs it. A test that names one still runs. */
-export const isDocs = matcher(
-  "**/*.md",
-  "docs/**",
-  ".claude/**",
-  "LICENSE",
-  "LICENSE.*",
+/**
+ * Writing for people: no job compiles, bundles, lints or runs it, so a change to one runs no job. A
+ * test that names one by its path still runs (`mentions`), and a job whose rule reads one still does
+ * (the API job reads api/**'s Markdown). Each kind was checked against every test, script, build,
+ * lint and workflow in the tree before it was listed:
+ *
+ * - `**\/*.md`: the docs, READMEs, AGENTS.md and CLAUDE.md files, the PR template. Biome formats
+ *   and lints no Markdown, no Dockerfile copies one into an image, and no app imports one.
+ * - `docs/**`'s pictures: the diagrams the docs show. Nothing else under docs/ is: docs/cosign.pub
+ *   is the key scripts/release-files.sh verifies a release with, and docs/telemetry-queries.sql is
+ *   kept as code.
+ * - `.claude/**`: the coding agents' skills. Tests cite them in comments; none reads one.
+ * - LICENSE, and .github/CODEOWNERS and issue templates, which only GitHub reads.
+ *
+ * Never a test's fixture, whatever its extension: a test reads it by a name that is not its path.
+ * Not .editorconfig either: Biome formats by it.
+ */
+export const isDocs = (path: string) =>
+  !isFixture(path) &&
+  matcher(
+    "**/*.md",
+    "docs/**/*.{svg,png,jpg,jpeg,gif,webp}",
+    ".claude/**",
+    "LICENSE",
+    "LICENSE.*",
+    ".github/CODEOWNERS",
+    ".github/ISSUE_TEMPLATE/**",
+  )(path);
+
+/** A test's input, which the test reads however it is named. */
+const isFixture = matcher(
+  "**/fixtures/**",
+  "**/*.fixtures/**",
+  "**/__fixtures__/**",
+  "**/*.fixture.*",
+  "**/*.fixture-*",
 );
 
 /** The TypeScript LangGraph engine's tests are Node's; bunfig.toml keeps the suite out of there. */
@@ -185,7 +214,9 @@ export const CI_RULES: Rule[] = [
   {
     output: "mobile",
     checks: ["native types"],
-    reads: (path) => matcher("mobile/**")(path) || ciInputs(path),
+    // Type checks the phone app: its AGENTS.md and CLAUDE.md are for the people and agents writing it.
+    reads: (path) =>
+      (!isDocs(path) && matcher("mobile/**")(path)) || ciInputs(path),
   },
   {
     output: "app_browser",
@@ -688,21 +719,50 @@ export function decideMainPush(
 export function decideMergeGroup(
   workflow: Workflow,
   changed: string[] | undefined,
+  deps: Pick<Deps, "mentions" | "read">,
 ): Decision & { ignoredOnly: boolean } {
-  if (changed && changed.length > 0 && changed.every(isIgnored)) {
+  const rules = rulesOf(workflow);
+  // A file no job's rule reads: CHANGELOG.md, and the docs. A test that names a doc still runs.
+  const unread = (path: string) =>
+    isIgnored(path) ||
+    (!unusualPath(path) && rules.every((rule) => !rule.reads(path)));
+  if (changed && changed.length > 0 && changed.every(unread)) {
     const run: Record<string, boolean> = { partial: false };
-    for (const rule of rulesOf(workflow)) run[rule.output] = false;
-    return {
+    for (const rule of rules) run[rule.output] = false;
+    const decision: Decision & { ignoredOnly: boolean } = {
       run,
       tests: [],
       browserTests: [],
       webkitTests: [],
       desktopBrowserTests: [],
       reasons: [
-        `A merge group that changes only ${changed.join(", ")}, which CI never reacts to: nothing runs.`,
+        `A merge group that changes only ${changed.join(", ")}, which no job reads.`,
       ],
       ignoredOnly: true,
     };
+    if (workflow === "ci") {
+      const named = deps
+        .mentions(changed.filter((path) => !isIgnored(path)))
+        .filter(isBunTest)
+        .sort();
+      for (const file of named) {
+        if (!isBrowserTest(file, deps)) decision.tests.push(file);
+        else if (file.startsWith("desktop/"))
+          decision.desktopBrowserTests.push(file);
+        else {
+          decision.browserTests.push(file);
+          if (deps.read(file)?.includes("OPENBOT_APP_ENGINES"))
+            decision.webkitTests.push(file);
+        }
+      }
+      run.partial = named.length > 0;
+      decision.reasons.push(
+        run.partial
+          ? `tests (changed files): ${named.join(", ")}, which name them.`
+          : "Nothing runs.",
+      );
+    }
+    return decision;
   }
   return {
     ...everything(
@@ -953,6 +1013,7 @@ if (import.meta.main) {
           event.merge_group.base_sha,
           event.merge_group.head_sha,
         ),
+        liveDeps(workflow, repository, 0, [repository]),
       );
     } else {
       decision = decide(
