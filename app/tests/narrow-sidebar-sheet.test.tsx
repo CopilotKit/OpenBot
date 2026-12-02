@@ -19,7 +19,6 @@ import userEvent from "@testing-library/user-event";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { TeamFeaturesDialog } from "@/components/edition/team-features-dialog";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
-import { CommandMenu } from "@/components/navigation/command-menu";
 import { NewOrganizationDialog } from "@/components/organizations/new-organization-dialog";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { agentKeys } from "@/lib/agents/queries";
@@ -41,7 +40,7 @@ import { settleReactWork } from "./settle-react-work";
  * In a narrow window (under 768px) the sidebar is a sheet over the page. Picking a conversation in
  * it opened that conversation behind the sheet, and the sheet stayed open until the person clicked
  * outside it, so it looked as if nothing had happened. Every way out of the sheet to a page closes
- * it; opening search or its menus over it does not.
+ * it; typing in its search field or opening its menus keeps it open.
  */
 
 class OfflineWebSocket extends EventTarget {
@@ -198,7 +197,6 @@ function renderNarrowApp(
             <SidebarToggle />
             <TeamFeaturesDialog />
             <NewOrganizationDialog />
-            <CommandMenu />
           </SidebarProvider>
         </SectionProvider>
       ),
