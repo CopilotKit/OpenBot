@@ -4624,6 +4624,7 @@ export const getStopConversationRunMutationOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationRunNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -4677,6 +4678,7 @@ export type StopConversationRunMutationError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ConversationRunNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type StopConversationRunMutationVariables = {
@@ -4695,6 +4697,7 @@ export const useStopConversationRun = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationRunNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
