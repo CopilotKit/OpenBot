@@ -54,7 +54,9 @@ A screen is a few surfaces, one on another. Each level has its token, and the to
 On a surface, a fill marks a part of it: `secondary` and `muted` for a button, a badge or a tile,
 `accent` for the highlighted row of a menu. Each surface and fill has a `-foreground` for the text
 on it. Every line is `border`, the text color at one strength (10% in light, 12% in dark), so no
-line is fainter than another.
+line is fainter than another. A field's edge, `input`, is the one exception: 20% in light and 16%
+in dark, because a field is filled in the color of the card it sits on and its edge is all that
+shows where it is.
 
 - **Choose the level by what the thing is,** never by the shade you want. A form is a card. A
   list of rows sits on the panel, split by lines, with no card. If a card looks wrong where you
@@ -204,7 +206,7 @@ A change to a token or a primitive changes every screen, so it lands differently
 | [`app/tests/color-scheme.test.ts`](../app/tests/color-scheme.test.ts) | No class from Tailwind's palette in a screen. |
 | [`app/tests/ui-look-guard.test.ts`](../app/tests/ui-look-guard.test.ts) | No corner, shadow, text size, `dark:` color or hand-drawn card of a screen's own. |
 | [`app/tests/ui-primitives-look.test.ts`](../app/tests/ui-primitives-look.test.ts) | Every primitive keeps the look's corner and shadow steps, a copied shadcn one included. |
-| [`app/tests/ui-look-theme.test.ts`](../app/tests/ui-look-theme.test.ts) | The one radius, the icons' line, and every line at one strength. |
+| [`app/tests/ui-look-theme.test.ts`](../app/tests/ui-look-theme.test.ts) | The one radius, the icons' line, every line at one strength, and a field's edge at its own. |
 | [`app/tests/icon-set.test.ts`](../app/tests/icon-set.test.ts) | One icon set in the web app, the extension and OpenBot Desktop, taken from its module. |
 | [`tokens/tests/slate.test.ts`](../tokens/tests/slate.test.ts) | The grays are one family, in light and in dark. |
 | [`tokens/tests/contrast.test.ts`](../tokens/tests/contrast.test.ts) | Text reads on the surfaces it is set on (4.5:1) and the focus ring shows (3:1), in light and in dark. |
